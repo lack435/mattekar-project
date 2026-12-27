@@ -85,6 +85,25 @@ void UAcMagicDomain::SaveSpellFilters(TConstArrayView<int32> HiddenSchools, TCon
 	}
 }
 
+EAcSpellTargetFilter UAcMagicDomain::GetSavedSpellTargetFilter() const
+{
+	// Retail has no server filter bit for self/other (#9857): always read from the character's layout profile.
+	if (const UAcUiWindowManager* WindowManager = GetWindowManager())
+	{
+		return WindowManager->GetSpellTargetFilter();
+	}
+	return EAcSpellTargetFilter::All;
+}
+
+void UAcMagicDomain::SaveSpellTargetFilter(EAcSpellTargetFilter Filter)
+{
+	// Never sent to the server (#9857): always stored per character in the layout profile.
+	if (UAcUiWindowManager* WindowManager = GetWindowManager())
+	{
+		WindowManager->RecordSpellTargetFilter(Filter);
+	}
+}
+
 void UAcMagicDomain::SyncEffectPinsFromProfile()
 {
 	TArray<FAcLayoutEffectPin> Pins;

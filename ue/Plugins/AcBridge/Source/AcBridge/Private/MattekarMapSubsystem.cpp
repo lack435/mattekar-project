@@ -80,6 +80,8 @@ void UMattekarMapSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	ActivePoiSource.bUseRetailCatalog = AcWorldSet::IsRetailWorld();
 	PoiStore.Load(PoiDiagnostic, ActivePoiSource);
 	MarkerStore.Load(MarkerDiagnostic);
+	bPoiReadOnlyNoticeShown = false;
+	bMarkerReadOnlyNoticeShown = false;
 	bUserOptionsBound = true;
 	LoadOptions();
 	RebuildPoiFeatures();
@@ -94,6 +96,8 @@ void UMattekarMapSubsystem::HandleAccountScopeChanged()
 {
 	PoiStore.Load(PoiDiagnostic, ActivePoiSource);
 	MarkerStore.Load(MarkerDiagnostic);
+	bPoiReadOnlyNoticeShown = false;
+	bMarkerReadOnlyNoticeShown = false;
 	// The seen places are the old account's: saved there, and the next sighting loads the new one's.
 	SetAsideSeenPlaces(LastSeenPlacesSaveSeconds);
 	RebuildPoiFeatures();
@@ -335,6 +339,10 @@ void UMattekarMapSubsystem::SetPoiSearchText(const FString& Search)
 void UMattekarMapSubsystem::ReloadPois()
 {
 	const bool bLoaded = PoiStore.ReloadUser(PoiDiagnostic);
+	if (bLoaded)
+	{
+		bPoiReadOnlyNoticeShown = false;
+	}
 	// The result is the Map's own, on its status line in the player's words (#2101); the store's
 	// diagnostic, with its path and parser text, stays for ac_map status. The status line reports
 	// what was done in the open window, so a reload while the Map is closed (tooling) sets nothing.
@@ -368,6 +376,13 @@ bool UMattekarMapSubsystem::ImportPois(const FString& SourcePath, bool bReplace,
 	const bool bResult = PoiStore.ImportUser(SourcePath, bReplace, bConfirmed,
 		OutDiagnostic);
 	PoiDiagnostic = OutDiagnostic;
+	if (!bResult && PoiStore.IsUserUnreadable() && !bPoiReadOnlyNoticeShown)
+	{
+		bPoiReadOnlyNoticeShown = true;
+		SetMarkerPlayerMessage(NSLOCTEXT("MattekarMap", "PoisUnreadable",
+			"Mattekar couldn't read your custom locations file, so changes aren't being saved until you reload it.").ToString(),
+			true);
+	}
 	if (bResult) RebuildPoiFeatures();
 	else if (Model != nullptr) Model->OnChanged.Broadcast();
 	return bResult;
@@ -482,7 +497,7 @@ bool UMattekarMapSubsystem::CreatePersonalMarkerAtCoordinates(double EastWest,
 	const bool bResult = MarkerStore.Create(EastWest, NorthSouth,
 		Name, Note, IconKey, ColorKey, Id, OutDiagnostic);
 	MarkerDiagnostic = OutDiagnostic;
-	SetMarkerPlayerMessage(bResult ? TEXT("Marker added.") : TEXT("Couldn't add the marker."), !bResult);
+	SetMarkerEditPlayerMessage(bResult, TEXT("Marker added."), TEXT("Couldn't add the marker."));
 	if (bResult)
 	{
 		RebuildPoiFeatures(false);
@@ -509,7 +524,7 @@ bool UMattekarMapSubsystem::UpdatePersonalMarker(const FString& Id, const FStrin
 {
 	const bool bResult = MarkerStore.Update(Id, Name, Note, IconKey, ColorKey, OutDiagnostic);
 	MarkerDiagnostic = OutDiagnostic;
-	SetMarkerPlayerMessage(bResult ? TEXT("Marker saved.") : TEXT("Couldn't save the marker."), !bResult);
+	SetMarkerEditPlayerMessage(bResult, TEXT("Marker saved."), TEXT("Couldn't save the marker."));
 	if (bResult) RebuildPoiFeatures(false);
 	if (Model != nullptr) Model->OnChanged.Broadcast();
 	return bResult;
@@ -520,7 +535,7 @@ bool UMattekarMapSubsystem::DeletePersonalMarker(const FString& Id,
 {
 	const bool bResult = MarkerStore.Delete(Id, OutDiagnostic);
 	MarkerDiagnostic = OutDiagnostic;
-	SetMarkerPlayerMessage(bResult ? TEXT("Marker deleted.") : TEXT("Couldn't delete the marker."), !bResult);
+	SetMarkerEditPlayerMessage(bResult, TEXT("Marker deleted."), TEXT("Couldn't delete the marker."));
 	if (bResult)
 	{
 		if (FocusedPoiId == Id) FocusedPoiId.Reset();
@@ -572,7 +587,7 @@ bool UMattekarMapSubsystem::FinishPersonalMarkerDrag(bool bCommit, FString& OutD
 	{
 		bResult = MarkerStore.Move(Id, Position, OutDiagnostic);
 		MarkerDiagnostic = OutDiagnostic;
-		SetMarkerPlayerMessage(bResult ? TEXT("Marker moved.") : TEXT("Couldn't move the marker."), !bResult);
+		SetMarkerEditPlayerMessage(bResult, TEXT("Marker moved."), TEXT("Couldn't move the marker."));
 		if (bResult) RebuildPoiFeatures(false);
 	}
 	else
@@ -705,6 +720,20 @@ void UMattekarMapSubsystem::SetMarkerPlayerMessage(const FString& Message, bool 
 {
 	MarkerPlayerMessage = Message;
 	bMarkerPlayerMessageWarning = bWarning;
+}
+
+void UMattekarMapSubsystem::SetMarkerEditPlayerMessage(bool bSucceeded, const TCHAR* SucceededText,
+	const TCHAR* FailedText)
+{
+	if (!bSucceeded && MarkerStore.IsUnreadable() && !bMarkerReadOnlyNoticeShown)
+	{
+		bMarkerReadOnlyNoticeShown = true;
+		SetMarkerPlayerMessage(NSLOCTEXT("MattekarMap", "MarkersUnreadable",
+			"Mattekar couldn't read your saved markers, so changes aren't being saved this session. Close anything holding the Mattekar folder and restart Mattekar.").ToString(),
+			true);
+		return;
+	}
+	SetMarkerPlayerMessage(bSucceeded ? SucceededText : FailedText, !bSucceeded);
 }
 
 void UMattekarMapSubsystem::SetSessionInWorld(bool bValue)

@@ -2,7 +2,7 @@
   "artifact_table_sha256": "e58b4c3ce57832e7e70856ccfc6532d73fe1d0a8666793249e25b50f0fe300d4",
   "catalog_bytes": 7583868,
   "catalog_schema": 2,
-  "catalog_sha256": "5d554a007e47eaaae91c3054d36a30eb8f2daefe574bfd0d6ea5a1a23ef4df10",
+  "catalog_sha256": "4406e87f35598dc58ca727451e372ce66e5d17cfe143335e7d074fa3103ba6ab",
   "content_contract_max": 8,
   "content_contract_min": 8,
   "counts": {
@@ -18,8 +18,8 @@
     "representations": 12046,
     "strings": 12034
   },
-  "envelope_core_hash": "f5d45e183aadb6ca377fedbb0d0ea4f74c604c608f50baac652e41dfd2b0377c",
-  "pack_content_id": "341369f7696e7d7744c3df28a5f34b82262c152df924562d61c19a54550bd127",
+  "envelope_core_hash": "312ba54589ac745880ef8235ac65b714a2a636c39a47af813c4df3ebe8fbdeb2",
+  "pack_content_id": "fe02648dd55c84398cf58e579b15fcb4f45a01b1b005e0ac0e4227e85cced3fa",
   "pack_id": "mattekar-p2-base",
   "producer_id": "mattekar-tools",
   "producer_version": "1.0.0",

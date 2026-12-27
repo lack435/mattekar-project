@@ -10,6 +10,7 @@
 #include "Particles/ParticleSystemComponent.h"
 #include "TextureResource.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "AcCaptureStreaming.h"
 #include "AcItemStudioCapture.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -229,8 +230,16 @@ bool FAcCaptureBackgroundCutOutTest::RunTest(const FString&)
 	{
 		Capture->TextureTarget = Picture;
 		Capture->CaptureSource = Source;
+		if (!AcWaitForCapturePipelines(*Capture))
+		{
+			return false;
+		}
 		// The first capture of a fresh view state can come back unexposed; discard one.
 		Capture->CaptureScene();
+		if (!AcWaitForCapturePipelines(*Capture))
+		{
+			return false;
+		}
 		Capture->CaptureScene();
 		return FImageUtils::GetRenderTargetImage(Picture, OutShot) && OutShot.Format == ERawImageFormat::BGRA8;
 	};

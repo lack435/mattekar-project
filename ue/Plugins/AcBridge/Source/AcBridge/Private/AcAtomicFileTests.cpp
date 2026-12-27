@@ -4,9 +4,15 @@
 #include "AcJournalPageStore.h"
 #include "AcMapMarker.h"
 #include "AcMapPoi.h"
+#include "AcUiModelTestAccess.h"
+#include "Async/Async.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
+#include "MattekarMapSubsystem.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
@@ -243,7 +249,8 @@ bool FAcAtomicFileMarkerStoreTest::RunTest(const FString&)
 	TestTrue(TEXT("marker primary corrupted"), FFileHelper::SaveStringToFile(TEXT("{"), *Path));
 	FAcMapMarkerStore Recovered;
 	Recovered.Load(Diagnostic);
-	TestTrue(TEXT("corrupt markers recover from .lkg"), Recovered.Find(Id) != nullptr);
+	TestTrue(TEXT("corrupt markers recover from .lkg and stay writable"),
+		Recovered.Find(Id) != nullptr && Recovered.IsWritable());
 	TestTrue(TEXT("marker diagnostic reports the recovery"), Diagnostic.Contains(TEXT("recovered")));
 	return true;
 }
@@ -279,7 +286,8 @@ bool FAcAtomicFilePoiStoreTest::RunTest(const FString&)
 	TestTrue(TEXT("POI primary corrupted"), FFileHelper::SaveStringToFile(TEXT("{"), *Path));
 	FAcMapPoiStore Recovered;
 	Recovered.Load(Diagnostic);
-	TestTrue(TEXT("corrupt user POIs recover from .lkg"), HasUserPoi(Recovered, Id));
+	TestTrue(TEXT("corrupt user POIs recover from .lkg and stay writable"),
+		HasUserPoi(Recovered, Id) && Recovered.IsUserWritable());
 	TestTrue(TEXT("POI diagnostic reports the recovery"), Diagnostic.Contains(TEXT("recovered")));
 	return true;
 }
@@ -340,6 +348,122 @@ bool FAcAtomicFileUnreadableStoresTest::RunTest(const FString&)
 
 	TestTrue(TEXT("a reload after the lock clears reads the POIs"), Pois.ReloadUser(Diagnostic));
 	TestTrue(TEXT("and saving is back on"), Pois.IsUserWritable() && HasUserPoi(Pois, PoiId));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAtomicFileStaleRecoveryReadOnlyTest,
+	"Mattekar.Util.AtomicFile.UnreadablePrimaryWithStaleLkgStaysReadOnly",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAtomicFileStaleRecoveryReadOnlyTest::RunTest(const FString&)
+{
+	const FAtomicFileTestAccount Account;
+	FString Diagnostic;
+
+	// Markers: save first marker (updates both primary and .lkg), then save second marker with .lkg skipped so .lkg is stale.
+	FAcMapMarkerStore MarkerWriter;
+	MarkerWriter.Load(Diagnostic);
+	FString FirstMarkerId;
+	FString SecondMarkerId;
+	TestTrue(TEXT("first marker saved"), MarkerWriter.Create(1.0, 2.0, TEXT("Older marker"),
+		FString(), TEXT("pin"), TEXT("gold"), FirstMarkerId, Diagnostic));
+	FAcMapMarkerStore::SkipNextRecoveryWriteForTesting();
+	TestTrue(TEXT("second marker saved with stale .lkg"), MarkerWriter.Create(3.0, 4.0, TEXT("Newer marker"),
+		FString(), TEXT("pin"), TEXT("gold"), SecondMarkerId, Diagnostic));
+	const FString MarkerPath = MarkerWriter.GetPath();
+	const FString MarkersBefore = AtomicFileTestRead(MarkerPath);
+
+	// User POIs: save first POI (updates both primary and .lkg), snapshot .lkg, save second POI, restore stale .lkg.
+	const FString FirstPoiId = TEXT("user:landmark:older_poi");
+	const FString SecondPoiId = TEXT("user:landmark:newer_poi");
+	const FString SourceOne = FPaths::Combine(FAtomicFileTestAccount::Directory(), TEXT("import_one.json"));
+	const FString SourceTwo = FPaths::Combine(FAtomicFileTestAccount::Directory(), TEXT("import_two.json"));
+	FFileHelper::SaveStringToFile(FString::Printf(
+		TEXT("{\"schema\": 1, \"records\": [{\"id\": \"%s\", \"category\": \"landmark\", ")
+		TEXT("\"name\": \"Older POI\", \"icon\": \"star\", \"east_west\": 1.0, ")
+		TEXT("\"north_south\": 2.0}]}"), *FirstPoiId), *SourceOne);
+	FFileHelper::SaveStringToFile(FString::Printf(
+		TEXT("{\"schema\": 1, \"records\": [{\"id\": \"%s\", \"category\": \"landmark\", ")
+		TEXT("\"name\": \"Newer POI\", \"icon\": \"star\", \"east_west\": 3.0, ")
+		TEXT("\"north_south\": 4.0}]}"), *SecondPoiId), *SourceTwo);
+	FAcMapPoiStore PoiWriter;
+	PoiWriter.Load(Diagnostic);
+	TestTrue(TEXT("first POI saved"), PoiWriter.ImportUser(SourceOne, true, true, Diagnostic));
+	const FString PoiPath = PoiWriter.GetUserPath();
+	const FString StalePoiLkg = AtomicFileTestRead(PoiPath + TEXT(".lkg"));
+	TestTrue(TEXT("second POI merged into primary"), PoiWriter.ImportUser(SourceTwo, false, true, Diagnostic));
+	TestTrue(TEXT("stale POI .lkg restored"), FFileHelper::SaveStringToFile(StalePoiLkg, *(PoiPath + TEXT(".lkg"))));
+	const FString PoisBefore = AtomicFileTestRead(PoiPath);
+
+	// Lock both primaries while .lkg files remain readable: stores display .lkg data but stay read-only.
+	UGameInstance* GameInstance = NewObject<UGameInstance>(GEngine);
+	UMattekarMapSubsystem* Map = NewObject<UMattekarMapSubsystem>(GameInstance);
+	FAcUiModelTestAccess::PrepareMapSubsystem(*Map, FAtomicFileTestAccount::Directory());
+	FAcMapMarkerStore Markers;
+	FAcMapPoiStore Pois;
+	{
+		const FAcExclusiveFileLockForTests MarkerLock(MarkerPath);
+		const FAcExclusiveFileLockForTests PoiLock(PoiPath);
+		if (!TestTrue(TEXT("both primaries are held"), MarkerLock.IsLocked() && PoiLock.IsLocked()))
+		{
+			return false;
+		}
+		Markers.Load(Diagnostic);
+		Pois.Load(Diagnostic);
+		FAcUiModelTestAccess::ReloadMapStoresForAccountScope(*Map);
+	}
+	TestTrue(TEXT("stale .lkg marker is shown for display"), Markers.Find(FirstMarkerId) != nullptr);
+	TestFalse(TEXT("unreadable marker primary disables writes even when .lkg loaded"), Markers.IsWritable());
+	TestTrue(TEXT("marker store reports unreadable"), Markers.IsUnreadable());
+	TestTrue(TEXT("stale .lkg POI is shown for display"), HasUserPoi(Pois, FirstPoiId));
+	TestFalse(TEXT("unreadable POI primary disables writes even when .lkg loaded"), Pois.IsUserWritable());
+	TestTrue(TEXT("POI store reports unreadable"), Pois.IsUserUnreadable());
+
+	// Edits after the lock clears must not overwrite the newer primary with the stale .lkg state,
+	// and the player learns once in plain words why their edit wasn't kept.
+	FString ThirdMarkerId;
+	TestFalse(TEXT("marker edit is refused while read-only"), Markers.Create(5.0, 6.0, TEXT("Dropped"),
+		FString(), TEXT("pin"), TEXT("gold"), ThirdMarkerId, Diagnostic));
+	TestFalse(TEXT("POI import is refused while read-only"), Pois.ImportUser(SourceOne, true, true, Diagnostic));
+	TestFalse(TEXT("subsystem refuses first marker edit"),
+		Map->CreatePersonalMarkerAtCoordinates(5.0, 6.0, TEXT("Dropped"), FString(), TEXT("pin"), TEXT("gold"),
+			ThirdMarkerId, Diagnostic));
+	TestTrue(TEXT("first refused marker edit tells player saving is off for this session"),
+		Map->IsMarkerPlayerMessageWarning() && Map->GetMarkerPlayerMessage().Contains(TEXT("aren't being saved this session")));
+	TestFalse(TEXT("subsystem refuses second marker edit"),
+		Map->CreatePersonalMarkerAtCoordinates(5.0, 6.0, TEXT("Dropped2"), FString(), TEXT("pin"), TEXT("gold"),
+			ThirdMarkerId, Diagnostic));
+	TestEqual(TEXT("subsequent refused marker edit shows the short message"),
+		Map->GetMarkerPlayerMessage(), FString(TEXT("Couldn't add the marker.")));
+	TestFalse(TEXT("subsystem refuses first POI import"),
+		Map->ImportPois(SourceOne, true, true, Diagnostic));
+	TestTrue(TEXT("first refused POI edit tells player saving is off until reload"),
+		Map->IsMarkerPlayerMessageWarning() && Map->GetMarkerPlayerMessage().Contains(TEXT("until you reload it")));
+	TestEqual(TEXT("newer markers.json is untouched"), AtomicFileTestRead(MarkerPath), MarkersBefore);
+	TestEqual(TEXT("newer user_pois.json is untouched"), AtomicFileTestRead(PoiPath), PoisBefore);
+
+	// A brief lock released mid-retry does not turn saving off for the session.
+	{
+		TUniquePtr<FAcExclusiveFileLockForTests> BriefLock = MakeUnique<FAcExclusiveFileLockForTests>(MarkerPath);
+		if (!TestTrue(TEXT("brief lock acquired"), BriefLock->IsLocked()))
+		{
+			return false;
+		}
+		TFuture<void> ReleaseTask = Async(EAsyncExecution::Thread, [Lock = MoveTemp(BriefLock)]() mutable
+		{
+			FPlatformProcess::Sleep(0.06f);
+			Lock.Reset();
+		});
+		FAcMapMarkerStore Retried;
+		Retried.Load(Diagnostic);
+		ReleaseTask.Wait();
+		TestTrue(TEXT("brief lock clears during read retry and stays writable"),
+			Retried.IsWritable() && !Retried.IsUnreadable() && Retried.Find(SecondMarkerId) != nullptr);
+	}
+
+	TestTrue(TEXT("POI reload after lock clears restores newer data"), Pois.ReloadUser(Diagnostic));
+	TestTrue(TEXT("POI saving is back on with newer POI"),
+		Pois.IsUserWritable() && !Pois.IsUserUnreadable() && HasUserPoi(Pois, SecondPoiId));
 	return true;
 }
 #endif

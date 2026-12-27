@@ -209,18 +209,17 @@ bool FAcNativeSessionWorker::HoldRynthItemAction(const FAcRynthLinkAction& Reque
 
 void FAcNativeSessionWorker::PumpHeldRynthItems(double Now)
 {
+	ExpireTimedOutAttack(Now);
 	while (!RynthHeldItems.IsEmpty())
 	{
-		RynthActionStatus Status = RynthActionStatus::Busy;
-		if (Now < RynthHeldItems[0].Deadline)
+		bool bBlocked = false;
 		{
-			{
-				FScopeLock Lock(&UpdateMutex);
-				if (RynthHeldSalvage || IsInventoryBusyLocked() || Combat.IsAttacking())
-				{
-					return;
-				}
-			}
+			FScopeLock Lock(&UpdateMutex);
+			bBlocked = RynthHeldSalvage || IsInventoryBusyLocked() || Combat.IsAttacking();
+		}
+		RynthActionStatus Status = RynthActionStatus::Busy;
+		if (!bBlocked)
+		{
 			RynthSend = {};
 			RynthSend.bActive = true;
 			Status = RunRynthAction(RynthHeldItems[0].Action, Now);
@@ -230,6 +229,10 @@ void FAcNativeSessionWorker::PumpHeldRynthItems(double Now)
 				UE_LOG(LogAcNativeRynthActions, Log, TEXT("Rynth's use of item 0x%08x sent after waiting %.1f s for the attack to end"),
 					RynthHeldItems[0].Action.Object, Now - (RynthHeldItems[0].Deadline - AttackUseHoldSeconds));
 			}
+		}
+		else if (Now < RynthHeldItems[0].Deadline)
+		{
+			return;
 		}
 		else if (RynthHeldItems[0].Action.Type == RynthActionTypes::Use)
 		{
@@ -532,8 +535,9 @@ RynthActionStatus FAcNativeSessionWorker::RunRynthVendor(const AcCore::RynthLink
 		{
 			const uint32 ItemId = Action.Items[Index];
 			// The order goes beside the vendor window's lists, never through them. What the player put up for sale is theirs.
-			if (Order.bSell && DecalVendorStage.VendorId == Vendor.Id && DecalVendorStage.SellItems.ContainsByPredicate(
-				[ItemId](const FAcNativeVendorStageLine& Line) { return Line.ItemId == ItemId; }))
+			if (Order.bSell && DecalVendorStage.VendorId == Vendor.Id && DecalVendorStage.Generation == Vendor.Generation
+				&& DecalVendorStage.SellItems.ContainsByPredicate(
+					[ItemId](const FAcNativeVendorStageLine& Line) { return Line.ItemId == ItemId; }))
 			{
 				return RynthActionStatus::Refused;
 			}
@@ -738,18 +742,19 @@ RynthActionStatus FAcNativeSessionWorker::RunRynthChat(const AcCore::RynthLink::
 	{
 		// RynthHost sends a plugin's "/command" as a Talk of "@command" (#9569). Retail's own commands (a recall, a
 		// ping) are the client's to run, as for a typed line; any other goes on to the server as this Talk.
+		const FString CommandText = AcDecodeNativeWireText(Action.Text);
 		UE_LOG(LogAcNativeRynthActions, Log, TEXT("A RynthCore plugin sent the command %s."),
-			*GetCommandWord(AcDecodeNativeWireText(Action.Text)));
+			*GetCommandWord(CommandText));
 		FScopeLock Lock(&UpdateMutex);
-		if (FAcNativeQuestListFilter::IsRequest(AcDecodeNativeWireText(Action.Text)))
-		{
-			QuestList.NotePluginRequest(FPlatformTime::Seconds());
-		}
 		// The player's /retell stays with the player's own last tell, as it does for Rynth's Tell action.
 		const FString PlayerTellRecipient = LastNamedTellRecipient;
 		const EAcNativeGameplayResult Result = bCharacterLogoffRequested.load() ? EAcNativeGameplayResult::Unavailable
-			: SubmitChatCommand(AcDecodeNativeWireText(Action.Text), 0, true);
+			: SubmitChatCommand(CommandText, 0, true);
 		LastNamedTellRecipient = PlayerTellRecipient;
+		if (Result == EAcNativeGameplayResult::Queued && FAcNativeQuestListFilter::IsRequest(CommandText))
+		{
+			QuestList.NotePluginRequest(FPlatformTime::Seconds());
+		}
 		// A typed line takes printable characters only; Rynth's text may be any bytes.
 		if (Result != EAcNativeGameplayResult::InvalidText)
 		{

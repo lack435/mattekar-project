@@ -22,8 +22,9 @@ enum class ESnowRoof : uint8
 	WithWalls,
 };
 
-// Remastered architecture receives a quarter of the outdoor sky fill. Snow
-// needs the same fill as the ground and the slab, even beyond slab range.
+// Remastered architecture receives only its configured share of the outdoor sky
+// fill (ac.RemasteredWorldAmbientScale). Snow needs the same fill as the ground
+// and the slab, even beyond slab range.
 // Never relight a mixed wall/roof mesh, prop or a ledge with a little dust.
 static ESnowRoof FindSnowRoof(const UStaticMeshComponent& Component)
 {

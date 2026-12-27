@@ -3,7 +3,8 @@
 mesh() is shared by the Sho building importers. Where a family's payload carries a distant bake for a
 mesh (<source>/Distant/distant.json, art-lab sho-structures/distant-v1), the bake replaces the authored
 last level at that level's screen size: the far chains kept most of LOD0's triangles (#5005). A room
-cell's far level is LOD0 reduced to ROOM_FAR_SHARE instead of its authored file."""
+cell's far level is LOD0 reduced as far as room_far_level finds it still looks like the room, instead of
+its authored file."""
 import hashlib
 import importlib
 import json
@@ -16,6 +17,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import authored_roof_weather as weather
 import distant_bake as distant
+import room_far_level
 import section_preserving_lods
 import sho_smith_materials as finishes
 from import_cottage_props import save
@@ -26,12 +28,10 @@ from material_graph_edit import require_no_play_session
 SOURCE, ROOT = finishes.SOURCE, finishes.ROOT
 # Screen size of each authored level; a level lod_chain leaves out takes its band with the level before.
 SCREENS = (1., .60, .25, .10)
-# A room cell's far level: LOD0 reduced to this share (raised until every section survives). It draws
-# from about 31 m, where a room only shows through a doorway; the authored far level kept a median 51%
-# of LOD0 (#5005).
-ROOM_FAR_SHARE = .15
-# A room smaller than this keeps its authored far level: the reducer cannot shrink a few dozen
-# triangles, and such a room holds a few kilobytes.
+# A room cell's far level draws from about 31 m, where a room only shows through a doorway; the authored
+# one kept a median 51% of LOD0 (#5005), so room_far_level reduces LOD0 instead. A room smaller than
+# this keeps its authored far level: the reducer cannot shrink a few dozen triangles, and such a room
+# holds a few kilobytes.
 ROOM_FAR_MIN_TRIANGLES = 2000
 
 
@@ -94,14 +94,14 @@ def chain_levels(owner, policy):
 
 
 def reduces_far_level(owner, policy, levels, baked):
-    """Whether a mesh's far level is LOD0 reduced to ROOM_FAR_SHARE rather than its authored file."""
+    """Whether a mesh's far level may be LOD0 reduced (room_far_level) rather than its authored file."""
     return (owner.startswith('room_') and not baked and len(levels) > 1
             and policy['triangles'][0] >= ROOM_FAR_MIN_TRIANGLES)
 
 
 def expected_chain(owner, policy, *, source=SOURCE, root=ROOT):
     """Each saved level's (triangles, sections): chain_levels' authored levels, the last one the distant
-    bake's single section where the payload carries one. A room's reduced far level has no fixed count
+    bake's single section where the payload carries one. A room's far level has no fixed count
     (None): chain_matches accepts any no larger than the level before."""
     levels = chain_levels(owner, policy)
     triangles = [policy['triangles'][level] for level in levels]
@@ -138,8 +138,10 @@ def build_levels(asset, owner, materials, policy, *, source=SOURCE, root=ROOT):
     if baked:
         levels = levels[:-1]  # install_distant() adds the bake in place of the authored far level
     # A room's far level stays reduced from LOD0; every other level above LOD0 is its authored file.
-    reduced = len(levels) - 1 if reduces_far_level(owner, policy, levels, baked) else 0
-    fractions = [ROOM_FAR_SHARE if index == reduced and reduced else 1. for index in range(len(levels))]
+    share = (room_far_level.share(asset, source / policy['authored_lods'][levels[-1] - 1]['file'])
+             if reduces_far_level(owner, policy, levels, baked) else None)
+    reduced = len(levels) - 1 if share else 0
+    fractions = [share if index == reduced and reduced else 1. for index in range(len(levels))]
     section_preserving_lods.build(asset, [(fraction, SCREENS[level]) for fraction, level in zip(fractions, levels)])
     for index, level in enumerate(levels[1:], 1):
         if index == reduced:

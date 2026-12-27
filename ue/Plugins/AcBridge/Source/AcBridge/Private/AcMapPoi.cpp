@@ -254,25 +254,49 @@ namespace
 }
 
 bool FAcMapPoiStore::ReadBoundedDocument(const FString& Path, TArray<uint8>& OutBytes,
-	FString& OutError)
+	FString& OutError, bool* bOutReadFailed)
 {
 	OutBytes.Reset();
+	if (bOutReadFailed)
+	{
+		*bOutReadFailed = false;
+	}
 	if (!FPaths::FileExists(Path))
 	{
 		OutError = FString::Printf(TEXT("POI file unavailable: %s"), *Path);
 		return false;
 	}
 	const int64 Size = IFileManager::Get().FileSize(*Path);
-	if (Size == 0 || Size > MaximumDocumentBytes)
+	if (Size == 0)
 	{
 		OutError = FString::Printf(TEXT("POI file size %lld is outside 1..%lld bytes: %s"),
 			Size, MaximumDocumentBytes, *Path);
 		return false;
 	}
-	if (!AcUtil::AcReadFileWithRetry(Path, OutBytes, MaximumDocumentBytes) || OutBytes.IsEmpty())
+	if (Size > MaximumDocumentBytes)
+	{
+		if (bOutReadFailed)
+		{
+			*bOutReadFailed = true;
+		}
+		OutError = FString::Printf(TEXT("POI file size %lld is outside 1..%lld bytes: %s"),
+			Size, MaximumDocumentBytes, *Path);
+		return false;
+	}
+	if (!AcUtil::AcReadFileWithRetry(Path, OutBytes, MaximumDocumentBytes))
 	{
 		OutBytes.Reset();
+		if (bOutReadFailed)
+		{
+			*bOutReadFailed = true;
+		}
 		OutError = FString::Printf(TEXT("POI file read failed: %s"), *Path);
+		return false;
+	}
+	if (OutBytes.IsEmpty())
+	{
+		OutError = FString::Printf(TEXT("POI file size 0 is outside 1..%lld bytes: %s"),
+			MaximumDocumentBytes, *Path);
 		return false;
 	}
 	return true;
@@ -472,10 +496,10 @@ bool FAcMapPoiStore::LoadCanonical(FString& OutError, const FAcMapPoiSource& Sou
 
 bool FAcMapPoiStore::LoadUserCandidate(const FString& Path,
 	TArray<FAcMapPoiOverlayEntry>& OutEntries, FString& OutError,
-	TArray<uint8>* OutValidatedBytes) const
+	TArray<uint8>* OutValidatedBytes, bool* bOutReadFailed) const
 {
 	TArray<uint8> Bytes;
-	if (!ReadBoundedDocument(Path, Bytes, OutError)) return false;
+	if (!ReadBoundedDocument(Path, Bytes, OutError, bOutReadFailed)) return false;
 	TSet<FString> Ignored;
 	if (!ParseDocumentBytes(Bytes, true, OutEntries, Ignored, OutError)) return false;
 	if (OutValidatedBytes != nullptr) *OutValidatedBytes = MoveTemp(Bytes);
@@ -515,7 +539,8 @@ bool FAcMapPoiStore::Load(FString& OutDiagnostic, const FAcMapPoiSource& Source)
 	{
 		TArray<FAcMapPoiOverlayEntry> Candidate;
 		TArray<uint8> ValidatedBytes;
-		if (LoadUserCandidate(UserPath, Candidate, Error, &ValidatedBytes))
+		bool bPrimaryReadFailed = false;
+		if (LoadUserCandidate(UserPath, Candidate, Error, &ValidatedBytes, &bPrimaryReadFailed))
 		{
 			UserEntries = MoveTemp(Candidate);
 			Diagnostic = FString::Printf(TEXT("%d canonical POIs plus %d user entries"),
@@ -534,9 +559,21 @@ bool FAcMapPoiStore::Load(FString& OutDiagnostic, const FAcMapPoiSource& Source)
 			if (LoadUserCandidate(UserPath + TEXT(".lkg"), Backup, BackupError))
 			{
 				UserEntries = MoveTemp(Backup);
-				Diagnostic = FString::Printf(
-					TEXT("User POIs rejected; recovered %d last-valid entries: %s"),
-					UserEntries.Num(), *Error);
+				if (bPrimaryReadFailed)
+				{
+					// The primary overlay exists but could not be read: .lkg can be stale, so show it
+					// read-only until a reload reads the primary file (#9059).
+					bUserUnreadable = true;
+					Diagnostic = FString::Printf(
+						TEXT("User POIs unreadable; showing %d last-valid entries read-only and saving is off: %s"),
+						UserEntries.Num(), *Error);
+				}
+				else
+				{
+					Diagnostic = FString::Printf(
+						TEXT("User POIs rejected; recovered %d last-valid entries: %s"),
+						UserEntries.Num(), *Error);
+				}
 			}
 			else
 			{

@@ -94,6 +94,10 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeQuestListTestAccessTag>
 	}
 
 	static int32 ForRynth(const FAcNativeSessionWorker& Worker) { return Worker.QueuedRynthCommands.Num(); }
+	static void SetLogoffRequested(FAcNativeSessionWorker& Worker, bool bRequested)
+	{
+		Worker.bCharacterLogoffRequested.store(bRequested);
+	}
 };
 
 static constexpr int32 LongList = 300;
@@ -210,6 +214,14 @@ bool FAcNativeQuestListOrdersTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a typed /myquests goes to the server"),
 		Access::SentToServer(*Typed) == TArray<FString>{TEXT("@myquests")});
 	TestEqual(TEXT("and not to Rynth"), Access::ForRynth(*Typed), 0);
+
+	// #9823: a Rynth @myquests that cannot be queued (e.g. during logoff) must not arm the filter.
+	TUniquePtr<FAcNativeSessionWorker> LoggingOff = Access::MakeWorker();
+	Access::SetLogoffRequested(*LoggingOff, true);
+	Access::RynthAsks(*LoggingOff);
+	Access::ServerSays(*LoggingOff, QuestLine(1));
+	TestEqual(TEXT("an unqueued Rynth @myquests does not hide server quest lines"),
+		Access::TakeChat(*LoggingOff).Num(), 1);
 	return true;
 }
 

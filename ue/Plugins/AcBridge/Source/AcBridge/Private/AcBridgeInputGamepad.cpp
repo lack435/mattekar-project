@@ -124,6 +124,33 @@ bool UAcBridgeInput::IsGamepadBindingHeldByUi(const FRuntimeBinding& Binding) co
 		Binding.ActionId != Cancel && AcGamepad::IsEnabled() && IsGamepadOutsideWorld();
 }
 
+void UAcBridgeInput::ReleaseGamepadBindingsHeldByUi()
+{
+	if (!AcGamepad::IsEnabled() || !IsGamepadOutsideWorld())
+	{
+		return;
+	}
+	MoveStick = {};
+	LookStick = {};
+	GamepadMovement.Reset();
+	if (ActiveRuntimeBindings.IsEmpty())
+	{
+		return;
+	}
+	TArray<int32> ToRelease;
+	for (const int32 Index : ActiveRuntimeBindings)
+	{
+		if (RuntimeBindings.IsValidIndex(Index) && IsGamepadBindingHeldByUi(RuntimeBindings[Index]))
+		{
+			ToRelease.Add(Index);
+		}
+	}
+	for (const int32 Index : ToRelease)
+	{
+		DispatchCatalogReleased(FInputActionValue(), Index);
+	}
+}
+
 void UAcBridgeInput::RecordStick(FName ActionId, const FVector2D& Value)
 {
 	FGamepadStick* Stick = ActionId == TEXT("gamepad.move") ? &MoveStick
@@ -628,7 +655,7 @@ bool UAcBridgeInput::DispatchGamepadBinding(FName ActionId)
 	}
 	if (UsesNativeGameplayInput() && !IsGamepadOutsideWorld())
 	{
-		GamepadLockOn.Release();
+		GamepadLockOn.LetGo();
 		RequestNativeCombat({EAcNativeCombatInputKind::Cancel});
 		SendObjectCommand(AC_USE_VERB_SELECT, 0);
 	}

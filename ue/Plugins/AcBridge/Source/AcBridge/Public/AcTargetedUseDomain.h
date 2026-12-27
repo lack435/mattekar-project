@@ -103,8 +103,8 @@ public:
 		bool bTakesWorld = false;
 	};
 	FGamepadAim DescribeGamepadAim(uint32 SelectedIid) const;
-	/** The armed item can be used on it. */
-	bool IsGamepadTarget(uint32 Iid) const;
+	/** The armed item can be used on it (with bAllowCarried, also carried items in the Inventory). */
+	bool IsGamepadTarget(uint32 Iid, bool bAllowCarried = false) const;
 	/** The use button: the selection is the target. One that is not says why, and target mode stays. */
 	void AimAtSelection(uint32 SelectedIid);
 	/** What A does to an item in a window that is no target: it says to choose one, and nothing else happens to the item. */

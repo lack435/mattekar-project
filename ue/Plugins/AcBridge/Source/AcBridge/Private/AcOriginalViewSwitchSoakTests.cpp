@@ -12,6 +12,8 @@
 #include "AcPreWorldDomain.h"
 #include "AcPresentationFrameDomain.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #if WITH_EDITOR
 #include "Tests/AutomationEditorCommon.h"
 #endif
@@ -168,10 +170,11 @@ bool FAcOriginalViewSwitchSoakTest::RunTest(const FString& Parameters)
 	using namespace AcOriginalViewSwitchSoak;
 #if WITH_EDITOR
 	// The automation controller ends any play session a test run starts under, so the soak plays its own: a native
-	// login of the active profile's character against the local server. A headless (-nullrhi) run skips it.
-	if (!FApp::CanEverRender())
+	// login of the active profile's character against the local server. Headless (-nullrhi) and offscreen
+	// (-RenderOffScreen) gate runs skip it.
+	if (!FApp::CanEverRender() || FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
 	{
-		AddWarning(TEXT("SKIPPED: the switch soak plays a live native session, which a headless run cannot."));
+		AddWarning(TEXT("SKIPPED: the switch soak plays a live native session, which a headless or offscreen run cannot."));
 		return true;
 	}
 	const TSharedRef<FState> State = MakeShared<FState>();

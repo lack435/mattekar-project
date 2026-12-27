@@ -158,6 +158,46 @@ bool FAcGamepadCrossAskTest::RunTest(const FString&)
 	Crosses.Ask();
 	Crosses.SetAnswered();
 	TestFalse(TEXT("a step goes on in the window"), Crosses.EndAnswerWith(EKeys::Gamepad_DPad_Down) || Crosses.IsAsking());
+	for (const FKey& Shoulder : {EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_RightShoulder})
+	{
+		Crosses.Ask();
+		Crosses.SetAnswered();
+		TestFalse(TEXT("a shoulder button goes on in the window"), Crosses.EndAnswerWith(Shoulder) || Crosses.IsAsking());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadCrossCanAskTest, "Mattekar.Input.Gamepad.CrossAskRequiresFocus",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadCrossCanAskTest::RunTest(const FString&)
+{
+	using Access = FAcBridgeInputTestAccess;
+	IConsoleVariable& Switch = *IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Gamepad"));
+	const int32 Previous = Switch.GetInt();
+	ON_SCOPE_EXIT { Switch.SetWithCurrentPriority(Previous); };
+	Switch.SetWithCurrentPriority(1);
+
+	FAcInputBindingSet Player;
+	Player.ResetToPreset(EAcInputPreset::Modern);
+	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
+	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
+	Access::SetNativeLobby(*Input, *Lobby);
+	Access::SetInWorld(*Input, true);
+	Input->ApplyCommittedBindings(Player);
+	Access::DeviceTracker(*Input).NoteKey(EKeys::Gamepad_FaceButton_Bottom);
+
+	const int32 Window = 0;
+	Input->GetGamepadCursor().Follow(true, true, {&Window});
+	Input->GetGamepadFocus().Follow(Input->GetGamepadCursor(), {&Window}, /*bTopUsesCursor=*/false);
+	TestTrue(TEXT("offered while gamepad focus steps through windows"),
+		UAcGamepadCrossDomain::CanAskForItemButton(*Input, true));
+	Input->GetGamepadFocus().ToggleCursor();
+	Input->GetGamepadFocus().Follow(Input->GetGamepadCursor(), {&Window}, /*bTopUsesCursor=*/false);
+	TestFalse(TEXT("hidden in free-cursor mode when TickAsk would dismiss it"),
+		UAcGamepadCrossDomain::CanAskForItemButton(*Input, true));
+	TestFalse(TEXT("hidden when shortcut bar is unavailable"),
+		UAcGamepadCrossDomain::CanAskForItemButton(*Input, false));
 	return true;
 }
 

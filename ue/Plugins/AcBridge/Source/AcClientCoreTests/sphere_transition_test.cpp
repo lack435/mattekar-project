@@ -406,6 +406,106 @@ static void CheckShallowBspLanding()
 	assert(std::abs(Landed.Position.Origin.Z - Cell.Position.Origin.Z) < 0.0001f);
 }
 
+static void CheckEtherealMover()
+{
+	FSphereTransitionWorld World({});
+	FDatLandBlock Block{};
+	Block.Id = 0x1122FFFF;
+	World.AddLandBlock(Block);
+	constexpr uint32_t CellId = 0x11220001u;
+
+	const auto MakeCylinder = [&](uint32_t ObjectId, float X, bool bStatic, bool bEthereal)
+	{
+		AcCore::FTransitionCollisionObject Object{};
+		Object.ObjectId = ObjectId;
+		Object.CellId = CellId;
+		Object.Position = {{X, 5.0f, 0.0f}, 1.0f, 0.0f, 0.0f, 0.0f};
+		Object.Cylinders.push_back({{0.0f, 0.0f, 0.0f}, 0.5f, 2.0f});
+		Object.bStatic = bStatic;
+		Object.bEthereal = bEthereal;
+		return Object;
+	};
+	const auto MakeCreature = [&](uint32_t ObjectId, float X)
+	{
+		AcCore::FTransitionCollisionObject Creature{};
+		Creature.ObjectId = ObjectId;
+		Creature.CellId = CellId;
+		Creature.Position = {{X, 5.0f, 0.0f}, 1.0f, 0.0f, 0.0f, 0.0f};
+		Creature.Spheres.push_back({{0.0f, 0.0f, 0.5f}, 0.5f});
+		Creature.bIsCreature = true;
+		return Creature;
+	};
+
+	FSphereTransitionInput Input{};
+	Input.Start = {CellId, {4.0f, 5.0f, 0.0f}};
+	Input.Target = {CellId, {6.5f, 5.0f, 0.0f}};
+	Input.Sphere = {{0.0f, 0.0f, 0.25f}, 0.25f};
+	Input.Contact = FTransitionContact{CellId, {{0.0f, 0.0f, 1.0f}, 0.0f}};
+	Input.MovingObjectId = 0x50000001u;
+
+	// Closed door (non-Static): stops a normal mover, lets an ethereal mover straight through.
+	World.SetCollisionObjects(CellId, {MakeCylinder(0x70000001u, 5.0f, false, false)});
+	Input.bMovingEthereal = false;
+	const FSphereTransitionResult DoorBlocked = World.Sweep(Input);
+	assert(DoorBlocked.bSucceeded && DoorBlocked.Position.Origin.X < 4.5f);
+	Input.bMovingEthereal = true;
+	const FSphereTransitionResult DoorPassed = World.Sweep(Input);
+	assert(DoorPassed.bSucceeded && std::abs(DoorPassed.Position.Origin.X - 6.5f) < 0.001f);
+
+	// Placement inside a closed door succeeds for an ethereal mover, and OverlapsNonStaticObject reports the overlap.
+	AcCore::FSpherePlacementInput Placement{};
+	Placement.Destination = {CellId, {5.0f, 5.0f, 0.0f}};
+	Placement.Sphere = Input.Sphere;
+	Placement.MovingObjectId = Input.MovingObjectId;
+	Placement.bMovingEthereal = true;
+	const FSphereTransitionResult Placed = World.Place(Placement);
+	assert(Placed.bSucceeded && std::abs(Placed.Position.Origin.X - 5.0f) < 0.001f);
+	assert(World.OverlapsNonStaticObject({CellId, {5.0f, 5.0f, 0.0f}}, Input.Sphere, std::nullopt,
+		Input.MovingObjectId, 0));
+	assert(!World.OverlapsNonStaticObject({CellId, {7.0f, 5.0f, 0.0f}}, Input.Sphere, std::nullopt,
+		Input.MovingObjectId, 0));
+
+	// Creature (non-Static): stops a normal mover, lets an ethereal mover straight through.
+	World.SetCollisionObjects(CellId, {MakeCreature(0x70000002u, 5.0f)});
+	Input.bMovingEthereal = false;
+	const FSphereTransitionResult CreatureBlocked = World.Sweep(Input);
+	assert(CreatureBlocked.bSucceeded && CreatureBlocked.Position.Origin.X < 4.5f);
+	Input.bMovingEthereal = true;
+	const FSphereTransitionResult CreaturePassed = World.Sweep(Input);
+	assert(CreaturePassed.bSucceeded && std::abs(CreaturePassed.Position.Origin.X - 6.5f) < 0.001f);
+	assert(World.OverlapsNonStaticObject({CellId, {5.0f, 5.0f, 0.0f}}, Input.Sphere, std::nullopt,
+		Input.MovingObjectId, 0));
+
+	// Static solid and Static ethereal objects still stop an ethereal mover and never count as non-Static overlap.
+	for (const bool bObjectEthereal : {false, true})
+	{
+		World.SetCollisionObjects(CellId, {MakeCylinder(0x70000003u, 5.0f, true, bObjectEthereal)});
+		Input.bMovingEthereal = true;
+		const FSphereTransitionResult StaticBlocked = World.Sweep(Input);
+		assert(StaticBlocked.bSucceeded && StaticBlocked.Position.Origin.X < 4.5f);
+		assert(!World.OverlapsNonStaticObject({CellId, {5.0f, 5.0f, 0.0f}}, Input.Sphere, std::nullopt,
+			Input.MovingObjectId, 0));
+	}
+
+	// An interior wall (EnvCell BSP) still stops an ethereal mover.
+	World.SetCollisionObjects(CellId, {});
+	FDatEnvironment Environment{};
+	FDatCellStruct& Shape = AddTestRoom(Environment);
+	AddTestFace(Shape, 1, {{0, 0, 0}, {10, 0, 0}, {10, 10, 0}, {0, 10, 0}}, true);
+	AddTestFace(Shape, 2, {{5, 0, 0}, {5, 10, 0}, {5, 10, 4}, {5, 0, 4}}, true);
+	const FDatEnvCell Room = TestRoom(Environment);
+	World.AddEnvironment(std::move(Environment));
+	World.AddInteriorCell(Room);
+	FSphereTransitionInput WallInput{};
+	WallInput.Start = {Room.Id, {4.0f, 5.0f, 0.0f}};
+	WallInput.Target = {Room.Id, {6.5f, 5.0f, 0.0f}};
+	WallInput.Sphere = {{0.0f, 0.0f, 0.25f}, 0.25f};
+	WallInput.Contact = FTransitionContact{Room.Id, {{0.0f, 0.0f, 1.0f}, 0.0f}};
+	WallInput.bMovingEthereal = true;
+	const FSphereTransitionResult WallBlocked = World.Sweep(WallInput);
+	assert(WallBlocked.bSucceeded && WallBlocked.Position.Origin.X < 5.0f);
+}
+
 int main()
 {
 	CheckDryLand();
@@ -415,4 +515,5 @@ int main()
 	CheckDeferredSlideRetainsContact();
 	CheckTwoProbeStepDown();
 	CheckShallowBspLanding();
+	CheckEtherealMover();
 }

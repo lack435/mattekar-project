@@ -90,6 +90,19 @@ enum class EAcSpellBarMode : uint8
 	Split,
 };
 
+/** #9857: the Spellbook's target filter, per character (the `Magic` entry's `spellFilters.target`). */
+enum class EAcSpellTargetFilter : uint8
+{
+	/** Every learned spell passes (the default; absent from the file). */
+	All = 0,
+	/** Beneficial spells cast on yourself (self buffs, heals, fellowship buffs, and helpful armor/weapon buffs). */
+	Self = 1,
+	/** Beneficial spells cast on another creature or player (including helpful armor/weapon buffs). */
+	Other = 2,
+	/** Everything else: war, void, debuffs, harmful item spells, lock spells, portals, and recalls. */
+	CombatAndUtility = 3,
+};
+
 /**
  * ADR 0046 section 5: one panel's placement in a layout profile. The known fields are typed;
  * any field this build does not know is kept in Extra and written back unchanged.
@@ -153,6 +166,11 @@ struct ACBRIDGE_API FAcLayoutEntry
 	 * still read. Either way the value is kept as held.
 	 */
 	bool FindSpellFilters(TArray<int32>& OutHiddenSchools, TArray<int32>& OutHiddenLevels) const;
+	/**
+	 * #9857: the Spellbook's `spellFilters.target` as held: Self, Other, or CombatAndUtility when it holds that token
+	 * (ignoring case), else All. Malformed or unknown values read as All and are kept as held until changed.
+	 */
+	EAcSpellTargetFilter GetSpellTargetFilter() const;
 	/** #2402: option Key's value when `options` holds it as a string, else empty (the option's default). */
 	FString FindOption(const FString& Key) const;
 	/** The entry carries a place or a look of its own (`anchor`, `size`, `visible`, `scale`, `opacity`, `options`). */
@@ -447,6 +465,12 @@ public:
 	 * changed or not; false when inactive or a value is outside 1-MaxSpellFilterValue.
 	 */
 	bool SetSpellFilters(TConstArrayView<int32> HiddenSchools, TConstArrayView<int32> HiddenLevels, double Now);
+	/**
+	 * #9857 (AcLayoutProfileMagicFilters.cpp): the Spellbook's target filter, on the `Magic` entry's `spellFilters.target`,
+	 * copy-on-write like a placement (the entry's and `spellFilters`'s other fields kept). All drops `target`, and drops
+	 * `spellFilters` when nothing else remains. True when it applied, changed or not; false when inactive.
+	 */
+	bool SetSpellTargetFilter(EAcSpellTargetFilter Filter, double Now);
 	/**
 	 * #2590 (AcLayoutProfileSpellTabs.cpp): the character's spell bar mode, on the `ActionBar` entry, copy-on-write like
 	 * a placement (the entry's other fields kept, `spellTabs` and the split windows' entries included: back in Single

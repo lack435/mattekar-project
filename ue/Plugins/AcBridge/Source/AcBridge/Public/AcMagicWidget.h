@@ -4,6 +4,7 @@
 #include "AcEscapeDismissable.h"
 #include "AcGamepadWindow.h"
 #include "AcHudPanel.h"
+#include "AcLayoutProfileStore.h"
 #include "Kit/AcUiKitTypes.h"
 #include "AcMagicWidget.generated.h"
 
@@ -71,6 +72,9 @@ public:
 	void ActivateRow(int64 Identity, bool bEffect);
 	/** Show or hide one school's (or level's) spells, tick its check box to match, and save the filters. */
 	void SetFilter(bool bSchool, int32 Value, bool bEnabled);
+	/** #9857: filter the Spellbook by target (All, Self, Other, CombatAndUtility), sync the strip, and save per character. */
+	void SetTargetFilter(EAcSpellTargetFilter Filter);
+	EAcSpellTargetFilter GetTargetFilter() const { return TargetFilter; }
 	/**
 	 * Show the schools and levels the character's layout profile saved (every one when it saved none): the domain
 	 * calls it on each profile push, and the window when it gets its domain. The search is not saved.
@@ -128,6 +132,8 @@ private:
 	UFUNCTION() void HandleTabSelected(int32 TabIndex);
 	/** The effect filter's segments: 0 All, 1 Beneficial, 2 Harmful. */
 	UFUNCTION() void HandleEffectFilterSelected(int32 Filter);
+	/** #9857: the Spellbook target filter's segments: 0 All, 1 Self, 2 Other, 3 Combat & Utility. */
+	UFUNCTION() void HandleTargetFilterSelected(int32 Filter);
 	UFUNCTION() void PreviousPage();
 	UFUNCTION() void NextPage();
 	UFUNCTION() void HandleCastClicked();
@@ -208,8 +214,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> TabSwitcher;
 	/** The spellbook's search (MagicSearch), a Search-role kit text field. */
 	UPROPERTY(Transient) TObjectPtr<UAcUiTextField> SearchBox;
-	/** The search and the two rows of filter check boxes, hidden while the book has nothing to filter. */
+	/** The search and the filter rows, hidden while the book has nothing to filter. */
 	UPROPERTY(Transient) TObjectPtr<UPanelWidget> SpellControls;
+	/** #9857: MagicTargetFilter (All, Self, Other, Combat & Utility), a segmented strip inside SpellControls. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiTabStrip> TargetFilterStrip = nullptr;
 	/** MagicSchool1..5 and MagicLevel1..8, each carrying its school or level in its payload. */
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcUiCheckBox>> FilterChecks;
 	UPROPERTY(Transient) TObjectPtr<UAcUiListRow> SpellHeader;
@@ -268,6 +276,7 @@ private:
 	bool bUsingHoverCardTooltips = false;
 	int32 ActiveTab = 0;
 	int32 EffectFilter = 0;
+	EAcSpellTargetFilter TargetFilter = EAcSpellTargetFilter::All;
 	int32 PageIndex = 0;
 	int64 SelectedSpellId = 0;
 	int64 SelectedEffectId = 0;

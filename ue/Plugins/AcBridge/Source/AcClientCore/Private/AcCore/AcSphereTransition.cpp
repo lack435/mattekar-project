@@ -516,7 +516,7 @@ namespace AcCore
 		Path.SecondarySphere = Input.SecondarySphere;
 		Path.StepDownHeight = Input.StepDownHeight;
 		Path.bAllowStepDown = Input.bAllowStepDown;
-		Path.bEtherealMissile = Input.bEtherealMissile;
+		Path.bMovingEthereal = Input.bMovingEthereal;
 		Path.bAllowEntireWater = !Input.bAllowStepDown;
 		return FSphereTransition(*this, Path).RunPlacement();
 	}

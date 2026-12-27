@@ -36,9 +36,9 @@ FAcGamepadWindow::FItemPress UAcInventoryWidget::DescribeItemPress(const UAcUiIt
 	const int64 Iid = Place.GetPayload().Id;
 	if (UAcTargetedUseDomain* TargetedUse = Domain ? Domain->GetTargetedUse() : nullptr; TargetedUse && TargetedUse->IsArmed())
 	{
-		// The main pack is the player.
+		// The main pack is the player; carried items are eligible targets in the Inventory.
 		const bool bPlayer = BoundModel && Iid == static_cast<int64>(BoundModel->GetPlayerIid());
-		FAcGamepadWindow::FItemPress Press = Iid == TargetedUse->GetSourceIid() || !TargetedUse->IsGamepadTarget(static_cast<uint32>(Iid))
+		FAcGamepadWindow::FItemPress Press = Iid == TargetedUse->GetSourceIid() || !TargetedUse->IsGamepadTarget(static_cast<uint32>(Iid), true)
 			? TargetedUse->DescribeRefusedPress() : FAcGamepadWindow::FItemPress{bPlayer ? LOCTEXT("GamepadTargetMe", "Use on Me")
 			: LOCTEXT("GamepadTarget", "Use on This"), PackSlots.Contains(&Place)};
 		if (TargetedUse->CanAimAtPlayer())

@@ -69,7 +69,7 @@ namespace AcCore
 		Placement.MovingDescriptionFlags = Body.DescriptionFlags;
 		Placement.Destination = {Target.CellId, Target.Frame.Origin};
 		Placement.bAllowStepDown = (PhysicsFlags & ObjectPhysics::Missile) == 0;
-		Placement.bEtherealMissile = !Placement.bAllowStepDown && (PhysicsFlags & ObjectPhysics::Ethereal) != 0;
+		Placement.bMovingEthereal = (PhysicsFlags & ObjectPhysics::Ethereal) != 0;
 		Placement.StepDownHeight = Body.StepDownHeight * Body.Scale;
 		const auto OrientSphere = [&](const FDatSphere& Sphere)
 		{

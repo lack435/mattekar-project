@@ -370,20 +370,22 @@ Reset element keeps them. The search is never saved. A check box click and "Clea
 tooling (`ac_ui`) edits last the session only. The Magic domain follows it on every profile push.
 
 ```json
-"Magic": {"anchor": [0.62, 0.1], "spellFilters": {"hiddenSchools": [3], "hiddenLevels": [1, 2]}}
+"Magic": {"anchor": [0.62, 0.1], "spellFilters": {"hiddenSchools": [3], "hiddenLevels": [1, 2], "target": "self"}}
 ```
 
 | Field | Type | Meaning |
 |---|---|---|
-| `spellFilters` | object, optional | The cleared check boxes. Absent: every school and level shown; the game removes the field when none is cleared. |
+| `spellFilters` | object, optional | The Spellbook's saved filters. Absent: every school, level, and target shown; the game removes the field when nothing is filtered. |
 | `spellFilters.hiddenSchools` | array of integers 1-255, optional | The schools hidden: 1 War, 2 Life, 3 Item, 4 Creature, 5 Void. Absent: none. |
 | `spellFilters.hiddenLevels` | array of integers 1-255, optional | The spell levels hidden, 1-8 (I-VIII). Absent: none. |
+| `spellFilters.target` | string, optional | The Spellbook's target filter: `"self"`, `"other"`, or `"combat_utility"`. Absent: all spells shown. Always stored in the layout profile (never sent to the server, even in native casting). |
 
-Read leniently, as `spellBarMode` is: a `spellFilters` that is not an object reads as every school and level shown,
-and a list that is not an array of integers 1-255 as hiding nothing (the other list still counts); either is kept
-and written back exactly as read until the player changes the check boxes, which rewrites that list. A value with no
+Read leniently, as `spellBarMode` is: a `spellFilters` that is not an object reads as every school, level, and target shown,
+and a list that is not an array of integers 1-255 as hiding nothing (the other fields still count), and an unknown or
+non-string `target` as all spells shown; either is kept
+and written back exactly as read until the player changes that filter, which rewrites that field. A value with no
 check box (a school this build does not list) is ignored, and kept when the player changes the check boxes; so are
-the object's other fields. A change that leaves the lists as held writes nothing (an inherited entry stays
+the object's other fields. A change that leaves the filters as held writes nothing (an inherited entry stays
 inherited). On any other entry it is an unknown field, kept as it is.
 
 ## Spell bar mode and tabs

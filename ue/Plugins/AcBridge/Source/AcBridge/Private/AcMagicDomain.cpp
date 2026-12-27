@@ -359,6 +359,7 @@ static FAcMagicSpellValue MakeSpellValue(const FAcMagicSpellState& Source)
 	Value.Name = Source.Name;
 	Value.Description = Source.Description;
 	Value.Bitfield = static_cast<int32>(Source.Bitfield);
+	Value.TargetType = static_cast<int32>(Source.TargetType);
 	Value.ScarabLevel = static_cast<int32>(Source.ScarabLevel);
 	return Value;
 }

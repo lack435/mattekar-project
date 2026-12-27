@@ -270,12 +270,11 @@ namespace MattekarMeshRepresentation
 	// path passes the cvar). Returns the number of files deleted; 0 for a non-positive cap.
 	MATTEKARMESHREPRESENTATION_API int32 EnforceMeshRepresentationDiskCacheCap(int64 CapBytes);
 
-	// Interpolating distances fills a concave crease in, the more the wider the voxels: in the two coarser detail levels
-	// the ground stood above the real one along every crease at the foot of a slope, shut the sky light out of it and
-	// left a straight dark line there (#9739). Raises the voxels round each point of the given surface that reads as
-	// solid until it reads as surface. Flat ground, slopes and ridges keep their values, and so does the full level.
-	// Call it after StoreMeshRepresentationToDisk (the cache keeps the field as built) and before
-	// CompactDistanceFieldInMemory.
+	// Interpolating distances fills a concave crease in at every detail level: along a steep crease the ground field
+	// stood above the real surface, shut the sky light out of it and left a straight dark line there (#9739, #9898).
+	// Raises the voxels round each point of the given surface that reads as solid until it reads as surface, across all
+	// mips including the full level. Flat ground, slopes and ridges keep their values. Call it after
+	// StoreMeshRepresentationToDisk (the cache keeps the field as built) and before CompactDistanceFieldInMemory.
 	MATTEKARMESHREPRESENTATION_API void KeepCreasesOpen(
 		FDistanceFieldVolumeData& DistanceField,
 		TConstArrayView<FVector3f> Positions,

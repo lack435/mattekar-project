@@ -4,6 +4,7 @@ from pathlib import Path
 import unreal
 
 from canvas_pavilion_material import add_cloth_motion
+from hanging_cloth_motion import room_drift
 from material_graph_edit import batch, clear_expressions, quiet
 from volcanic_conifer_material import custom
 
@@ -76,6 +77,6 @@ def build(material, textures, recipe):
             and expression.get_editor_property('description') == 'Pinned canvas follows weather gusts')
         scaled = custom(material, 'Heavy pelt wind allowance',
             'return Motion*'+str(float(recipe['maximum_wind_offset_cm'])/40.0)+';', [('Motion', motion, '')])
-        prop(scaled, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+        prop(room_drift(material, scaled, tint), unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     if graph.errors:
         raise RuntimeError('Banner shader errors: '+str(graph.errors))

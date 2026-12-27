@@ -78,8 +78,17 @@ bool FAcServerFeaturesWindowsTest::RunTest(const FString&)
 	constexpr uint32 Head = 0x00000001u;
 	TestTrue(TEXT("no place for a trinket or a cloak"), AcServerFeatures::IsEquipLocationSupported(*Bar, Head) &&
 		!AcServerFeatures::IsEquipLocationSupported(*Bar, Trinket) && !AcServerFeatures::IsEquipLocationSupported(*Bar, Cloak));
-	TestTrue(TEXT("no society lines to filter"), AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::System) &&
-		!AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::Society));
+	TestTrue(TEXT("no society or legacy channel lines to filter, while chat rooms stay"),
+		AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::System) &&
+		AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::General) &&
+		AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::Trade) &&
+		!AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::Society) &&
+		!AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::Channel));
+	// Saved chat tab filters keep legacy channel selection intact when toggling another filter on Classic GDL (#9741).
+	const TArray<FString> SavedFilters = {AcChatTabs::KeyFor(EAcChatKind::Channel), AcChatTabs::KeyFor(EAcChatKind::Speech)};
+	const TArray<FString> AfterOtherToggle = AcChatTabs::ToggleKind(SavedFilters, EAcChatKind::Speech, false);
+	TestTrue(TEXT("saved legacy channel filter survives toggling another kind"),
+		AcChatTabs::Selects(AfterOtherToggle, EAcChatKind::Channel));
 	TestTrue(TEXT("the experience bar has no luminance"), HasExperienceMode(*Bar, TEXT("XP")) &&
 		!HasExperienceMode(*Bar, TEXT("Luminance")));
 
@@ -185,9 +194,10 @@ bool FAcServerFeaturesWindowsTest::RunTest(const FString&)
 	Sheet->SelectTab(EAcCharacterSheetTab::Information);
 	// Time played, enlightenment, chess and burden augmentations, a society heading and row, and a masteries heading and three rows.
 	TestEqual(TEXT("with the whole Information tab"), CountInformation(), ClassicInformation + 10);
-	TestTrue(TEXT("with places for a trinket and a cloak, society lines and luminance"),
+	TestTrue(TEXT("with places for a trinket and a cloak, society and channel lines, and luminance"),
 		AcServerFeatures::IsEquipLocationSupported(*Bar, Trinket) && AcServerFeatures::IsEquipLocationSupported(*Bar, Cloak) &&
-		AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::Society) && HasExperienceMode(*Bar, TEXT("Luminance")));
+		AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::Society) &&
+		AcServerFeatures::IsChatKindOffered(*Bar, EAcChatKind::Channel) && HasExperienceMode(*Bar, TEXT("Luminance")));
 	const FString LuminanceTab = FString::FromInt(static_cast<int32>(EAcCharacterSheetTab::Luminance));
 	Sheet->SelectTab(EAcCharacterSheetTab::Luminance);
 	TestEqual(TEXT("the last tab is kept"), Preferences.Read(TEXT("LastTab")), LuminanceTab);

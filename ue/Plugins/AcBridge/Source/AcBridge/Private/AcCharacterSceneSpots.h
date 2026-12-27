@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcGroundWindow.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
@@ -103,6 +104,8 @@ namespace AcCharacterSceneSpots
 	/** The middle of a level square field, HalfSizeCm each way along the axes, that lies wholly behind a figure at
 	 *  FigurePlace for a camera looking along CameraYaw. */
 	FVector FindFieldBehind(const FVector& FigurePlace, double CameraYaw, double HalfSizeCm);
+	/** Spot's camera view for AcGroundWindow frustum checks (landblock, absolute Unreal cm, camera yaw). */
+	AcGroundWindow::FScenePlace FindScenePlace(const FAcCharacterSceneSpot& Spot);
 	/** Heritage's spot, or the Aluvian one for a heritage that has none yet, or for 0 (unknown). */
 	const FAcCharacterSceneSpot& Find(uint32 Heritage);
 	/** The heritage whose spot is the starting town Name; 0 for a town with none. */

@@ -1,11 +1,19 @@
 #include "AcCaptureStreaming.h"
 
 #include "AcBridgeLog.h"
+#include "AcScreenshot.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
-#include "Engine/Texture.h"
 #include "Engine/StreamableRenderAsset.h"
+#include "Engine/Texture.h"
+#include "Engine/World.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
+#include "PipelineStateCache.h"
+#include "RenderingThread.h"
 #if WITH_EDITOR
 #include "TextureCompiler.h"
 #endif
@@ -83,6 +91,100 @@ bool AcStreamInCaptureTextures(const USceneCaptureComponent2D& Capture, bool bWa
 		}
 	}
 	return AcStreamInCaptureTextures(Components, bWait);
+}
+
+static bool AreCapturePipelinesPending(TConstArrayView<UPrimitiveComponent*> Components)
+{
+	if (PipelineStateCache::NumActivePrecacheRequests() > 0)
+	{
+		return true;
+	}
+	for (const UPrimitiveComponent* Component : Components)
+	{
+		if (IsValid(Component) && Component->GetPSOPrecacheComponentData().IsPSOPrecaching())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AcWaitForCapturePipelines(TConstArrayView<UPrimitiveComponent*> Components, double TimeoutSeconds)
+{
+	if (!FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled())
+	{
+		return true;
+	}
+	TArray<UWorld*> Worlds;
+	for (UPrimitiveComponent* Component : Components)
+	{
+		if (IsValid(Component))
+		{
+			if (UWorld* World = Component->GetWorld())
+			{
+				if (World->IsGameWorld())
+				{
+					// Never run a blocking sleep/pump loop on a live game or PIE world's game thread.
+					return true;
+				}
+				Worlds.AddUnique(World);
+			}
+		}
+	}
+	// Let any newly registered or material-edited components issue their PrecachePSOs requests first.
+	for (UWorld* World : Worlds)
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+	for (UPrimitiveComponent* Component : Components)
+	{
+		if (IsValid(Component) && Component->GetPSOPrecacheComponentData().IsPSOPrecacheCalled() &&
+			Component->GetPSOPrecacheComponentData().IsPSOPrecaching())
+		{
+			Component->CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest);
+		}
+	}
+	const double Deadline = FPlatformTime::Seconds() + FMath::Max(0.0, TimeoutSeconds);
+	while (AreCapturePipelinesPending(Components) && FPlatformTime::Seconds() < Deadline)
+	{
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		FPlatformProcess::Sleep(0.005f);
+	}
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	for (UPrimitiveComponent* Component : Components)
+	{
+		if (IsValid(Component) && Component->IsRegistered() && Component->IsVisible() && !Component->GetSceneProxy())
+		{
+			Component->MarkRenderStateDirty();
+		}
+	}
+	for (UWorld* World : Worlds)
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+	FlushRenderingCommands();
+	if (AreCapturePipelinesPending(Components))
+	{
+		const int32 PendingCount = AcScreenshot::CountPendingPipelines();
+		UE_LOG(LogAcBridge, Warning, TEXT("Capture waited %.1f s with %s"),
+			TimeoutSeconds, PendingCount > 0 ? *AcScreenshot::DescribePendingPipelines(PendingCount)
+			: TEXT("component pipelines still precaching"));
+		return false;
+	}
+	return true;
+}
+
+bool AcWaitForCapturePipelines(const USceneCaptureComponent2D& Capture, double TimeoutSeconds)
+{
+	TArray<UPrimitiveComponent*> Components;
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Component : Capture.ShowOnlyComponents)
+	{
+		if (UPrimitiveComponent* Shown = Component.Get())
+		{
+			Components.Add(Shown);
+		}
+	}
+	return AcWaitForCapturePipelines(Components, TimeoutSeconds);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

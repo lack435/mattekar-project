@@ -16,6 +16,8 @@
 #include "Misc/AutomationTest.h"
 #include "ShaderCompiler.h"
 #include "TextureResource.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAcItemRecolorRegionsTest,
@@ -231,7 +233,8 @@ bool FAcItemRecolorRenderTest::RunTest(const FString&)
 	UTexture2D* BaseColor = AcRecolorTestBaseColor({Left, Right});
 	const auto MakeMaterial = [Master, BaseColor]()
 	{
-		UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Master, GetTransientPackage());
+		TStrongObjectPtr<UMaterialInstanceDynamic> Material(
+			UMaterialInstanceDynamic::Create(Master, GetTransientPackage()));
 		Material->SetTextureParameterValue(TEXT("BaseColor"), BaseColor);
 		return Material;
 	};
@@ -249,24 +252,24 @@ bool FAcItemRecolorRenderTest::RunTest(const FString&)
 	const TArray<FLinearColor> Transforms = AcItemRecolor::BuildPaletteTransforms(Regions, Live, Default);
 	float IndexScale = 0.0f;
 	UTexture2D* RegionsTexture = AcItemRecolor::CreateRegionsTexture(Regions, IndexScale);
-	UMaterialInstanceDynamic* Palette = MakeMaterial();
+	const TStrongObjectPtr<UMaterialInstanceDynamic> Palette = MakeMaterial();
 	AcItemRecolor::SetPalette(*Palette, RegionsTexture, IndexScale, AcItemRecolor::CreatePaletteTexture(Transforms));
 	const FLinearColor ExpectedPalette = AcItemRecolor::ApplyPalette(FLinearColor(Left), Regions, 0, Transforms);
 
 	// The hue: the left colour's hue turned 120 degrees.
 	const float LeftHue = FLinearColor(Left.R / 255.0f, Left.G / 255.0f, Left.B / 255.0f).LinearRGBToHSV().R;
 	const AcItemReplacement::FSurfaceTint Tint{LeftHue, FMath::Fmod(LeftHue + 120.0f, 360.0f)};
-	UMaterialInstanceDynamic* Hue = MakeMaterial();
+	const TStrongObjectPtr<UMaterialInstanceDynamic> Hue = MakeMaterial();
 	AcItemRecolor::SetHue(*Hue, AcItemRecolor::CreateHueTexture(TArray<uint8>({1, 1}), 2, 1),
 		AcItemRecolor::CreateHueTableTexture({Tint}));
 	FColor Shifted = Left;
 	AcItemRecolor::ShiftHue(Shifted, Tint);
 
 	// The swap: every pixel draws the right one.
-	UMaterialInstanceDynamic* Swap = MakeMaterial();
+	const TStrongObjectPtr<UMaterialInstanceDynamic> Swap = MakeMaterial();
 	AcItemRecolor::SetSwap(*Swap, AcItemRecolor::CreateSwapTexture(TArray<int32>({1, 1}), 2, 1));
 
-	UMaterialInstanceDynamic* Plain = MakeMaterial();
+	const TStrongObjectPtr<UMaterialInstanceDynamic> Plain = MakeMaterial();
 	const TSharedRef<FAcRecolorScene> Scene = MakeShared<FAcRecolorScene>();
 	FString Error;
 	if (!TestTrue(*FString::Printf(TEXT("the scene builds (%s)"), *Error), Scene->Build(*Plain, Error)))
@@ -279,7 +282,7 @@ bool FAcItemRecolorRenderTest::RunTest(const FString&)
 	}
 	FlushRenderingCommands();
 	// A first draw can request permutations after the flush: draw each once before measuring.
-	for (UMaterialInterface* Material : {Plain, Palette, Hue, Swap})
+	for (UMaterialInterface* Material : {Plain.Get(), Palette.Get(), Hue.Get(), Swap.Get()})
 	{
 		Scene->Sample(*Material, 0.25f);
 	}
@@ -292,6 +295,8 @@ bool FAcItemRecolorRenderTest::RunTest(const FString&)
 	{
 		if (!bWaitedForFrame)
 		{
+			// Collect across the latent frame so unrooted transient MIDs/textures fail deterministically (#9848).
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 			bWaitedForFrame = true;
 			return false;
 		}
@@ -349,7 +354,8 @@ bool FAcCreatureMarkingsRenderTest::RunTest(const FString&)
 	const float SkinLuma = AcMarkingsTestLuma(FLinearColor(Skin));
 	const auto MakeMaterial = [Master, BaseColor, Regions, Marks, SkinLuma](float Strength, float DetailLuma)
 	{
-		UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Master, GetTransientPackage());
+		TStrongObjectPtr<UMaterialInstanceDynamic> Material(
+			UMaterialInstanceDynamic::Create(Master, GetTransientPackage()));
 		Material->SetTextureParameterValue(TEXT("BaseColor"), BaseColor);
 		Material->SetTextureParameterValue(TEXT("RegionMask"), Regions);
 		Material->SetTextureParameterValue(TEXT("MarkingsMap"), Marks);
@@ -357,10 +363,10 @@ bool FAcCreatureMarkingsRenderTest::RunTest(const FString&)
 		Material->SetScalarParameterValue(TEXT("MarkingsDetailLuma"), DetailLuma);
 		return Material;
 	};
-	UMaterialInstanceDynamic* Painted = MakeMaterial(1.0f, SkinLuma);
-	UMaterialInstanceDynamic* Hidden = MakeMaterial(0.0f, SkinLuma);
+	const TStrongObjectPtr<UMaterialInstanceDynamic> Painted = MakeMaterial(1.0f, SkinLuma);
+	const TStrongObjectPtr<UMaterialInstanceDynamic> Hidden = MakeMaterial(0.0f, SkinLuma);
 	// The skin 1.25x as bright as the body's mean: the mark keeps that grain.
-	UMaterialInstanceDynamic* Grain = MakeMaterial(1.0f, SkinLuma / 1.25f);
+	const TStrongObjectPtr<UMaterialInstanceDynamic> Grain = MakeMaterial(1.0f, SkinLuma / 1.25f);
 	const TSharedRef<FAcRecolorScene> Scene = MakeShared<FAcRecolorScene>();
 	FString Error;
 	if (!TestTrue(*FString::Printf(TEXT("the scene builds (%s)"), *Error), Scene->Build(*Painted, Error)))
@@ -372,7 +378,7 @@ bool FAcCreatureMarkingsRenderTest::RunTest(const FString&)
 		GShaderCompilingManager->FinishAllCompilation();
 	}
 	FlushRenderingCommands();
-	for (UMaterialInterface* Material : {Painted, Hidden, Grain})
+	for (UMaterialInterface* Material : {Painted.Get(), Hidden.Get(), Grain.Get()})
 	{
 		Scene->Sample(*Material, 0.25f);
 	}
@@ -385,6 +391,8 @@ bool FAcCreatureMarkingsRenderTest::RunTest(const FString&)
 	{
 		if (!bWaitedForFrame)
 		{
+			// Collect across the latent frame so unrooted transient MIDs/textures fail deterministically (#9848).
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 			bWaitedForFrame = true;
 			return false;
 		}

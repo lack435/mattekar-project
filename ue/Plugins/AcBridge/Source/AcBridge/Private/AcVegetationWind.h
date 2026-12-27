@@ -42,6 +42,8 @@ namespace AcVegetationWind
 
 	/** Whether the mesh belongs to an authored WorldArt family whose wind this budget owns. */
 	bool IsWindFamily(const FString& MeshPath);
+	/** These cloths share the ground-cover radius, but keep their own lighting and indoor motion. */
+	bool IsHangingCloth(const FString& MeshPath);
 	/**
 	 * Classifies authored world art by its family, its name and its own height (the static mesh's
 	 * bounds, unscaled): any crown 8 m or taller is a tree, so a new tall family needs no rule here.

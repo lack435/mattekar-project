@@ -27,7 +27,7 @@ long. A restart is the last resort: it takes the Direct3D device from a running 
     py tools/freeze_monitor.py
     py tools/freeze_monitor.py --capture trace
     py tools/freeze_monitor.py --grab-diagnostics
-    py tools/freeze_monitor.py --dump-dwm D:/scratch/4934
+    py tools/freeze_monitor.py --dump-dwm out/freeze-4934
     py tools/freeze_monitor.py --recover-after 600
 
 Apart from --capture and --recover-after, it only reads: it never touches the AC client, the editor

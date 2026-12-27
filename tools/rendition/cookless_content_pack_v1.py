@@ -479,14 +479,15 @@ def _datpipe_binary_fingerprint():
     return _hash_paths(files, root=output_root)
 
 
-def _portable_command(command) -> list[str]:
+def _portable_command(command, *, loose_root=None, source_dir=None) -> list[str]:
     """The command with the machine-specific roots replaced by placeholders, so the same step in
     another installed version (versions\\<v>\\ is a different folder, with its own python\\), with
     the cache or the DATs elsewhere, has the same fingerprint (ADR 0047: the DAT export reruns only
     when its real inputs change). The content of those inputs is fingerprinted separately."""
     roots = sorted(((str(path), token) for path, token in (
         (REPO, "{repo}"), (Path(sys.executable), "{python}"),
-        (CONTENT_ACASSETS, "{loose}"), (EXPORT_SOURCE_DIR, "{source}"))),
+        (CONTENT_ACASSETS if loose_root is None else Path(loose_root), "{loose}"),
+        (EXPORT_SOURCE_DIR if source_dir is None else Path(source_dir), "{source}"))),
         key=lambda item: len(item[0]), reverse=True)
     portable = []
     after_dat = None
@@ -514,7 +515,26 @@ def _portable_command(command) -> list[str]:
     return portable
 
 
-def _step_fingerprint(step, dat_fingerprint, datpipe_fingerprint):
+def _step_producer_fingerprint(step):
+    """Fingerprint of a pure-Python export step's code and data, independent of DATs, datpipe,
+    and output root paths. Returns None for datpipe steps (whose binaries change on every local
+    build) and steps without a declared Python producer."""
+    if step.uses_datpipe:
+        return None
+    if step.producer_script is not None:
+        producer = {
+            "code": _python_closure_fingerprint(step.producer_script, root=REPO),
+            "data": _hash_paths(step.producer_inputs, root=REPO, skip_python=True),
+        }
+    elif step.producer_inputs:
+        producer = _hash_paths(step.producer_inputs, root=REPO)
+    else:
+        return None
+    model = {"python": sys.version, "producer": producer}
+    return hashlib.sha256(json.dumps(model, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _step_fingerprint(step, dat_fingerprint, datpipe_fingerprint, *, loose_root=None, source_dir=None):
     inputs_fingerprint = _hash_paths(step.inputs, root=REPO) if step.inputs else None
     if step.uses_datpipe:
         producer_fingerprint = datpipe_fingerprint
@@ -528,7 +548,7 @@ def _step_fingerprint(step, dat_fingerprint, datpipe_fingerprint):
     model = {
         "schema": EXPORT_CACHE_SCHEMA,
         "label": step.label,
-        "command": _portable_command(step.command),
+        "command": _portable_command(step.command, loose_root=loose_root, source_dir=source_dir),
         # Steps that run on this Python (water, biome) depend on which Python it is; its path is
         # a placeholder above, so a version carrying a different interpreter must still miss.
         "python": None if step.uses_datpipe else sys.version,
@@ -647,6 +667,7 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                     try:
                         fingerprint = _step_fingerprint(
                             step, dat_fingerprint, datpipe_fingerprint)
+                        producer_fingerprint = _step_producer_fingerprint(step)
                         current_stats = _output_stats(step.outputs)
                     except OSError as exc:
                         failures.append((step.label, f"checking the export cache: {type(exc).__name__}: {exc}"))
@@ -655,6 +676,9 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                     if (use_cache and isinstance(cached, dict)
                             and cached.get("fingerprint") == fingerprint
                             and cached.get("outputs") == current_stats):
+                        if producer_fingerprint is not None and cached.get("producer") != producer_fingerprint:
+                            cached["producer"] = producer_fingerprint
+                            save_cache(f"recording producer for {step.label}")
                         print(f"[cookless] === {step.label} (cached) ===", flush=True)
                         timings.append((f"{step.label} (cached)", 0.0, 0))
                         completed.add(label)
@@ -665,7 +689,7 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                         del entries[step.label]
                         save_cache(f"invalidating {step.label}")
                     future = executor.submit(_execute_export_step, step, Path(cache_path).parent)
-                    running[future] = (step, fingerprint)
+                    running[future] = (step, fingerprint, producer_fingerprint)
                     break
 
             if not running:
@@ -679,7 +703,7 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
 
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for future in done:
-                step, fingerprint = running.pop(future)
+                step, fingerprint, producer_fingerprint = running.pop(future)
                 try:
                     failure, current_stats, task_timings = future.result()
                 except Exception as exc:
@@ -689,7 +713,10 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                     failures.append((step.label, failure))
                     continue
                 if current_stats is not None:
-                    entries[step.label] = dict(fingerprint=fingerprint, outputs=current_stats, version=step.version)
+                    entry = dict(fingerprint=fingerprint, outputs=current_stats, version=step.version)
+                    if producer_fingerprint is not None:
+                        entry["producer"] = producer_fingerprint
+                    entries[step.label] = entry
                     save_cache(f"committing {step.label}")
                 completed.add(step.label)
 

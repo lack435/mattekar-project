@@ -196,7 +196,7 @@ public:
 	bool TakeSalvageResult(AcCraftingOperationResult& Out);
 	bool CopyCraftingPrompt(uint32& InOutRevision, FAcNativeCraftingPrompt& Out) const;
 	std::optional<bool> IsUseTargetCompatible(uint32 SourceId, uint32 TargetId) const;
-	bool IsAimTarget(uint32 SourceId, uint32 TargetId) const;
+	bool IsAimTarget(uint32 SourceId, uint32 TargetId, bool bAllowCarried = false) const;
 	bool IsGiveTarget(uint32 TargetId) const;
 	bool IsPlaced(uint32 ObjectId) const;
 	uint32 GetPlayerObjectId() const;
@@ -326,7 +326,7 @@ private:
 	void PublishChess();
 	void ObserveBarber(const uint8* Data, size_t Size);
 	void ApplyBarberRequest(const AcBarberRequest& Request);
-	bool BuildBarberLook(const AcCore::FBarberLook& Look);
+	bool BuildBarberLook(const AcCore::FBarberLook& Look, uint32 PreservedFields);
 	void PublishBarber();
 	void OpenSalvage(uint32 ObjectId);
 	void StageDecalSalvageItem(uint32 ItemId);
@@ -585,6 +585,7 @@ private:
 	/** The client's own close: nothing goes to the server. UpdateMutex. */
 	void CloseVendorLocked(uint32 Reason);
 	void SendStopViewing(uint32 ContainerId);
+	void ExpireTimedOutAttack(double Now);
 	void PumpCombat(double Now);
 	AcCore::ECombatMode GetPhysicalAttackBindingModeLocked(AcCore::ECombatMode Mode) const;
 	void SendVendor(const FAcNativeVendorCommand& Command, double Now);
@@ -1386,6 +1387,7 @@ private:
 	AcCore::FBarberCatalog BarberCatalog;
 	AcCore::FBarberAppearance BarberServerAppearance; // As the barber opened with it.
 	AcCore::FBarberAppearance BarberAppearance;
+	uint32 BarberPreservedFields = 0; // Unmatched server fields kept until edited.
 	FAcNativeBarberState Barber;
 	FAcNativeBarberState BarberSnapshot; // UpdateMutex
 	uint32 BarberRequestSequence = 0; // UpdateMutex

@@ -713,8 +713,8 @@ static bool Line(UMeshComponent& Source, TConstArrayView<FDrudgeLining> Meshes, 
 			OutAdded.Reset();
 			return false;
 		}
-		// The dungeon's own ambient, as any lining of a dungeon shell takes; a door frame is no shell.
-		Added->SetLightingChannels(true, true, Added->LightingChannels.bChannel2);
+		// A placed door frame starts on the prop channels. Give it the same set as the shell lining.
+		AcDungeonAmbientChannels::SelectArchitecturePiece(*Added);
 		if (Lining.bBacking) { AcUtil::OptOutOfCameraCollision(*Added); }
 		Added->ComponentTags.Add(DrudgeLiningTag);
 		OutAdded.Add(Added);

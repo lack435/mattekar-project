@@ -44,20 +44,28 @@ static void OpenMipCreases(uint8* Data, const FSparseDistanceFieldMip& Mip, cons
 	const FIntVector NodeCounts = CellCounts + FIntVector(1);
 	const FVector3f VoxelSize = MeshBounds.GetSize() /
 		FVector3f(CellCounts - FIntVector(2 * DistanceField::MeshDistanceFieldObjectBorder));
+	if (VoxelSize.X <= 0.0f || VoxelSize.Y <= 0.0f || VoxelSize.Z <= 0.0f)
+	{
+		return;
+	}
 	const FVector3f Origin = MeshBounds.Min - VoxelSize * static_cast<float>(DistanceField::MeshDistanceFieldObjectBorder);
-	const float SampleSpacing = 0.5f * FMath::Min(VoxelSize.X, VoxelSize.Y);
+	// Step at half a voxel along every axis, so tall slopes and vertical corners never skip a Z cell while flat ground
+	// ignores a thin Z grid.
+	const auto EdgeSteps = [&VoxelSize](const FVector3f& Edge)
+	{
+		return (Edge / VoxelSize).Size() * 2.0f;
+	};
 	// The quantized value of the surface. Flat ground reads within half a step of it, by rounding alone.
 	const float Surface = -Mip.DistanceFieldToVolumeScaleBias.Y / Mip.DistanceFieldToVolumeScaleBias.X * 255.0f;
 	constexpr float Rounding = 0.5f;
 
 	// Neighbouring bricks each store the voxels on their common face, so the raises are kept per voxel of the mip.
+	// Allocated lazily as quantized step counts so blocks without creases pay zero memory.
 	const auto NodeIndex = [&NodeCounts](const FIntVector& Node)
 	{
 		return (Node.Z * NodeCounts.Y + Node.Y) * NodeCounts.X + Node.X;
 	};
-	TArray<float> Raises;
-	Raises.SetNumZeroed(NodeCounts.X * NodeCounts.Y * NodeCounts.Z);
-	bool bAnyRaise = false;
+	TArray<uint8> Raises;
 
 	const auto Sample = [&](const FVector3f& Point)
 	{
@@ -80,11 +88,15 @@ static void OpenMipCreases(uint8* Data, const FSparseDistanceFieldMip& Mip, cons
 		{
 			return;
 		}
-		bAnyRaise = true;
+		if (Raises.IsEmpty())
+		{
+			Raises.SetNumZeroed(NodeCounts.X * NodeCounts.Y * NodeCounts.Z);
+		}
+		const uint8 RaiseSteps = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Surface - Value), 1, 255));
 		for (int32 Corner = 0; Corner < 8; ++Corner)
 		{
-			float& Raise = Raises[NodeIndex(Cell + FIntVector(Corner & 1, (Corner >> 1) & 1, Corner >> 2))];
-			Raise = FMath::Max(Raise, Surface - Value);
+			uint8& Raise = Raises[NodeIndex(Cell + FIntVector(Corner & 1, (Corner >> 1) & 1, Corner >> 2))];
+			Raise = FMath::Max(Raise, RaiseSteps);
 		}
 	};
 	for (int32 Triangle = 0; Triangle + 2 < Indices.Num(); Triangle += 3)
@@ -92,8 +104,8 @@ static void OpenMipCreases(uint8* Data, const FSparseDistanceFieldMip& Mip, cons
 		const FVector3f A = Positions[Indices[Triangle]];
 		const FVector3f AlongB = Positions[Indices[Triangle + 1]] - A;
 		const FVector3f AlongC = Positions[Indices[Triangle + 2]] - A;
-		const float LongestEdge = FMath::Max3(AlongB.Size(), AlongC.Size(), (AlongB - AlongC).Size());
-		const int32 Steps = FMath::Max(1, FMath::CeilToInt(LongestEdge / SampleSpacing));
+		const float MaxEdgeSteps = FMath::Max3(EdgeSteps(AlongB), EdgeSteps(AlongC), EdgeSteps(AlongB - AlongC));
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(MaxEdgeSteps));
 		for (int32 StepB = 0; StepB <= Steps; ++StepB)
 		{
 			for (int32 StepC = 0; StepB + StepC <= Steps; ++StepC)
@@ -102,7 +114,7 @@ static void OpenMipCreases(uint8* Data, const FSparseDistanceFieldMip& Mip, cons
 			}
 		}
 	}
-	if (!bAnyRaise)
+	if (Raises.IsEmpty())
 	{
 		return;
 	}
@@ -118,9 +130,9 @@ static void OpenMipCreases(uint8* Data, const FSparseDistanceFieldMip& Mip, cons
 		for (int32 Voxel = 0; Voxel < FMipVoxels::VoxelsPerBrick; ++Voxel)
 		{
 			const FIntVector Local(Voxel % Side, Voxel / Side % Side, Voxel / (Side * Side));
-			if (const float Raise = Raises[NodeIndex(Brick * Unique + Local)]; Raise > 0.0f)
+			if (const uint8 Raise = Raises[NodeIndex(Brick * Unique + Local)]; Raise > 0)
 			{
-				Values[Voxel] = static_cast<uint8>(FMath::Min(FMath::RoundToInt(Values[Voxel] + Raise), 255));
+				Values[Voxel] = static_cast<uint8>(FMath::Min<int32>(Values[Voxel] + Raise, 255));
 			}
 		}
 	}
@@ -134,13 +146,21 @@ namespace MattekarMeshRepresentation
 		{
 			return;
 		}
-		// The full level is as fine as the light needs. The next one is streamed, the coarsest always in memory.
-		const FSparseDistanceFieldMip& Middle = DistanceField.Mips[1];
+		// Concave creases fill in from trilinear interpolation at every detail level, including Mip 0 on steep slopes (#9739, #9898).
 		const int64 StreamedBytes = DistanceField.StreamableMips.GetBulkDataSize();
-		if (Middle.BulkSize > 0 && static_cast<int64>(Middle.BulkOffset) + Middle.BulkSize <= StreamedBytes)
+		if (StreamedBytes > 0)
 		{
-			uint8* Streamed = static_cast<uint8*>(DistanceField.StreamableMips.Lock(LOCK_READ_WRITE));
-			OpenMipCreases(Streamed + Middle.BulkOffset, Middle, DistanceField.LocalSpaceMeshBounds, Positions, Indices);
+			if (uint8* Streamed = static_cast<uint8*>(DistanceField.StreamableMips.Lock(LOCK_READ_WRITE)))
+			{
+				for (int32 MipIndex = 0; MipIndex < DistanceField::NumMips - 1; ++MipIndex)
+				{
+					const FSparseDistanceFieldMip& Mip = DistanceField.Mips[MipIndex];
+					if (Mip.BulkSize > 0 && static_cast<int64>(Mip.BulkOffset) + Mip.BulkSize <= StreamedBytes)
+					{
+						OpenMipCreases(Streamed + Mip.BulkOffset, Mip, DistanceField.LocalSpaceMeshBounds, Positions, Indices);
+					}
+				}
+			}
 			DistanceField.StreamableMips.Unlock();
 		}
 		if (!DistanceField.AlwaysLoadedMip.IsEmpty())

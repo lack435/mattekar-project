@@ -143,15 +143,20 @@ namespace AcCore
 		State = TerminalState;
 	}
 
-	void FTransportConnection::ForgetLogin()
+	static void VolatileZeroBytes(std::vector<uint8_t>& Buffer)
 	{
 		// Volatile, so the optimizer keeps the stores to memory that is about to be released.
-		volatile uint8_t* Bytes = LoginDatagram.data();
-		for (size_t Index = 0; Index < LoginDatagram.size(); ++Index)
+		volatile uint8_t* Bytes = Buffer.data();
+		for (size_t Index = 0; Index < Buffer.size(); ++Index)
 		{
 			Bytes[Index] = 0;
 		}
-		LoginDatagram.clear();
+		Buffer.clear();
+	}
+
+	void FTransportConnection::ForgetLogin()
+	{
+		VolatileZeroBytes(LoginDatagram);
 	}
 
 	FTransportStep FTransportConnection::Finish(FTransportStep Step) const
@@ -164,12 +169,27 @@ namespace AcCore
 	FTransportStep FTransportConnection::BeginLogin(const FTransportEndpoint& Server,
 		const FTransportLogon& Auth, double Now, double RetryInterval)
 	{
-		FTransportOption Option;
-		std::vector<uint8_t> Bytes;
 		if (IsOpen() || State == ETransportState::AwaitingConnect || !std::isfinite(Now) || Now < 0 ||
-			!(RetryInterval >= 1) || RetryInterval > LogonPatience || Server.Port == 0 || !EncodeTransportLogon(Auth, Option) ||
-			!EncodeTransportPacket(MakeControlPacket(std::move(Option)), std::nullopt, Bytes))
+			!(RetryInterval >= 1) || RetryInterval > LogonPatience || Server.Port == 0)
 		{
+			return Finish({});
+		}
+		FTransportOption Option;
+		if (!EncodeTransportLogon(Auth, Option))
+		{
+			VolatileZeroBytes(Option.Bytes);
+			return Finish({});
+		}
+		FTransportPacket Packet = MakeControlPacket(std::move(Option));
+		std::vector<uint8_t> Bytes;
+		const bool bEncoded = EncodeTransportPacket(Packet, std::nullopt, Bytes);
+		for (FTransportOption& PacketOption : Packet.Options)
+		{
+			VolatileZeroBytes(PacketOption.Bytes);
+		}
+		if (!bEncoded)
+		{
+			VolatileZeroBytes(Bytes);
 			return Finish({});
 		}
 		*this = {};

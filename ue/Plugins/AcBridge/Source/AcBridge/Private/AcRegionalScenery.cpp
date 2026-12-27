@@ -621,17 +621,17 @@ void UAcRegionalScenerySubsystem::RequestFirstViewPipelines()
 			}
 		}));
 	};
-	// Each as its component draws it. Water, far terrain and the horizon fill are procedural meshes. The water's components are
-	// static, but the far water still draws velocity, which only a movable mesh's request covers.
+	// Each as its component draws it. Water, far terrain and the horizon fill are procedural meshes (no Lumen cards).
+	// The water's components are static, but the far water still draws velocity, which only a movable mesh's request covers.
 	FPSOPrecacheParams Procedural;
 	Procedural.bCastShadow = false;
+	Procedural.bAffectDynamicIndirectLighting = false;
 	Procedural.SetMobility(EComponentMobility::Movable);
 	Request({
 		FSoftObjectPath(TEXT("/Game/Mattekar/RuntimeContent/Water/M_AcWaterSurface.M_AcWaterSurface")),
 		FSoftObjectPath(TEXT("/Game/Mattekar/RuntimeContent/Water/MI_AcWaterSurface_Far.MI_AcWaterSurface_Far")),
 		FSoftObjectPath(TEXT("/Game/Mattekar/RuntimeContent/Water/M_AcBreakerSpray.M_AcBreakerSpray"))},
 		Procedural);
-	Procedural.bAffectDynamicIndirectLighting = false;
 	Request({
 		FSoftObjectPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcFarTerrain.M_AcFarTerrain")),
 		FSoftObjectPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcFarForestCards.M_AcFarForestCards")),

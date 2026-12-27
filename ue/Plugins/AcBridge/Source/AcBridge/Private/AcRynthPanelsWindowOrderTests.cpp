@@ -105,6 +105,7 @@ bool FAcRynthPanelsWindowOrderTest::RunTest(const FString&)
 	WindowList.Indices = {0, 1, 2};
 	WindowList.Commands.push_back(WindowContents);
 	CapturedFrame->Lists.push_back(WindowList);
+	Panels->Brushes.Add(0, FSlateBrush());
 	Panels->Frame = CapturedFrame;
 	ON_SCOPE_EXIT { Panels->Deinitialize(); };
 

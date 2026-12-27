@@ -1,6 +1,7 @@
 #include "AcCharacterSceneGrounds.h"
 
 #include "AcBridgeLog.h"
+#include "AcCharacterSceneSpots.h"
 #include "AcRegionalScenery.h"
 #include "AcWorldStreamer.h"
 #include "Algo/StableSort.h"
@@ -11,8 +12,56 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/IntPoint.h"
+#include "Misc/Paths.h"
 #include "PipelineStateCache.h"
 #include "Util/AcPlacePipelines.h"
+
+TArray<FAcCharacterSceneGrounds::FArea> FAcCharacterSceneGrounds::PlanAreas(const FPlanInput& Input)
+{
+	TArray<FArea> Areas;
+	if (Input.bUsesOtherDats)
+	{
+		return Areas;
+	}
+	if (Input.EntryLandblock != 0u)
+	{
+		// On the server list every request stays one compile at a time at medium priority behind the hold;
+		// at character select the chosen character's destination steps up to high priority.
+		const EPSOPrecachePriority EntryPriority = Input.bBeforeList ? EPSOPrecachePriority::Medium : EPSOPrecachePriority::High;
+		Areas.Add({Input.EntryLandblock, Input.EntryRadius, EntryPriority});
+	}
+	for (const FAcCharacterSceneSpot* Place : Input.WantedPlaces)
+	{
+		if (Place)
+		{
+			Areas.AddUnique({Place->Landblock, Input.SceneRadius, EPSOPrecachePriority::Medium,
+				AcCharacterSceneSpots::FindScenePlace(*Place)});
+		}
+	}
+	if (Input.WantedPlaces.IsEmpty())
+	{
+		for (const uint32 Heritage : AcCharacterSceneSpots::ListNearest(Input.ShownHeritage, /*bTownsFirst=*/true))
+		{
+			const FAcCharacterSceneSpot& Spot = AcCharacterSceneSpots::Find(Heritage);
+			Areas.AddUnique({Spot.Landblock, Input.SceneRadius, EPSOPrecachePriority::Medium,
+				AcCharacterSceneSpots::FindScenePlace(Spot)});
+		}
+	}
+	return Areas;
+}
+
+bool FAcCharacterSceneGrounds::UsesOtherDatDirectory(const FString& SceneDatDirectory, const FString& TargetDatDirectory)
+{
+	if (SceneDatDirectory.IsEmpty() || TargetDatDirectory.IsEmpty())
+	{
+		return true;
+	}
+	FString ScenePath = SceneDatDirectory;
+	FString TargetPath = TargetDatDirectory;
+	FPaths::NormalizeDirectoryName(ScenePath);
+	FPaths::NormalizeDirectoryName(TargetPath);
+	return !FPaths::IsSamePath(ScenePath, TargetPath);
+}
 
 TArray<FSoftObjectPath> FAcCharacterSceneGrounds::FindGrounds(const UAcWorldStreamer& Streamer,
 	const UAcRegionalScenerySubsystem& Scenery, const FArea& Area)
@@ -28,6 +77,10 @@ TArray<FSoftObjectPath> FAcCharacterSceneGrounds::FindGrounds(const UAcWorldStre
 	{
 		for (int32 Y = FMath::Max(North - Area.Radius, 0); Y <= FMath::Min(North + Area.Radius, 0xFF); ++Y)
 		{
+			if (Area.View && !AcGroundWindow::MaySeeBlocks(*Area.View, X, Y, X, Y))
+			{
+				continue;
+			}
 			Blocks.Emplace(X, Y);
 		}
 	}
@@ -52,7 +105,16 @@ TArray<FSoftObjectPath> FAcCharacterSceneGrounds::FindGrounds(const UAcWorldStre
 void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery,
 	const UStaticMeshComponent& Surface, TConstArrayView<FArea> Areas)
 {
-	if (Areas.IsEmpty() || !PipelineStateCache::IsPSOPrecachingEnabled())
+	if (Areas.IsEmpty())
+	{
+		CancelPendingLoad();
+		return;
+	}
+	if (Loading && LoadingAreas != Areas)
+	{
+		CancelPendingLoad();
+	}
+	if (!PipelineStateCache::IsPSOPrecachingEnabled())
 	{
 		return;
 	}
@@ -71,6 +133,8 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 			Request(*Ground, Surface, Priority != EPSOPrecachePriority::Medium);
 		}
 		Loading.Reset();
+		LoadingPath.Reset();
+		LoadingAreas.Reset();
 	}
 	if (AcUtil::CountCompiling(Compiling) > 0)
 	{
@@ -105,9 +169,7 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 		{
 			if (!Asked.Contains(Next))
 			{
-				Loading = UAssetManager::GetStreamableManager().RequestAsyncLoad(Next);
-				Priority = Area.Priority;
-				Asked.Add(Next, Loading);
+				BeginLoad(Next, Area.Priority, Areas);
 				return;
 			}
 		}
@@ -115,6 +177,30 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 	DoneAreas = Areas;
 	DoneGround = Ground;
 	DoneTerrain = Terrain;
+}
+
+void FAcCharacterSceneGrounds::BeginLoad(const FSoftObjectPath& Path, EPSOPrecachePriority InPriority, TConstArrayView<FArea> InAreas)
+{
+	Loading = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path);
+	LoadingPath = Path;
+	LoadingAreas = InAreas;
+	Priority = InPriority;
+	Asked.Add(Path, Loading);
+}
+
+void FAcCharacterSceneGrounds::CancelPendingLoad()
+{
+	if (Loading)
+	{
+		Loading->CancelHandle();
+		Loading.Reset();
+	}
+	if (LoadingPath.IsValid())
+	{
+		Asked.Remove(LoadingPath);
+		LoadingPath.Reset();
+	}
+	LoadingAreas.Reset();
 }
 
 void FAcCharacterSceneGrounds::Request(UMaterialInterface& Ground, const UStaticMeshComponent& Surface, bool bCards)
@@ -126,5 +212,6 @@ void FAcCharacterSceneGrounds::Request(UMaterialInterface& Ground, const UStatic
 
 void FAcCharacterSceneGrounds::Reset()
 {
+	CancelPendingLoad();
 	*this = FAcCharacterSceneGrounds();
 }

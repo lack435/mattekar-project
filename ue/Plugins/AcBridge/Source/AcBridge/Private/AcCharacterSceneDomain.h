@@ -137,6 +137,8 @@ private:
 	bool IsRetailScreenUp() const;
 	/** The native server list is up, coming back over a scene that stands, or a login is on its way to the character list. */
 	bool IsBeforeList() const;
+	/** The server chosen on the server list, or logging in, uses other DAT files than the scene was built from. */
+	bool UsesOtherDats() const;
 	/** The heritages of the places last wanted on this PC, the one last played first; empty for none. */
 	static TArray<uint32> FindLastHeritages();
 	void RememberHeritages() const;

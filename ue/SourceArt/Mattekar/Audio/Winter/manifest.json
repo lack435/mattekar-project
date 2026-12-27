@@ -45,6 +45,62 @@
       "role": "crunch"
     },
     {
+      "file": "quick_01.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_02.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_03.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_04.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_05.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_06.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_07.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_08.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_09.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_10.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_11.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_12.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_13.wav",
+      "role": "quick"
+    },
+    {
+      "file": "quick_14.wav",
+      "role": "quick"
+    },
+    {
       "file": "bed_01.wav",
       "role": "bed"
     }

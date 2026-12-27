@@ -175,6 +175,15 @@ bool FAcGamepadLockOnEndsTest::RunTest(const FString&)
 	Automatic.Facts.bInCombat = true;
 	Automatic.Lock.Follow(Automatic.Facts, Frame);
 	TestTrue(TEXT("until the next one"), Automatic.Lock.IsLocked());
+	Automatic.Lock.LetGo();
+	Automatic.Run(1.0f);
+	TestFalse(TEXT("cancel drops the lock and keeps auto lock-on off for the fight"), Automatic.Lock.IsLocked());
+	Automatic.Facts.bInCombat = false;
+	Automatic.Lock.Follow(Automatic.Facts, Frame);
+	Automatic.Lock.LetGo();
+	Automatic.Facts.bInCombat = true;
+	Automatic.Lock.Follow(Automatic.Facts, Frame);
+	TestTrue(TEXT("cancel while unlocked does not suppress the next fight's auto lock-on"), Automatic.Lock.IsLocked());
 
 	const auto May = [](EAcNameplateRelation Relation, bool bPlayer, bool bInCombat)
 	{

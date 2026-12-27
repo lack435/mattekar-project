@@ -2,6 +2,7 @@
 #include "AcDrudgeCitadel.h"
 #include "AcDrudgeGallery.h"
 #include "AcDrudgeOculusComponent.h"
+#include "AcDungeonAmbientChannels.h"
 #include "AcEnvCellPatch.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcWorldStreamerTypes.h"
@@ -533,6 +534,7 @@ bool FAcDrudgeCitadelTest::RunTest(const FString&)
 	TestTrue(TEXT("Classic restores the native post"), Pier->IsVisible());
 
 	UStaticMeshComponent* Frame = Spawn(false);
+	Frame->ComponentTags.Add(AcDungeonAmbientChannels::DungeonCellTag);
 	FAcEnvCell Elsewhere = Branch;
 	Elsewhere.Surfaces[0] = 0x08000245;
 	TestFalse(TEXT("a door frame in a passage of another style stays native"),
@@ -544,6 +546,15 @@ bool FAcDrudgeCitadelTest::RunTest(const FString&)
 		AcDrudgeCitadel::AttachDoorFrame(*Frame, AcDrudgeCitadel::DoorFrameSetup, Branch, Alone));
 	TInlineComponentArray<UStaticMeshComponent*> FramePieces(Frame->GetOwner());
 	TestEqual(TEXT("one saved frame over the native one"), FramePieces.Num(), 2);
+	for (const UStaticMeshComponent* FramePiece : FramePieces)
+	{
+		if (FramePiece != Frame)
+		{
+			TestEqual(TEXT("a placed frame overrides the prop receiver"),
+				AcDungeonAmbientChannels::ReceiverFor(GetLightingChannelMaskForStruct(FramePiece->LightingChannels)),
+				AcDungeonAmbientChannels::EReceiver::Architecture);
+		}
+	}
 
 	FAcEnvCell AngledPassage{};
 	AngledPassage.ShapeKey = 0x010C0000;

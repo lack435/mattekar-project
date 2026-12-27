@@ -34,6 +34,15 @@ namespace AcDungeonAmbientChannels
 	 *  geometry carries MattekarDungeonShell instead; both keep the dungeon's own channel policy. */
 	inline const FName DungeonCellTag(TEXT("MattekarDungeonCell"));
 	inline const FName DungeonShellTag(TEXT("MattekarDungeonShell"));
+	/** A presenter explicitly chose the shell's receiver for this addition to a placed static. */
+	inline const FName ArchitecturePieceTag(TEXT("MattekarArchitecturePiece"));
+
+	inline void SelectArchitecturePiece(UPrimitiveComponent& Component)
+	{
+		Component.ComponentTags.AddUnique(ArchitecturePieceTag);
+		// Keeping the prop's channel 2 would select occupant ambient.
+		Component.SetLightingChannels(true, true, false);
+	}
 
 	/** Whether a source stands in a dungeon cell, as its cell geometry or one of its statics. */
 	inline bool IsInDungeonCell(const UActorComponent& Component)

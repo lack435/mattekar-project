@@ -526,6 +526,27 @@ namespace AcCore
 			Object.SlidingNormal = Placement.SlidingNormal;
 			Object.bWalkable = Placement.bWalkable;
 		}
+		SettlePendingEtherealClear();
+	}
+
+	void FPlayerMovement::FState::SettlePendingEtherealClear()
+	{
+		if (!bPendingEtherealClear || !Object.bCellResolved)
+		{
+			return;
+		}
+		const std::optional<FResidentOccupant> Occupant = FindCollisionOccupant();
+		if (!Occupant)
+		{
+			return;
+		}
+		if (Occupant->ObjectId && Dat.GetWorld().OverlapsNonStaticObject(Occupant->Position, Occupant->Sphere,
+			Occupant->SecondarySphere, Occupant->ObjectId, Body.DescriptionFlags))
+		{
+			return;
+		}
+		Object.PhysicsFlags &= ~ObjectPhysics::Ethereal;
+		bPendingEtherealClear = false;
 	}
 
 	std::optional<FResidentOccupant> FPlayerMovement::FState::FindCollisionOccupant() const
@@ -1131,6 +1152,7 @@ namespace AcCore
 			// Live prediction may only learn a blocker was removed from its wire update.
 			Object.SlidingNormal.reset();
 		}
+		SettlePendingEtherealClear();
 		FObjectUpdateInput Input{&Sequence, [this](uint32_t Id) { return Dat.FindAnimation(Id); },
 			FTransitionPosition{Object.CellId, Object.Frame.Origin},
 			nullptr, &Constraints, [this, &World](uint32_t Id) { return FindStickyTargetPosition(World, Id); },
@@ -1278,6 +1300,7 @@ namespace AcCore
 			Object.UpdateTime = Now;
 		}
 		Dat.PrepareCell(Object.CellId);
+		SettlePendingEtherealClear();
 		RefreshPlayback();
 		if (IsGrounded())
 		{

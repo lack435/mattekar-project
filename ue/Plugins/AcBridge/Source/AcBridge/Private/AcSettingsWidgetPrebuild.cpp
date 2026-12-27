@@ -141,7 +141,12 @@ void UAcSettingsWidget::BuildPageWidgets(FName Category)
 	if (WeatherVolumeSlider) { WeatherVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleWeatherVolumeChanged); }
 	if (InterfaceVolumeSlider) { InterfaceVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleInterfaceVolumeChanged); }
 	if (MusicVolumeSlider) { MusicVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleMusicVolumeChanged); }
-	if (FrameRateSlider) { FrameRateSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleFrameRateChanged); }
+	if (FrameRateSlider)
+	{
+		FrameRateSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleFrameRateChanged);
+		FrameRateSlider->OnMouseCaptureBegin.AddUniqueDynamic(this, &UAcSettingsWidget::HandleFrameRateMouseCaptureBegin);
+		FrameRateSlider->OnMouseCaptureEnd.AddUniqueDynamic(this, &UAcSettingsWidget::HandleFrameRateMouseCaptureEnd);
+	}
 	if (BackgroundFrameRateSlider) { BackgroundFrameRateSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleBackgroundFrameRateChanged); }
 	if (ResolutionScaleSlider) { ResolutionScaleSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleResolutionScaleChanged); }
 	if (LookHorizontalSlider) { LookHorizontalSlider->OnValueChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleLookHorizontalChanged); }

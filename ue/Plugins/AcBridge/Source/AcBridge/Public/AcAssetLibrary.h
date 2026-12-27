@@ -450,9 +450,12 @@ public:
 	uint64 GetAuthoredSurfaceMaterialGeneration() const { return SurfaceShaderGeneration + AuthoredSurfaceTierGeneration; }
 	/** Publish only an effective tier change. Invalid metadata forces tier zero and never loads here. */
 	bool SetSurfaceShaderTier(uint8 Tier);
-	/** Compile in the background, for the tier the world will use, the pipelines of the ground, the clouds and Holtburg's rooms.
+	/** Compile in the background, for the tier the world will use, the pipelines of the common ground and the clouds.
 	 *  Some take seconds with a cold driver cache, and the game cannot close while one compiles: call it once the player has signed in. */
 	void RequestEntryPipelines(uint8 Tier);
+	/** Compile in the background the shared Aluvian town-interior material (M_Interior) when Holtburg is shown or
+	 *  entered, or when any landblock demands a town decoration set that draws with it. */
+	void RequestTownInteriorPipelines();
 	/** Resolve an eligible stable source to its already-preloaded tier MIC; ineligible sources pass through.
 	 *  Terrain only: neither flag selects the Common ground, bNeedsObsidianTerrain alone the NoVolcanic one. */
 	UMaterialInterface* ResolveSurfaceShaderVariant(UMaterialInterface* Source,
@@ -590,6 +593,7 @@ public:
 	uint64 SurfaceShaderGeneration = 1;
 	uint8 SurfaceShaderTier = 0;
 	int32 RequestedEntryTier = INDEX_NONE;
+	bool bTownInteriorPipelinesRequested = false;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> EntryRoomMaterial = nullptr;
 	bool bSurfaceShaderTierReady = false;
 

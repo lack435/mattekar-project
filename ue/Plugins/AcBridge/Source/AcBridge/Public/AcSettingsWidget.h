@@ -883,6 +883,8 @@ private:
 	UFUNCTION() void HandleAutoExposureChanged(bool bChecked);
 	UFUNCTION() void HandleDepthOfFieldChanged(bool bChecked);
 	UFUNCTION() void HandleFrameRateChanged(float Value);
+	UFUNCTION() void HandleFrameRateMouseCaptureBegin();
+	UFUNCTION() void HandleFrameRateMouseCaptureEnd();
 	UFUNCTION() void HandleBackgroundFrameRateChanged(float Value);
 	UFUNCTION() void HandleResolutionScaleChanged(float Value);
 	UFUNCTION() void HandleBrightnessChanged(float Value);
@@ -1134,6 +1136,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> InterfaceVolumeSlider;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> MusicVolumeSlider;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> FrameRateSlider;
+	bool bFrameRateMouseCaptured = false;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> BackgroundFrameRateSlider;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> ResolutionScaleSlider;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> BrightnessSlider = nullptr;

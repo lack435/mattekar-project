@@ -1090,7 +1090,13 @@ static FVector WidePassageRelief(const FVector& P, const AcDarkChamber::FTile& T
 	// on the roof and the bank so they meet even at different detail levels.
 	const double Crown = FMath::SmoothStep(380., 500., P.Z) *
 		(20. - 56. * FMath::Square(Radius / 200.) + 21. * Fold + 12. * (OutRib - .5));
-	return Tile.Frame.TransformVectorNoScale((Inward * (Bank * (Cut - Bevel)) + FVector::UpVector * Crown) * Weight);
+	FVector Offset = Tile.Frame.TransformVectorNoScale((Inward * (Bank * (Cut - Bevel)) + FVector::UpVector * Crown) * Weight);
+	if (!Tile.ThinWalls.IsEmpty())
+	{
+		const double Pin = FMath::SmoothStep(0., 15., P.Z) * FMath::SmoothStep(0., 25., WidePassageReturn(Local, Tile));
+		Offset = AcDarkChamber::ApplyThinWalls(P, Tile, Offset, Pin);
+	}
+	return Offset;
 }
 
 static FVector DarkRelief(const FVector& P, const AcDarkChamber::FTile& Tile, TConstArrayView<FTransform> Openings, double& OutRib)
@@ -1163,7 +1169,13 @@ static FVector DarkRelief(const FVector& P, const AcDarkChamber::FTile& Tile, TC
 	if (Tile.IsFlatRoom())
 	{
 		// Keep adjacent thin partitions intact and leave the walk line clear.
-		Relief = FMath::Clamp(8. + .65 * Relief, -6., 8. + 30. * Clearance);
+		// On a thin wall, leave the lower clamp open so ApplyThinWalls lifts the
+		// raw relief smoothly instead of pushing up a flat -6 cm cut plane.
+		double MaxFloor = -1000.;
+		const double ThinReach = AcDarkChamber::ThinWallReach(P, Tile, MaxFloor);
+		const double Unlock = ThinReach * FMath::SmoothStep(-18., -2., MaxFloor);
+		const double Low = FMath::Lerp(-6., -40., Unlock);
+		Relief = FMath::Clamp(8. + .65 * Relief, Low, 8. + 30. * Clearance);
 	}
 	if (bJump)
 	{
@@ -1242,6 +1254,12 @@ static FVector DarkRelief(const FVector& P, const AcDarkChamber::FTile& Tile, TC
 	{
 		Base += OverhangOffset(P, Shelf, OutRib, Fold);
 	}
+	const auto FinishThin = [&](const FVector& Value)
+	{
+		if (Tile.ThinWalls.IsEmpty()) { return Value; }
+		const double Pin = FMath::SmoothStep(0., 15., FootHeight) * FMath::SmoothStep(.01, 25., FromDoor);
+		return AcDarkChamber::ApplyThinWalls(P, Tile, Value, Pin);
+	};
 	// Turn the wall out from the shared tunnel ring. Stagger the exposed
 	// flanks with the same fractures as the ribs, including around the foot.
 	for (const FTransform& Chart : Openings)
@@ -1259,13 +1277,13 @@ static FVector DarkRelief(const FVector& P, const AcDarkChamber::FTile& Tile, TC
 		Offset.Y -= Roll * Bank * (Face + 21. * Head);
 		Offset.Z -= Roll * Head * (10. + 19. * OutRib);
 		OutRib = FMath::Lerp(OutRib, .25 + .6 * OutRib, Cover);
-		return Base + Chart.InverseTransformVectorNoScale(Offset);
+		return FinishThin(Base + Chart.InverseTransformVectorNoScale(Offset));
 	}
 	// Roll a projecting lip over the two top corners. The passage joins its
 	// underside at the original plane. Leave the full width below head height.
 	const FVector Local = P - Tile.Frame.GetTranslation();
 	const double Join = Tile.IsGallery() ? Gallery.Join : FromDoor;
-	if (Tile.IsGallery() && (Local.Z < 210. || Join >= 135.)) { return Base; }
+	if (Tile.IsGallery() && (Local.Z < 210. || Join >= 135.)) { return FinishThin(Base); }
 	const double Across = Tile.IsFlatRoom() ? FMath::Min(FMath::Abs(Local.X), FMath::Abs(Local.Y)) :
 		Tile.IsShaftHall() ? FMath::Max(0., FMath::Abs(Local.X) - 46.) :
 		(Tile.IsMine() || Tile.IsRavine()) ? FMath::Min(FMath::Abs(Local.X), FMath::Abs(Local.Y)) :
@@ -1285,7 +1303,7 @@ static FVector DarkRelief(const FVector& P, const AcDarkChamber::FTile& Tile, TC
 		const double Turn = FMath::SmoothStep(215., 310., Local.Z) * Corner * Lintel;
 		Base -= Side * FMath::Sign(FVector::DotProduct(Side, Local)) * (Turn * (76. + 9. * Fold));
 	}
-	return Base + Inward * Lip - FVector::UpVector * Drop;
+	return FinishThin(Base + Inward * Lip - FVector::UpVector * Drop);
 }
 
 // Keep the tangential roll of a doorway. Only ease the depth back to

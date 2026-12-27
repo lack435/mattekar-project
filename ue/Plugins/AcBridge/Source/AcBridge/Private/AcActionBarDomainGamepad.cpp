@@ -228,8 +228,7 @@ const FAcUiActionBarState& UAcActionBarDomain::AsShown(const FAcUiActionBarState
 
 bool UAcActionBarDomain::AwaitsSpellBar() const
 {
-	return FavoriteEdit.IsPending() || (SpellBarWindows &&
-		(SpellBarWindows->IsDispatchPending() || SpellBarWindows->GetPendingCellsTab() != INDEX_NONE));
+	return FavoriteEdit.IsPending() || (SpellBarWindows && SpellBarWindows->IsEditPending());
 }
 
 EAcUiItemSlotDrop UAcActionBarDomain::PutSpellForGamepad(UAcSpellDragOperation& Drag, int32 Place)

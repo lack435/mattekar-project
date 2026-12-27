@@ -164,7 +164,49 @@ void UAcSettingsWidget::HandleVSyncChanged(bool bChecked) { if (!Shell.bRefreshi
 void UAcSettingsWidget::HandleSurfaceDetailChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftSurfaceDetailEnabled(bChecked); } }
 void UAcSettingsWidget::HandleAutoExposureChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftAutoExposureEnabled(bChecked); } }
 void UAcSettingsWidget::HandleDepthOfFieldChanged(bool bChecked) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftDepthOfFieldEnabled(bChecked); } }
-void UAcSettingsWidget::HandleFrameRateChanged(float Value) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftFrameRateLimit(SliderToFrameRateLimit(SnapToSliderStep(FrameRateSlider, Value))); } }
+void UAcSettingsWidget::HandleFrameRateMouseCaptureBegin() { bFrameRateMouseCaptured = true; }
+void UAcSettingsWidget::HandleFrameRateMouseCaptureEnd() { bFrameRateMouseCaptured = false; }
+
+void UAcSettingsWidget::HandleFrameRateChanged(float Value)
+{
+	if (Shell.bRefreshing || !SettingsSubsystem || !SettingsSubsystem->GetSettingsModel())
+	{
+		return;
+	}
+	const float Snapped = SnapToSliderStep(FrameRateSlider, Value);
+	const float StepSize = FrameRateSlider ? FrameRateSlider->GetStepSize() : 0.0f;
+	const TSharedPtr<SWidget> SliderWidget = FrameRateSlider ? FrameRateSlider->GetCachedWidget() : nullptr;
+	const bool bMouseDragging = bFrameRateMouseCaptured || (SliderWidget.IsValid() && SliderWidget->HasMouseCapture());
+	float Limit = SliderToFrameRateLimit(Snapped);
+	// Keyboard and gamepad navigation step the slider by 1 FPS, which otherwise lands in the 0..10 or 240..250 gaps
+	// and snaps back (#9379). Cross those two gaps on a single non-drag step while leaving drags and saved values as-is.
+	if (!bMouseDragging && StepSize > 0.0f)
+	{
+		const float CurrentPosition = FrameRateLimitToSlider(
+			SettingsSubsystem->GetSettingsModel()->GetDraftEngine().FrameRateLimit);
+		if (FMath::IsNearlyEqual(CurrentPosition, MattekarFrameRate::Min, 0.01f) &&
+			FMath::IsNearlyEqual(Snapped, CurrentPosition - StepSize, 0.01f))
+		{
+			Limit = MattekarFrameRate::MatchDisplay;
+		}
+		else if (FMath::IsNearlyEqual(CurrentPosition, 0.0f, 0.01f) &&
+			FMath::IsNearlyEqual(Snapped, CurrentPosition + StepSize, 0.01f))
+		{
+			Limit = MattekarFrameRate::Min;
+		}
+		else if (FMath::IsNearlyEqual(CurrentPosition, MattekarFrameRate::Max, 0.01f) &&
+			FMath::IsNearlyEqual(Snapped, CurrentPosition + StepSize, 0.01f))
+		{
+			Limit = 0.0f;
+		}
+		else if (FMath::IsNearlyEqual(CurrentPosition, FrameRateSliderUnlimited, 0.01f) &&
+			FMath::IsNearlyEqual(Snapped, CurrentPosition - StepSize, 0.01f))
+		{
+			Limit = MattekarFrameRate::Max;
+		}
+	}
+	SettingsSubsystem->SetDraftFrameRateLimit(Limit);
+}
 void UAcSettingsWidget::HandleBackgroundFrameRateChanged(float Value) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftBackgroundFrameRateLimit(SnapToSliderStep(BackgroundFrameRateSlider, Value)); } }
 void UAcSettingsWidget::HandleResolutionScaleChanged(float Value) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftResolutionScale(SnapToSliderStep(ResolutionScaleSlider, Value)); } }
 void UAcSettingsWidget::HandleBrightnessChanged(float Value) { if (!Shell.bRefreshing && SettingsSubsystem) { SettingsSubsystem->SetDraftBrightnessEV(SnapToSliderStep(BrightnessSlider, Value)); } }

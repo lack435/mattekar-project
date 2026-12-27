@@ -141,6 +141,26 @@ void UAcMagicWidget::SetFilter(bool bSchool, int32 Value, bool bEnabled)
 	RebuildSpellRows();
 }
 
+void UAcMagicWidget::SetTargetFilter(EAcSpellTargetFilter Filter)
+{
+	TargetFilter = Filter;
+	if (TargetFilterStrip)
+	{
+		TargetFilterStrip->SetSelectedIndex(static_cast<int32>(TargetFilter));
+	}
+	if (Domain)
+	{
+		Domain->SaveSpellTargetFilter(TargetFilter);
+	}
+	PageIndex = 0;
+	if (SpellRows)
+	{
+		SpellRows->ScrollToStart();
+	}
+	RebuildSpellRows();
+	RequestLayoutSettle();
+}
+
 void UAcMagicWidget::FollowSavedSpellFilters()
 {
 	TArray<int32> HiddenSchools;
@@ -149,6 +169,7 @@ void UAcMagicWidget::FollowSavedSpellFilters()
 	{
 		Domain->GetSavedSpellFilters(HiddenSchools, HiddenLevels);
 	}
+	TargetFilter = Domain ? Domain->GetSavedSpellTargetFilter() : EAcSpellTargetFilter::All;
 	EnabledSchools.Reset();
 	EnabledLevels.Reset();
 	for (int32 School = 1; School <= AcMagicWidgetParts::SchoolCount; ++School)
@@ -166,6 +187,10 @@ void UAcMagicWidget::FollowSavedSpellFilters()
 		}
 	}
 	SyncFilterChecks();
+	if (TargetFilterStrip)
+	{
+		TargetFilterStrip->SetSelectedIndex(static_cast<int32>(TargetFilter));
+	}
 	PageIndex = 0;
 	RebuildSpellRows();
 }
@@ -273,8 +298,17 @@ void UAcMagicWidget::ClearSearchAndFilters()
 	{
 		EnabledLevels.Add(Level);
 	}
+	TargetFilter = EAcSpellTargetFilter::All;
 	SyncFilterChecks();
+	if (TargetFilterStrip)
+	{
+		TargetFilterStrip->SetSelectedIndex(static_cast<int32>(TargetFilter));
+	}
 	SaveSpellFilters();
+	if (Domain)
+	{
+		Domain->SaveSpellTargetFilter(TargetFilter);
+	}
 	// Setting the field's text is not typing: the search is cleared here too.
 	SearchText.Reset();
 	if (SearchBox != nullptr)
@@ -788,8 +822,9 @@ bool UAcMagicWidget::PassesSpellFilters(const FAcMagicSpellValue& Spell) const
 		EnabledSchools.Contains(Spell.School);
 	const bool bLevelShown = Spell.Level < 1 || Spell.Level > AcMagicWidgetParts::LevelCount ||
 		EnabledLevels.Contains(Spell.Level);
+	const bool bTargetShown = AcMagicWidgetParts::MatchesSpellTargetFilter(Spell, TargetFilter);
 	// The search matches the spell's line too: "frost bolt" finds Icy Torment, Frost Bolt VII.
-	return bSchoolShown && bLevelShown &&
+	return bSchoolShown && bLevelShown && bTargetShown &&
 		(SearchText.IsEmpty() || Spell.Name.Contains(SearchText, ESearchCase::IgnoreCase) ||
 			Spell.LineName.Contains(SearchText, ESearchCase::IgnoreCase));
 }

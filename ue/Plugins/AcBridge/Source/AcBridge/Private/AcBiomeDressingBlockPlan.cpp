@@ -463,17 +463,17 @@ bool UAcBiomeDressingDomain::GroupCompactPlacements(const FBlockPlanInput& Input
 	using namespace AcBiomeCoverageVariants;
 	// Slot 0 draws the plain short grass; slot Variant + 1 draws that variant's stands.
 	TStaticArray<int32, Variants + 1> Bindings(InPlace, INDEX_NONE);
-	Bindings[0] = SpeciesBindings.IndexOfByPredicate([](const FBlockPlanInput::FSpecies& Candidate)
+	const int32 BaseIndex = SpeciesBindings.IndexOfByPredicate([](const FBlockPlanInput::FSpecies& Candidate)
 		{
 			return Candidate.SpeciesKey == TEXT("species/short-grass");
 		});
-	if (Bindings[0] == INDEX_NONE)
+	const bool bBaseOmitted = BaseIndex != INDEX_NONE && SpeciesBindings[BaseIndex].bOmitted;
+	if (BaseIndex != INDEX_NONE && !bBaseOmitted)
 	{
-		OutError = TEXT("biome species 'species/short-grass' is unresolved");
-		return false;
+		Bindings[0] = BaseIndex;
 	}
 	// A variant draws only where the profile binds it and the fields declare its share; a block
-	// without either keeps the plain grass.
+	// without either keeps the plain grass (or drops it when plain grass is explicitly omitted).
 	TStaticArray<int32, Variants> ShareChannels(InPlace, INDEX_NONE);
 	bool bAnyVariant = false;
 	for (int32 Variant = 0; Variant < Variants && Input.GroundFields; ++Variant)
@@ -491,15 +491,26 @@ bool UAcBiomeDressingDomain::GroupCompactPlacements(const FBlockPlanInput& Input
 			bAnyVariant = true;
 		}
 	}
+	if (Bindings[0] == INDEX_NONE && !bBaseOmitted)
+	{
+		OutError = TEXT("biome species 'species/short-grass' is unresolved");
+		return false;
+	}
+	if (Bindings[0] == INDEX_NONE && !bAnyVariant)
+	{
+		CompactPlacements.Reset();
+		return true;
+	}
+	const FAcBiomeDigest CompactZoneId = CompactPlacements[0].ZoneId;
 	TStaticArray<int32, Variants + 1> Groups(InPlace, INDEX_NONE);
-	const auto GroupFor = [&OutGroups, &Bindings, &Groups, &CompactPlacements](int32 Slot) -> FGroupPlan&
+	const auto GroupFor = [&OutGroups, &Bindings, &Groups, &CompactZoneId](int32 Slot) -> FGroupPlan&
 	{
 		if (Groups[Slot] == INDEX_NONE)
 		{
 			Groups[Slot] = OutGroups.AddDefaulted();
 			FGroupPlan& Group = OutGroups[Groups[Slot]];
 			Group.BindingIndex = Bindings[Slot];
-			Group.ZoneId = CompactPlacements[0].ZoneId;
+			Group.ZoneId = CompactZoneId;
 			Group.Layer = EAcBiomeDressingLayer::Micro;
 			Group.ResponseClass = EAcBiomeResponseClass::MicroAggregate;
 		}
@@ -526,7 +537,12 @@ bool UAcBiomeDressingDomain::GroupCompactPlacements(const FBlockPlanInput& Input
 			}
 		}
 		const int32 Variant = Choose(Placement.PlacementKey, Xcm, Ycm, Shares);
-		GroupFor(Variant == INDEX_NONE ? 0 : Variant + 1).Placements.Add(MoveTemp(Placement));
+		const int32 Slot = Variant == INDEX_NONE ? 0 : Variant + 1;
+		if (Bindings[Slot] == INDEX_NONE)
+		{
+			continue;
+		}
+		GroupFor(Slot).Placements.Add(MoveTemp(Placement));
 	}
 	CompactPlacements.Reset();
 	return true;

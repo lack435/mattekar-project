@@ -116,8 +116,51 @@ bool FAcBiomeCoverageVariantsTest::RunTest(const FString&)
 	TestEqual(TEXT("each group has its own binding"), Bindings.Num(), Groups.Num());
 	TestTrue(TEXT("most of the world's grass stays plain"), Plain > 4096 / 2);
 
-	// No fields, or no variant bindings, keep the one plain group.
+	// Omitting plain short grass drops only the plain-grass compact placements, retaining both
+	// already-grouped sparse species and any bound variants (#9878).
+	Input.SpeciesBindings.Add({TEXT("species/fern-clump"), TEXT("fern"), TEXT("fern"), TEXT("test-static")});
+	Input.SpeciesBindings[0].bOmitted = true;
+	Compact = MakeCompact();
+	Groups.Reset();
+	UAcBiomeDressingDomain::FGroupPlan& SparseGroup = Groups.AddDefaulted_GetRef();
+	SparseGroup.BindingIndex = 4;
+	SparseGroup.Layer = EAcBiomeDressingLayer::Meso;
+	SparseGroup.Placements.AddDefaulted();
+	if (!TestTrue(TEXT("omitted plain short grass still groups bound variants and keeps sparse groups"),
+			UAcBiomeDressingDomain::GroupCompactPlacements(Input, Compact, Groups, Error)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("sparse group plus two bound variants remain"), Groups.Num(), 3);
+	TestFalse(TEXT("omitted plain short grass emits no group"), Groups.ContainsByPredicate(
+		[](const UAcBiomeDressingDomain::FGroupPlan& Group) { return Group.BindingIndex == 0; }));
+	TestTrue(TEXT("pre-existing sparse group survives omitted plain short grass"), Groups.ContainsByPredicate(
+		[](const UAcBiomeDressingDomain::FGroupPlan& Group) { return Group.BindingIndex == 4; }));
+	int32 VariantGrouped = 0;
+	for (const UAcBiomeDressingDomain::FGroupPlan& Group : Groups)
+	{
+		if (Group.BindingIndex == 1 || Group.BindingIndex == 2)
+		{
+			VariantGrouped += Group.Placements.Num();
+		}
+	}
+	TestEqual(TEXT("bound variants keep their exact placement count when plain grass is omitted"),
+		VariantGrouped, 4096 - Plain);
+
+	// No fields with omitted plain short grass drops compact placements while keeping sparse groups.
 	Input.GroundFields.Reset();
+	Compact = MakeCompact();
+	Groups.Reset();
+	UAcBiomeDressingDomain::FGroupPlan& SparseOnly = Groups.AddDefaulted_GetRef();
+	SparseOnly.BindingIndex = 4;
+	SparseOnly.Layer = EAcBiomeDressingLayer::Meso;
+	SparseOnly.Placements.AddDefaulted();
+	TestTrue(TEXT("omitted plain short grass with no fields keeps sparse groups"),
+		UAcBiomeDressingDomain::GroupCompactPlacements(Input, Compact, Groups, Error));
+	TestTrue(TEXT("only the sparse group remains"), Groups.Num() == 1 && Groups[0].BindingIndex == 4);
+
+	// No fields, or no variant bindings, keep the one plain group when plain short grass is bound.
+	Input.SpeciesBindings[0].bOmitted = false;
 	Compact = MakeCompact();
 	Groups.Reset();
 	TestTrue(TEXT("a block without fields groups"), UAcBiomeDressingDomain::GroupCompactPlacements(Input, Compact, Groups, Error));

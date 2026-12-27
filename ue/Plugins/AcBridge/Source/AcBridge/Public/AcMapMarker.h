@@ -50,12 +50,13 @@ public:
 	const FString& GetPath() const { return MarkerPath; }
 	const FString& GetDiagnostic() const { return Diagnostic; }
 	bool IsWritable() const { return bWritable; }
+	bool IsUnreadable() const { return bUnreadable; }
 
 	static bool ParseDocumentBytes(const TArray<uint8>& Bytes,
 		TArray<FAcMapMarkerRecord>& OutRecords, FString& OutError);
 	static bool SerializeDocumentBytes(const TArray<FAcMapMarkerRecord>& Records,
 		TArray<uint8>& OutBytes, FString& OutError);
-#if WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
 	static void SkipNextRecoveryWriteForTesting();
 #endif
 
@@ -63,7 +64,8 @@ private:
 	friend struct FAcUiModelTestAccess;
 
 	bool LoadCandidate(const FString& Path, TArray<FAcMapMarkerRecord>& OutRecords,
-		FString& OutError, TArray<uint8>* OutValidatedBytes = nullptr) const;
+		FString& OutError, TArray<uint8>* OutValidatedBytes = nullptr,
+		bool* bOutReadFailed = nullptr) const;
 	bool Publish(const TArray<FAcMapMarkerRecord>& Candidate, FString& OutWarningOrError) const;
 	bool WriteBytesToPath(const TArray<uint8>& Bytes, const FString& Path,
 		FString& OutError) const;
@@ -72,10 +74,9 @@ private:
 	FString MarkerPath;
 	FString Diagnostic;
 	bool bWritable = false;
-#if WITH_EDITOR
-	static bool bSkipNextRecoveryWriteForTesting;
-#endif
+	bool bUnreadable = false;
 #if WITH_DEV_AUTOMATION_TESTS
+	static bool bSkipNextRecoveryWriteForTesting;
 	/** Every store's writes of its current file, for tests that count them. */
 	static int32 PublishesForTesting;
 #endif

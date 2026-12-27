@@ -1,9 +1,11 @@
 #pragma once
 
+#include "AcGroundWindow.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Misc/Optional.h"
 #include "PSOPrecacheFwd.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/SoftObjectPath.h"
@@ -13,6 +15,7 @@ class UAcRegionalScenerySubsystem;
 class UAcWorldStreamer;
 class UMaterialInterface;
 class UStaticMeshComponent;
+struct FAcCharacterSceneSpot;
 struct FStreamableHandle;
 
 /**
@@ -32,26 +35,57 @@ public:
 		/** High for one the player is sure to need. Medium waits behind all else, and while they enter the world; its
 		 *  grounds take one of the driver's compile threads at a time, so that an entry finds the other free. */
 		EPSOPrecachePriority Priority = EPSOPrecachePriority::Medium;
+		/** When set (a character-scene place), skip landblocks outside this camera's view; entry areas scan every block. */
+		TOptional<AcGroundWindow::FScenePlace> View;
 		bool operator==(const FArea&) const = default;
+	};
+
+	/** What the scene knows when choosing which grounds to compile ahead. */
+	struct FPlanInput
+	{
+		uint32 EntryLandblock = 0;
+		int32 EntryRadius = 0;
+		uint32 ShownHeritage = 0;
+		int32 SceneRadius = 0;
+		TConstArrayView<const FAcCharacterSceneSpot*> WantedPlaces;
+		/** Still on the server list or logging in, before the character list stands. */
+		bool bBeforeList = false;
+		/** The server chosen or logging in uses other DATs than the scene's own: ask for none. */
+		bool bUsesOtherDats = false;
 	};
 
 	/** Call it while there is time for it. The grounds of Areas are wanted, those of the first of them first. Surface is
 	 *  a ground that stands: the others are drawn as it is. */
 	void Update(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery, const UStaticMeshComponent& Surface,
 		TConstArrayView<FArea> Areas);
+	/** Discards any in-flight async asset load whose pipelines have not been requested yet, so an invalidated plan
+	 *  cannot compile the previous selection's ground once planning resumes. */
+	void CancelPendingLoad();
 	void Reset();
+
+	/** The areas to compile ahead, in order: the entry destination first, then the places wanted, or with no history
+	 *  the starting towns followed by the creator's places. Empty when the server uses other DATs. */
+	static TArray<FArea> PlanAreas(const FPlanInput& Input);
+
+	/** Whether TargetDatDirectory differs from SceneDatDirectory, or either is unresolved so equivalence is unknown. */
+	static bool UsesOtherDatDirectory(const FString& SceneDatDirectory, const FString& TargetDatDirectory);
 
 	/** The grounds Area is drawn with, each once, the nearest first. */
 	static TArray<FSoftObjectPath> FindGrounds(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery,
 		const FArea& Area);
 
 private:
+	friend class FAcCharacterSceneGroundsTest;
+	void BeginLoad(const FSoftObjectPath& Path, EPSOPrecachePriority InPriority, TConstArrayView<FArea> InAreas);
 	void Request(UMaterialInterface& Ground, const UStaticMeshComponent& Surface, bool bCards);
 
 	/** Every ground asked for, kept in memory with its pipelines until the scene ends. */
 	TMap<FSoftObjectPath, TSharedPtr<FStreamableHandle>> Asked;
 	/** The one on its way; null for none. */
 	TSharedPtr<FStreamableHandle> Loading;
+	FSoftObjectPath LoadingPath;
+	/** The plan that started Loading; if Areas changes before it is requested, Loading is cancelled. */
+	TArray<FArea> LoadingAreas;
 	EPSOPrecachePriority Priority = EPSOPrecachePriority::Medium;
 	/** The one that compiles, and what of it. */
 	TWeakObjectPtr<UMaterialInterface> Current;

@@ -1,6 +1,7 @@
 #include "AcCharacterSceneDomain.h"
 
 #include "AcAheadAllowance.h"
+#include "AcAssetLibrary.h"
 #include "AcBiomeDressingDomain.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
@@ -118,14 +119,6 @@ static constexpr int32 FewestFiguresReady = 2;
  *  server list is up. */
 static const TCHAR* const SceneConfigSection = TEXT("Mattekar.CharacterScreens");
 static const TCHAR* const LastHeritagesKey = TEXT("LastHeritages");
-
-/** Spot's place in absolute Unreal centimetres, on level ground. */
-static FVector FindPlaceCm(const FAcCharacterSceneSpot& Spot)
-{
-	const double X = (Spot.Landblock >> 8) * static_cast<double>(AcUtil::AcLandblockMeters) + Spot.X;
-	const double Y = (Spot.Landblock & 0xFF) * static_cast<double>(AcUtil::AcLandblockMeters) + Spot.Y;
-	return FVector(X, -Y, 0.0) * AcUtil::AcToUe;
-}
 
 void UAcCharacterSceneDomain::Initialize(UAcBridgeSubsystem& Owner)
 {
@@ -407,6 +400,7 @@ void UAcCharacterSceneDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		State->bLeaving = State->bKeepsLatest = false;
 		// Whoever is played from here on is the last one when the server list comes back.
 		State->LastPlayed.Reset();
+		State->ServerListSelectionKey.Reset();
 		FollowSelection();
 		break;
 	case EAcPreWorldPresentationMode::Creating:
@@ -464,14 +458,25 @@ void UAcCharacterSceneDomain::FollowServerList()
 	{
 		ShowLastPlace();
 		State->LastPlayed.Reset();
+		State->ServerListSelectionKey.Reset();
 	}
 	// A few times a second is soon enough for a click, and the answer waits for it to settle anyway.
 	static constexpr double FollowSeconds = 0.1;
 	const double Now = FPlatformTime::Seconds();
-	if (!State->LastPlayed.HasAnswer() || Now - State->LastPlayedSeconds >= FollowSeconds)
+	const FAcLobbyState& LobbyState = Subsystem->GetDomain<UAcLobbyDomain>()->GetState();
+	const FAcLobbyServer* Server = LobbyState.FindServer(LobbyState.LastServerId);
+	const FString SelectionKey = FString::Printf(TEXT("%s|%s|%s"), *LobbyState.LastServerId, *LobbyState.LastAccountId,
+		Server ? *Server->DatFolderId : TEXT(""));
+	const bool bSelectionChanged = State->ServerListSelectionKey != SelectionKey;
+	if (bSelectionChanged)
+	{
+		State->ServerListSelectionKey = SelectionKey;
+		State->Grounds.CancelPendingLoad();
+	}
+	if (bSelectionChanged || !State->LastPlayed.HasAnswer() || Now - State->LastPlayedSeconds >= FollowSeconds)
 	{
 		State->LastPlayedSeconds = Now;
-		State->LastPlayed.Follow(Subsystem->GetDomain<UAcLobbyDomain>()->GetState(),
+		State->LastPlayed.Follow(LobbyState,
 			[this]() { return AcResolveSessionDatDirectory(Subsystem); }, Now);
 	}
 	const uint32 Revision = State->LastPlayed.GetRevision();
@@ -483,12 +488,18 @@ void UAcCharacterSceneDomain::FollowServerList()
 	State->LastPlayedRevision = Revision;
 	if (!Last)
 	{
-		// Nobody was played with this account: the place alone, the one shown.
+		// Nobody was played with this account: clear the entry and any prior wanted places so the
+		// starting-town fallback applies, keeping the place alone as shown.
+		State->EntryLandblock = 0u;
+		WantPlaces({});
 		LookHeritage = 0;
 		bHasLook = false;
 		DressFigure(0, {}, FAcCharacterSceneStance());
 		return;
 	}
+	State->EntryLandblock = !Last->Look.Place.bDungeon ? Last->Look.Place.CellId >> 16 : 0u;
+	const TArray<uint32> LastHeritages = FindLastHeritages();
+	WantPlaces(LastHeritages.IsEmpty() ? TArray<uint32>({Last->Heritage}) : LastHeritages);
 	LookHeritage = Last->Heritage;
 	Show(Last->Heritage);
 	FAcCharacterSceneStance Stance;
@@ -516,6 +527,38 @@ bool UAcCharacterSceneDomain::IsBeforeList() const
 	// From character select back to the list the place stays; after the world there is none, and it is built once idle.
 	return Phase == EAcLobbyPhase::Idle || Phase == EAcLobbyPhase::LoggingIn || Phase == EAcLobbyPhase::Ready ||
 		(Phase == EAcLobbyPhase::ClientEnding && bShown && State && !State->bLeaving);
+}
+
+bool UAcCharacterSceneDomain::UsesOtherDats() const
+{
+	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	if (!Lobby)
+	{
+		return false;
+	}
+	if (const FString* SessionDats = Lobby->FindNativeSessionDatDirectory())
+	{
+		return FAcCharacterSceneGrounds::UsesOtherDatDirectory(State->DatDirectory, *SessionDats);
+	}
+	if (!IsBeforeList())
+	{
+		return false;
+	}
+	const FAcLobbyState& LobbyState = Lobby->GetState();
+	const FAcLobbyServer* Server = LobbyState.FindServer(LobbyState.LastServerId);
+	// An empty DatFolderId means the default DAT folder; still resolve and compare it so a scene
+	// left over from a custom-DAT session never prewarms grounds for a default-folder server.
+	const FString FolderId = Server ? Server->DatFolderId : FString();
+	if (!State->bCheckedServerDats || State->CheckedServerDatFolderId != FolderId ||
+		State->CheckedServerDatDirectory != State->DatDirectory)
+	{
+		State->bCheckedServerDats = true;
+		State->CheckedServerDatFolderId = FolderId;
+		State->CheckedServerDatDirectory = State->DatDirectory;
+		const FString ServerDats = AcResolveNativeDatDirectory(FolderId);
+		State->bServerUsesOtherDats = FAcCharacterSceneGrounds::UsesOtherDatDirectory(State->DatDirectory, ServerDats);
+	}
+	return State->bServerUsesOtherDats;
 }
 
 TArray<uint32> UAcCharacterSceneDomain::FindLastHeritages()
@@ -565,7 +608,7 @@ void UAcCharacterSceneDomain::FollowSelection()
 	// Only a native login can bring DATs of its own.
 	const UAcLobbyDomain* Lobby = Subsystem->GetDomain<UAcLobbyDomain>();
 	const FString* SessionDats = Lobby ? Lobby->FindNativeSessionDatDirectory() : nullptr;
-	if (bShown && SessionDats && State->DatDirectory != *SessionDats)
+	if (bShown && SessionDats && !FPaths::IsSamePath(State->DatDirectory, *SessionDats))
 	{
 		// Let go of the world built from the other DATs first; the next frame starts again.
 		Hide();
@@ -747,7 +790,7 @@ const FAcFrameContextV2* UAcCharacterSceneDomain::BeginFrame(const FAcFrameConte
 	TArray<AcGroundWindow::FScenePlace, TInlineAllocator<6>> Places;
 	for (const FAcCharacterSceneSpot* Place : State->Places.GetAll())
 	{
-		Places.Add({Place->Landblock, FindPlaceCm(*Place), Place->CameraYaw});
+		Places.Add(AcCharacterSceneSpots::FindScenePlace(*Place));
 	}
 	AcGroundWindow::SetScene(FMath::Clamp(CVarSceneRadius.GetValueOnGameThread(), 0, 3), Places);
 	if (!bDrawn)
@@ -1256,17 +1299,33 @@ void UAcCharacterSceneDomain::CompileGroundsAhead()
 	{
 		return;
 	}
-	TArray<FAcCharacterSceneGrounds::FArea> Areas;
-	if (FollowedGid > 0 && Scene.EntryLandblock != 0u)
+	const UAcPreWorldDomain* PreWorld = Subsystem ? Subsystem->GetDomain<UAcPreWorldDomain>() : nullptr;
+	const UAcPreWorldModel* Model = PreWorld ? PreWorld->GetModel() : nullptr;
+	const EAcPreWorldPresentationMode Mode = Model ? Model->GetMode() : EAcPreWorldPresentationMode::Disconnected;
+	const bool bBeforeList = Mode != EAcPreWorldPresentationMode::CharacterList &&
+		Mode != EAcPreWorldPresentationMode::Creating && Mode != EAcPreWorldPresentationMode::Entering;
+	if (bBeforeList && !Scene.LastPlayed.IsCurrent())
 	{
-		// Entering the world comes first: portal space waits longest for the grounds of all the window it opens on.
-		Areas.Add({Scene.EntryLandblock, AcGroundWindow::GetPlayerRadius(), EPSOPrecachePriority::High});
+		Scene.Grounds.CancelPendingLoad();
+		return;
 	}
-	for (const FAcCharacterSceneSpot* Place : Scene.Places.GetWanted())
+	FAcCharacterSceneGrounds::FPlanInput Plan;
+	Plan.EntryLandblock = FollowedGid > 0 ? Scene.EntryLandblock : 0u;
+	Plan.EntryRadius = AcGroundWindow::GetPlayerRadius();
+	Plan.ShownHeritage = Scene.Spot->Heritage;
+	Plan.SceneRadius = FMath::Clamp(CVarSceneRadius.GetValueOnGameThread(), 0, 3);
+	Plan.WantedPlaces = Scene.Places.GetWanted();
+	Plan.bBeforeList = bBeforeList;
+	Plan.bUsesOtherDats = UsesOtherDats();
+	constexpr uint32 HoltburgLandblock = 0xA9B4u;
+	if (!Plan.bUsesOtherDats && (Plan.EntryLandblock == HoltburgLandblock || Scene.Spot->Landblock == HoltburgLandblock))
 	{
-		Areas.AddUnique({Place->Landblock, FMath::Clamp(CVarSceneRadius.GetValueOnGameThread(), 0, 3)});
+		if (UAcAssetLibrary* Assets = Subsystem->GetDomain<UAcAssetLibrary>())
+		{
+			Assets->RequestTownInteriorPipelines();
+		}
 	}
-	Scene.Grounds.Update(*Streamer, *Scenery, *Surface, Areas);
+	Scene.Grounds.Update(*Streamer, *Scenery, *Surface, FAcCharacterSceneGrounds::PlanAreas(Plan));
 }
 
 void UAcCharacterSceneDomain::PrepareAhead(bool bSettled)
@@ -1388,6 +1447,12 @@ void UAcCharacterSceneDomain::Release()
 	}
 	State->Places.Show(State->Spot);
 	State->Grounds.Reset();
+	State->EntryLandblock = 0u;
+	State->bCheckedServerDats = false;
+	State->CheckedServerDatFolderId.Reset();
+	State->CheckedServerDatDirectory.Reset();
+	State->bServerUsesOtherDats = false;
+	State->ServerListSelectionKey.Reset();
 	State->bClearing = false;
 	State->AssetPacer.Tick(false, 1.0);
 	FAcAheadAllowance::StartFrame(false);

@@ -26,6 +26,15 @@ void FAcGamepadLockOn::LockOn(uint32 TargetId)
 	CameraGoal.Reset();
 }
 
+void FAcGamepadLockOn::LetGo()
+{
+	if (IsLocked())
+	{
+		bLetGo = true;
+	}
+	Release();
+}
+
 void FAcGamepadLockOn::Release()
 {
 	LockedId = 0;

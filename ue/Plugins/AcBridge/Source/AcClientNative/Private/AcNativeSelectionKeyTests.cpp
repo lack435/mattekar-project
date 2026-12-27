@@ -415,6 +415,17 @@ bool FAcNativeFocusActionTest::RunTest(const FString&)
 	Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget, Kit);
 	TestEqual(TEXT("the friend, past the nearer creature"), Access::Selection(*Worker), Friend);
 
+	// A carried tool targeting carried melee weapons: skipped by world aiming, offered in the Inventory.
+	constexpr uint32 Tool = 0x80001206;
+	constexpr uint32 CarriedWeapon = 0x80001207;
+	Access::Deliver(*Worker, {0xF745, Tool, 0x11, 0, 0, 0, 0, 0, 0, 1, 0x84010, 0, 631, 0x80, 0, 0x00080008, 0x01,
+		Access::Player});
+	Access::Deliver(*Worker, {0xF745, CarriedWeapon, 0x11, 0, 0, 0, 0, 0, 0, 1, 0x04000, 0, 631, 0x01, 0, Access::Player});
+	TestFalse(TEXT("world aiming skips carried items"), Worker->IsAimTarget(Tool, CarriedWeapon));
+	TestTrue(TEXT("inventory aiming accepts compatible carried items"), Worker->IsAimTarget(Tool, CarriedWeapon, true));
+	TestFalse(TEXT("inventory aiming still rejects self"), Worker->IsAimTarget(Tool, Tool, true));
+	TestFalse(TEXT("and incompatible targets"), Worker->IsAimTarget(Tool, Near, true));
+
 	// To give the kit away: people, and no monster.
 	constexpr uint32 Monster = 0x80001205;
 	Access::PlaceCreature(*Worker, Monster, 11.0f, 0x10);

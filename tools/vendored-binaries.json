@@ -264,11 +264,11 @@
     },
     {
       "path": "tools/cross-review/cross-review.exe",
-      "version": "v0.28.7",
-      "upstream": "https://github.com/lack435/simple-cross-model-review/releases/tag/v0.28.7",
+      "version": "v0.28.8",
+      "upstream": "https://github.com/lack435/simple-cross-model-review/releases/tag/v0.28.8",
       "asset": "cross-review.exe",
-      "sha256": "8482851d742ae8e736d8344c9eccb63e9bea449aacc883f03cc2c61f2d1ca23a",
-      "size": 3289600,
+      "sha256": "f272c6389d9fd726b58e5b4d8b9ceff67fb45eec87a2543f3e845adadf9de27a",
+      "size": 3294208,
       "notes": "Cross-model review MCP server. See tools/cross-review/README.md. On upgrade also refresh tools/cross-review/review-preamble.md and consult-preamble.md against src/prompt.rs DEFAULT_PREAMBLE / DEFAULT_CONSULT_PREAMBLE: they replace the built-ins and carry the repo Proportionality section."
     },
     {

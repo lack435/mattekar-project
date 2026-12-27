@@ -14,6 +14,8 @@
 #include "InputCoreTypes.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Slate/SObjectWidget.h"
 #include "UObject/UObjectGlobals.h"
@@ -150,6 +152,16 @@ namespace
 	};
 }
 
+static bool SkipOffscreenDesktopPointerTest(FAutomationTestBase& Test)
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
+	{
+		Test.AddWarning(TEXT("SKIPPED: offscreen run uses NullApplication; real desktop pointer isolation does not apply"));
+		return true;
+	}
+	return false;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiPointPressButtonsTest, "Mattekar.UI.Pointer.PointPressButtons",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -159,6 +171,10 @@ bool FAcUiPointPressButtonsTest::RunTest(const FString& Parameters)
 	if (!FApp::CanEverRender())
 	{
 		AddWarning(TEXT("No renderer: the painted pointer checks are skipped"));
+		return true;
+	}
+	if (SkipOffscreenDesktopPointerTest(*this))
+	{
 		return true;
 	}
 	const TSharedRef<SPointPressReceiver> Receiver = SNew(SPointPressReceiver);
@@ -235,6 +251,10 @@ bool FAcUiPointPressTargetTest::RunTest(const FString&)
 		AddWarning(TEXT("No renderer: the painted target admission check is skipped"));
 		return true;
 	}
+	if (SkipOffscreenDesktopPointerTest(*this))
+	{
+		return true;
+	}
 	const TSharedRef<SPointPressReceiver> Target = SNew(SPointPressReceiver);
 	const TSharedRef<SPointPressReceiver> Cover = SNew(SPointPressReceiver);
 	Cover->SetVisibility(EVisibility::Collapsed);
@@ -284,6 +304,10 @@ bool FAcUiPointPressNestedTargetTest::RunTest(const FString&)
 		AddWarning(TEXT("No renderer: the nested surface admission check is skipped"));
 		return true;
 	}
+	if (SkipOffscreenDesktopPointerTest(*this))
+	{
+		return true;
+	}
 	const TSharedRef<SPointPressReceiver> Target = SNew(SPointPressReceiver);
 	const TSharedRef<SPointPressReceiver> PopupReceiver = SNew(SPointPressReceiver);
 	const TSharedRef<SObjectWidget> Popup = SNew(SObjectWidget, NewObject<UAcRetailWindowSurface>())
@@ -329,6 +353,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiPointPressDesktopTest, "Mattekar.UI.Pointe
 
 bool FAcUiPointPressDesktopTest::RunTest(const FString&)
 {
+	if (SkipOffscreenDesktopPointerTest(*this))
+	{
+		return true;
+	}
 	FSlateApplication& Slate = FSlateApplication::Get();
 	const AcUiPointer::FOsPointerState Before = AcUiPointer::ReadOsPointerState();
 	const TSharedPtr<GenericApplication> OriginalPlatform = Slate.GetPlatformApplication();
@@ -494,6 +522,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiPointHoverDesktopTest, "Mattekar.UI.Pointe
 
 bool FAcUiPointHoverDesktopTest::RunTest(const FString&)
 {
+	if (SkipOffscreenDesktopPointerTest(*this))
+	{
+		return true;
+	}
 	FSlateApplication& Slate = FSlateApplication::Get();
 	const AcUiPointer::FOsPointerState Before = AcUiPointer::ReadOsPointerState();
 	const TSharedPtr<GenericApplication> OriginalPlatform = Slate.GetPlatformApplication();

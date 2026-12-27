@@ -6,6 +6,7 @@
 #include "RenderUtils.h"
 
 static bool GAcMegaLightsActive = false;
+static bool GAcHardDungeonLocalShadowsApplied = false;
 
 AcMegaLightsPolicy::FAvailability AcMegaLightsPolicy::Query()
 {
@@ -49,4 +50,39 @@ bool AcMegaLightsPolicy::IsActive()
 	// A higher-priority r.RayTracing.Enable (console, command line) can reject Apply's write;
 	// MegaLights is only active while ray tracing actually is.
 	return GAcMegaLightsActive && GIsRHIInitialized && IsRayTracingEnabled();
+}
+
+bool AcMegaLightsPolicy::ShouldUseHardDungeonLocalShadows(int32 ShadowQuality, bool bInDungeon, bool bMegaLightsActive)
+{
+	return bInDungeon && !bMegaLightsActive && ShadowQuality >= 1 && ShadowQuality <= 2;
+}
+
+void AcMegaLightsPolicy::ApplyDungeonLocalShadows(bool bUseHardLocalShadows)
+{
+	IConsoleVariable* RayCountLocal = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"));
+	if (!RayCountLocal)
+	{
+		return;
+	}
+	if (bUseHardLocalShadows)
+	{
+		if (!GAcHardDungeonLocalShadowsApplied)
+		{
+			RayCountLocal->Set(0, ECVF_SetByGameOverride);
+			GAcHardDungeonLocalShadowsApplied = true;
+		}
+	}
+	else if (GAcHardDungeonLocalShadowsApplied)
+	{
+		RayCountLocal->Unset(ECVF_SetByGameOverride);
+		GAcHardDungeonLocalShadowsApplied = false;
+	}
+}
+
+void AcMegaLightsPolicy::SyncDungeonLocalShadows(bool bInDungeon)
+{
+	static const TConsoleVariableData<int32>* ShadowQuality =
+		IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("sg.ShadowQuality"));
+	const int32 Tier = ShadowQuality ? ShadowQuality->GetValueOnGameThread() : 0;
+	ApplyDungeonLocalShadows(ShouldUseHardDungeonLocalShadows(Tier, bInDungeon, IsActive()));
 }

@@ -4,21 +4,33 @@
 
 void FAcNativeAppraisalPacer::Reset()
 {
+	const uint64 NextGeneration = Generation + 1u;
 	*this = FAcNativeAppraisalPacer();
+	Generation = NextGeneration;
 }
 
-bool FAcNativeAppraisalPacer::IsInFlightUnanswered(uint32 ObjectId, double Now) const
+bool FAcNativeAppraisalPacer::FindInFlightUnansweredSentAt(uint32 ObjectId, double Now, double& OutSentAt) const
 {
 	if (!ObjectId)
 	{
 		return false;
 	}
-	if (ObjectId == LastSentId && !bLastSentAnswered && (Now - LastSentAt) < PlayerRetrySeconds)
+	for (int32 Index = RecentSends.Num() - 1; Index >= 0; --Index)
 	{
-		return true;
+		const FRecentSend& Entry = RecentSends[Index];
+		if (Entry.ObjectId == ObjectId)
+		{
+			if (!Entry.bAnswered && (Now - Entry.SentAt) < PlayerRetrySeconds)
+			{
+				OutSentAt = Entry.SentAt;
+				return true;
+			}
+			break;
+		}
 	}
 	if (ObjectId == AwaitingPlayerId && (Now - AwaitingPlayerSentAt) < PlayerRetrySeconds)
 	{
+		OutSentAt = AwaitingPlayerSentAt;
 		return true;
 	}
 	return false;
@@ -36,7 +48,27 @@ bool FAcNativeAppraisalPacer::Enqueue(uint32 ObjectId, EAcNativeAppraisePriority
 		return false;
 	}
 
-	if (IsInFlightUnanswered(ObjectId, Now))
+	if (InFlightSend && InFlightSend->ObjectId == ObjectId)
+	{
+		if (static_cast<uint8>(Priority) < static_cast<uint8>(InFlightSend->Priority))
+		{
+			InFlightSend->Priority = Priority;
+		}
+		if (Priority == EAcNativeAppraisePriority::Player)
+		{
+			InFlightSend->bIsRetry = false;
+			PendingPlayerId = 0;
+			if (AwaitingPlayerId != ObjectId)
+			{
+				AwaitingPlayerId = 0;
+				bPlayerRetried = false;
+			}
+		}
+		return true;
+	}
+
+	double InFlightSentAt = 0.0;
+	if (FindInFlightUnansweredSentAt(ObjectId, Now, InFlightSentAt))
 	{
 		if (PendingHoverId == ObjectId)
 		{
@@ -54,7 +86,7 @@ bool FAcNativeAppraisalPacer::Enqueue(uint32 ObjectId, EAcNativeAppraisePriority
 			if (AwaitingPlayerId != ObjectId)
 			{
 				AwaitingPlayerId = ObjectId;
-				AwaitingPlayerSentAt = ObjectId == LastSentId ? LastSentAt : Now;
+				AwaitingPlayerSentAt = InFlightSentAt;
 				bPlayerRetried = false;
 			}
 		}
@@ -118,74 +150,182 @@ bool FAcNativeAppraisalPacer::Enqueue(uint32 ObjectId, EAcNativeAppraisePriority
 	return false;
 }
 
-TOptional<FAcNativeAppraisalPacer::FNextRequest> FAcNativeAppraisalPacer::TakeNext(
-	double Now, double MinIntervalSeconds)
+TOptional<FAcNativeAppraisalPacer::FNextRequest> FAcNativeAppraisalPacer::SelectNextPending(
+	double Now, double MinIntervalSeconds) const
 {
-	if (MinIntervalSeconds > 0.0 && (Now + 1.0e-9) < (LastSendAt + MinIntervalSeconds))
+	const double SpacingDue = MinIntervalSeconds > 0.0 ? LastSendAt + MinIntervalSeconds : -1.0e9;
+	const double NextAllowed = FMath::Max(SpacingDue, RetryNotBefore);
+	if ((Now + 1.0e-9) < NextAllowed)
 	{
 		return {};
 	}
 
 	if (PendingPlayerId != 0)
 	{
-		const uint32 Id = PendingPlayerId;
-		PendingPlayerId = 0;
-		ConsecutivePluginSends = 0;
-		return FNextRequest{Id, EAcNativeAppraisePriority::Player, false};
+		return FNextRequest{PendingPlayerId, EAcNativeAppraisePriority::Player, false};
 	}
 
 	if (IsPlayerRetryDue(Now))
 	{
-		ConsecutivePluginSends = 0;
 		return FNextRequest{AwaitingPlayerId, EAcNativeAppraisePriority::Player, true};
 	}
 
 	if (PendingHoverId != 0)
 	{
-		const uint32 Id = PendingHoverId;
-		PendingHoverId = 0;
-		ConsecutivePluginSends = 0;
-		return FNextRequest{Id, EAcNativeAppraisePriority::Hover, false};
+		return FNextRequest{PendingHoverId, EAcNativeAppraisePriority::Hover, false};
 	}
 
 	if (!PendingPlugins.IsEmpty())
 	{
 		if (PendingBackgroundId != 0 && ConsecutivePluginSends >= PluginFairnessStreak)
 		{
-			const uint32 Id = PendingBackgroundId;
-			PendingBackgroundId = 0;
-			ConsecutivePluginSends = 0;
-			return FNextRequest{Id, EAcNativeAppraisePriority::Background, false};
+			return FNextRequest{PendingBackgroundId, EAcNativeAppraisePriority::Background, false};
 		}
-		const uint32 Id = PendingPlugins[0];
-		PendingPlugins.RemoveAt(0, EAllowShrinking::No);
-		++ConsecutivePluginSends;
-		return FNextRequest{Id, EAcNativeAppraisePriority::Plugin, false};
+		return FNextRequest{PendingPlugins[0], EAcNativeAppraisePriority::Plugin, false};
 	}
 
 	if (PendingBackgroundId != 0)
 	{
-		const uint32 Id = PendingBackgroundId;
-		PendingBackgroundId = 0;
-		ConsecutivePluginSends = 0;
-		return FNextRequest{Id, EAcNativeAppraisePriority::Background, false};
+		return FNextRequest{PendingBackgroundId, EAcNativeAppraisePriority::Background, false};
 	}
 
 	return {};
 }
 
+void FAcNativeAppraisalPacer::RemoveFromPending(const FNextRequest& Request)
+{
+	switch (Request.Priority)
+	{
+	case EAcNativeAppraisePriority::Player:
+		if (!Request.bIsRetry && PendingPlayerId == Request.ObjectId)
+		{
+			PendingPlayerId = 0;
+		}
+		break;
+
+	case EAcNativeAppraisePriority::Hover:
+		if (PendingHoverId == Request.ObjectId)
+		{
+			PendingHoverId = 0;
+		}
+		break;
+
+	case EAcNativeAppraisePriority::Plugin:
+		PendingPlugins.RemoveSingle(Request.ObjectId);
+		break;
+
+	case EAcNativeAppraisePriority::Background:
+		if (PendingBackgroundId == Request.ObjectId)
+		{
+			PendingBackgroundId = 0;
+		}
+		break;
+	}
+}
+
+TOptional<FAcNativeAppraisalPacer::FNextRequest> FAcNativeAppraisalPacer::BeginSend(
+	double Now, double MinIntervalSeconds, uint64* OutGeneration)
+{
+	if (OutGeneration)
+	{
+		*OutGeneration = Generation;
+	}
+	if (InFlightSend)
+	{
+		return {};
+	}
+	const TOptional<FNextRequest> Next = SelectNextPending(Now, MinIntervalSeconds);
+	if (!Next)
+	{
+		return {};
+	}
+	RemoveFromPending(*Next);
+	InFlightSend = *Next;
+	return Next;
+}
+
+void FAcNativeAppraisalPacer::FinishSend(bool bSucceeded, double Now, double MinIntervalSeconds, uint64 ExpectedGeneration)
+{
+	if (Generation != ExpectedGeneration || !InFlightSend)
+	{
+		return;
+	}
+	const FNextRequest Active = *InFlightSend;
+	InFlightSend.Reset();
+	if (bSucceeded)
+	{
+		RetryNotBefore = -1.0e9;
+		ConsecutivePluginSends = Active.Priority == EAcNativeAppraisePriority::Plugin ? ConsecutivePluginSends + 1 : 0;
+		NoteSent(Active, Now);
+		return;
+	}
+	RetryNotBefore = Now + FMath::Max(MinIntervalSeconds, 0.0);
+	if (Active.bIsRetry)
+	{
+		return;
+	}
+	switch (Active.Priority)
+	{
+	case EAcNativeAppraisePriority::Player:
+		if (PendingPlayerId == 0)
+		{
+			PendingPlayerId = Active.ObjectId;
+		}
+		break;
+
+	case EAcNativeAppraisePriority::Hover:
+		if (PendingHoverId == 0 && PendingPlayerId != Active.ObjectId)
+		{
+			PendingHoverId = Active.ObjectId;
+		}
+		break;
+
+	case EAcNativeAppraisePriority::Plugin:
+		if (PendingPlayerId != Active.ObjectId && PendingHoverId != Active.ObjectId &&
+			!PendingPlugins.Contains(Active.ObjectId) && PendingPlugins.Num() < MaxPluginQueue)
+		{
+			PendingPlugins.Insert(Active.ObjectId, 0);
+		}
+		break;
+
+	case EAcNativeAppraisePriority::Background:
+		if (PendingBackgroundId == 0 && PendingPlayerId != Active.ObjectId &&
+			PendingHoverId != Active.ObjectId && !PendingPlugins.Contains(Active.ObjectId))
+		{
+			PendingBackgroundId = Active.ObjectId;
+		}
+		break;
+	}
+}
+
+TOptional<FAcNativeAppraisalPacer::FNextRequest> FAcNativeAppraisalPacer::TakeNext(
+	double Now, double MinIntervalSeconds)
+{
+	if (InFlightSend)
+	{
+		return {};
+	}
+	const TOptional<FNextRequest> Next = SelectNextPending(Now, MinIntervalSeconds);
+	if (Next)
+	{
+		RemoveFromPending(*Next);
+		ConsecutivePluginSends = Next->Priority == EAcNativeAppraisePriority::Plugin ? ConsecutivePluginSends + 1 : 0;
+	}
+	return Next;
+}
+
 void FAcNativeAppraisalPacer::NoteSent(const FNextRequest& Request, double Now)
 {
 	LastSendAt = Now;
-	LastSentId = Request.ObjectId;
-	LastSentAt = Now;
-	bLastSentAnswered = false;
 
 	if (Request.Priority == EAcNativeAppraisePriority::Player)
 	{
 		if (Request.bIsRetry)
 		{
-			bPlayerRetried = true;
+			if (AwaitingPlayerId == Request.ObjectId)
+			{
+				bPlayerRetried = true;
+			}
 		}
 		else
 		{
@@ -199,7 +339,7 @@ void FAcNativeAppraisalPacer::NoteSent(const FNextRequest& Request, double Now)
 	{
 		RecentSends.RemoveAt(0, EAllowShrinking::No);
 	}
-	RecentSends.Add({Request.ObjectId, Now});
+	RecentSends.Add({Request.ObjectId, Now, false});
 }
 
 void FAcNativeAppraisalPacer::NoteAppraisal(uint32 ObjectId)
@@ -208,9 +348,12 @@ void FAcNativeAppraisalPacer::NoteAppraisal(uint32 ObjectId)
 	{
 		return;
 	}
-	if (ObjectId == LastSentId)
+	for (FRecentSend& Entry : RecentSends)
 	{
-		bLastSentAnswered = true;
+		if (Entry.ObjectId == ObjectId)
+		{
+			Entry.bAnswered = true;
+		}
 	}
 	if (ObjectId == AwaitingPlayerId)
 	{
@@ -225,8 +368,8 @@ bool FAcNativeAppraisalPacer::IsQueued(uint32 ObjectId) const
 	{
 		return false;
 	}
-	return ObjectId == PendingPlayerId || ObjectId == PendingHoverId ||
-		ObjectId == PendingBackgroundId || PendingPlugins.Contains(ObjectId);
+	return (InFlightSend && InFlightSend->ObjectId == ObjectId) || ObjectId == PendingPlayerId ||
+		ObjectId == PendingHoverId || ObjectId == PendingBackgroundId || PendingPlugins.Contains(ObjectId);
 }
 
 bool FAcNativeAppraisalPacer::FindSent(uint32 ObjectId, double AfterSeconds, double& OutSentAt) const
@@ -247,8 +390,8 @@ bool FAcNativeAppraisalPacer::FindSent(uint32 ObjectId, double AfterSeconds, dou
 			OutSentAt = Entry.SentAt;
 			return true;
 		}
-		// An in-flight send that deduplicated a newer request for the same object serves that caller too.
-		if ((ObjectId == LastSentId && !bLastSentAnswered && Entry.SentAt == LastSentAt) ||
+		// An unanswered in-flight send that deduplicated a newer request for the same object serves that caller too.
+		if ((!Entry.bAnswered && (AfterSeconds - Entry.SentAt) < PlayerRetrySeconds) ||
 			(ObjectId == AwaitingPlayerId && Entry.SentAt == AwaitingPlayerSentAt))
 		{
 			OutSentAt = Entry.SentAt;
@@ -261,19 +404,20 @@ bool FAcNativeAppraisalPacer::FindSent(uint32 ObjectId, double AfterSeconds, dou
 
 double FAcNativeAppraisalPacer::GetNextWakeSeconds(double MinIntervalSeconds) const
 {
+	const double NextSpacing = FMath::Max(LastSendAt + MinIntervalSeconds, RetryNotBefore);
 	if (PendingPlayerId != 0 || PendingHoverId != 0 || PendingBackgroundId != 0 || !PendingPlugins.IsEmpty())
 	{
-		return LastSendAt + MinIntervalSeconds;
+		return NextSpacing;
 	}
 	if (AwaitingPlayerId != 0 && !bPlayerRetried)
 	{
-		return FMath::Max(LastSendAt + MinIntervalSeconds, AwaitingPlayerSentAt + PlayerRetrySeconds);
+		return FMath::Max(NextSpacing, AwaitingPlayerSentAt + PlayerRetrySeconds);
 	}
 	return 1.0e30;
 }
 
 bool FAcNativeAppraisalPacer::HasPendingWork() const
 {
-	return PendingPlayerId != 0 || PendingHoverId != 0 || PendingBackgroundId != 0 ||
+	return InFlightSend.IsSet() || PendingPlayerId != 0 || PendingHoverId != 0 || PendingBackgroundId != 0 ||
 		!PendingPlugins.IsEmpty() || (AwaitingPlayerId != 0 && !bPlayerRetried);
 }

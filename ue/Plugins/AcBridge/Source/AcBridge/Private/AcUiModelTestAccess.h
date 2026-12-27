@@ -989,6 +989,12 @@ struct FAcUiModelTestAccess
 		Map.MarkerStore.bWritable = bWritable;
 	}
 
+	/** Reload Map's marker and POI stores from the current test account scope. */
+	static void ReloadMapStoresForAccountScope(UMattekarMapSubsystem& Map)
+	{
+		Map.HandleAccountScopeChanged();
+	}
+
 	/**
 	 * Point Map's custom locations file at Path (a scratch file; never the account's user_pois.json),
 	 * as Load does from the account scope, so ReloadPois reads it.

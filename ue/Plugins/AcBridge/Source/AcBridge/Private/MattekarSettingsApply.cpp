@@ -6,6 +6,7 @@
 #include "AcBrightnessCalibration.h"
 #include "AcCharacterLodDomain.h"
 #include "AcKeybindPresetPrompt.h"
+#include "AcLightingController.h"
 #include "AcMegaLightsPolicy.h"
 #include "AcRetailKeymap.h"
 #include "AcScreenSleep.h"
@@ -1105,8 +1106,10 @@ void UMattekarSettingsSubsystem::ReapplyGraphicsPolicies()
 	// (#3816). The engine values are applied before this runs, so this is the quality in effect.
 	if (const UMattekarGameUserSettings* EngineSettings = GetEngineSettings(); EngineSettings && GIsRHIInitialized)
 	{
-		AcMegaLightsPolicy::Apply(AcMegaLightsPolicy::ShouldUse(
-			EngineSettings->GetShadowQuality(), AcMegaLightsPolicy::Query()));
+		const int32 ShadowQuality = EngineSettings->GetShadowQuality();
+		AcMegaLightsPolicy::Apply(AcMegaLightsPolicy::ShouldUse(ShadowQuality, AcMegaLightsPolicy::Query()));
+		AcMegaLightsPolicy::ApplyDungeonLocalShadows(AcMegaLightsPolicy::ShouldUseHardDungeonLocalShadows(
+			ShadowQuality, UAcLightingController::IsPlayerInDungeon(), AcMegaLightsPolicy::IsActive()));
 	}
 }
 

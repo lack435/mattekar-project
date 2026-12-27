@@ -8,9 +8,11 @@
 #include "AcMagicDomain.h"
 #include "AcMagicModel.h"
 #include "AcMagicWidget.h"
+#include "AcMagicWidgetParts.h"
 #include "AcUiWindowManager.h"
 #include "Kit/AcUiCheckBox.h"
 #include "Kit/AcUiListRow.h"
+#include "Kit/AcUiTabStrip.h"
 #include "Kit/AcUiTextField.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -30,10 +32,21 @@
 
 namespace AcMagicSpellbookTests
 {
+	constexpr int32 HelpfulBit = 0x0004;
 	constexpr int32 SelfTargeted = 0x0008;
+	constexpr int32 ReversedBit = 0x0010;
+	constexpr int32 FellowshipBit = 0x2000;
+	constexpr int32 CreatureTarget = 0x10;
+	constexpr int32 ArmorTarget = 0x06;
+	constexpr int32 WeaponTarget = 0x101;
+	constexpr int32 WeaponCasterTarget = 0x8101;
+	constexpr int32 CasterTarget = 0x8000;
+	constexpr int32 LockTarget = 0x280;
+	constexpr int32 PortalTarget = 0x10000;
+	constexpr int32 LifestoneTarget = 0x10000000;
 
 	FAcMagicSpellValue Spell(int64 SpellId, const TCHAR* Name, int32 Level, int64 Category, int64 IconId,
-		int32 Bitfield = 0, int32 School = 1)
+		int32 Bitfield = 0, int32 School = 1, int32 TargetType = 0)
 	{
 		FAcMagicSpellValue Value;
 		Value.SpellId = SpellId;
@@ -43,6 +56,8 @@ namespace AcMagicSpellbookTests
 		Value.Category = Category;
 		Value.IconId = IconId;
 		Value.Bitfield = Bitfield;
+		Value.bHelpful = (Bitfield & HelpfulBit) != 0;
+		Value.TargetType = TargetType;
 		Value.School = School;
 		Value.bLearned = true;
 		return Value;
@@ -361,6 +376,259 @@ bool FAcMagicSpellFiltersKeepWhatTheyHoldTest::RunTest(const FString& Parameters
 		Magic->SetFilter(true, 1, true);
 		TestTrue(TEXT("showing War again still keeps the later school"),
 			Profile.WindowManager->GetSpellFilters(Schools, Levels) && Schools == TArray<int32>({9}));
+	}
+	return true;
+}
+
+// #9857: self/other classification comes from the spell table's Bitfield and TargetType, never the English name.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMagicSpellTargetClassificationTest,
+	"Mattekar.UI.Magic.Spellbook.TargetFilterClassification",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMagicSpellTargetClassificationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcMagicSpellbookTests;
+	const auto ExpectGroups = [this](const TCHAR* Label, const FAcMagicSpellValue& Value, bool bSelf, bool bOther, bool bCombat)
+	{
+		TestTrue(FString::Printf(TEXT("%s matches All"), Label),
+			AcMagicWidgetParts::MatchesSpellTargetFilter(Value, EAcSpellTargetFilter::All));
+		TestEqual(FString::Printf(TEXT("%s Self"), Label),
+			AcMagicWidgetParts::MatchesSpellTargetFilter(Value, EAcSpellTargetFilter::Self), bSelf);
+		TestEqual(FString::Printf(TEXT("%s Other"), Label),
+			AcMagicWidgetParts::MatchesSpellTargetFilter(Value, EAcSpellTargetFilter::Other), bOther);
+		TestEqual(FString::Printf(TEXT("%s CombatAndUtility"), Label),
+			AcMagicWidgetParts::MatchesSpellTargetFilter(Value, EAcSpellTargetFilter::CombatAndUtility), bCombat);
+	};
+
+	// Standard self and other buffs, including renamed level VII spells and misleading English names.
+	ExpectGroups(TEXT("Strength Self I"),
+		Spell(2, TEXT("Strength Self I"), 1, 1, 0x138C, HelpfulBit | SelfTargeted, 4, CreatureTarget), true, false, false);
+	ExpectGroups(TEXT("Might of the Lugians (renamed VII self buff)"),
+		Spell(2087, TEXT("Might of the Lugians"), 7, 1, 0x138C, HelpfulBit | SelfTargeted, 4, CreatureTarget), true, false, false);
+	ExpectGroups(TEXT("Strength Other I"),
+		Spell(1, TEXT("Strength Other I"), 1, 1, 0x138C, HelpfulBit, 4, CreatureTarget), false, true, false);
+	ExpectGroups(TEXT("Boon of Refinement (renamed VII other buff)"),
+		Spell(2058, TEXT("Boon of Refinement"), 7, 1, 0x138C, HelpfulBit, 4, CreatureTarget), false, true, false);
+	ExpectGroups(TEXT("English name saying 'Self' on a War bolt"),
+		Spell(9001, TEXT("Flame Bolt Self I"), 1, 10, 0x1379, 0, 1, CreatureTarget), false, false, true);
+	ExpectGroups(TEXT("English name saying 'Fireball' with Self+Helpful flags"),
+		Spell(9002, TEXT("Fireball"), 1, 1, 0x138C, HelpfulBit | SelfTargeted, 4, CreatureTarget), true, false, false);
+
+	// Fellowship buffs and weapon auras: cast on self/other as beneficial creature spells.
+	ExpectGroups(TEXT("Fellowship Heal I"),
+		Spell(2981, TEXT("Fellowship Heal I"), 1, 90, 0x1380, HelpfulBit | SelfTargeted | FellowshipBit, 2, CreatureTarget), true, false, false);
+	ExpectGroups(TEXT("Fellowship Alchemy Mastery I"),
+		Spell(2982, TEXT("Fellowship Alchemy Mastery I"), 1, 91, 0x1381, HelpfulBit | SelfTargeted | FellowshipBit, 4, CreatureTarget), true, false, false);
+	ExpectGroups(TEXT("Aura of Blood Drinker Self I"),
+		Spell(35, TEXT("Aura of Blood Drinker Self I"), 1, 92, 0x1382, HelpfulBit | SelfTargeted, 3, CreatureTarget), true, false, false);
+	ExpectGroups(TEXT("Aura of Blood Drinker Other I"),
+		Spell(5990, TEXT("Aura of Blood Drinker Other I"), 1, 92, 0x1382, HelpfulBit, 3, CreatureTarget), false, true, false);
+
+	// Helpful player-redirectable equipment enchantments belong under BOTH Self and Other.
+	ExpectGroups(TEXT("Impenetrability I (armor buff)"),
+		Spell(51, TEXT("Impenetrability I"), 1, 20, 0x1385, HelpfulBit, 3, ArmorTarget), true, true, false);
+	ExpectGroups(TEXT("Blade Bane I (armor bane)"),
+		Spell(37, TEXT("Blade Bane I"), 1, 21, 0x1386, HelpfulBit, 3, ArmorTarget), true, true, false);
+	ExpectGroups(TEXT("Olthoi's Bane (renamed VII armor bane)"),
+		Spell(2092, TEXT("Olthoi's Bane"), 7, 21, 0x1386, HelpfulBit, 3, ArmorTarget), true, true, false);
+	ExpectGroups(TEXT("Prodigal Blood Drinker (weapon buff 0x101)"),
+		Spell(3688, TEXT("Prodigal Blood Drinker"), 7, 23, 0x1386, HelpfulBit, 3, WeaponTarget), true, true, false);
+	ExpectGroups(TEXT("Minor Hermetic Link (weapon/caster buff 0x8101)"),
+		Spell(3199, TEXT("Minor Hermetic Link"), 1, 24, 0x1386, HelpfulBit, 3, WeaponCasterTarget), true, true, false);
+	ExpectGroups(TEXT("Major Spirit Thirst (caster buff 0x8000)"),
+		Spell(3250, TEXT("Major Spirit Thirst"), 1, 25, 0x1386, HelpfulBit, 3, CasterTarget), true, true, false);
+
+	// Harmful item spells, lock spells, War, Void, debuffs, portals, and recalls stay in Combat & Utility only.
+	ExpectGroups(TEXT("Brittlemail I (harmful armor spell)"),
+		Spell(52, TEXT("Brittlemail I"), 1, 26, 0x1385, ReversedBit, 3, ArmorTarget), false, false, true);
+	ExpectGroups(TEXT("Blade Lure I (harmful armor lure)"),
+		Spell(38, TEXT("Blade Lure I"), 1, 27, 0x1386, ReversedBit, 3, ArmorTarget), false, false, true);
+	ExpectGroups(TEXT("Blood Loather I (harmful weapon spell)"),
+		Spell(1600, TEXT("Blood Loather I"), 1, 28, 0x1386, ReversedBit, 3, WeaponTarget), false, false, true);
+	ExpectGroups(TEXT("Lure Blade I (harmful weapon/caster spell)"),
+		Spell(1601, TEXT("Lure Blade I"), 1, 29, 0x1386, ReversedBit, 3, WeaponCasterTarget), false, false, true);
+	ExpectGroups(TEXT("Hermetic Void I (harmful caster spell)"),
+		Spell(1602, TEXT("Hermetic Void I"), 1, 30, 0x1386, 0, 3, CasterTarget), false, false, true);
+	ExpectGroups(TEXT("Strengthen Lock I (lock spell)"),
+		Spell(149, TEXT("Strengthen Lock I"), 1, 22, 0x1387, 0, 3, LockTarget), false, false, true);
+	ExpectGroups(TEXT("Hypothetical helpful lock spell (0x280)"),
+		Spell(9003, TEXT("Helpful Lock"), 1, 22, 0x1387, HelpfulBit, 3, LockTarget), false, false, true);
+	ExpectGroups(TEXT("Flame Bolt I (War)"),
+		Spell(27, TEXT("Flame Bolt I"), 1, 10, 0x1379, 0, 1, CreatureTarget), false, false, true);
+	ExpectGroups(TEXT("Frost Ring I (untargeted AoE War)"),
+		Spell(91, TEXT("Frost Ring I"), 1, 11, 0x1379, 0, 1, 0), false, false, true);
+	ExpectGroups(TEXT("Nether Bolt I (Void)"),
+		Spell(5349, TEXT("Nether Bolt I"), 1, 12, 0x1379, 0, 5, CreatureTarget), false, false, true);
+	ExpectGroups(TEXT("Primary Portal Recall"),
+		Spell(48, TEXT("Primary Portal Recall"), 1, 30, 0x1388, SelfTargeted, 3, PortalTarget), false, false, true);
+	ExpectGroups(TEXT("Lifestone Recall"),
+		Spell(1635, TEXT("Lifestone Recall"), 1, 31, 0x1389, SelfTargeted, 3, PortalTarget), false, false, true);
+	ExpectGroups(TEXT("Primary Portal Tie"),
+		Spell(47, TEXT("Primary Portal Tie"), 1, 32, 0x138A, 0, 3, PortalTarget), false, false, true);
+	ExpectGroups(TEXT("Lifestone Tie"),
+		Spell(1634, TEXT("Lifestone Tie"), 1, 33, 0x138B, 0, 3, LifestoneTarget), false, false, true);
+	ExpectGroups(TEXT("Quest recall with Creature TargetType and Helpful=0"),
+		Spell(2931, TEXT("Aerlinthe Recall"), 1, 34, 0x138B, SelfTargeted, 3, CreatureTarget), false, false, true);
+	ExpectGroups(TEXT("Imperil Other I (Life debuff)"),
+		Spell(25, TEXT("Imperil Other I"), 1, 40, 0x138D, ReversedBit, 2, CreatureTarget), false, false, true);
+	ExpectGroups(TEXT("Weakness Self I (self debuff)"),
+		Spell(4, TEXT("Weakness Self I"), 1, 41, 0x138E, SelfTargeted | ReversedBit, 4, CreatureTarget), false, false, true);
+	return true;
+}
+
+// #9857: the target filter combines with school, level, and search, persists per character in the layout profile
+// (never touching the server filter word), and reads leniently while keeping sibling/unknown fields.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMagicSpellTargetFilterWindowAndProfileTest,
+	"Mattekar.UI.Magic.Spellbook.TargetFilterCombinesAndPersists",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMagicSpellTargetFilterWindowAndProfileTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcMagicSpellbookTests;
+	const TArray<FAcMagicSpellValue> TargetBook = {
+		Spell(1, TEXT("Armor Self I"), 1, 10, 0x1380, HelpfulBit | SelfTargeted, 2, CreatureTarget),
+		Spell(2, TEXT("Armor Other I"), 1, 10, 0x1380, HelpfulBit, 2, CreatureTarget),
+		Spell(3, TEXT("Might of the Lugians"), 7, 11, 0x138C, HelpfulBit | SelfTargeted, 4, CreatureTarget),
+		Spell(4, TEXT("Boon of Refinement"), 7, 11, 0x138C, HelpfulBit, 4, CreatureTarget),
+		Spell(5, TEXT("Fellowship Heal I"), 1, 12, 0x1381, HelpfulBit | SelfTargeted | FellowshipBit, 2, CreatureTarget),
+		Spell(6, TEXT("Flame Bolt I"), 1, 13, 0x1379, 0, 1, CreatureTarget),
+		Spell(7, TEXT("Impenetrability I"), 1, 14, 0x1385, HelpfulBit, 3, ArmorTarget),
+		Spell(8, TEXT("Primary Portal Recall"), 1, 15, 0x1388, SelfTargeted, 3, PortalTarget),
+		Spell(9, TEXT("Blade Bane I"), 1, 16, 0x1386, HelpfulBit, 3, ArmorTarget),
+		Spell(10, TEXT("Brittlemail I"), 1, 17, 0x1385, ReversedBit, 3, ArmorTarget),
+	};
+
+	FProfile Profile;
+	FHudLayoutTestViewport Viewport;
+	UAcMagicDomain* Domain = FAcUiModelTestAccess::MakeMagicDomain();
+	Domain->BindWindowManagerForTesting(Profile.WindowManager);
+	FAcUiModelTestAccess::SetMagic(*Domain->GetModel(), TargetBook);
+	const auto MakeWindow = [&]()
+	{
+		UAcMagicWidget* Magic = CreateWidget<UAcMagicWidget>(Viewport.World, UAcMagicWidget::StaticClass());
+		Profile.WindowManager->Present(Magic);
+		Magic->SetMagicDomain(Domain);
+		FAcUiModelTestAccess::SetMagicWidget(*Domain, Magic);
+		Magic->SetMagicOpen(true);
+		return Magic;
+	};
+	UAcMagicWidget* Magic = MakeWindow();
+	ON_SCOPE_EXIT
+	{
+		FAcUiModelTestAccess::SetMagicWidget(*Domain, nullptr);
+		Domain->BindWindowManagerForTesting(nullptr);
+	};
+	if (!TestNotNull(TEXT("the magic window is created"), Magic))
+	{
+		return false;
+	}
+	UAcUiTabStrip* TargetStrip = Cast<UAcUiTabStrip>(Magic->WidgetTree->FindWidget(TEXT("MagicTargetFilter")));
+	UAcUiTextField* Search = Cast<UAcUiTextField>(Magic->WidgetTree->FindWidget(TEXT("MagicSearch")));
+	if (!TestTrue(TEXT("target strip and search are built"), TargetStrip && Search))
+	{
+		return false;
+	}
+	TestEqual(TEXT("starts on All"), TargetStrip->GetSelectedIndex(), 0);
+	TestEqual(TEXT("all 10 spells shown"), ShownSpells(*Magic).Num(), 10);
+
+	// 1-click Self filter isolates self buffs, fellowship heals, and helpful armor/weapon buffs (Impenetrability, Blade Bane).
+	const uint32 InitialFilterMask = Domain->GetSpellbookFilterMask();
+	TargetStrip->SelectTab(static_cast<int32>(EAcSpellTargetFilter::Self));
+	TestEqual(TEXT("Self filter lists Self buffs plus redirectable armor buffs"), ShownSpells(*Magic),
+		TArray<int64>({1, 9, 5, 7, 3}));
+	TestTrue(TEXT("saved in the character's layout profile"),
+		Profile.WindowManager->GetSpellTargetFilter() == EAcSpellTargetFilter::Self);
+	TestEqual(TEXT("server filter mask is untouched"), Domain->GetSpellbookFilterMask(), InitialFilterMask);
+
+	// Combines with school, level, and search.
+	Magic->SetFilter(true, 4, false); // hide Creature
+	Magic->SetFilter(true, 3, false); // hide Item
+	TestEqual(TEXT("Self + hide Creature/Item leaves Life self spells"), ShownSpells(*Magic), TArray<int64>({1, 5}));
+	Search->OnTextChanged.Broadcast(FText::FromString(TEXT("fellowship")));
+	TestEqual(TEXT("Self + hide Creature/Item + search narrows to Fellowship Heal"), ShownSpells(*Magic), TArray<int64>({5}));
+	Search->OnTextChanged.Broadcast(FText::GetEmpty());
+	Magic->SetFilter(true, 4, true);
+	Magic->SetFilter(true, 3, true);
+	Magic->SetFilter(false, 1, false); // hide level I
+	TestEqual(TEXT("Self + hide level I leaves Might of the Lugians"), ShownSpells(*Magic), TArray<int64>({3}));
+	Magic->SetFilter(false, 1, true);
+
+	// Other also includes helpful armor/weapon buffs (double membership), while Combat & Utility holds War, Brittlemail, Portal.
+	TargetStrip->SelectTab(static_cast<int32>(EAcSpellTargetFilter::Other));
+	TestEqual(TEXT("Other filter lists Other buffs plus redirectable armor buffs"), ShownSpells(*Magic),
+		TArray<int64>({2, 9, 4, 7}));
+	TargetStrip->SelectTab(static_cast<int32>(EAcSpellTargetFilter::CombatAndUtility));
+	TestEqual(TEXT("Combat & Utility lists War, Brittlemail, and Portal spells"), ShownSpells(*Magic),
+		TArray<int64>({10, 6, 8}));
+
+	// ShowSpell clears target filter when the target spell is hidden by it.
+	Magic->ShowSpell(1);
+	TestTrue(TEXT("ShowSpell resets target filter to All"),
+		Magic->GetTargetFilter() == EAcSpellTargetFilter::All && TargetStrip->GetSelectedIndex() == 0);
+	TestEqual(TEXT("and selects Armor Self I"), Magic->GetSelectedSpellId(), static_cast<int64>(1));
+
+	// Persists across window recreation and stays isolated per character.
+	Magic->SetTargetFilter(EAcSpellTargetFilter::Self);
+	TestTrue(TEXT("profile flushes to disk"), Profile.WindowManager->GetLayoutProfiles().Flush());
+	Magic->RemoveFromParent();
+	Magic = MakeWindow();
+	TargetStrip = Cast<UAcUiTabStrip>(Magic->WidgetTree->FindWidget(TEXT("MagicTargetFilter")));
+	TestTrue(TEXT("a new window restores Self"),
+		Magic->GetTargetFilter() == EAcSpellTargetFilter::Self && TargetStrip && TargetStrip->GetSelectedIndex() == 1);
+	TestEqual(TEXT("and lists Self plus redirectable armor buffs"), ShownSpells(*Magic),
+		TArray<int64>({1, 9, 5, 7, 3}));
+
+	// Edit HUD Reset keeps the target filter.
+	FAcLayoutProfileStore& Store = Profile.WindowManager->GetLayoutProfiles();
+	TestTrue(TEXT("Magic moves"), Store.SetPanelPlacement(TEXT("Magic"), FVector2D(0.5, 0.5), nullptr, 0.0));
+	TestTrue(TEXT("Edit HUD Reset drops the place"), Store.ResetPlacements({FName(TEXT("Magic"))}, 0.0));
+	TestTrue(TEXT("and keeps target filter"), Profile.WindowManager->GetSpellTargetFilter() == EAcSpellTargetFilter::Self);
+
+	// Another character on the same account starts at All.
+	Profile.Activate(0x50000032u);
+	TestTrue(TEXT("another character starts at All"),
+		Magic->GetTargetFilter() == EAcSpellTargetFilter::All && ShownSpells(*Magic).Num() == 10);
+
+	// Returning to character 1 restores Self; resetting to All drops spellFilters when nothing else is held.
+	Profile.Activate(0x50000031u);
+	TestTrue(TEXT("first character still has Self"), Magic->GetTargetFilter() == EAcSpellTargetFilter::Self);
+	Magic->SetTargetFilter(EAcSpellTargetFilter::All);
+	const FAcLayoutEntry* Entry = Store.Find(TEXT("Magic"));
+	TestTrue(TEXT("clearing back to All drops empty spellFilters"),
+		Entry && !Entry->Extra->HasField(AcLayoutProfileFormat::SpellFiltersField));
+	Magic->RemoveFromParent();
+
+	// Lenient read, sibling preservation, and no-op leaving inherited account default untouched.
+	{
+		FProfile Inherited(TEXT(R"("Magic":{"anchor":[0.6,0.2],"spellFilters":{"target":"future_mode","hiddenSchools":[2],"keepMe":1}})"));
+		FAcLayoutProfileStore& InheritedStore = Inherited.WindowManager->GetLayoutProfiles();
+		TestTrue(TEXT("unknown target reads leniently as All"),
+			Inherited.WindowManager->GetSpellTargetFilter() == EAcSpellTargetFilter::All);
+		TestTrue(TEXT("setting All is a no-op"), InheritedStore.SetSpellTargetFilter(EAcSpellTargetFilter::All, 0.0));
+		TestFalse(TEXT("and writes nothing"), InheritedStore.HasPendingWrite());
+		TestTrue(TEXT("so Magic stays inherited"), InheritedStore.FindSource(TEXT("Magic")) == EAcLayoutSource::Account);
+
+		TestTrue(TEXT("setting Other writes target"), InheritedStore.SetSpellTargetFilter(EAcSpellTargetFilter::Other, 0.0));
+		TArray<int32> Schools;
+		TArray<int32> Levels;
+		TestTrue(TEXT("keeping hiddenSchools"), Inherited.WindowManager->GetSpellFilters(Schools, Levels) &&
+			Schools == TArray<int32>({2}));
+		const FAcLayoutEntry* Written = InheritedStore.Find(TEXT("Magic"));
+		const TSharedPtr<FJsonObject>* Filters = nullptr;
+		TestTrue(TEXT("and keeping unknown sibling fields"), Written &&
+			Written->Extra->TryGetObjectField(AcLayoutProfileFormat::SpellFiltersField, Filters) && Filters &&
+			(*Filters)->HasField(TEXT("keepMe")));
+
+		// Malformed non-string target and non-object spellFilters both read leniently as All.
+		FAcLayoutEntry Malformed;
+		TSharedRef<FJsonObject> BadObj = MakeShared<FJsonObject>();
+		BadObj->SetNumberField(TEXT("target"), 42);
+		Malformed.Extra->SetObjectField(AcLayoutProfileFormat::SpellFiltersField, BadObj);
+		TestTrue(TEXT("non-string target reads as All"), Malformed.GetSpellTargetFilter() == EAcSpellTargetFilter::All);
+		Malformed.Extra->SetStringField(AcLayoutProfileFormat::SpellFiltersField, TEXT("bad"));
+		TestTrue(TEXT("non-object spellFilters reads as All"), Malformed.GetSpellTargetFilter() == EAcSpellTargetFilter::All);
 	}
 	return true;
 }

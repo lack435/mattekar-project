@@ -64,12 +64,12 @@ static TAutoConsoleVariable<float> CVarCharacterDungeonAmbientScale(
 // what native geometry takes (so they ride ac.WorldAmbientScale, its night blend and the weather).
 // The fill sized for retail's textures washed out authored materials, as it did underground (#3873).
 static TAutoConsoleVariable<float> CVarRemasteredWorldAmbientScale(
-	TEXT("ac.RemasteredWorldAmbientScale"), 0.25f,
+	TEXT("ac.RemasteredWorldAmbientScale"), 0.5f,
 	TEXT("Share of the traced ambient (SkyLight and bounce) Remastered structures take outside dungeons.\n")
-	TEXT("0.25 default; 1 = as native geometry; 0 removes it. Native geometry, Classic and dungeons are unchanged."));
+	TEXT("0.5 default; 1 = as native geometry; 0 removes it. Native geometry, Classic and dungeons are unchanged."));
 static TAutoConsoleVariable<float> CVarRemasteredPropWorldAmbientScale(
-	TEXT("ac.RemasteredPropWorldAmbientScale"), 0.25f,
-	TEXT("Share of the traced ambient authored props take outside dungeons. 0.25 default;\n")
+	TEXT("ac.RemasteredPropWorldAmbientScale"), 0.35f,
+	TEXT("Share of the traced ambient authored props take outside dungeons. 0.35 default;\n")
 	TEXT("1 = as native geometry; 0 removes it; -1 follows ac.RemasteredWorldAmbientScale."));
 // The night fill is flat, so a receiver can need less of it at night than of the day's traced sky.
 static TAutoConsoleVariable<float> CVarRemasteredWorldAmbientScaleNight(
@@ -81,9 +81,9 @@ static TAutoConsoleVariable<float> CVarRemasteredPropWorldAmbientScaleNight(
 	TEXT("at full night; blended\n")
 	TEXT("by the night blend. -1 = follow the day value."));
 static TAutoConsoleVariable<float> CVarCharacterWorldAmbientScale(
-	TEXT("ac.CharacterWorldAmbientScale"), 0.35f,
+	TEXT("ac.CharacterWorldAmbientScale"), 0.5f,
 	TEXT("Share of the traced ambient characters, creatures and corpses (and what they wield or wear)\n")
-	TEXT("take outside dungeons under Remastered world art. 0.35 default; 1 = as native geometry; 0 removes it."));
+	TEXT("take outside dungeons under Remastered world art. 0.5 default; 1 = as native geometry; 0 removes it."));
 
 static float AmbientShare(const TAutoConsoleVariable<float>& Variable, float Fallback)
 {

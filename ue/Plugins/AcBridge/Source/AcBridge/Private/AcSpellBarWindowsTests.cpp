@@ -707,6 +707,33 @@ bool FAcSpellBarDispatchTest::RunTest(const FString& Parameters)
 	Sent.Reset();
 	TestFalse(TEXT("a move onto its own tab is refused"), Windows.MoveSpellBetweenTabs(2, 2, 40, 0));
 	TestTrue(TEXT("and sends nothing"), Sent.IsEmpty());
+
+	// Native split-bar drops clear Steps right away and wait on PendingCellsTab until the bar reflects the new order:
+	// a second drop must be refused until those pending cells settle.
+	Domain->TestNativeFavoriteSender = [&Sent](const FAcNativeFavoriteEdit& Edit)
+	{
+		Sent.Add(FString::Printf(TEXT("native %u at %d"), Edit.SpellId, Edit.Position));
+		return true;
+	};
+	TestTrue(TEXT("a native split drop starts with pending cells"), Windows.PlaceOnTab(0, 70, 1, {10, 0, 70, 20}));
+	TestTrue(TEXT("steps cleared while pending cells wait"), !Windows.IsDispatchPending() && Windows.IsEditPending() &&
+		Windows.GetPendingCellsTab() == 0);
+	TestFalse(TEXT("a second PlaceOnTab is refused while pending cells wait"), Windows.PlaceOnTab(0, 80, 0, {80, 10, 20}));
+	TestFalse(TEXT("AppendToTab is refused while pending cells wait"), Windows.AppendToTab(1, 80));
+	TestFalse(TEXT("MoveSpellBetweenTabs is refused while pending cells wait"), Windows.MoveSpellBetweenTabs(1, 0, 30, 0, {30, 10, 20}));
+	TestEqual(TEXT("only the first native drop was sent"), Sent, TArray<FString>({TEXT("native 70 at 1")}));
+	TestEqual(TEXT("pending cells tab is unchanged"), Windows.GetPendingCellsTab(), 0);
+	const TArray<FAcUiActionBarSpell> OriginalTab0 = Snapshot.Tabs[0].Spells;
+	FAcUiActionBarSpell AddedSpell;
+	AddedSpell.SpellId = 70;
+	Snapshot.Tabs[0].Spells.Insert(AddedSpell, 1);
+	Snapshot.Tabs[0].SourceCount = Snapshot.Tabs[0].Spells.Num();
+	Windows.ReconcileCells(Snapshot);
+	TestFalse(TEXT("once the bar shows the new order, pending cells settle"), Windows.IsEditPending());
+	Snapshot.Tabs[0].Spells = OriginalTab0;
+	Snapshot.Tabs[0].SourceCount = OriginalTab0.Num();
+	Domain->TestNativeFavoriteSender = nullptr;
+	Sent.Reset();
 	Snapshot.ActiveTab = 2;
 
 	// Back to Single while a switch is in flight: what was queued in Split never goes.

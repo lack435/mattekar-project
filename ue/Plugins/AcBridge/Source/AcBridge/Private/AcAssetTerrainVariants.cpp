@@ -77,17 +77,15 @@ void UAcAssetLibrary::RequestEntryPipelines(uint8 Tier)
 	{
 		return;
 	}
-	for (const TArray<TObjectPtr<UMaterialInterface>>* Variants : {&CommonTerrainVariants, &NonVolcanicTerrainVariants})
+	if (UMaterialInterface* Material = CommonTerrainVariants.IsValidIndex(Tier) ? CommonTerrainVariants[Tier].Get() : nullptr)
 	{
-		if (UMaterialInterface* Material = Variants->IsValidIndex(Tier) ? (*Variants)[Tier].Get() : nullptr)
-		{
-			// As a landblock's component draws it (UAcWorldStreamer::SpawnTerrainGenerated).
-			FPSOPrecacheParams Params;
-			Params.bCastShadowAsTwoSided = true;
-			Params.bAnyMaterialHasWorldPositionOffset = Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
-			Params.SetMobility(EComponentMobility::Static);
-			AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::Medium);
-		}
+		// As a landblock's component draws it (UAcWorldStreamer::SpawnTerrainGenerated).
+		// NonVolcanicTerrainVariants is requested on demand by areas that actually show obsidian ground (#9798).
+		FPSOPrecacheParams Params;
+		Params.bCastShadowAsTwoSided = true;
+		Params.bAnyMaterialHasWorldPositionOffset = Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
+		Params.SetMobility(EComponentMobility::Static);
+		AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::Medium);
 	}
 	if (bFirst)
 	{
@@ -99,18 +97,27 @@ void UAcAssetLibrary::RequestEntryPipelines(uint8 Tier)
 				AcRendererPipelines::RequestClouds(*Clouds);
 			}
 		}));
-		// Holtburg's rooms ask for their own, but only on arrival, when the portal would wait for them.
-		const FSoftObjectPath Path(TEXT("/Game/Mattekar/Rendition/Holtburg/Town/M_Interior.M_Interior"));
-		UAssetManager::GetStreamableManager().RequestAsyncLoad(Path, FStreamableDelegate::CreateWeakLambda(this, [this, Path]()
-		{
-			EntryRoomMaterial = Cast<UMaterialInterface>(Path.ResolveObject());
-			if (EntryRoomMaterial)
-			{
-				FPSOPrecacheParams Params;
-				Params.bCastShadowAsTwoSided = true;
-				Params.SetMobility(EComponentMobility::Static);
-				AcUtil::RequestMeshPipelines(*EntryRoomMaterial, Params, EPSOPrecachePriority::High);
-			}
-		}));
 	}
+}
+
+void UAcAssetLibrary::RequestTownInteriorPipelines()
+{
+	if (bTownInteriorPipelinesRequested || !FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled())
+	{
+		return;
+	}
+	bTownInteriorPipelinesRequested = true;
+	// Holtburg's and shared Aluvian rooms ask for their own, but only on arrival, when the portal would wait for them.
+	const FSoftObjectPath Path(TEXT("/Game/Mattekar/Rendition/Holtburg/Town/M_Interior.M_Interior"));
+	UAssetManager::GetStreamableManager().RequestAsyncLoad(Path, FStreamableDelegate::CreateWeakLambda(this, [this, Path]()
+	{
+		EntryRoomMaterial = Cast<UMaterialInterface>(Path.ResolveObject());
+		if (EntryRoomMaterial)
+		{
+			FPSOPrecacheParams Params;
+			Params.bCastShadowAsTwoSided = true;
+			Params.SetMobility(EComponentMobility::Static);
+			AcUtil::RequestMeshPipelines(*EntryRoomMaterial, Params, EPSOPrecachePriority::High);
+		}
+	}));
 }

@@ -50,6 +50,24 @@ private:
 	bool bMoving = false;
 };
 
+// Whether steps come too fast for a full crunch, by the time between them and nothing else. The average and the gap
+// between the two limits keep a pace near them from flipping back and forth.
+class FAcStepPace final
+{
+public:
+	/** Takes the time since the step before; 0 when none is known. Returns whether this step wants a quick take. */
+	bool Advance(float StepSeconds);
+	/** The level of a quick take at this pace: closer steps are softer, so the fastest run is no constant hiss. */
+	float GetQuickGain() const;
+
+	static constexpr float EnterSeconds = 0.15f;
+	static constexpr float LeaveSeconds = 0.172f;
+
+private:
+	float AverageSeconds = 0.0f;
+	bool bQuick = false;
+};
+
 // Seasonal steps on the World bus, Autumn calls, crowns and the Winter bed on Ambience.
 UCLASS()
 class UAcWinterAudio final : public UObject
@@ -96,6 +114,8 @@ private:
 
 	TFuture<FBank> Pending;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcRuntimeSoundWave>> Crunches;
+	// Short crunches for steps closer together than a full one lasts, least recently played first.
+	UPROPERTY(Transient) TArray<TObjectPtr<UAcRuntimeSoundWave>> QuickCrunches;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcRuntimeSoundWave>> Scuffs;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcRuntimeSoundWave>> Rustles;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcRuntimeSoundWave>> StrongRustles;
@@ -110,6 +130,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> BedVoice = nullptr;
 	TArray<TWeakObjectPtr<UAudioComponent>> Voices;
 	FAcSeasonStride Stride;
+	FAcStepPace Pace;
+	bool bOtherFoot = false;
 	FAcFootfallClock Footfalls;
 	int32 LastCrunch = INDEX_NONE;
 	int32 LastScuff = INDEX_NONE;

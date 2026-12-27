@@ -12,7 +12,7 @@ struct FAcEnvCell;
 struct FAcEnvCellPatch;
 struct FProcMeshSection;
 struct FProcMeshVertex;
-namespace AcDungeonGeneration { struct FBlockSnapshot; }
+namespace AcDungeonGeneration { struct FBlockSnapshot; class FKeyWriter; }
 
 namespace AcDarkChamber
 {
@@ -72,6 +72,18 @@ struct FWallFixture
 	double Scale = 1.;
 };
 
+// A wall plane shared with, or within 50 cm of, an opposing cell wall.
+// Stored in room centimetres; Normal points into this room.
+struct FThinWall
+{
+	FVector Center = FVector::ZeroVector;
+	FVector Normal = FVector::ZeroVector;
+	FVector Tangent = FVector::ZeroVector;
+	double HalfWidth = 0.;
+	double HalfHeight = 0.;
+	double Thickness = 0.;
+};
+
 // One quarter of a closed, four-cell mound. All faces sample the same
 // height field in the room frame, including the shared ridge vertices.
 struct FBankOutcrop
@@ -104,6 +116,7 @@ struct FTile
 	TArray<FWalkFold> WalkFolds;
 	TArray<FWallCorner> Corners;
 	TArray<FWallFixture> WallFixtures;
+	TArray<FThinWall> ThinWalls;
 	TArray<FVector> Exits;
 	// The room crown drives shared wall relief. Light mounts follow the local lid.
 	double FlatCrown = 600.;
@@ -200,6 +213,10 @@ bool FitFlatPocket(const FAcEnvCell& Cell, const FTile& Tile, FTransform& OutMou
 bool MeasureShaftHall(const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell, FTile& OutTile);
 void CenterWidePassageCharts(TMap<uint32, FTile>& Tiles);
 void FitWallFixtures(const AcDungeonGeneration::FBlockSnapshot& Block, TMap<uint32, FTile>& Tiles);
+void FitThinWalls(const AcDungeonGeneration::FBlockSnapshot& Block, TMap<uint32, FTile>& Tiles);
+void WriteThinWallsKey(AcDungeonGeneration::FKeyWriter& Writer, const FTile& Tile);
+double ThinWallReach(const FVector& Point, const FTile& Tile, double& OutMaxFloor);
+FVector ApplyThinWalls(const FVector& Point, const FTile& Tile, const FVector& Offset, double Pin);
 bool MeasureWidePassage(const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell, FTile& OutTile);
 void Measure(const AcDungeonGeneration::FBlockSnapshot& Block, uint32 CenterId, TMap<uint32, FTile>& OutTiles);
 /** Fit a wall or ceiling seam and return the cells sharing its lighting. */

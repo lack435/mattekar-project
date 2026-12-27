@@ -66,13 +66,19 @@ public:
 	bool ComposeLook(const FAcCharacterLook& Look, FAcComposedLook& Out) const;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend struct FAcCharacterLookDomainTestAccess;
+#endif
 	/** How often the character in world is looked at. */
 	static constexpr double ObserveSeconds = 1.0;
 
 	/** The account scope of the native login, empty without one. */
 	FString FindAccountScope() const;
+	FString ResolveDirectory(const FString& Scope) const;
 	/** Brings Looks in line with the account logged in: starts its load, or takes a finished one. */
 	void Synchronize();
+	void FlushPendingCreatedSaves();
+	void DrainPendingCreatedSaves();
 	void Remember(const FAcCharacterLook& Look);
 	void EndRecording();
 	bool ReadCharacter(const FAcFrameContextV2& Ctx, FAcCharacterLook& Out) const;
@@ -83,10 +89,16 @@ private:
 	/** The account whose records Looks holds or is loading. */
 	FString LoadedScope;
 	TMap<uint32, FAcCharacterLook> Looks;
+	/** Created characters whose disk write waits for Loading (and its DeleteOthers pass) to finish. */
+	TArray<FAcCharacterLook> PendingCreatedSaves;
 	UE::Tasks::TTask<TMap<uint32, FAcCharacterLook>> Loading;
 	uint32 Revision = 1;
 	/** The character being recorded, and their entry into the world. */
 	uint32 RecordedCharacter = 0;
 	uint64 RecordedEntry = 0;
 	double NextObserveSeconds = 0.0;
+#if WITH_DEV_AUTOMATION_TESTS
+	TOptional<FString> ScopeOverrideForTest;
+	FString DirectoryOverrideForTest;
+#endif
 };

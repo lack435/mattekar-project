@@ -10,6 +10,40 @@
 
 static const TCHAR* const GAcHiddenSchoolsField = TEXT("hiddenSchools");
 static const TCHAR* const GAcHiddenLevelsField = TEXT("hiddenLevels");
+static const TCHAR* const GAcTargetFilterField = TEXT("target");
+
+static EAcSpellTargetFilter AcReadSpellTargetFilter(const FJsonObject& Object)
+{
+	FString Token;
+	if (!Object.TryGetStringField(GAcTargetFilterField, Token))
+	{
+		return EAcSpellTargetFilter::All;
+	}
+	if (Token.Equals(TEXT("self"), ESearchCase::IgnoreCase))
+	{
+		return EAcSpellTargetFilter::Self;
+	}
+	if (Token.Equals(TEXT("other"), ESearchCase::IgnoreCase))
+	{
+		return EAcSpellTargetFilter::Other;
+	}
+	if (Token.Equals(TEXT("combat_utility"), ESearchCase::IgnoreCase))
+	{
+		return EAcSpellTargetFilter::CombatAndUtility;
+	}
+	return EAcSpellTargetFilter::All;
+}
+
+static const TCHAR* AcSpellTargetFilterToken(EAcSpellTargetFilter Filter)
+{
+	switch (Filter)
+	{
+	case EAcSpellTargetFilter::Self: return TEXT("self");
+	case EAcSpellTargetFilter::Other: return TEXT("other");
+	case EAcSpellTargetFilter::CombatAndUtility: return TEXT("combat_utility");
+	default: return nullptr;
+	}
+}
 
 /** Field's integers 1-MaxSpellFilterValue into OutValues; false when it is not such an array. */
 static bool AcReadSpellFilterList(const FJsonObject& Object, const TCHAR* Field, TArray<int32>& OutValues)
@@ -66,6 +100,17 @@ bool FAcLayoutEntry::FindSpellFilters(TArray<int32>& OutHiddenSchools, TArray<in
 	AcReadSpellFilterList(**Filters, GAcHiddenSchoolsField, OutHiddenSchools);
 	AcReadSpellFilterList(**Filters, GAcHiddenLevelsField, OutHiddenLevels);
 	return true;
+}
+
+EAcSpellTargetFilter FAcLayoutEntry::GetSpellTargetFilter() const
+{
+	const TSharedPtr<FJsonObject>* Filters = nullptr;
+	if (!Extra->TryGetObjectField(AcLayoutProfileFormat::SpellFiltersField, Filters) || Filters == nullptr ||
+		!Filters->IsValid())
+	{
+		return EAcSpellTargetFilter::All;
+	}
+	return AcReadSpellTargetFilter(**Filters);
 }
 
 //~ Store edits
@@ -136,6 +181,49 @@ bool FAcLayoutProfileStore::SetSpellFilters(TConstArrayView<int32> HiddenSchools
 	if (Filters->Values.IsEmpty())
 	{
 		// Nothing hidden and nothing else held: the field goes rather than saying so.
+		Entry.Extra->RemoveField(AcLayoutProfileFormat::SpellFiltersField);
+	}
+	else
+	{
+		Entry.Extra->SetObjectField(AcLayoutProfileFormat::SpellFiltersField, Filters);
+	}
+	Character.Panels.Add(Key, MoveTemp(Entry));
+	MarkCharacterChanged(Now);
+	return true;
+}
+
+bool FAcLayoutProfileStore::SetSpellTargetFilter(EAcSpellTargetFilter Filter, double Now)
+{
+	if (!IsActive())
+	{
+		return false;
+	}
+	const FString Key = AcLayoutProfileFormat::MagicPanelKey;
+	const FAcLayoutEntry* Resolved = Find(*Key);
+	const EAcSpellTargetFilter Held = Resolved ? Resolved->GetSpellTargetFilter() : EAcSpellTargetFilter::All;
+	// Unchanged: what is held already says this filter (or an unknown/malformed token reading as All stays untouched).
+	if (Held == Filter)
+	{
+		return true;
+	}
+	FAcLayoutEntry Entry = ResolveForEdit(Key);
+	const TSharedPtr<FJsonObject>* HeldObject = nullptr;
+	TSharedRef<FJsonObject> Filters = MakeShared<FJsonObject>();
+	if (Entry.Extra->TryGetObjectField(AcLayoutProfileFormat::SpellFiltersField, HeldObject) && HeldObject &&
+		HeldObject->IsValid())
+	{
+		Filters->Values = (*HeldObject)->Values;
+	}
+	if (const TCHAR* Token = AcSpellTargetFilterToken(Filter))
+	{
+		Filters->SetStringField(GAcTargetFilterField, Token);
+	}
+	else
+	{
+		Filters->RemoveField(GAcTargetFilterField);
+	}
+	if (Filters->Values.IsEmpty())
+	{
 		Entry.Extra->RemoveField(AcLayoutProfileFormat::SpellFiltersField);
 	}
 	else

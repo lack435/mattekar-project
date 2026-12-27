@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <utility>
 
 namespace AcCore
@@ -152,9 +153,9 @@ namespace AcCore
 		return {Change.NewTextureId, Change.OldTextureId};
 	}
 
-	static const FObjDesc& BarberEyes(const FCreationEyeStrip& Eyes, const FCreationHairStyle& Hair)
+	static const FObjDesc& BarberEyesForBald(const FCreationEyeStrip& Eyes, bool bIsBald)
 	{
-		return Hair.bIsBald ? Eyes.BaldAppearance : Eyes.Appearance;
+		return bIsBald ? Eyes.BaldAppearance : Eyes.Appearance;
 	}
 
 	static uint32_t HairHead(const FCreationHairStyle& Hair)
@@ -169,10 +170,40 @@ namespace AcCore
 	}
 
 	template <typename ValueType, typename PredicateType>
-	static uint32_t FindChoice(const std::vector<ValueType>& Values, PredicateType Predicate)
+	static std::optional<uint32_t> FindChoiceIndex(const std::vector<ValueType>& Values, PredicateType Predicate)
 	{
 		const auto Found = std::find_if(Values.begin(), Values.end(), Predicate);
-		return Found == Values.end() ? 0u : static_cast<uint32_t>(Found - Values.begin());
+		if (Found == Values.end())
+		{
+			return std::nullopt;
+		}
+		return static_cast<uint32_t>(Found - Values.begin());
+	}
+
+	static uint8_t DefaultHeadPartIndex(const FCreationGender& Body)
+	{
+		for (const FCreationHairStyle& Hair : Body.HairStyles)
+		{
+			if (!Hair.Appearance.AnimationPartChanges.empty())
+			{
+				return Hair.Appearance.AnimationPartChanges.front().PartIndex;
+			}
+		}
+		return 0x10u;
+	}
+
+	template <typename EntryType, typename LayerAccessorType>
+	static uint8_t FeatureTexturePartIndex(const std::vector<EntryType>& Entries, LayerAccessorType GetLayer, uint8_t Fallback)
+	{
+		for (const EntryType& Entry : Entries)
+		{
+			const FObjDesc& Layer = GetLayer(Entry);
+			if (!Layer.TextureChanges.empty())
+			{
+				return Layer.TextureChanges.front().PartIndex;
+			}
+		}
+		return Fallback;
 	}
 
 	static bool FindShade(const std::vector<uint32_t>& Palettes, uint32_t Palette, double& OutShade)
@@ -186,38 +217,86 @@ namespace AcCore
 		return true;
 	}
 
-	FBarberLook FBarberCatalog::Resolve(const FBarberAppearance& Appearance) const
+	FBarberLook FBarberCatalog::Resolve(const FBarberAppearance& Appearance, uint32_t* OutUnmatchedFields) const
 	{
 		FBarberLook Look;
-		const FCreationHairStyle NoHair{};
+		uint32_t Unmatched = BarberField::None;
 		const bool bBald = Appearance.Hair.TextureId == BaldHairTexture;
-		Look.HairStyle = FindChoice(Body.HairStyles, [&Appearance, bBald](const FCreationHairStyle& Hair)
+		const bool bHairlessTextureHeritage = HeritageKey == 6u || HeritageKey == 12u || HeritageKey == 13u;
+		if (const std::optional<uint32_t> Found = FindChoiceIndex(Body.HairStyles, [bHairlessTextureHeritage, &Appearance, bBald](const FCreationHairStyle& Hair)
 		{
-			return HairHead(Hair) == Appearance.HeadObjectId && Hair.bIsBald == bBald;
-		});
-		const FCreationHairStyle& Hair = Body.HairStyles.empty() ? NoHair : Body.HairStyles[Look.HairStyle];
+			const uint32_t ExpectedHairTexture = bHairlessTextureHeritage ? 0u : ReadFacePair(Hair.Appearance).TextureId;
+			return HairHead(Hair) == Appearance.HeadObjectId && Hair.bIsBald == bBald &&
+				ExpectedHairTexture == Appearance.Hair.TextureId;
+		}))
+		{
+			Look.HairStyle = *Found;
+		}
+		else
+		{
+			Unmatched |= BarberField::HairStyle;
+		}
+		const bool bEyesBald = (Unmatched & BarberField::HairStyle) ? bBald : Body.HairStyles[Look.HairStyle].bIsBald;
 		const bool bAlternate = UsesAlternateFaceTextures(Appearance.SetupId);
-		Look.Eyes = FindChoice(Body.Eyes, [&](const FCreationEyeStrip& Eyes)
+		if (const std::optional<uint32_t> Found = FindChoiceIndex(Body.Eyes, [&](const FCreationEyeStrip& Eyes)
 		{
-			return ReadFacePair(BarberEyes(Eyes, Hair), bAlternate).TextureId == Appearance.Eyes.TextureId;
-		});
-		Look.Nose = FindChoice(Body.Noses, [&](const FCreationFaceStrip& Nose)
+			return ReadFacePair(BarberEyesForBald(Eyes, bEyesBald), bAlternate).TextureId == Appearance.Eyes.TextureId;
+		}))
+		{
+			Look.Eyes = *Found;
+		}
+		else
+		{
+			Unmatched |= BarberField::Eyes;
+		}
+		if (const std::optional<uint32_t> Found = FindChoiceIndex(Body.Noses, [&](const FCreationFaceStrip& Nose)
 		{
 			return ReadFacePair(Nose.Appearance, bAlternate).TextureId == Appearance.Nose.TextureId;
-		});
-		Look.Mouth = FindChoice(Body.Mouths, [&](const FCreationFaceStrip& Mouth)
+		}))
+		{
+			Look.Nose = *Found;
+		}
+		else
+		{
+			Unmatched |= BarberField::Nose;
+		}
+		if (const std::optional<uint32_t> Found = FindChoiceIndex(Body.Mouths, [&](const FCreationFaceStrip& Mouth)
 		{
 			return ReadFacePair(Mouth.Appearance, bAlternate).TextureId == Appearance.Mouth.TextureId;
-		});
-		Look.EyeColor = FindChoice(Body.EyePaletteIds, [&](uint32_t Palette) { return Palette == Appearance.EyesPaletteId; });
-		FindShade(SkinPalettes, Appearance.SkinPaletteId, Look.SkinShade);
+		}))
+		{
+			Look.Mouth = *Found;
+		}
+		else
+		{
+			Unmatched |= BarberField::Mouth;
+		}
+		if (const std::optional<uint32_t> Found = FindChoiceIndex(Body.EyePaletteIds,
+			[&](uint32_t Palette) { return Palette == Appearance.EyesPaletteId; }))
+		{
+			Look.EyeColor = *Found;
+		}
+		else
+		{
+			Unmatched |= BarberField::EyePalette;
+		}
+		if (!FindShade(SkinPalettes, Appearance.SkinPaletteId, Look.SkinShade))
+		{
+			Unmatched |= BarberField::SkinPalette;
+		}
+		bool bMatchedHairPalette = false;
 		for (size_t Index = 0; Index < HairPalettes.size(); ++Index)
 		{
 			if (FindShade(HairPalettes[Index], Appearance.HairPaletteId, Look.HairShade))
 			{
 				Look.HairColor = static_cast<uint32_t>(Index);
+				bMatchedHairPalette = true;
 				break;
 			}
+		}
+		if (!bMatchedHairPalette)
+		{
+			Unmatched |= BarberField::HairPalette;
 		}
 		Look.bBodyOption = (HeritageKey == Empyrean && Appearance.BoundOption != 0u) ||
 			((HeritageKey == Umbraen || HeritageKey == Penumbraen) && Appearance.SetupId == NoCrownSetup(HeritageKey, GenderKey)) ||
@@ -225,6 +304,10 @@ namespace AcCore
 			{
 				return Pair.second == Appearance.SetupId;
 			}));
+		if (OutUnmatchedFields)
+		{
+			*OutUnmatchedFields = Unmatched;
+		}
 		return Look;
 	}
 
@@ -262,7 +345,8 @@ namespace AcCore
 		return !Count || Index < Count;
 	}
 
-	bool FBarberCatalog::Build(const FBarberLook& Look, FBarberAppearance& OutAppearance, FBarberPreview& OutPreview) const
+	bool FBarberCatalog::Build(const FBarberLook& Look, FBarberAppearance& OutAppearance, FBarberPreview& OutPreview,
+		const FBarberAppearance* Server, uint32_t PreservedFields) const
 	{
 		if (!IsBarberChoice(Look.HairStyle, Body.HairStyles.size()) || !IsBarberChoice(Look.Eyes, Body.Eyes.size()) ||
 			!IsBarberChoice(Look.Nose, Body.Noses.size()) || !IsBarberChoice(Look.Mouth, Body.Mouths.size()) ||
@@ -273,9 +357,22 @@ namespace AcCore
 		{
 			return false;
 		}
+		const bool bKeepHair = Server && (Body.HairStyles.empty() || (PreservedFields & BarberField::HairStyle));
+		const bool bKeepEyes = Server && (Body.Eyes.empty() || (PreservedFields & BarberField::Eyes));
+		const bool bKeepNose = Server && (Body.Noses.empty() || (PreservedFields & BarberField::Nose));
+		const bool bKeepMouth = Server && (Body.Mouths.empty() || (PreservedFields & BarberField::Mouth));
+		const bool bKeepSkin = Server && (PreservedFields & BarberField::SkinPalette) && Server->SkinPaletteId != 0u;
+		const bool bKeepHairPalette = Server && (HairPalettes.empty() || (PreservedFields & BarberField::HairPalette));
+		const bool bKeepEyePalette = Server && (Body.EyePaletteIds.empty() || (PreservedFields & BarberField::EyePalette));
+
 		FBarberAppearance Appearance;
-		Appearance.SkinPaletteId = PaletteAtShade(SkinPalettes, Look.SkinShade);
-		Appearance.HairPaletteId = HairPalettes.empty() ? 0u : PaletteAtShade(HairPalettes[Look.HairColor], Look.HairShade);
+		Appearance.SkinPaletteId = bKeepSkin ? Server->SkinPaletteId : PaletteAtShade(SkinPalettes, Look.SkinShade);
+		Appearance.HairPaletteId = bKeepHairPalette ? Server->HairPaletteId
+			: (HairPalettes.empty() ? 0u : PaletteAtShade(HairPalettes[Look.HairColor], Look.HairShade));
+		if (!bKeepHairPalette && !Appearance.HairPaletteId && Server)
+		{
+			Appearance.HairPaletteId = Server->HairPaletteId;
+		}
 		if (!Appearance.SkinPaletteId)
 		{
 			return false;
@@ -283,33 +380,93 @@ namespace AcCore
 		const FCreationHairStyle NoHair{};
 		const FObjDesc NoLayer{};
 		const FCreationHairStyle& Hair = Body.HairStyles.empty() ? NoHair : Body.HairStyles[Look.HairStyle];
-		const FObjDesc& Eyes = Body.Eyes.empty() ? NoLayer : BarberEyes(Body.Eyes[Look.Eyes], Hair);
+		const bool bBald = bKeepHair ? (Server->Hair.TextureId == BaldHairTexture) : Hair.bIsBald;
+		const FObjDesc& Eyes = Body.Eyes.empty() ? NoLayer : BarberEyesForBald(Body.Eyes[Look.Eyes], bBald);
 		const FObjDesc& Nose = Body.Noses.empty() ? NoLayer : Body.Noses[Look.Nose].Appearance;
 		const FObjDesc& Mouth = Body.Mouths.empty() ? NoLayer : Body.Mouths[Look.Mouth].Appearance;
-		const bool bAlternate = UsesAlternateFaceTextures(Hair.AlternateSetupId);
-		Appearance.BasePaletteId = Body.BasePaletteId;
-		Appearance.HeadObjectId = HeritageKey == 6u ? 0u : HairHead(Hair);
-		if (HeritageKey != 6u && HeritageKey != 12u && HeritageKey != 13u)
+		Appearance.BasePaletteId = (Server && Server->BasePaletteId) ? Server->BasePaletteId : Body.BasePaletteId;
+		if (bKeepHair)
 		{
-			Appearance.Hair = ReadFacePair(Hair.Appearance);
-		}
-		Appearance.Eyes = ReadFacePair(Eyes, bAlternate);
-		Appearance.Nose = ReadFacePair(Nose, bAlternate);
-		Appearance.Mouth = ReadFacePair(Mouth, bAlternate);
-		Appearance.EyesPaletteId = Body.EyePaletteIds.empty() ? 0u : Body.EyePaletteIds[Look.EyeColor];
-		Appearance.SetupId = Hair.AlternateSetupId ? Hair.AlternateSetupId : Body.SetupId;
-		if (Look.bBodyOption)
-		{
-			Appearance.SetupId = SetBodyOption(Appearance.SetupId, true);
+			const bool bServerBodyOption = Resolve(*Server).bBodyOption;
+			Appearance.HeadObjectId = Server->HeadObjectId;
+			Appearance.Hair = Server->Hair;
+			Appearance.SetupId = Look.bBodyOption == bServerBodyOption
+				? Server->SetupId : SetBodyOption(Server->SetupId, Look.bBodyOption);
 			if (HeritageKey == Empyrean)
 			{
-				Appearance.BoundOption = 1;
+				Appearance.BoundOption = Look.bBodyOption == bServerBodyOption
+					? Server->BoundOption : (Look.bBodyOption ? 1u : 0u);
 			}
 		}
+		else
+		{
+			Appearance.HeadObjectId = HeritageKey == 6u ? 0u : HairHead(Hair);
+			if (HeritageKey != 6u && HeritageKey != 12u && HeritageKey != 13u)
+			{
+				Appearance.Hair = ReadFacePair(Hair.Appearance);
+			}
+			Appearance.SetupId = Hair.AlternateSetupId ? Hair.AlternateSetupId : Body.SetupId;
+			if (Look.bBodyOption)
+			{
+				Appearance.SetupId = SetBodyOption(Appearance.SetupId, true);
+				if (HeritageKey == Empyrean)
+				{
+					Appearance.BoundOption = 1;
+				}
+			}
+		}
+		const bool bAlternate = UsesAlternateFaceTextures(bKeepHair ? Appearance.SetupId : Hair.AlternateSetupId);
+		Appearance.Eyes = bKeepEyes ? Server->Eyes : ReadFacePair(Eyes, bAlternate);
+		Appearance.Nose = bKeepNose ? Server->Nose : ReadFacePair(Nose, bAlternate);
+		Appearance.Mouth = bKeepMouth ? Server->Mouth : ReadFacePair(Mouth, bAlternate);
+		Appearance.EyesPaletteId = bKeepEyePalette ? Server->EyesPaletteId
+			: (Body.EyePaletteIds.empty() ? 0u : Body.EyePaletteIds[Look.EyeColor]);
+
+		const uint8_t HeadPart = DefaultHeadPartIndex(Body);
+		FObjDesc ServerHairLayer{};
+		if (bKeepHair)
+		{
+			if (Server->HeadObjectId)
+			{
+				ServerHairLayer.AnimationPartChanges.push_back({HeadPart, Server->HeadObjectId});
+			}
+			if (Server->Hair.TextureId && Server->Hair.DefaultTextureId)
+			{
+				const uint8_t HairPart = FeatureTexturePartIndex(Body.HairStyles,
+					[](const FCreationHairStyle& Entry) -> const FObjDesc& { return Entry.Appearance; }, HeadPart);
+				ServerHairLayer.TextureChanges.push_back({HairPart, Server->Hair.DefaultTextureId, Server->Hair.TextureId});
+			}
+		}
+		FObjDesc ServerEyesLayer{};
+		if (bKeepEyes && Server->Eyes.TextureId && Server->Eyes.DefaultTextureId)
+		{
+			const uint8_t EyesPart = FeatureTexturePartIndex(Body.Eyes,
+				[bBald](const FCreationEyeStrip& Entry) -> const FObjDesc& { return BarberEyesForBald(Entry, bBald); }, HeadPart);
+			ServerEyesLayer.TextureChanges.push_back({EyesPart, Server->Eyes.DefaultTextureId, Server->Eyes.TextureId});
+		}
+		FObjDesc ServerNoseLayer{};
+		if (bKeepNose && Server->Nose.TextureId && Server->Nose.DefaultTextureId)
+		{
+			const uint8_t NosePart = FeatureTexturePartIndex(Body.Noses,
+				[](const FCreationFaceStrip& Entry) -> const FObjDesc& { return Entry.Appearance; }, HeadPart);
+			ServerNoseLayer.TextureChanges.push_back({NosePart, Server->Nose.DefaultTextureId, Server->Nose.TextureId});
+		}
+		FObjDesc ServerMouthLayer{};
+		if (bKeepMouth && Server->Mouth.TextureId && Server->Mouth.DefaultTextureId)
+		{
+			const uint8_t MouthPart = FeatureTexturePartIndex(Body.Mouths,
+				[](const FCreationFaceStrip& Entry) -> const FObjDesc& { return Entry.Appearance; }, HeadPart);
+			ServerMouthLayer.TextureChanges.push_back({MouthPart, Server->Mouth.DefaultTextureId, Server->Mouth.TextureId});
+		}
+
 		FBarberPreview Preview;
 		Preview.Parts = Body.BaseAppearance;
 		Preview.Parts.PaletteId = Appearance.BasePaletteId;
-		for (const FObjDesc* Layer : {&Hair.Appearance, &Eyes, &Nose, &Mouth})
+		for (const FObjDesc* Layer : {
+			bKeepHair ? &ServerHairLayer : &Hair.Appearance,
+			bKeepEyes ? &ServerEyesLayer : &Eyes,
+			bKeepNose ? &ServerNoseLayer : &Nose,
+			bKeepMouth ? &ServerMouthLayer : &Mouth})
 		{
 			MergeAppearance(Preview.Parts, *Layer);
 		}
@@ -346,33 +503,48 @@ namespace AcCore
 		return SetupId;
 	}
 
-	void FBarberCatalog::KeepUnoffered(const FBarberLook& Look, const FBarberAppearance& Server, FBarberAppearance& InOutAppearance) const
+	void FBarberCatalog::KeepUnoffered(const FBarberLook& Look, const FBarberAppearance& Server, FBarberAppearance& InOutAppearance,
+		uint32_t PreservedFields) const
 	{
-		if (Body.Eyes.empty())
+		if (Server.BasePaletteId)
+		{
+			InOutAppearance.BasePaletteId = Server.BasePaletteId;
+		}
+		if (Body.Eyes.empty() || (PreservedFields & BarberField::Eyes))
 		{
 			InOutAppearance.Eyes = Server.Eyes;
 		}
-		if (Body.Noses.empty())
+		if (Body.Noses.empty() || (PreservedFields & BarberField::Nose))
 		{
 			InOutAppearance.Nose = Server.Nose;
 		}
-		if (Body.Mouths.empty())
+		if (Body.Mouths.empty() || (PreservedFields & BarberField::Mouth))
 		{
 			InOutAppearance.Mouth = Server.Mouth;
 		}
-		if (Body.HairStyles.empty())
+		if (Body.HairStyles.empty() || (PreservedFields & BarberField::HairStyle))
 		{
+			const bool bServerBodyOption = Resolve(Server).bBodyOption;
 			InOutAppearance.Hair = Server.Hair;
 			InOutAppearance.HeadObjectId = Server.HeadObjectId;
 			// The body option still applies, to the server's own body.
-			InOutAppearance.SetupId = Look.bBodyOption == Resolve(Server).bBodyOption
+			InOutAppearance.SetupId = Look.bBodyOption == bServerBodyOption
 				? Server.SetupId : SetBodyOption(Server.SetupId, Look.bBodyOption);
+			if (HeritageKey == Empyrean)
+			{
+				InOutAppearance.BoundOption = Look.bBodyOption == bServerBodyOption
+					? Server.BoundOption : (Look.bBodyOption ? 1u : 0u);
+			}
 		}
-		if (!InOutAppearance.HairPaletteId)
+		if ((PreservedFields & BarberField::SkinPalette) && Server.SkinPaletteId)
+		{
+			InOutAppearance.SkinPaletteId = Server.SkinPaletteId;
+		}
+		if (!InOutAppearance.HairPaletteId || (PreservedFields & BarberField::HairPalette))
 		{
 			InOutAppearance.HairPaletteId = Server.HairPaletteId;
 		}
-		if (!InOutAppearance.EyesPaletteId)
+		if (!InOutAppearance.EyesPaletteId || (PreservedFields & BarberField::EyePalette))
 		{
 			InOutAppearance.EyesPaletteId = Server.EyesPaletteId;
 		}

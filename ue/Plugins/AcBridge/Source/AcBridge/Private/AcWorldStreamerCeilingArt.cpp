@@ -50,8 +50,13 @@ void UAcWorldStreamer::ShelterCeilingArt(FAcPendingSceneBuild& Pending, uint32 L
 	}
 	const UStaticMesh* Asset = Mesh.GetStaticMesh();
 	const FStaticMeshRenderData* RenderData = Asset ? Asset->GetRenderData() : nullptr;
-	if (!VegetationWind || Pending.BuildingShells.IsEmpty() || !RenderData ||
-		!AcVegetationWind::IsWindFamily(Asset->GetPathName()))
+	if (!VegetationWind || Pending.BuildingShells.IsEmpty() || !RenderData)
+	{
+		return;
+	}
+	// A banner fixed to the outside of a building can meet its eaves. Only a room shelters cloth.
+	const FString MeshPath = Asset->GetPathName();
+	if (!AcVegetationWind::IsWindFamily(MeshPath) || AcVegetationWind::IsHangingCloth(MeshPath))
 	{
 		return;
 	}

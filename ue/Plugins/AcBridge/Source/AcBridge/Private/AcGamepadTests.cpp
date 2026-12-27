@@ -360,7 +360,31 @@ bool FAcGamepadPlayTest::RunTest(const FString&)
 	Access::Release(*Input, Attack);
 	Input->SetCombatMode(EAcInputCombatModes::Peace);
 
-	// Out of the world, as at the character list.
+	// Out of the world, as at the character list or when UI takes focus: held gamepad gameplay bindings and movement
+	// release immediately while keyboard bindings stay untouched.
+	const int32 SpaceJump = Access::AddBinding(*Input, TEXT("move.jump"), EKeys::SpaceBar);
+	Access::PushStick(*Input, Move, FVector2D(0.0, 1.0));
+	Buttons = 0;
+	Access::TickMoveStick(*Input, Buttons, 0.1f);
+	TestTrue(TEXT("stick movement active before focus leaves world"), Access::IsGamepadMoving(*Input));
+	Access::Press(*Input, Jump);
+	Access::Press(*Input, SpaceJump);
+	TestTrue(TEXT("both bindings held in world"),
+		Access::IsBindingActive(*Input, Jump) && Access::IsBindingActive(*Input, SpaceJump));
+	Access::SetInWorld(*Input, false);
+	Access::ReleaseGamepadBindingsHeldByUi(*Input);
+	TestFalse(TEXT("gamepad gameplay binding releases when UI takes focus"), Access::IsBindingActive(*Input, Jump));
+	TestTrue(TEXT("keyboard binding stays held"), Access::IsBindingActive(*Input, SpaceJump));
+	TestFalse(TEXT("gamepad movement resets when leaving world"), Access::IsGamepadMoving(*Input));
+	Access::Release(*Input, SpaceJump);
+	TestEqual(TEXT("jump bit clears once keyboard binding also releases"), Access::HeldButtons(*Input), 0u);
+	Access::SetInWorld(*Input, true);
+	Access::Press(*Input, Jump);
+	TestEqual(TEXT("gamepad jump held alone"), Access::HeldButtons(*Input), uint32(AC_IN_JUMP));
+	Access::SetInWorld(*Input, false);
+	Access::ReleaseGamepadBindingsHeldByUi(*Input);
+	TestEqual(TEXT("and clears cleanly when focus moves to UI"), Access::HeldButtons(*Input), 0u);
+
 	Access::ReleasePhysical(*Input);
 	Access::SetInWorld(*Input, false);
 	Access::PushStick(*Input, Move, FVector2D(0.0, 1.0));

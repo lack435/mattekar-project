@@ -174,6 +174,10 @@ public:
 	EOpenState Open();
 	bool Build(uint32 PlayerCell, uint32 ViewerCell, const FVector& AbsoluteCamera, const FMatrix44f& ViewProjection,
 		FRoomViews& OutViews);
+#if WITH_DEV_AUTOMATION_TESTS
+	void SetTestFixture(TArray<FDatEnvCell>&& TestCells, TArray<AcCore::FDatEnvironment>&& TestShapes,
+		TConstArrayView<FTestBuildingEntrance> TestEntrances);
+#endif
 
 private:
 	const FDatEnvCell* FindCell(uint32 CellId);
@@ -184,13 +188,13 @@ private:
 	uint32 FindViewer(uint32 PlayerCell, TConstArrayView<uint32> Blocks, const FVector& CameraMeters);
 	bool IsPointInCell(uint32 CellId, const FVector& PointMeters);
 	void Walk(FOriginalViewPortalVisit Root, TConstArrayView<uint16> Candidates, const FVector& CameraMeters,
-		const FMatrix44f& ViewProjection, FRoomViews& OutViews);
+		const FMatrix44f& ViewProjection, FRoomViews& OutViews, bool bCollectLandscape, bool bFromLandscape);
 	void VisitOpenings(const FDatEnvCell& Cell, const FOriginalViewPortalVisit& Visit,
 		const TSet<uint32>& Available, const FVector& CameraMeters, const FMatrix44f& ViewProjection,
-		TArray<FOriginalViewPortalVisit>& Pending, FRoomViews& OutViews);
+		TArray<FOriginalViewPortalVisit>& Pending, FRoomViews& OutViews, bool bCollectLandscape);
 	FOriginalViewOpening CellOpening(const FDatEnvCell& Cell, uint16 PolygonId, const FVector& CameraMeters);
-	void SeedFromBuildings(TConstArrayView<uint32> Blocks, const FVector& CameraMeters,
-		const FMatrix44f& ViewProjection, FRoomViews& OutViews);
+	void SeedFromBuildings(TConstArrayView<uint32> Blocks, TConstArrayView<FPortalWindow> Apertures,
+		const FVector& CameraMeters, const FMatrix44f& ViewProjection, FRoomViews& OutViews);
 
 	struct FFiles
 	{
@@ -208,6 +212,9 @@ private:
 	uint32 LastViewerCell = 0;
 	uint64 OverlayGeneration = 0;
 	bool bTriedOpen = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	bool bUseTestFixture = false;
+#endif
 };
 
 AcOriginalView::FIndoor::FSource::~FSource()
@@ -250,6 +257,12 @@ AcOriginalView::FIndoor::FSource::~FSource()
 
 AcOriginalView::FIndoor::FSource::EOpenState AcOriginalView::FIndoor::FSource::Open()
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (bUseTestFixture)
+	{
+		return EOpenState::Ready;
+	}
+#endif
 	if (!bTriedOpen)
 	{
 		bTriedOpen = true;
@@ -299,6 +312,12 @@ const FDatEnvCell* AcOriginalView::FIndoor::FSource::FindCell(uint32 CellId)
 	{
 		return Existing->Get();
 	}
+#if WITH_DEV_AUTOMATION_TESTS
+	if (bUseTestFixture)
+	{
+		return nullptr;
+	}
+#endif
 	std::vector<uint8_t> Bytes;
 	TUniquePtr<FDatEnvCell> Cell = MakeUnique<FDatEnvCell>();
 	if (!ReadCellRecord(CellId, Bytes) || !AcCore::DecodeDatEnvCell(Bytes.data(), Bytes.size(), *Cell) || Cell->Id != CellId)
@@ -313,6 +332,12 @@ const FDatCellStruct* AcOriginalView::FIndoor::FSource::FindShape(const FDatEnvC
 	TUniquePtr<AcCore::FDatEnvironment>* Environment = Shapes.Find(Cell.EnvironmentId);
 	if (!Environment)
 	{
+#if WITH_DEV_AUTOMATION_TESTS
+		if (bUseTestFixture)
+		{
+			return nullptr;
+		}
+#endif
 		std::vector<uint8_t> Bytes;
 		TUniquePtr<AcCore::FDatEnvironment> Loaded = MakeUnique<AcCore::FDatEnvironment>();
 		if (!Files->Portal.ReadBytes(Cell.EnvironmentId, Bytes) ||
@@ -380,6 +405,12 @@ const TArray<FOriginalViewEntrance>& AcOriginalView::FIndoor::FSource::FindEntra
 		return *Existing;
 	}
 	TArray<FOriginalViewEntrance>& Result = Entrances.Add(Block);
+#if WITH_DEV_AUTOMATION_TESTS
+	if (bUseTestFixture)
+	{
+		return Result;
+	}
+#endif
 	std::vector<uint8_t> Bytes;
 	std::vector<FDatBuilding> Buildings;
 	if (ReadCellRecord((Block << 16) | 0xfffeu, Bytes) &&
@@ -481,7 +512,7 @@ FOriginalViewOpening AcOriginalView::FIndoor::FSource::CellOpening(const FDatEnv
 
 void AcOriginalView::FIndoor::FSource::VisitOpenings(const FDatEnvCell& Cell, const FOriginalViewPortalVisit& Visit,
 	const TSet<uint32>& Available, const FVector& CameraMeters, const FMatrix44f& ViewProjection,
-	TArray<FOriginalViewPortalVisit>& Pending, FRoomViews& OutViews)
+	TArray<FOriginalViewPortalVisit>& Pending, FRoomViews& OutViews, bool bCollectLandscape)
 {
 	for (size_t Index = 0; Index < Cell.Portals.size(); ++Index)
 	{
@@ -492,7 +523,7 @@ void AcOriginalView::FIndoor::FSource::VisitOpenings(const FDatEnvCell& Cell, co
 		const AcCore::FDatCellPortal& Portal = Cell.Portals[Index];
 		const bool bLandscape = (Portal.Flags & 4u) != 0;
 		const uint32 Destination = (Cell.Id & 0xffff0000u) | Portal.OtherCellId;
-		if ((bLandscape && !OutViews.ViewerCell) || (!bLandscape && !Available.Contains(Destination)))
+		if ((bLandscape && !bCollectLandscape) || (!bLandscape && !Available.Contains(Destination)))
 		{
 			continue;
 		}
@@ -530,7 +561,8 @@ void AcOriginalView::FIndoor::FSource::VisitOpenings(const FDatEnvCell& Cell, co
 }
 
 void AcOriginalView::FIndoor::FSource::Walk(FOriginalViewPortalVisit Root, TConstArrayView<uint16> Candidates,
-	const FVector& CameraMeters, const FMatrix44f& ViewProjection, FRoomViews& OutViews)
+	const FVector& CameraMeters, const FMatrix44f& ViewProjection, FRoomViews& OutViews,
+	bool bCollectLandscape, bool bFromLandscape)
 {
 	TSet<uint32> Available;
 	Available.Add(Root.Cell);
@@ -566,29 +598,53 @@ void AcOriginalView::FIndoor::FSource::Walk(FOriginalViewPortalVisit Root, TCons
 		{
 			Room = &OutViews.Rooms.AddDefaulted_GetRef();
 			Room->CellId = Visit.Cell;
+			Room->bFromLandscape = bFromLandscape;
 		}
 		AddOriginalViewWindow(Room->Windows, Visit.Window);
-		VisitOpenings(*Cell, Visit, Available, CameraMeters, ViewProjection, Pending, OutViews);
+		VisitOpenings(*Cell, Visit, Available, CameraMeters, ViewProjection, Pending, OutViews, bCollectLandscape);
 	}
 }
 
-void AcOriginalView::FIndoor::FSource::SeedFromBuildings(TConstArrayView<uint32> Blocks, const FVector& CameraMeters,
+void AcOriginalView::FIndoor::FSource::SeedFromBuildings(TConstArrayView<uint32> Blocks,
+	TConstArrayView<FPortalWindow> Apertures, const FVector& CameraMeters,
 	const FMatrix44f& ViewProjection, FRoomViews& OutViews)
 {
 	for (const uint32 Block : Blocks)
 	{
 		for (const FOriginalViewEntrance& Entrance : FindEntrances(Block))
 		{
+			if (Entrance.Cell == OutViews.ViewerCell)
+			{
+				continue;
+			}
 			const FOriginalViewOpening Opening = OriginalViewOpening(Entrance.Vertices, Entrance.Frame, Entrance.Cell, CameraMeters);
 			if (!IsPortalFacingCamera(Entrance.Flags, Opening.CameraPlaneMeters, false))
 			{
 				continue;
 			}
-			FPortalWindow Window = ProjectPortalWindow(Opening.Points, ViewProjection);
-			if (!Window.IsEmpty())
+			FPortalWindow Projected = ProjectPortalWindow(Opening.Points, ViewProjection);
+			if (Projected.IsEmpty())
+			{
+				continue;
+			}
+			if (Apertures.IsEmpty())
+			{
+				Walk({Entrance.Cell, Entrance.Reciprocal, Opening.DistanceSquared, MoveTemp(Projected)},
+					Entrance.Candidates, CameraMeters, ViewProjection, OutViews, false, true);
+				continue;
+			}
+			// Match retail PView::DrawPortal (DAT_008ee3d0): clip each building entrance against
+			// the outdoor landscape window(s) and walk its interior without re-opening landscape.
+			TArray<FPortalWindow> Clipped;
+			Clipped.Reserve(Apertures.Num());
+			for (const FPortalWindow& Aperture : Apertures)
+			{
+				AddOriginalViewWindow(Clipped, IntersectPortalWindows(Projected, Aperture));
+			}
+			for (FPortalWindow& Window : Clipped)
 			{
 				Walk({Entrance.Cell, Entrance.Reciprocal, Opening.DistanceSquared, MoveTemp(Window)},
-					Entrance.Candidates, CameraMeters, ViewProjection, OutViews);
+					Entrance.Candidates, CameraMeters, ViewProjection, OutViews, false, true);
 			}
 		}
 	}
@@ -601,13 +657,20 @@ bool AcOriginalView::FIndoor::FSource::Build(uint32 PlayerCell, uint32 ViewerCel
 	const int32 CenterX = FMath::FloorToInt(CameraMeters.X / AcUtil::AcLandblockMeters);
 	const int32 CenterY = FMath::FloorToInt(CameraMeters.Y / AcUtil::AcLandblockMeters);
 	const uint32 CameraBlock = (FMath::Clamp(CenterX, 0, 254) << 8) | FMath::Clamp(CenterY, 0, 254);
-	if (CacheBlock != CameraBlock)
+	bool bRefreshCache = CacheBlock != CameraBlock;
+#if WITH_DEV_AUTOMATION_TESTS
+	bRefreshCache = bRefreshCache && !bUseTestFixture;
+#endif
+	if (bRefreshCache)
 	{
 		CacheBlock = CameraBlock;
 		Cells.Reset();
 		Shapes.Reset();
 		Entrances.Reset();
 	}
+#if WITH_DEV_AUTOMATION_TESTS
+	if (!bUseTestFixture)
+#endif
 	if (DatSource.bNative && AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Cell) != OverlayGeneration)
 	{
 		const AcCore::FDatOverlayChanges Changes =
@@ -654,12 +717,61 @@ bool AcOriginalView::FIndoor::FSource::Build(uint32 PlayerCell, uint32 ViewerCel
 		}
 		OutViews.ViewerCell = RealizedCell;
 		const TConstArrayView<uint16> Candidates(Viewer->VisibleCells.data(), static_cast<int32>(Viewer->VisibleCells.size()));
-		Walk({Viewer->Id, INDEX_NONE, 0.0, MakeFullWindow()}, Candidates, CameraMeters, ViewProjection, OutViews);
+		Walk({Viewer->Id, INDEX_NONE, 0.0, MakeFullWindow()}, Candidates, CameraMeters, ViewProjection, OutViews, true, false);
+		if (!OutViews.Landscape.IsEmpty())
+		{
+			SeedFromBuildings(LandscapeBlocks, OutViews.Landscape, CameraMeters, ViewProjection, OutViews);
+		}
 		return !OutViews.Rooms.IsEmpty();
 	}
-	SeedFromBuildings(LandscapeBlocks, CameraMeters, ViewProjection, OutViews);
+	SeedFromBuildings(LandscapeBlocks, {}, CameraMeters, ViewProjection, OutViews);
 	return true;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+void AcOriginalView::FIndoor::FSource::SetTestFixture(TArray<FDatEnvCell>&& TestCells,
+	TArray<AcCore::FDatEnvironment>&& TestShapes, TConstArrayView<FTestBuildingEntrance> TestEntrances)
+{
+	bUseTestFixture = true;
+	Cells.Reset();
+	Shapes.Reset();
+	Entrances.Reset();
+	for (FDatEnvCell& Cell : TestCells)
+	{
+		const uint32 Id = Cell.Id;
+		Cells.Add(Id, MakeUnique<FDatEnvCell>(MoveTemp(Cell)));
+	}
+	for (AcCore::FDatEnvironment& Shape : TestShapes)
+	{
+		const uint32 Id = Shape.Id;
+		Shapes.Add(Id, MakeUnique<AcCore::FDatEnvironment>(MoveTemp(Shape)));
+	}
+	for (const FTestBuildingEntrance& Input : TestEntrances)
+	{
+		FOriginalViewEntrance& Entrance = Entrances.FindOrAdd(Input.Block).AddDefaulted_GetRef();
+		Entrance.Cell = Input.Cell;
+		Entrance.Reciprocal = Input.Reciprocal;
+		Entrance.Frame.Origin = {static_cast<float>(Input.OriginMeters.X),
+			static_cast<float>(Input.OriginMeters.Y), static_cast<float>(Input.OriginMeters.Z)};
+		Entrance.Frame.W = static_cast<float>(Input.Rotation.W);
+		Entrance.Frame.X = static_cast<float>(Input.Rotation.X);
+		Entrance.Frame.Y = static_cast<float>(Input.Rotation.Y);
+		Entrance.Frame.Z = static_cast<float>(Input.Rotation.Z);
+		Entrance.Flags = Input.Flags;
+		Entrance.Candidates = Input.Candidates;
+		for (const FVector& Point : Input.VerticesMeters)
+		{
+			Entrance.Vertices.Add({static_cast<float>(Point.X), static_cast<float>(Point.Y), static_cast<float>(Point.Z)});
+		}
+	}
+}
+
+void AcOriginalView::FIndoor::SetTestFixture(TArray<FDatEnvCell>&& TestCells,
+	TArray<AcCore::FDatEnvironment>&& TestShapes, TConstArrayView<FTestBuildingEntrance> TestEntrances)
+{
+	Source->SetTestFixture(MoveTemp(TestCells), MoveTemp(TestShapes), TestEntrances);
+}
+#endif
 
 AcOriginalView::FIndoor::FIndoor(const FDatSource& DatSource)
 	: Source(MakeUnique<FSource>(DatSource))

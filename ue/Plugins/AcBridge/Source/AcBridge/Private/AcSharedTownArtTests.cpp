@@ -115,6 +115,21 @@ bool FAcSharedTownArtTest::RunTest(const FString& Parameters)
 				Owner->AuthoredMaterials[WallIndex]->GetName() == TEXT("M_Surface_1"));
 		}
 	}
+	UStaticMeshComponent* Pillar = Spawn();
+	Pillar->ComponentTags.Add(AcDungeonAmbientChannels::DungeonCellTag);
+	TArray<UStaticMeshComponent*> PillarParts;
+	AcAncientSanctuary::AttachExterior(*Pillar, 0x020003C7, &PillarParts);
+	Owner = Pillar->GetOwner()->FindComponentByClass<UAcHoltburgPresentationComponent>();
+	if (TestNotNull(TEXT("Sanctuary pillar presenter"), Owner) &&
+		TestEqual(TEXT("One freestanding pier"), PillarParts.Num(), 1))
+	{
+		Owner->Present(true);
+		TestFalse(TEXT("The dungeon pillar source is hidden"), Pillar->IsVisible());
+		TestTrue(TEXT("The replacement pillar is drawn"), PillarParts[0]->IsVisible());
+		TestEqual(TEXT("The drawn pillar takes prop ambient"),
+			AcDungeonAmbientChannels::ReceiverFor(GetLightingChannelMaskForStruct(PillarParts[0]->LightingChannels)),
+			AcDungeonAmbientChannels::EReceiver::Prop);
+	}
 	UStaticMeshComponent* Broken = Spawn();
 	AcAncientSanctuary::AttachExterior(*Broken, 0x020003C9);
 	TInlineComponentArray<UStaticMeshComponent*> BrokenParts(Broken->GetOwner());

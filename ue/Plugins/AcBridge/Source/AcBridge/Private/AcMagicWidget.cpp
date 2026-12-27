@@ -124,6 +124,52 @@ namespace AcMagicWidgetParts
 		return bTimed ? FText::Format(NSLOCTEXT("MattekarMagic", "EffectMetaTimed", "{0}, {1} left"), Kind,
 			DurationText(RemainingSeconds)) : Kind;
 	}
+
+	bool MatchesSpellTargetFilter(const FAcMagicSpellValue& Spell, EAcSpellTargetFilter Filter)
+	{
+		if (Filter == EAcSpellTargetFilter::All)
+		{
+			return true;
+		}
+		// CSpellBase::bitfield flags (0x04 Beneficial, 0x08 SelfTargeted) and NonComponentTargetType:
+		//   0x10   Creature
+		//   0x8107 Player-redirectable equipment: MeleeWeapon (0x1) | Armor (0x2) | Clothing (0x4) |
+		//          MissileWeapon (0x100) | Caster (0x8000).
+		static constexpr uint32 CreatureMask = 0x10u;
+		static constexpr uint32 RedirectableItemMask = 0x8107u;
+
+		const uint32 Flags = static_cast<uint32>(Spell.Bitfield);
+		const uint32 TargetMask = static_cast<uint32>(Spell.TargetType);
+		const bool bHelpful = Spell.bHelpful || (Flags & 0x04u) != 0u;
+		if (!bHelpful)
+		{
+			// War, Void, debuffs, dispels, self-debuffs, harmful item spells (Brittlemail, lures), locks, portals, recalls.
+			return Filter == EAcSpellTargetFilter::CombatAndUtility;
+		}
+		const bool bSelfTargeted = (Flags & 0x08u) != 0u;
+		const bool bCreatureTarget = (TargetMask & CreatureMask) != 0u;
+		if (bSelfTargeted)
+		{
+			// Self buffs, self heals, weapon-aura self buffs, and fellowship buffs/heals.
+			// All retail Self+Helpful spells carry Creature (0x10); allow 0 when a synthetic spell omits TargetType.
+			const bool bIsSelf = TargetMask == 0u || bCreatureTarget;
+			return Filter == (bIsSelf ? EAcSpellTargetFilter::Self : EAcSpellTargetFilter::CombatAndUtility);
+		}
+		if (bCreatureTarget)
+		{
+			// Beneficial spells cast on another creature or player (including weapon-aura other buffs).
+			return Filter == EAcSpellTargetFilter::Other;
+		}
+		// Helpful armor/clothing/weapon/caster enchantments (Impenetrability, banes, Defender, Hermetic Link,
+		// older weapon buffs) redirect onto worn armor or wielded gear when cast on a player, so they belong in
+		// both Self and Other.
+		const bool bRedirectableItemBuff = TargetMask != 0u && (TargetMask & ~RedirectableItemMask) == 0u;
+		if (bRedirectableItemBuff)
+		{
+			return Filter == EAcSpellTargetFilter::Self || Filter == EAcSpellTargetFilter::Other;
+		}
+		return Filter == EAcSpellTargetFilter::CombatAndUtility;
+	}
 }
 
 /** A text block of the window's own, painted by PaintTexts (never the legacy colour registry). */
@@ -408,6 +454,29 @@ UWidget* UAcMagicWidget::BuildSpellbookPage()
 	if (UVerticalBoxSlot* SearchSlot = Controls->AddChildToVerticalBox(SearchBox))
 	{
 		SearchSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, GAcMagicControlGap));
+	}
+	// #9857: one-click target filter (All, Self, Other, Combat & Utility), matching the Effects and Components strips.
+	// Tooling reaches a segment as MagicTargetFilter/Tab<n>.
+	TargetFilterStrip = Tree.ConstructWidget<UAcUiTabStrip>(UAcUiTabStrip::StaticClass(), TEXT("MagicTargetFilter"));
+	TargetFilterStrip->SetStyle(EAcUiTabStripStyle::Segmented);
+	TargetFilterStrip->SetLabels({
+		NSLOCTEXT("MattekarMagic", "TargetFilterAll", "All"),
+		NSLOCTEXT("MattekarMagic", "TargetFilterSelf", "Self"),
+		NSLOCTEXT("MattekarMagic", "TargetFilterOther", "Other"),
+		NSLOCTEXT("MattekarMagic", "TargetFilterCombatUtility", "Combat & Utility")});
+	TargetFilterStrip->SetTabTooltip(0, NSLOCTEXT("MattekarMagic", "TargetFilterAllTip", "Show all learned spells."));
+	TargetFilterStrip->SetTabTooltip(1, NSLOCTEXT("MattekarMagic", "TargetFilterSelfTip",
+		"Beneficial spells cast on yourself, including heals, buffs, fellowship spells, and helpful armor or weapon enchantments."));
+	TargetFilterStrip->SetTabTooltip(2, NSLOCTEXT("MattekarMagic", "TargetFilterOtherTip",
+		"Beneficial spells cast on another creature or player, including helpful armor or weapon enchantments."));
+	TargetFilterStrip->SetTabTooltip(3, NSLOCTEXT("MattekarMagic", "TargetFilterCombatUtilityTip",
+		"War, Void, debuffs, harmful item spells, lock spells, portals, and recalls."));
+	TargetFilterStrip->SetSelectedIndex(static_cast<int32>(TargetFilter));
+	TargetFilterStrip->OnTabSelected.AddUniqueDynamic(this, &UAcMagicWidget::HandleTargetFilterSelected);
+	if (UVerticalBoxSlot* TargetSlot = Controls->AddChildToVerticalBox(TargetFilterStrip))
+	{
+		TargetSlot->SetHorizontalAlignment(HAlign_Left);
+		TargetSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, GAcMagicControlGap));
 	}
 	// Two rows of check boxes, each after its caption; a row wraps rather than overflow.
 	const auto AddFilterRow = [this, &Tree, Controls](FName RowName, FName CaptionName, const FText& Caption,
@@ -710,6 +779,17 @@ void UAcMagicWidget::HandleEffectFilterSelected(int32 Filter)
 	if (Filter != EffectFilter)
 	{
 		SetEffectFilter(Filter);
+	}
+}
+
+void UAcMagicWidget::HandleTargetFilterSelected(int32 Filter)
+{
+	const int32 Clamped = FMath::Clamp(Filter, static_cast<int32>(EAcSpellTargetFilter::All),
+		static_cast<int32>(EAcSpellTargetFilter::CombatAndUtility));
+	const EAcSpellTargetFilter Next = static_cast<EAcSpellTargetFilter>(Clamped);
+	if (Next != TargetFilter)
+	{
+		SetTargetFilter(Next);
 	}
 }
 

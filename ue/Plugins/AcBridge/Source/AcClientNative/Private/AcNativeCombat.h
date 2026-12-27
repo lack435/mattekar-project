@@ -55,6 +55,8 @@ public:
 	void RequestPluginAttackPower(float Power);
 	FAcNativeCombatStep Advance(const AcCore::FShadowState& World, const AcCore::FCombatMotionState& Motion,
 		uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now);
+	// Ends a started attack whose server AttackDone never arrived after StartedAttackSeconds (#9623).
+	FAcNativeCombatStep ExpireTimedOutAttack(uint32 Sequence, double Now);
 	void Observe(const AcCore::FInboundMessage& Message, uint32 PlayerId);
 	void ObserveMoveToObject(uint32 TargetId);
 	// How long an attack the server started may last without its AttackDone. The slowest measured on ACE is 3.8 s (a

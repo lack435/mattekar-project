@@ -12,7 +12,7 @@ bool UMattekarMapSubsystem::CreateDungeonMarker(uint32 Landblock, uint16 Cell, c
 	const bool bResult = MarkerStore.CreateInDungeon(Landblock, Cell, Position, Name, Note, IconKey, ColorKey, Id,
 		OutDiagnostic);
 	MarkerDiagnostic = OutDiagnostic;
-	SetMarkerPlayerMessage(bResult ? TEXT("Marker added.") : TEXT("Couldn't add the marker."), !bResult);
+	SetMarkerEditPlayerMessage(bResult, TEXT("Marker added."), TEXT("Couldn't add the marker."));
 	if (bResult)
 	{
 		FocusedPoiId = Id;
@@ -28,7 +28,7 @@ bool UMattekarMapSubsystem::MoveDungeonMarker(const FString& Id, uint16 Cell, co
 {
 	const bool bResult = MarkerStore.MoveInDungeon(Id, Cell, Position, OutDiagnostic);
 	MarkerDiagnostic = OutDiagnostic;
-	SetMarkerPlayerMessage(bResult ? TEXT("Marker moved.") : TEXT("Couldn't move the marker."), !bResult);
+	SetMarkerEditPlayerMessage(bResult, TEXT("Marker moved."), TEXT("Couldn't move the marker."));
 	if (Model != nullptr) Model->OnChanged.Broadcast();
 	return bResult;
 }

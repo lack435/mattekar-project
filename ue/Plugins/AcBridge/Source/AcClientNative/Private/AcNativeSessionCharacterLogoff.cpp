@@ -311,6 +311,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	ChessSnapshot = {};
 	BarberServerAppearance = {};
 	BarberAppearance = {};
+	BarberPreservedFields = 0u;
 	Barber = {};
 	BarberSnapshot = {};
 	Salvage = {};

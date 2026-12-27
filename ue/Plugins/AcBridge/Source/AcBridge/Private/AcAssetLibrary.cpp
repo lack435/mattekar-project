@@ -235,6 +235,9 @@ void UAcAssetLibrary::Deinitialize()
 	SurfaceIdentityRegistry.Reset();
 	ResetAsyncAuthoredSurfaceTiers();
 	bAsyncAuthoredSurfaceTiers = false;
+	RequestedEntryTier = INDEX_NONE;
+	bTownInteriorPipelinesRequested = false;
+	EntryRoomMaterial = nullptr;
 }
 
 void UAcAssetLibrary::FlushWorldPresentationCaches()

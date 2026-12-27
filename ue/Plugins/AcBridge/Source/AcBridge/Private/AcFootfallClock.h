@@ -32,6 +32,8 @@ struct FAcFootfall
 	bool bClocked = false;
 	/** A foot came down this frame (only meaningful while bClocked). */
 	bool bPlant = false;
+	/** With bPlant, the time since the step before it, by when the animation passed them; 0 when none is known. */
+	float StepSeconds = 0.0f;
 	/** The character is in the air: no step sounds at all, from either source. */
 	bool bAirborne = false;
 };

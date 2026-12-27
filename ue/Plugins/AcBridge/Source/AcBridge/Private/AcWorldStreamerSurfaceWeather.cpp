@@ -724,7 +724,8 @@ void UAcWorldStreamer::ApplySurfaceWeatherMaterials(
 		// Authored trees and bushes take the prop share of the traced ambient, not the fill sized
 		// for retail's textures: the flat night fill lit every leaf alike and flattened the canopy.
 		// A town banner on its pole moves in the same wind but keeps its own share (AcWallArtAmbient).
-		if (AcVegetationWind::IsWindFamily(MeshPath) && !AcWallArtAmbient::IsOutdoorBanner(*Static) &&
+		if (AcVegetationWind::IsWindFamily(MeshPath) && !AcVegetationWind::IsHangingCloth(MeshPath) &&
+			!AcWallArtAmbient::IsOutdoorBanner(*Static) &&
 			GetLightingChannelMaskForStruct(Static->LightingChannels) == AcDungeonAmbientChannels::Native)
 		{
 			AcDungeonAmbientChannels::SelectProp(*Static);

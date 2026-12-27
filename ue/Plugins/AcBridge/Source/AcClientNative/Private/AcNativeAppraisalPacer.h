@@ -51,6 +51,20 @@ public:
 	bool Enqueue(uint32 ObjectId, EAcNativeAppraisePriority Priority, double Now);
 
 	/**
+	 * Claim the highest-priority request allowed to go out at Now under MinIntervalSeconds spacing so the caller
+	 * can send it outside the lock. While in flight, the request stays visible to IsQueued and Enqueue (upgrading
+	 * priority in place without queuing a duplicate). Call FinishSend with the wire outcome.
+	 */
+	TOptional<FNextRequest> BeginSend(double Now, double MinIntervalSeconds, uint64* OutGeneration = nullptr);
+
+	/**
+	 * Finalize the request claimed by BeginSend. On success, records Sent (with any upgraded priority); on failure,
+	 * re-queues the request and sets a retry backoff of MinIntervalSeconds without recording Sent.
+	 * Ignores stale completions when Reset() ran since BeginSend (ExpectedGeneration mismatch).
+	 */
+	void FinishSend(bool bSucceeded, double Now, double MinIntervalSeconds, uint64 ExpectedGeneration);
+
+	/**
 	 * Take the highest-priority request allowed to go out at Now under MinIntervalSeconds spacing.
 	 * Caller must call NoteSent if the wire send succeeds.
 	 */
@@ -83,21 +97,23 @@ private:
 	{
 		uint32 ObjectId = 0;
 		double SentAt = 0.0;
+		bool bAnswered = false;
 	};
 
-	bool IsInFlightUnanswered(uint32 ObjectId, double Now) const;
+	bool FindInFlightUnansweredSentAt(uint32 ObjectId, double Now, double& OutSentAt) const;
 	bool IsPlayerRetryDue(double Now) const;
+	TOptional<FNextRequest> SelectNextPending(double Now, double MinIntervalSeconds) const;
+	void RemoveFromPending(const FNextRequest& Request);
 
+	uint64 Generation = 0;
 	double LastSendAt = -1.0e9;
+	double RetryNotBefore = -1.0e9;
+	TOptional<FNextRequest> InFlightSend;
 	uint32 PendingPlayerId = 0;
 	uint32 PendingHoverId = 0;
 	uint32 PendingBackgroundId = 0;
 	TArray<uint32> PendingPlugins;
 	int32 ConsecutivePluginSends = 0;
-
-	uint32 LastSentId = 0;
-	double LastSentAt = 0.0;
-	bool bLastSentAnswered = true;
 
 	uint32 AwaitingPlayerId = 0;
 	double AwaitingPlayerSentAt = 0.0;

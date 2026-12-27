@@ -42,6 +42,8 @@ struct FAcMagicSpellValue
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Magic") FString Description;
 	/** The client's CSpellBase bitfield: its icon's fill (0x10 Reversed) and corner mark (0x08, 0x2000; #2334). */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Magic") int32 Bitfield = 0;
+	/** The client's spell target mask (CSpellBase NonComponentTargetType, e.g. 0x10 Creature; #9857). */
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Magic") int32 TargetType = 0;
 	/** Retail's scarab level (1-10; 0 unknown), which keys the icon's level bubble (#2334). Level is the spell level I-VIII. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Magic") int32 ScarabLevel = 0;
 	/** The client's spell category (CSpellBase): every level of a spell line shares it, as do some sibling lines. */

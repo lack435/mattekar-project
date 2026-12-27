@@ -203,6 +203,8 @@ private:
 		// The exposure compensation and glow gain this light and its housing were last written with.
 		float AppliedGlowExposureComp = -1.0f;
 		float AppliedGlowGain = -1.0f;
+		// The effective fixture-shadow bound (meters) last applied to this light's housing (#9847).
+		float AppliedFixtureShadowM = -1.0f;
 		/**
 		 * Whether to write the light and its housing for the exposure and glow gain now: interior light and housing
 		 * glow are exposure-compensated, and the glow is gained at night. Both move a hair every frame through dawn

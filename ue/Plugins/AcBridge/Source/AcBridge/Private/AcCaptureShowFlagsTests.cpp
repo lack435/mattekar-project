@@ -1,5 +1,6 @@
 #include "AcCaptureBackground.h"
 #include "AcCaptureShowFlags.h"
+#include "AcCaptureStreaming.h"
 #include "AcPortalRig.h"
 #include "AcSeasonAssets.h"
 
@@ -189,8 +190,16 @@ bool FAcPortalCaptureIgnoresWorldPostProcessTest::RunTest(const FString&)
 	AcSetCaptureShowFlags(*Capture, Steady);
 	const auto Shoot = [&](FImage& OutShot)
 	{
+		if (!AcWaitForCapturePipelines(*Capture))
+		{
+			return false;
+		}
 		// The first capture of a fresh view state can come back unexposed; discard one.
 		Capture->CaptureScene();
+		if (!AcWaitForCapturePipelines(*Capture))
+		{
+			return false;
+		}
 		Capture->CaptureScene();
 		return FImageUtils::GetRenderTargetImage(Picture, OutShot) && OutShot.Format == ERawImageFormat::BGRA8;
 	};

@@ -29,7 +29,15 @@ bool AcServerFeatures::IsSupportedIn(const UObject& Context, AcCore::EServerFeat
 
 bool AcServerFeatures::IsChatKindOffered(const UObject& Context, EAcChatKind Kind)
 {
-	return Kind != EAcChatKind::Society || IsSupportedIn(Context, AcCore::EServerFeature::SocietyChat);
+	if (Kind == EAcChatKind::Society)
+	{
+		return IsSupportedIn(Context, AcCore::EServerFeature::SocietyChat);
+	}
+	if (Kind == EAcChatKind::Channel)
+	{
+		return IsSupportedIn(Context, AcCore::EServerFeature::Channels);
+	}
+	return true;
 }
 
 bool AcServerFeatures::IsEquipLocationSupported(const UObject& Context, uint32 Location)

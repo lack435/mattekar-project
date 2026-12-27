@@ -78,8 +78,8 @@ internal static class EnvCellPatches
         if (points.Length < 3 || points.Length > 32 || points.Any(p =>
             !float.IsFinite(p.X + p.Y + p.Z) || MathF.Abs(p.X) > 100 || MathF.Abs(p.Y) > 100 || MathF.Abs(p.Z) > 100)) return null;
         Vector3 normal = Vector3.Zero;
-        for (int i = 1; i + 1 < points.Length && normal.LengthSquared() < 1e-10f; i++)
-            normal = Vector3.Cross(points[i] - points[0], points[i + 1] - points[0]);
+        for (int i = 1; i + 1 < points.Length; i++)
+            normal += Vector3.Cross(points[i] - points[0], points[i + 1] - points[0]);
         if (normal.LengthSquared() < 1e-10f) return null;
         normal = Vector3.Normalize(normal);
         float distance = Vector3.Dot(normal, points[0]);

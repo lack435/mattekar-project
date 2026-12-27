@@ -34,6 +34,8 @@ public:
 
 	/** The lock button: whether it was the lock's. False with nothing to lock on, when it is the camera's. */
 	bool Toggle();
+	/** The player chose to drop the lock (toggle or cancel): auto lock-on stays off until the next fight. */
+	void LetGo();
 	void Release();
 	/** The sticks are somebody else's for now: the next use starts from rest. */
 	void Pause();

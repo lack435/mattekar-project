@@ -54,9 +54,9 @@ bool FMkKeepCreasesOpenTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	// Ground as a closed slab: down to a crease, up to a ridge at X = 500, down again. The crease is off the voxel grid of
-	// both levels, where interpolation fills it in.
-	constexpr float CreaseX = -487.5f;
+	// Ground as a closed slab: down to a crease, up to a ridge at X = 500, down again. The crease sits off the voxel grid
+	// of every detail level (including Mip 0), where trilinear interpolation fills it in (#9739, #9898).
+	constexpr float CreaseX = -533.3f;
 	const FVector2f Profile[4] = {{-1000.0f, 500.0f}, {CreaseX, 0.0f}, {500.0f, 500.0f}, {1000.0f, 0.0f}};
 	constexpr float Floor = -400.0f;
 	constexpr float HalfWidth = 1000.0f;
@@ -118,7 +118,7 @@ bool FMkKeepCreasesOpenTest::RunTest(const FString& Parameters)
 
 	const uint8* FilledMips = static_cast<const uint8*>(Filled.StreamableMips.LockReadOnly());
 	const uint8* CorrectedMips = static_cast<const uint8*>(Corrected.StreamableMips.LockReadOnly());
-	for (const int32 MipIndex : {1, DistanceField::NumMips - 1})
+	for (int32 MipIndex = 0; MipIndex < DistanceField::NumMips; ++MipIndex)
 	{
 		const FSparseDistanceFieldMip& Mip = Corrected.Mips[MipIndex];
 		const bool bStreamed = MipIndex < DistanceField::NumMips - 1;
@@ -138,7 +138,7 @@ bool FMkKeepCreasesOpenTest::RunTest(const FString& Parameters)
 			DeepestFilled < -2.0f * Step);
 		TestTrue(FString::Printf(TEXT("Mip %d: the corrected one keeps it open (%.1f cm)"), MipIndex, DeepestCorrected),
 			DeepestCorrected > -Step);
-		for (const FVector3f& Elsewhere : {FVector3f(6.25f, 0.0f, 250.0f), FVector3f(500.0f, 0.0f, 500.0f),
+		for (const FVector3f& Elsewhere : {FVector3f((CreaseX + 500.0f) * 0.5f, 0.0f, 250.0f), FVector3f(500.0f, 0.0f, 500.0f),
 			FVector3f(750.0f, 0.0f, 250.0f), FVector3f(CreaseX, 0.0f, -300.0f)})
 		{
 			TestEqual(*FString::Printf(TEXT("Mip %d: slope, ridge and floor keep their values (X %.0f)"), MipIndex, Elsewhere.X),
@@ -146,8 +146,6 @@ bool FMkKeepCreasesOpenTest::RunTest(const FString& Parameters)
 				SampleMipDistance(Filled, Filled.Mips[MipIndex], FilledMip, Elsewhere), 0.01f);
 		}
 	}
-	TestTrue(TEXT("The full detail level is not touched"),
-		FMemory::Memcmp(FilledMips + Filled.Mips[0].BulkOffset, CorrectedMips + Corrected.Mips[0].BulkOffset, Filled.Mips[0].BulkSize) == 0);
 	Filled.StreamableMips.Unlock();
 	Corrected.StreamableMips.Unlock();
 	return true;

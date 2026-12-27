@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "MattekarTargetedUseGamepad"
 
-bool UAcTargetedUseDomain::IsGamepadTarget(uint32 Iid) const
+bool UAcTargetedUseDomain::IsGamepadTarget(uint32 Iid, bool bAllowCarried) const
 {
 	const bool bPlayer = Iid == static_cast<uint32>(GetPlayerIid());
 	if (Iid == 0u || Mode == EAcTargetMode::Use || Mode == EAcTargetMode::Examine)
@@ -23,7 +23,7 @@ bool UAcTargetedUseDomain::IsGamepadTarget(uint32 Iid) const
 #endif
 	const UAcLobbyDomain* Lobby = GetNativeLobby();
 	return Lobby && (Mode == EAcTargetMode::Give ? Lobby->IsNativeGiveTarget(Iid)
-		: Lobby->IsNativeAimTarget(static_cast<uint32>(SourceIid), Iid));
+		: Lobby->IsNativeAimTarget(static_cast<uint32>(SourceIid), Iid, bAllowCarried));
 }
 
 bool UAcTargetedUseDomain::CanAimAtPlayer() const

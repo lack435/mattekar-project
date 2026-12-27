@@ -103,8 +103,8 @@ public:
 	bool CopyCraftingPrompt(uint32& InOutRevision, FAcNativeCraftingPrompt& Out) const;
 	/** #7113: whether the source in target mode takes TargetId, by retail's quiet check; unset when it cannot be asked. */
 	std::optional<bool> IsUseTargetCompatible(uint32 SourceId, uint32 TargetId) const;
-	/** #9506: AcCore::IsAimTarget for the player, or for something that stands in the world. */
-	bool IsAimTarget(uint32 SourceId, uint32 TargetId) const;
+	/** #9506: AcCore::IsAimTarget for the player, something that stands in the world, or (when bAllowCarried) a carried item. */
+	bool IsAimTarget(uint32 SourceId, uint32 TargetId, bool bAllowCarried = false) const;
 	/** #9506: AcCore::IsGiveTarget for someone who stands in the world. */
 	bool IsGiveTarget(uint32 TargetId) const;
 	/** Whether the object stands or lies in the world, with nobody carrying or wearing it. */

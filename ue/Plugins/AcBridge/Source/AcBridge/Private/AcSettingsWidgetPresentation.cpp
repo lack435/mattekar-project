@@ -177,6 +177,7 @@ void UAcSettingsWidget::ClearSettingsRows()
 	InterfaceVolumeSlider = nullptr;
 	MusicVolumeSlider = nullptr;
 	FrameRateSlider = nullptr;
+	bFrameRateMouseCaptured = false;
 	BackgroundFrameRateSlider = nullptr;
 	ResolutionScaleSlider = nullptr;
 	LookHorizontalSlider = nullptr;

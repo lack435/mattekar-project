@@ -86,6 +86,11 @@ struct TAcNativeSessionWorkerTestAccess<struct FAcNativeAppraisalPacerTestTag>
 		FScopeLock Lock(&Worker.UpdateMutex);
 		Worker.ResetCharacterLocked();
 	}
+
+	static void DisconnectTransport(FAcNativeSessionWorker& Worker)
+	{
+		Worker.Connection = AcCore::FTransportConnection();
+	}
 };
 
 using FAcNativeAppraisalPacerWorkerAccess = TAcNativeSessionWorkerTestAccess<struct FAcNativeAppraisalPacerTestTag>;
@@ -249,6 +254,88 @@ bool FAcNativeAppraisalPacerUnitTest::RunTest(const FString&)
 		TestFalse(TEXT("Reset sends nothing stale"), PumpOne(Pacer, 10.0).IsSet());
 	}
 
+	// 7. #9834: multiple unanswered in-flight sends all deduplicate and answer FindSent within PlayerRetrySeconds.
+	{
+		FAcNativeAppraisalPacer Pacer;
+		Pacer.Enqueue(801, Priority::Plugin, 0.0);
+		Pacer.Enqueue(802, Priority::Plugin, 0.0);
+		TestEqual(TEXT("first plugin sends at 0.0"), PumpId(Pacer, 0.0), 801u);
+		TestEqual(TEXT("second plugin sends at 0.6"), PumpId(Pacer, Interval), 802u);
+
+		// At 0.7 (< 1.1s after 801 went out), 801 is still in flight unanswered even though 802 went out after it.
+		TestTrue(TEXT("duplicate plugin request for earlier in-flight 801 collapses"),
+			Pacer.Enqueue(801, Priority::Plugin, Interval + 0.1));
+		TestFalse(TEXT("earlier in-flight 801 is not re-queued"), Pacer.IsQueued(801));
+		double SentAt = -1.0;
+		TestTrue(TEXT("FindSent still reports earlier unanswered 801"),
+			Pacer.FindSent(801, Interval + 0.1, SentAt) && FMath::IsNearlyEqual(SentAt, 0.0, 1e-6));
+
+		// A player Examine for 801 collapses and arms retry anchored to 801's original send time (0.0).
+		TestTrue(TEXT("player Examine for earlier in-flight 801 collapses"),
+			Pacer.Enqueue(801, Priority::Player, Interval + 0.15));
+		TestFalse(TEXT("player Examine for earlier in-flight 801 does not queue duplicate"), Pacer.IsQueued(801));
+		const TOptional<FSentEntry> Retry = PumpOne(Pacer, FAcNativeAppraisalPacer::PlayerRetrySeconds + 0.1);
+		TestTrue(TEXT("armed retry fires for earlier unanswered 801"),
+			Retry && Retry->ObjectId == 801 && Retry->bIsRetry);
+
+		// Answering 801 allows a fresh refresh while 802 remains unanswered.
+		Pacer.NoteAppraisal(801);
+		TestTrue(TEXT("answered 801 can queue again"), Pacer.Enqueue(801, Priority::Plugin, 1.3));
+		TestTrue(TEXT("answered 801 is queued"), Pacer.IsQueued(801));
+		TestTrue(TEXT("still-unanswered 802 still deduplicates within retry window"),
+			Pacer.Enqueue(802, Priority::Plugin, 1.3));
+		TestFalse(TEXT("still-unanswered 802 is not re-queued"), Pacer.IsQueued(802));
+	}
+
+	// 8. #9834: BeginSend + FinishSend deduplicates mid-send upgrades, paces failed retries, and ignores Reset completions.
+	{
+		FAcNativeAppraisalPacer Pacer;
+		Pacer.Enqueue(901, Priority::Plugin, 0.0);
+		uint64 Gen = 0;
+		const TOptional<FAcNativeAppraisalPacer::FNextRequest> Claimed = Pacer.BeginSend(0.0, Interval, &Gen);
+		TestTrue(TEXT("BeginSend claims queued plugin"), Claimed && Claimed->ObjectId == 901);
+		TestTrue(TEXT("BeginSend keeps item Pending until FinishSend"), Pacer.IsQueued(901));
+		double SentAt = -1.0;
+		TestFalse(TEXT("unconfirmed BeginSend is not reported Sent"), Pacer.FindSent(901, 0.0, SentAt));
+
+		// A same-object Player request during the send upgrades the in-flight send in place without queuing a duplicate.
+		TestTrue(TEXT("mid-send Player upgrade deduplicates"), Pacer.Enqueue(901, Priority::Player, 0.05));
+		Pacer.FinishSend(true, 0.0, Interval, Gen);
+		TestFalse(TEXT("no duplicate left queued after upgraded FinishSend"), Pacer.IsQueued(901));
+		TestTrue(TEXT("upgraded FinishSend records Sent"), Pacer.FindSent(901, 0.0, SentAt) && FMath::IsNearlyEqual(SentAt, 0.0, 1e-6));
+		TestFalse(TEXT("no duplicate sends at next spacing"), Pacer.BeginSend(Interval, Interval, &Gen).IsSet());
+		const TOptional<FAcNativeAppraisalPacer::FNextRequest> UpgradedRetry =
+			Pacer.BeginSend(FAcNativeAppraisalPacer::PlayerRetrySeconds, Interval, &Gen);
+		TestTrue(TEXT("mid-send Player upgrade armed single retry"),
+			UpgradedRetry && UpgradedRetry->ObjectId == 901 && UpgradedRetry->bIsRetry);
+		Pacer.FinishSend(true, FAcNativeAppraisalPacer::PlayerRetrySeconds, Interval, Gen);
+
+		// Reset invalidates an in-flight generation so a late FinishSend does nothing.
+		Pacer.Enqueue(902, Priority::Plugin, 2.0);
+		const TOptional<FAcNativeAppraisalPacer::FNextRequest> Second = Pacer.BeginSend(2.0, Interval, &Gen);
+		TestTrue(TEXT("second BeginSend claims queued plugin"), Second && Second->ObjectId == 902);
+		Pacer.Reset();
+		Pacer.FinishSend(true, 2.0, Interval, Gen);
+		TestFalse(TEXT("stale FinishSend after Reset is ignored"), Pacer.FindSent(902, 2.0, SentAt));
+
+		// Failed send keeps the request Pending and paces its retry by MinIntervalSeconds.
+		Pacer.Enqueue(903, Priority::Plugin, 3.0);
+		const TOptional<FAcNativeAppraisalPacer::FNextRequest> Third = Pacer.BeginSend(3.0, Interval, &Gen);
+		TestTrue(TEXT("third BeginSend claims queued plugin"), Third && Third->ObjectId == 903);
+		Pacer.FinishSend(false, 3.0, Interval, Gen);
+		TestTrue(TEXT("failed send keeps item Pending"), Pacer.IsQueued(903));
+		TestFalse(TEXT("failed send is not reported Sent"), Pacer.FindSent(903, 3.0, SentAt));
+		TestTrue(TEXT("failed send sets future wake deadline"),
+			FMath::IsNearlyEqual(Pacer.GetNextWakeSeconds(Interval), 3.0 + Interval, 1e-6));
+		TestFalse(TEXT("failed send is not retried before backoff"),
+			Pacer.BeginSend(3.0 + Interval - 0.05, Interval, &Gen).IsSet());
+		const TOptional<FAcNativeAppraisalPacer::FNextRequest> Retried = Pacer.BeginSend(3.0 + Interval, Interval, &Gen);
+		TestTrue(TEXT("failed send retries once backoff elapses"), Retried && Retried->ObjectId == 903);
+		Pacer.FinishSend(true, 3.0 + Interval, Interval, Gen);
+		TestTrue(TEXT("retried send records Sent"),
+			Pacer.FindSent(903, 3.0, SentAt) && FMath::IsNearlyEqual(SentAt, 3.0 + Interval, 1e-6));
+	}
+
 	return true;
 }
 
@@ -377,6 +464,38 @@ bool FAcNativeAppraisalPacerWorkerTest::RunTest(const FString&)
 		Access::PumpAppraisalsAt(*Worker, 105.0);
 		TestEqual(TEXT("no GameAction sequence advances after character reset"), Route::LastActionSequence(*Worker), 0u);
 		TestFalse(TEXT("no stale appraisal datagram goes out after character reset"), ReadAppraiseObjectId(*Peer, Id));
+	}
+
+	// 3. #9834: when SendAppraise fails (no connected socket), PumpAppraisals leaves the request Pending rather than Sent.
+	{
+		FUniqueSocket Peer = Sockets.CreateUniqueSocket(NAME_DGram, TEXT("Failed send appraisal peer"), FNetworkProtocolTypes::IPv4);
+		const TSharedRef<FInternetAddr> Address = Sockets.CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		Address->SetIp(0x7F000001u);
+		Address->SetPort(0);
+		if (!TestTrue(TEXT("failed-send peer binds"), Peer && Peer->Bind(*Address) && Peer->SetNonBlocking(true)))
+		{
+			return false;
+		}
+		Peer->GetAddress(*Address);
+		const TSharedRef<FInternetAddr> Destination = Sockets.CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		TUniquePtr<FAcNativeSessionWorker> Worker = Route::MakeWorker();
+		if (!TestTrue(TEXT("failed-send worker connects"),
+			Route::ConnectDecalAppraisal(*Worker, *Destination, static_cast<uint16>(Address->GetPort()))))
+		{
+			return false;
+		}
+		Route::IdentifyPlayer(*Worker);
+		Route::NoHouseReply(*Worker);
+		Access::EnableClassicGdl(*Worker);
+		Access::DisconnectTransport(*Worker);
+
+		TestTrue(TEXT("plugin request queues before send failure"), Access::SubmitPluginAppraise(*Worker, 0x80000301u, 200.0));
+		double SentAt = 0.0;
+		TestNotEqual(TEXT("failed send never falsely reports Sent"),
+			Worker->GetAppraisalDispatch(0x80000301u, 200.0, SentAt), EAcNativeAppraisalDispatch::Sent);
+		TestEqual(TEXT("no GameAction sequence advances on failed send"), Route::LastActionSequence(*Worker), 0u);
+		uint32 Id = 0;
+		TestFalse(TEXT("no datagram went out on failed send"), ReadAppraiseObjectId(*Peer, Id));
 	}
 
 	return true;

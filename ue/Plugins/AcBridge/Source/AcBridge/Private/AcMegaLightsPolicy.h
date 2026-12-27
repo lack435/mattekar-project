@@ -13,8 +13,10 @@
  * views ask for it (UAcLightingController sets it on the interior post-process volume).
  *
  * It runs at High and Ultra shadows on a GPU with hardware ray tracing and enough video memory.
- * Everyone else keeps the virtual-shadow-map path: Low has no shadows, and Medium and High use
- * hard local shadows (DefaultScalability.ini), which measured as cheap as MegaLights.
+ * Everyone else keeps the virtual-shadow-map path: Low has no shadows, Medium and High keep soft
+ * 4/2 local shadows in towns, buildings and outdoors (DefaultScalability.ini, #9847) and fall back
+ * to hard local shadows (RayCountLocal=0) inside dungeons that do not run MegaLights (#3816), and
+ * Ultra keeps soft local shadows everywhere.
  *
  * Ray tracing is available in the project but starts off (r.RayTracing.Enable=0); Apply turns it
  * on only for a player who qualifies. Each switch recreates all render state, so Apply runs when
@@ -55,4 +57,23 @@ namespace AcMegaLightsPolicy
 
 	/** Whether a dungeon view should render its local lights with MegaLights: the decision is on and ray tracing is running. */
 	bool IsActive();
+
+	/**
+	 * Whether local lights in this view should fall back to hard virtual-shadow-map shadows
+	 * (r.Shadow.Virtual.SMRT.RayCountLocal=0) to keep dense dungeons within budget (#3816, #9847).
+	 * True only in dungeons on Medium (1) and High (2) when MegaLights is not active. Towns,
+	 * buildings, outdoors, Low (0) and Ultra (3+) are untouched.
+	 */
+	bool ShouldUseHardDungeonLocalShadows(int32 ShadowQuality, bool bInDungeon, bool bMegaLightsActive);
+
+	/**
+	 * Applies or clears the ECVF_SetByGameOverride hard-local-shadow override (RayCountLocal=0).
+	 * Beats ECVF_SetByScalability so Medium/High dungeons stay hard without modifying the tier,
+	 * while yielding to ECVF_SetByConsole (character select's 7/8/0 override and any user/tester
+	 * console value). SamplesPerRayLocal stays untouched so both paths share the same shader/PSO.
+	 */
+	void ApplyDungeonLocalShadows(bool bUseHardLocalShadows);
+
+	/** Evaluates ShouldUseHardDungeonLocalShadows from the live shadow tier and IsActive(), then applies it. */
+	void SyncDungeonLocalShadows(bool bInDungeon);
 }

@@ -475,8 +475,31 @@ void FAcNativeSessionWorker::PumpCombatAutoTargetLocked(double Now, bool bInPort
 	}
 }
 
+void FAcNativeSessionWorker::ExpireTimedOutAttack(double Now)
+{
+	if (bCloseRequested.load())
+	{
+		return;
+	}
+	const uint32 Sequence = LastActionSequence.load() + 1u;
+	FAcNativeCombatStep Step = Combat.ExpireTimedOutAttack(Sequence, Now);
+	if (Step.Bytes.empty())
+	{
+		return;
+	}
+	PostGameplayNotice(Step.Notice);
+	if (Send(GameQueue, std::move(Step.Bytes)))
+	{
+		LastActionSequence.store(Sequence);
+	}
+	FScopeLock Lock(&UpdateMutex);
+	PublishedCombatSnapshot.bAttackInProgress = Combat.IsAttacking();
+	PublishedCombatSnapshot.bAwaitingAttackReply = Combat.IsAwaitingAttackReply();
+}
+
 void FAcNativeSessionWorker::PumpCombat(double Now)
 {
+	const bool bWasAttacking = Combat.IsAttacking();
 	uint32 Selection = 0;
 	{
 		FScopeLock Lock(&UpdateMutex);
@@ -499,21 +522,28 @@ void FAcNativeSessionWorker::PumpCombat(double Now)
 	}
 	const AcCore::ECombatMode Mode = AcCore::GetPlayerCombatMode(WorldState);
 	const AcCombatBar Bar = Combat.MakeBar(Mode, Now, PlayerOptionBits, PlayerMovement.GetJumpCharge(Now));
-	FScopeLock Lock(&UpdateMutex);
-	if (bSent && Step.Attack.TargetId)
 	{
-		PublishedCombatSnapshot.LastAttack = Step.Attack;
+		FScopeLock Lock(&UpdateMutex);
+		if (bSent && Step.Attack.TargetId)
+		{
+			PublishedCombatSnapshot.LastAttack = Step.Attack;
+		}
+		PublishedCombatSnapshot.bAttackInProgress = Combat.IsAttacking();
+		PublishedCombatSnapshot.bAwaitingAttackReply = Combat.IsAwaitingAttackReply();
+		PublishedRequestedCombatMode = Combat.GetRequestedMode();
+		if (PublishedCombatMode != static_cast<uint32>(Mode) ||
+			FMemory::Memcmp(&PublishedCombatBar, &Bar, sizeof(Bar)) != 0)
+		{
+			PublishedCombatMode = static_cast<uint32>(Mode);
+			PublishedCombatBar = Bar;
+			ObserveSpellEndowment();
+			++CombatRevision;
+		}
 	}
-	PublishedCombatSnapshot.bAttackInProgress = Combat.IsAttacking();
-	PublishedCombatSnapshot.bAwaitingAttackReply = Combat.IsAwaitingAttackReply();
-	PublishedRequestedCombatMode = Combat.GetRequestedMode();
-	if (PublishedCombatMode != static_cast<uint32>(Mode) ||
-		FMemory::Memcmp(&PublishedCombatBar, &Bar, sizeof(Bar)) != 0)
+	if (bWasAttacking && !Combat.IsAttacking())
 	{
-		PublishedCombatMode = static_cast<uint32>(Mode);
-		PublishedCombatBar = Bar;
-		ObserveSpellEndowment();
-		++CombatRevision;
+		PumpDeferredItemUse(Now);
+		PumpHeldRynthItems(Now);
 	}
 }
 

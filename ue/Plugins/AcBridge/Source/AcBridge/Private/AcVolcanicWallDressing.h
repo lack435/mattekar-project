@@ -26,7 +26,7 @@ namespace AcVolcanicWall
 	{
 		if (!IsSpecies(Species)) { return; }
 		Data.Add(Transform.GetRotation().GetAxisZ().Z);
-		Data.Add(Species.StartsWith(TEXT("species/volcanic-wall-outcrop-")) ? 1.0f : 0.0f);
+		Data.Add(0.0f);
 	}
 
 	inline bool IsComponent(const UInstancedStaticMeshComponent& Component)

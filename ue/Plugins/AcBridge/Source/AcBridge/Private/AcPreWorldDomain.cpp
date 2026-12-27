@@ -14,7 +14,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterPreviewStage.h"
 #include "AcCharacterSceneDomain.h"
-#include "AcCharacterSceneDomain.h"
+#include "AcCharacterScreens.h"
 #include "AcFrameContext.h"
 #include "AcLegacyViewDomain.h"
 #include "AcLobbyDomain.h"
@@ -878,6 +878,40 @@ bool UAcPreWorldDomain::RequestCancelCreation(bool bKeepDraft)
 		Model->GetMode() != EAcPreWorldPresentationMode::Creating)
 	{
 		return false;
+	}
+	if (bKeepDraft && NativeCreation && Model->HasCreationState())
+	{
+		if (bCreationDraftAppliedThisTick)
+		{
+			bCreationDraftAppliedThisTick = false;
+			PublishNativeCreation(/*bAcknowledgeProposal=*/true);
+		}
+		// Flush unapplied native draft edits (and queued steps behind an identity edit) into NativeCreation before
+		// CreationDraft.Reset() discards them so LeaveNativeCreation keeps what the player saw.
+		for (int32 Pass = 0; Pass < 4; ++Pass)
+		{
+			const AcPreWorldCreationProposal Echo = Model->GetCreationState().Echo;
+			TOptional<AcPreWorldCreationProposal> Due = CreationDraft.TakeDue(Echo);
+			if (!Due.IsSet())
+			{
+				if (!CreationDraft.ReplayQueued(Model->GetCreationCatalog(), Model->GetCreationState()))
+				{
+					break;
+				}
+				Due = CreationDraft.TakeDue(Model->GetCreationState().Echo);
+				if (!Due.IsSet())
+				{
+					break;
+				}
+			}
+			const bool bChooseProfession = Due->template_index != Echo.template_index;
+			if (!NativeCreation->Apply(*Due, bChooseProfession, AcCharacterScreens::IsEnabled()))
+			{
+				break;
+			}
+			CreationDraft.MarkSent(*Due, Echo);
+			PublishNativeCreation(/*bAcknowledgeProposal=*/true);
+		}
 	}
 	CreationDraft.Reset();
 	// Cancel wins over a Randomize or Create still waiting for the draft.

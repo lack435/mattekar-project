@@ -45,7 +45,7 @@ bool UAcSpellBarWindows::SelectEndowmentOnTab(int32 Tab)
 
 bool UAcSpellBarWindows::PlaceOnTab(int32 Tab, int64 SpellId, int32 Position, TArray<int32> Cells)
 {
-	if (!bSplit || Domain == nullptr || SpellId <= 0 || TabId(Tab).IsEmpty() || !Steps.IsEmpty())
+	if (!bSplit || Domain == nullptr || SpellId <= 0 || TabId(Tab).IsEmpty() || IsEditPending())
 	{
 		return false;
 	}
@@ -58,7 +58,7 @@ bool UAcSpellBarWindows::PlaceOnTab(int32 Tab, int64 SpellId, int32 Position, TA
 
 bool UAcSpellBarWindows::AppendToTab(int32 Tab, int64 SpellId)
 {
-	if (!bSplit || Domain == nullptr || SpellId <= 0 || TabId(Tab).IsEmpty() || !Steps.IsEmpty())
+	if (!bSplit || Domain == nullptr || SpellId <= 0 || TabId(Tab).IsEmpty() || IsEditPending())
 	{
 		return false;
 	}
@@ -76,7 +76,7 @@ bool UAcSpellBarWindows::MoveSpellBetweenTabs(int32 FromTab, int32 ToTab, int64 
 	TArray<int32> Cells)
 {
 	if (!bSplit || Domain == nullptr || SpellId <= 0 || FromTab == ToTab || TabId(FromTab).IsEmpty() ||
-		TabId(ToTab).IsEmpty() || !Steps.IsEmpty())
+		TabId(ToTab).IsEmpty() || IsEditPending())
 	{
 		return false;
 	}

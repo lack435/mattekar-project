@@ -11,7 +11,8 @@ static bool SameLearnedSpell(const FAcMagicSpellValue& Left, const FAcMagicSpell
 	return Left.SpellId == Right.SpellId && Left.IconId == Right.IconId && Left.Level == Right.Level &&
 		Left.School == Right.School && Left.Power == Right.Power && Left.DisplayOrder == Right.DisplayOrder &&
 		Left.Name == Right.Name && Left.Description == Right.Description &&
-		Left.Bitfield == Right.Bitfield && Left.ScarabLevel == Right.ScarabLevel && Left.Category == Right.Category;
+		Left.Bitfield == Right.Bitfield && Left.TargetType == Right.TargetType &&
+		Left.ScarabLevel == Right.ScarabLevel && Left.Category == Right.Category;
 }
 
 /** Everything but the countdown, which the windows interpolate from the arrival time. */

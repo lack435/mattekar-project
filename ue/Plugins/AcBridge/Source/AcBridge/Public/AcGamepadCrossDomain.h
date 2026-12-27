@@ -34,8 +34,9 @@ public:
 
 	/** Asks the player which button an item of theirs goes on (FAcGamepadItemAsk), while Asker, its window, stays open. */
 	void AskForItemButton(const UAcHudPanel& Asker, int64 Iid, const FString& Name);
-	/** A pad is in use and has a trigger set to put an item on. */
+	/** A pad is in use, stepping through windows, and has a trigger set to put an item on. */
 	bool CanAskForItemButton() const;
+	static bool CanAskForItemButton(const class UAcBridgeInput& Input, bool bShortcutsValid);
 	/** Spell is cast on others and helps them, so the target buttons step to players too. */
 	static bool HelpsOthers(const FAcUiActionBarSpell& Spell);
 	/** The same for the spell the cast button casts now; never outside the magic stance. */

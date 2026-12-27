@@ -35,7 +35,6 @@ class _DressingContext:
     key_bytes: list[bytes]
     fine_scenery_masks_by_side: dict[int, dict[int, int]] | None
     terrain_control: TerrainControl | None
-    wall_samples: list[dict[str, Any]]
 
 
 @_dataclass(frozen=True)
@@ -79,7 +78,7 @@ def _dress_block(context: _DressingContext, word: int) -> _BlockDressing:
     source, profiles, cell_states = context.source, context.profiles, context.cell_states
     key_indices, key_bytes = context.key_indices, context.key_bytes
     fine_scenery_masks_by_side = context.fine_scenery_masks_by_side
-    terrain_control, wall_samples = context.terrain_control, context.wall_samples
+    terrain_control = context.terrain_control
     profile_counts: dict[str, int] = {}
     candidate_count = 0
     rejected_count = 0
@@ -171,24 +170,14 @@ def _dress_block(context: _DressingContext, word: int) -> _BlockDressing:
                         placement_key, contracts._quality_rank(placement_key), response,
                         flags,
                     ])
-        # ADR 0049 P4: Remastered ground cover is the world tiers steered by region files. A
-        # corner keeps only its feature-anchored props: Holtburg's outcrop, the approved
-        # volcanic formation and the caldera's authored ledges.
-        mask = (fine_scenery_masks_by_side or {}).get(128, {}).get(word)
-        props = (
-            (word == holtburg_outcrops.WORD, "Holtburg outcrop",
-             lambda: holtburg_outcrops.build_rows(source, cell_states, terrain_control, mask, key_indices)),
-            (word in volcanic_wall.LANDBLOCKS, "volcanic ledges",
-             lambda: volcanic_wall.build_rows(source, cell_states, mask, key_indices, word, wall_samples)),
-            (word in volcanic_corner.LANDBLOCKS, "volcanic formation",
-             lambda: volcanic_corner.build_rows(source, cell_states, terrain_control, mask, key_indices, word)),
-        )
-        for applies, name, build in props:
-            if not applies or terrain_control is None:
-                continue
+        # ADR 0049 P4 + #9829: Remastered ground cover and volcanic rock formations are
+        # procedural world tiers; only Holtburg's outcrop remains in Local ACBD for now.
+        if word == holtburg_outcrops.WORD and terrain_control is not None:
+            mask = (fine_scenery_masks_by_side or {}).get(128, {}).get(word)
             if mask is None:
-                _fail(f"{name} in 0x{word:04X} requires the 128x128 scenery mask")
-            prop_rows = build()
+                _fail(f"Holtburg outcrop in 0x{word:04X} requires the 128x128 scenery mask")
+            prop_rows = holtburg_outcrops.build_rows(
+                source, cell_states, terrain_control, mask, key_indices)
             candidate_count += len(prop_rows)
             block_placements.extend(prop_rows)
         block_placements.sort(
@@ -235,11 +224,10 @@ def build_dressing_for_centers(
     coverage: list[list[Any]] = []
     profile_counts: dict[str, int] = {key: 0 for key in sorted_keys if key.startswith("profile/")}
     placement_identities: list[str] = []
-    wall_samples = volcanic_wall.ledge_samples(source) if terrain_control else []
 
     context = _DressingContext(
         source, profiles, cell_states, block_status, key_indices, key_bytes,
-        fine_scenery_masks_by_side, terrain_control, wall_samples)
+        fine_scenery_masks_by_side, terrain_control)
     for word, block in zip(proof_centers, _dress_blocks(context, proof_centers, workers)):
         placement_start = len(placements)
         for profile, count in block.profile_counts.items():

@@ -66,9 +66,16 @@ internal static class RuntimeMaterialBindingCodec
                 0, SurfaceFlags.Base1Solid, 0, 0, 0xFFFFFFFF,
                 0.0f, 0.0f, 1.0f);
         }
-        if ((surfaceId >> 24) != 0x08 || !Dats.Portal.Contains(surfaceId))
+        if ((surfaceId >> 24) != 0x08)
         {
-            throw new InvalidDataException($"surface 0x{surfaceId:X8} is missing or invalid");
+            throw new InvalidDataException($"surface 0x{surfaceId:X8} is not a surface id");
+        }
+        if (!Dats.Portal.Contains(surfaceId))
+        {
+            // A custom server can publish cells ahead of the portal records they use. The rooms
+            // that name the surface draw solid; everything else still exports.
+            Console.Error.WriteLine($"warning: surface 0x{surfaceId:X8} is not in client_portal.dat; using a solid fallback");
+            return BuildCanonical(surfaceId, SurfaceFlags.Base1Solid, 0, 0, 0xFFFFFFFF, 0.0f, 0.0f, 1.0f);
         }
         SurfaceMaterial surface = Dats.Portal.Get<SurfaceMaterial>(surfaceId);
         var binding = BuildCanonical(

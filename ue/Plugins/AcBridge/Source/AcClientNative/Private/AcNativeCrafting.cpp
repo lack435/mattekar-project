@@ -932,16 +932,17 @@ std::optional<bool> FAcNativeSessionWorker::IsUseTargetCompatible(uint32 SourceI
 	return AcCore::IsUseTargetCompatible(WorldState, SourceId, TargetId, &Salvage);
 }
 
-bool FAcNativeSession::IsAimTarget(uint32 SourceId, uint32 TargetId) const
+bool FAcNativeSession::IsAimTarget(uint32 SourceId, uint32 TargetId, bool bAllowCarried) const
 {
-	return Worker && Worker->IsAimTarget(SourceId, TargetId);
+	return Worker && Worker->IsAimTarget(SourceId, TargetId, bAllowCarried);
 }
 
-bool FAcNativeSessionWorker::IsAimTarget(uint32 SourceId, uint32 TargetId) const
+bool FAcNativeSessionWorker::IsAimTarget(uint32 SourceId, uint32 TargetId, bool bAllowCarried) const
 {
 	FScopeLock Lock(&UpdateMutex);
 	return Update.Phase == EAcNativeSessionPhase::InWorld &&
-		(TargetId == PlayerId || AcCore::IsPlaced(WorldState, TargetId)) &&
+		(TargetId == PlayerId || AcCore::IsPlaced(WorldState, TargetId) ||
+			(bAllowCarried && WorldState.IsItemOwned(TargetId))) &&
 		AcCore::IsAimTarget(WorldState, SourceId, TargetId, &Salvage);
 }
 

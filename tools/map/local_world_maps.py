@@ -144,8 +144,9 @@ def _prepare_map(game: Path, cache: Path, slot: Path, source: dict, generator: s
         except (OSError, ValueError, KeyError, TypeError):
             try:
                 built = map_pack.build_pack(work, pair / PACK, pair / IDENTITY)
-            except OSError as error:
-                if pair.parent == work:
+            except (OSError, map_pack.MapPackError) as error:
+                if pair.parent == work or (isinstance(error, map_pack.MapPackError)
+                                           and not isinstance(error.__cause__, OSError)):
                     raise
                 # A cached pair this account cannot replace is a miss: build beside the inputs.
                 print(f"[local-map] cached map {pair} cannot be written ({error}); building uncached",

@@ -318,6 +318,25 @@ void UAcUiWindowManager::RecordSpellFilters(TConstArrayView<int32> HiddenSchools
 	}
 }
 
+EAcSpellTargetFilter UAcUiWindowManager::GetSpellTargetFilter() const
+{
+	const FAcLayoutEntry* Entry = LayoutProfiles.Find(AcLayoutProfileFormat::MagicPanelKey);
+	return Entry ? Entry->GetSpellTargetFilter() : EAcSpellTargetFilter::All;
+}
+
+void UAcUiWindowManager::RecordSpellTargetFilter(EAcSpellTargetFilter Filter)
+{
+	if (FAcUiToolingLayoutScope::IsActive())
+	{
+		UE_LOG(LogAcUi, Log, TEXT("Spellbook target filter change not recorded: a tooling op made it for this session only"));
+		return;
+	}
+	if (!LayoutProfiles.SetSpellTargetFilter(Filter, FPlatformTime::Seconds()))
+	{
+		UE_LOG(LogAcUi, Verbose, TEXT("Spellbook target filter change not recorded: no active layout profile"));
+	}
+}
+
 bool UAcUiWindowManager::GetPanelOption(FName Id, const FString& Key, FString& OutValue) const
 {
 	OutValue.Reset();

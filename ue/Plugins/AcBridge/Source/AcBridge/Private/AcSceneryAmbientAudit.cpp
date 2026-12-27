@@ -1,5 +1,5 @@
-// ac.SceneryAmbientAudit [radius=<m>] [out=<file>]: every outdoor scenery and static primitive around the player
-// (generated scenery batches, landblock and building-cell statics, the pieces presentation owners add to them, biome
+// ac.SceneryAmbientAudit [radius=<m>] [out=<file>]: scenery and static primitives around the player
+// (generated scenery batches, landblock and cell statics, the pieces presentation owners add to them, biome
 // ground cover and regional scenery), with its setup, mesh, lighting channels, ambient receiver and every material
 // slot, and the mismatches AcSceneryAmbientAudit::Classify finds. Writes JSON and logs a short summary; changes
 // nothing (docs/asset-pipeline.md "Ambient channel audit").
@@ -9,6 +9,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcDungeonAmbientChannels.h"
 #include "AcLightingController.h"
+#include "AcParticlePresentation.h"
 #include "AcSeasonAssets.h"
 #include "AcSeasonDomain.h"
 #include "AcWallArtAmbient.h"
@@ -127,6 +128,12 @@ namespace AcSceneryAmbientAudit
 			{
 				return Receiver != EReceiver::Prop;
 			}
+			if (bMayBeStructure && Entry.DungeonPlacement != EDungeonPlacement::None)
+			{
+				const EReceiver Expected = Entry.DungeonPlacement == EDungeonPlacement::Architecture
+					? EReceiver::Architecture : AcWallArtAmbient::IndoorReceiver(Entry.SourceModel);
+				return Receiver == Expected;
+			}
 			return Receiver == EReceiver::Prop || (bMayBeStructure && Receiver == EReceiver::Architecture) ||
 				(Entry.bOutdoorBanner && Receiver == EReceiver::Native);
 		};
@@ -238,16 +245,22 @@ static bool ResolveKind(const UMeshComponent& Component, AcSceneryAmbientAudit::
 	return false;
 }
 
-static bool IsInDungeon(const UMeshComponent& Component)
+static AcSceneryAmbientAudit::EDungeonPlacement DungeonPlacementOf(const UMeshComponent& Component)
 {
+	using AcSceneryAmbientAudit::EDungeonPlacement;
 	for (const USceneComponent* Scene = &Component; Scene; Scene = Scene->GetAttachParent())
 	{
-		if (AcDungeonAmbientChannels::IsInDungeonCell(*Scene))
+		if (Scene->ComponentHasTag(AcDungeonAmbientChannels::DungeonShellTag))
 		{
-			return true;
+			return EDungeonPlacement::Architecture;
+		}
+		if (Scene->ComponentHasTag(AcDungeonAmbientChannels::DungeonCellTag))
+		{
+			return Component.ComponentHasTag(AcDungeonAmbientChannels::ArchitecturePieceTag)
+				? EDungeonPlacement::Architecture : EDungeonPlacement::Static;
 		}
 	}
-	return false;
+	return EDungeonPlacement::None;
 }
 
 static const TCHAR* SeasonName(EAcSeason Season)
@@ -379,7 +392,7 @@ static void RunSceneryAmbientAudit(const TArray<FString>& Arguments, UWorld* Wor
 	// flag|kind|mesh -> (count, a setup that shows it)
 	TMap<FString, TPair<int32, uint32>> FlagGroups;
 	int32 Flagged = 0;
-	int32 DungeonSkipped = 0;
+	int32 DungeonCandidates = 0;
 	int32 Candidates = 0;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
@@ -393,15 +406,15 @@ static void RunSceneryAmbientAudit(const TArray<FString>& Arguments, UWorld* Wor
 			AcSceneryAmbientAudit::EKind Kind = AcSceneryAmbientAudit::EKind::Static;
 			uint32 Setup = 0;
 			FString Species;
-			if (!Component->IsRegistered() || !ResolveKind(*Component, Kind, Setup, Species))
+			// A brazier can have dozens of fire particles attached to its source. They aren't scenery.
+			if (!Component->IsRegistered() || Component->IsA<UAcParticlePrimitive>() ||
+				!ResolveKind(*Component, Kind, Setup, Species))
 			{
 				continue;
 			}
-			if (IsInDungeon(*Component))
-			{
-				++DungeonSkipped;
-				continue;
-			}
+			const AcSceneryAmbientAudit::EDungeonPlacement Placement = DungeonPlacementOf(*Component);
+			const bool bDungeon = Placement != AcSceneryAmbientAudit::EDungeonPlacement::None;
+			DungeonCandidates += bDungeon ? 1 : 0;
 			++Candidates;
 			int32 InstancesInRadius = 0;
 			double DistanceCm = 0.0;
@@ -434,6 +447,8 @@ static void RunSceneryAmbientAudit(const TArray<FString>& Arguments, UWorld* Wor
 			}
 			AcSceneryAmbientAudit::FEntry Entry;
 			Entry.Kind = Kind;
+			Entry.DungeonPlacement = Placement;
+			Entry.SourceModel = Setup;
 			Entry.ChannelMask = GetLightingChannelMaskForStruct(Component->LightingChannels) &
 				(AcDungeonAmbientChannels::NumChannelSets - 1);
 			Entry.bVisible = Component->IsVisible() && !Actor->IsHidden();
@@ -466,6 +481,7 @@ static void RunSceneryAmbientAudit(const TArray<FString>& Arguments, UWorld* Wor
 
 			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
 			Json->SetStringField(TEXT("kind"), AcSceneryAmbientAudit::KindName(Kind));
+			Json->SetBoolField(TEXT("dungeon"), bDungeon);
 			Json->SetStringField(TEXT("setup"), Setup ? FString::Printf(TEXT("0x%08X"), Setup) : FString());
 			if (!Species.IsEmpty()) { Json->SetStringField(TEXT("species"), Species); }
 			Json->SetStringField(TEXT("actor"), Actor->GetName());
@@ -527,8 +543,8 @@ static void RunSceneryAmbientAudit(const TArray<FString>& Arguments, UWorld* Wor
 	Root->SetNumberField(TEXT("winter_weight"), Seasons ? Seasons->GetWinterWeight() : 0.0);
 	Root->SetNumberField(TEXT("entries"), Entries.Num());
 	Root->SetNumberField(TEXT("flagged"), Flagged);
-	Root->SetNumberField(TEXT("dungeon_skipped"), DungeonSkipped);
-	Root->SetNumberField(TEXT("outdoor_candidates_loaded"), Candidates);
+	Root->SetNumberField(TEXT("dungeon_candidates_loaded"), DungeonCandidates);
+	Root->SetNumberField(TEXT("outdoor_candidates_loaded"), Candidates - DungeonCandidates);
 	const auto CountsJson = [](const TMap<FString, int32>& Counts)
 	{
 		TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
@@ -587,7 +603,7 @@ static void RunSceneryAmbientAudit(const TArray<FString>& Arguments, UWorld* Wor
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice GAcSceneryAmbientAuditCommand(
 	TEXT("ac.SceneryAmbientAudit"),
-	TEXT("List the outdoor scenery and static primitives around the player with their setup, mesh, lighting channels, ")
+	TEXT("List nearby scenery and statics, including dungeon cells, with their setup, mesh, lighting channels, ")
 	TEXT("ambient receiver and material slots, and flag Remastered art off the prop receiver, retail art on it, and ")
 	TEXT("season swaps that change either. Args: radius=<m> (100), out=<file> (Saved/SceneryAmbientAudit/). Changes nothing."),
 	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&RunSceneryAmbientAudit));

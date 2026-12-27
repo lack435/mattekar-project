@@ -85,6 +85,10 @@ public:
 	bool GetSavedSpellFilters(TArray<int32>& OutHiddenSchools, TArray<int32>& OutHiddenLevels) const;
 	/** Save the Spellbook's filters (a player's check box change) in the character's layout profile. */
 	void SaveSpellFilters(TConstArrayView<int32> HiddenSchools, TConstArrayView<int32> HiddenLevels);
+	/** #9857: the Spellbook's saved target filter, always from the character's layout profile (never the server). */
+	EAcSpellTargetFilter GetSavedSpellTargetFilter() const;
+	/** #9857: save the Spellbook's target filter in the character's layout profile (never sent to the server). */
+	void SaveSpellTargetFilter(EAcSpellTargetFilter Filter);
 
 	//~ #2190: effects pinned to the HUD (AcMagicDomainPins.cpp)
 	/** The pinned effects, in pin order: the layout profile's, followed on every profile push. */

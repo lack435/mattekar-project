@@ -42,7 +42,8 @@ def _build_recipe_config(terrain_control):
     recipe_config = {
         # 2: Holtburg's ground cover moved to the world tiers and its region file (ADR 0049).
         "holtburg_composition_revision": 2,
-        "corner_props_revision": 2,
+        # 3: Hand-placed volcanic rock formations retired (#9829); world volcanic kits stay procedural.
+        "corner_props_revision": 3,
         "volcanic_wall_revision": volcanic_wall.REVISION,
         "volcanic_wall_import_scale": volcanic_wall.IMPORT_SCALE,
         "candidate_order": "landblock-zone-layer-species-placement-key",

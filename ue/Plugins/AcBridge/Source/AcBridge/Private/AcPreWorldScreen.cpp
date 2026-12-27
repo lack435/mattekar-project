@@ -42,6 +42,7 @@
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcInputActionCatalog.h"
 #include "AcCharacterLeaveQuestion.h"
+#include "AcCharacterScreens.h"
 #include "AcKeybindPresetLayer.h"
 #include "AcUiTheme.h"
 #include "AcUiPresentation.h"
@@ -1057,12 +1058,13 @@ void UAcPreWorldScreen::HandleCancelCreate()
 {
 	if (Domain != nullptr)
 	{
-		if (LeaveQuestion && Domain->HasCreationChanged())
+		const bool bCharacterScreens = AcCharacterScreens::IsEnabled();
+		if (bCharacterScreens && LeaveQuestion && Domain->HasCreationChanged())
 		{
 			LeaveQuestion->Ask(DraftName.TrimStartAndEnd());
 			return;
 		}
-		Domain->RequestCancelCreation(CreateStage != nullptr);
+		Domain->RequestCancelCreation(bCharacterScreens && CreateStage != nullptr);
 	}
 }
 

@@ -350,28 +350,16 @@ namespace AcBiomeP2AssetGenPrivate
 				WallBinding.Material = Material;
 			}
 		}
-		// Terrain-fitted build derivatives of the existing promoted relief kit.
-		// Reproduce with ue/Tools/build_volcanic_outcrops.py before this profile pass.
-		for (int32 Formation = 0; Formation < 8; ++Formation)
+		// Strip retired terrain-fitted caldera ledge derivatives (#9829).
+		const FString RetiredPrefix = FString(TEXT("species/")) + TEXT("volcanic-wall-outcrop-");
+		Profile.MicroSpeciesKeys.RemoveAll([&RetiredPrefix](const FString& Key)
 		{
-			for (int32 Ledge = 0; Ledge < 3; ++Ledge)
-			{
-				const FString Name = FString::Printf(TEXT("SM_VolcanicOutcrop%02d_%d"), Formation, Ledge);
-				UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr,
-					*(FString(AssetRoot) + TEXT("/") + Name + TEXT(".") + Name));
-				if (!Mesh) { return false; }
-				const FString Key = FString::Printf(TEXT("species/volcanic-wall-outcrop-%02d-%d"), Formation, Ledge);
-				Profile.MicroSpeciesKeys.AddUnique(Key);
-				Profile.AuthoredSpeciesBindings.RemoveAll([&Key](const FAcBiomeAuthoredSpeciesAssetBinding& Binding)
-				{
-					return Binding.SpeciesKey == Key;
-				});
-				FAcBiomeAuthoredSpeciesAssetBinding& Binding = Profile.AuthoredSpeciesBindings.AddDefaulted_GetRef();
-				Binding.SpeciesKey = Key;
-				Binding.Mesh = Mesh;
-				Binding.Material = Material;
-			}
-		}
+			return Key.StartsWith(RetiredPrefix);
+		});
+		Profile.AuthoredSpeciesBindings.RemoveAll([&RetiredPrefix](const FAcBiomeAuthoredSpeciesAssetBinding& Binding)
+		{
+			return Binding.SpeciesKey.StartsWith(RetiredPrefix);
+		});
 		return true;
 	}
 

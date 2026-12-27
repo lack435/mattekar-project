@@ -236,15 +236,17 @@ in PIE (native backend), stand in it, and run in the console:
 ac.SceneryAmbientAudit radius=150
 ```
 
-It lists every generated scenery batch, landblock and building-cell static, presentation
-piece, biome ground-cover batch and regional scenery batch within the radius (dungeon cells
-are skipped), with its setup, component class, mesh, channel mask, receiver and each material
+It lists every generated scenery batch, landblock and cell static, presentation
+piece, biome ground-cover batch and regional scenery batch within the radius. Each entry
+includes a `dungeon` flag, setup, component class, mesh, channel mask, receiver and each material
 slot (and the asset the slot's runtime instance was made from). JSON goes to
 `ue/Saved/SceneryAmbientAudit/` (or `out=<file>`); the console prints a count per receiver
 and the flagged groups. Flags:
 
 - `remastered_not_prop`: Mattekar art off the prop receiver (a placed static may instead
-  take architecture). The round shop sign (`0x020005C5`) shows here on purpose: `AcWallArtAmbient`
+  take architecture). A dungeon presentation piece must match its source model's indoor
+  receiver unless it dresses a shell or explicitly takes architecture, like a door frame.
+  Outdoors the round shop sign (`0x020005C5`) shows here on purpose: `AcWallArtAmbient`
   gives it the native share. A crest banner hung in the open is on the native receiver too and
   is not flagged: its material keeps `ac.OutdoorBannerAmbientScale` of that share, and the entry
   carries a `note`.

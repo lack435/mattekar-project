@@ -26,6 +26,7 @@ void FAcNativeSessionWorker::ObserveBarber(const uint8* Data, size_t Size)
 	Barber.Session.session_generation = Generation;
 	BarberServerAppearance = Event.Appearance;
 	BarberAppearance = Event.Appearance;
+	BarberPreservedFields = 0u;
 	if (const auto& Qualities = WorldState.GetQualities())
 	{
 		const auto& Integers = Qualities->Properties.Integers.Entries;
@@ -44,7 +45,9 @@ void FAcNativeSessionWorker::ObserveBarber(const uint8* Data, size_t Size)
 	{
 		Barber.Choices = BarberCatalog.GetCounts();
 		Barber.Session.option_mask = BarberCatalog.HasBodyOption() ? 1u : 0u;
-		Barber.bReady = BuildBarberLook(BarberCatalog.Resolve(Event.Appearance));
+		uint32 UnmatchedFields = 0u;
+		const AcCore::FBarberLook InitialLook = BarberCatalog.Resolve(Event.Appearance, &UnmatchedFields);
+		Barber.bReady = BuildBarberLook(InitialLook, UnmatchedFields);
 	}
 	if (!Barber.bReady)
 	{
@@ -53,17 +56,17 @@ void FAcNativeSessionWorker::ObserveBarber(const uint8* Data, size_t Size)
 	PublishBarber();
 }
 
-bool FAcNativeSessionWorker::BuildBarberLook(const AcCore::FBarberLook& Look)
+bool FAcNativeSessionWorker::BuildBarberLook(const AcCore::FBarberLook& Look, uint32 PreservedFields)
 {
 	AcCore::FBarberAppearance NextAppearance;
 	AcCore::FBarberPreview NextPreview;
-	if (!BarberPortal || !BarberCatalog.Build(Look, NextAppearance, NextPreview))
+	if (!BarberPortal || !BarberCatalog.Build(Look, NextAppearance, NextPreview, &BarberServerAppearance, PreservedFields))
 	{
 		return false;
 	}
-	BarberCatalog.KeepUnoffered(Look, BarberServerAppearance, NextAppearance);
 	BarberCatalog.ComposePalette(*BarberPortal, NextPreview);
 	BarberAppearance = NextAppearance;
+	BarberPreservedFields = PreservedFields;
 	Barber.Look = Look;
 	Barber.Preview = MoveTemp(NextPreview);
 	Barber.SetupId = NextAppearance.SetupId;
@@ -116,6 +119,30 @@ static bool EditBarberLook(AcCore::FBarberLook& Look, const AcBarberRequest& Req
 	}
 }
 
+static uint32 BarberEditedFieldMask(const AcBarberRequest& Request)
+{
+	switch (Request.operation)
+	{
+	case AC_BARBER_OP_CHOOSE:
+		switch (Request.target)
+		{
+		case AC_PREWORLD_CREATION_OPTION_HAIR_STYLE: return AcCore::BarberField::HairStyle;
+		case AC_PREWORLD_CREATION_OPTION_EYES: return AcCore::BarberField::Eyes;
+		case AC_PREWORLD_CREATION_OPTION_NOSE: return AcCore::BarberField::Nose;
+		case AC_PREWORLD_CREATION_OPTION_MOUTH: return AcCore::BarberField::Mouth;
+		case AC_PREWORLD_CREATION_OPTION_HAIR_COLOR: return AcCore::BarberField::HairPalette;
+		case AC_PREWORLD_CREATION_OPTION_EYE_COLOR: return AcCore::BarberField::EyePalette;
+		default: return AcCore::BarberField::None;
+		}
+	case AC_BARBER_OP_SHADE:
+		return Request.target == AC_BARBER_SHADE_SKIN ? AcCore::BarberField::SkinPalette
+			: Request.target == AC_BARBER_SHADE_HAIR ? AcCore::BarberField::HairPalette
+			: AcCore::BarberField::None;
+	default:
+		return AcCore::BarberField::None;
+	}
+}
+
 void FAcNativeSessionWorker::ApplyBarberRequest(const AcBarberRequest& Request)
 {
 	if (Request.session_generation != Barber.Session.session_generation || !(Barber.Session.flags & AC_BARBER_SESSION_OPEN))
@@ -141,7 +168,8 @@ void FAcNativeSessionWorker::ApplyBarberRequest(const AcBarberRequest& Request)
 	{
 		AcCore::FBarberLook Next = Barber.Look;
 		const bool bOptionOffered = Request.operation != AC_BARBER_OP_OPTION || Barber.Session.option_mask;
-		bApplied = bOptionOffered && EditBarberLook(Next, Request) && BuildBarberLook(Next);
+		const uint32 NextPreserved = BarberPreservedFields & ~BarberEditedFieldMask(Request);
+		bApplied = bOptionOffered && EditBarberLook(Next, Request) && BuildBarberLook(Next, NextPreserved);
 	}
 	Barber.Session.last_request_seq = Request.publish_seq;
 	Barber.Session.last_result = bApplied ? AC_BARBER_RESULT_APPLIED : AC_BARBER_RESULT_REFUSED;

@@ -8,12 +8,15 @@
 #include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterLookDomain.h"
 #include "AcCharacterSceneDomain.h"
 #include "AcFrameContext.h"
 #include "AcLightingController.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeSessionTypes.h"
 #include "AcObjectMirror.h"
+#include "AcPreWorldDomain.h"
+#include "AcPreWorldModel.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcSeasonDomain.h"
 #include "AcWaterDomain.h"
@@ -325,6 +328,25 @@ void UAcSurfaceResponseDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt
 		if (bEntering || bScene || (Session && Session->Phase == EAcNativeSessionPhase::CharacterList))
 		{
 			Assets->RequestEntryPipelines(AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, true));
+			constexpr uint32 HoltburgLandblock = 0xA9B4u;
+			bool bNeedsTownInterior = bScene && Scene->GetPlaceHeritage() == 1u;
+			if (!bNeedsTownInterior && Subsystem)
+			{
+				const UAcPreWorldDomain* PreWorld = Subsystem->GetDomain<UAcPreWorldDomain>();
+				const UAcPreWorldModel* Model = PreWorld ? PreWorld->GetModel() : nullptr;
+				UAcCharacterLookDomain* Looks = Subsystem->GetDomain<UAcCharacterLookDomain>();
+				FAcPreWorldIdentityValue Identity;
+				const int64 SelectedGid = Model ? Model->GetSelectedGid() : 0;
+				if (Looks && SelectedGid > 0 && Model->FindIdentity(SelectedGid, Identity))
+				{
+					const FAcCharacterLook* Look = Looks->FindLook(static_cast<uint32>(SelectedGid), Identity.RawName);
+					bNeedsTownInterior = Look && !Look->Place.bDungeon && (Look->Place.CellId >> 16) == HoltburgLandblock;
+				}
+			}
+			if (bNeedsTownInterior)
+			{
+				Assets->RequestTownInteriorPipelines();
+			}
 		}
 	}
 	const bool bWinterSeason = Season && Season->GetEffectiveSeason() == EAcSeason::Winter;

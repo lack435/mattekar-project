@@ -5,14 +5,12 @@ from functools import lru_cache
 import math
 from pathlib import Path
 import random
-import struct
-from tools.biome import volcanic_outcrops
 
 MAX_PROJECTION_CM = 35.0
 MIN_PROJECTION_CM = 12.0
 TARGET_PROJECTION_CM = 24.0
 ASSETS = ('shelf','crown','ribbon','split')
-SPECIES = tuple('species/volcanic-wall-'+asset for asset in ASSETS) + volcanic_outcrops.SPECIES
+SPECIES = tuple('species/volcanic-wall-'+asset for asset in ASSETS)
 IMPORT_SCALE = (4.0,3.2,.85)
 LANDBLOCKS = tuple((x<<8)|y for x in range(0xB7,0xBC) for y in range(0xEF,0xF4))
 TERRAIN_TYPES = frozenset((2,6,14,25,26))
@@ -92,18 +90,6 @@ def fitted_sample(blocks, gx, gy, scale, yaw, vertices, burial=4.0, *, visible_r
                 pitch=math.degrees(pitch), roll=math.degrees(roll),
                 yaw=math.degrees(yaw), scale=scale, max_projection_cm=maximum,
                 landblock=word)
-
-
-def ledge_samples(source):
-    """The caldera's authored ledge formations as Local prop samples (ADR 0049 P4): every
-    formation whose three terrain-fitted ledges have their source blocks. The north-wall
-    composition is the world kit kit/volcanic-outcrop-field, and the caldera outcrops the
-    world wall kit."""
-    from tools.biome.production_common_v1 import BLOCK_SOURCE_MISSING
-    return volcanic_outcrops.replace_samples([], {
-        word: block for word, block in source.blocks.items()
-        if not block.flags & BLOCK_SOURCE_MISSING
-    })
 
 
 def caldera_block_candidates(block, word, admit_centre, admit_member, centres=None, keep_centre=None):
@@ -227,37 +213,3 @@ def caldera_terrain_admitted(control, target, gx, gy):
         (gx%19200)*control.resolution//19200,(gy%19200)*control.resolution//19200)
     return not (road or (share<255 and a not in CALDERA_TERRAIN_TYPES)
                 or (share>0 and b not in CALDERA_TERRAIN_TYPES))
-
-
-def build_rows(source,cells,fine_mask,key_indices,word,samples):
-    from tools.biome import production_v1 as p, contracts_v1 as c
-    rows = []
-    for ordinal,sample in enumerate(samples):
-        if sample['landblock'] != word:
-            continue
-        x = round(sample['position'][0])-(word>>8)*19200
-        y = round(-sample['position'][1])-(word&255)*19200
-        z = round(sample['position'][2])
-        if not (0 <= x < 19200 and 0 <= y < 19200):
-            continue
-        cell = cells[(word,x//2400,y//2400)]
-        if cell.profile != 'profile/obsidian' or cell.exclusion_bits & ~(1<<c.MaskClass.STATIC):
-            continue
-        if fine_mask & (1<<((y//150)*128+x//150)):
-            continue
-        species = 'species/volcanic-wall-'+sample['asset']
-        scale = c._q16_16(sample['uniform_scale'])
-        yaw = c._turn_i16(-sample['yaw']/360)
-        pitch = c._turn_i16(sample['pitch']/360)
-        roll = c._turn_i16(sample['roll']/360)
-        seed = c._domain_hash('MattekarVolcanicWallV1',p.EXPECTED_SOURCE,struct.pack('<II',word,ordinal))
-        salt = int.from_bytes(seed[:8],'little')
-        px,py = x//2400,y//2400
-        key = c._placement_key(c._placement_preimage(p.EXPECTED_SOURCE,cell.zone_id,word,c.Layer.MICRO,
-            px,py,ordinal,salt,cell.profile.encode('ascii'),species.encode('ascii'),x,y,z,scale,
-            yaw,pitch,roll,p.PROFILE_REVISION,1,REVISION,p.PRODUCER_REVISION,p.SCHEMA_REVISION))
-        rows.append([p.EXPECTED_SOURCE,cell.zone_id,word,c.Layer.MICRO,px,py,ordinal,0,salt,
-            key_indices[cell.profile],key_indices[species],x,y,z,scale,yaw,pitch,roll,0,
-            p.PROFILE_REVISION,1,REVISION,p.PRODUCER_REVISION,p.SCHEMA_REVISION,key,c._quality_rank(key),
-            c.ResponseClass.MICRO_AGGREGATE,p.PLACEMENT_FLAG_FINE_STATIC_CLEARANCE|p.PLACEMENT_FLAG_REMASTERED_ONLY])
-    return rows

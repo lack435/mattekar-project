@@ -336,6 +336,25 @@ bool FAcUpscalerPolicyApplyTest::RunTest(const FString&)
 {
 	using namespace AcUpscalerPolicy;
 	FScopedUpscalerCVars RestoreOnExit;
+	// Earlier tests in the same editor (e.g. a live PIE session on an FSR-capable GPU) can leave
+	// FSR enabled or owned at ECVF_SetByGameOverride. Seed the start-up pin (0 at SystemSettingsIni)
+	// so the no-same-value-write check tests Apply() rather than prior test state; RestoreOnExit
+	// puts the original value and owner back.
+	if (IConsoleVariable* InitialFsr = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FSR.Enabled")))
+	{
+		const EConsoleVariableFlags Current =
+			static_cast<EConsoleVariableFlags>(InitialFsr->GetFlags() & ECVF_SetByMask);
+		if (InitialFsr->GetInt() != 0)
+		{
+			InitialFsr->Set(0, static_cast<EConsoleVariableFlags>(
+				FMath::Max<uint32>(ECVF_SetBySystemSettingsIni, Current)));
+		}
+		if (Current != ECVF_SetBySystemSettingsIni)
+		{
+			InitialFsr->SetFlags(static_cast<EConsoleVariableFlags>(
+				(InitialFsr->GetFlags() & ECVF_FlagMask) | ECVF_SetBySystemSettingsIni));
+		}
+	}
 	// Apply must never leave two temporal upscalers enabled, whatever the machine has. With
 	// neither vendor supported it must resolve to TSR and switch both plugin cvars off (when
 	// the plugins are present at all -- a clone without them has no cvars to check). Both

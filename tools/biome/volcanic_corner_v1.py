@@ -1,8 +1,6 @@
-"""Approved volcanic relief composition, baked into the existing ACBD provider, and the
-fracture-relief formation rule the world-wide family port (family_dressing_v1) shares with it."""
+"""World-wide volcanic fracture-relief formation rule shared by family_dressing_v1."""
 import math
 import random
-import struct
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -11,9 +9,6 @@ ASSETS = ('shelf', 'crown', 'ribbon', 'split', 'flakes')
 SPECIES = tuple('species/volcanic-fracture-'+name for name in ASSETS)
 LANDBLOCKS = (0xB9EE, 0xB9EF, 0xBAEE, 0xBAEF)
 REVISION = 2
-# The accepted hero formation: one composition frame anchored in absolute AC space.
-HERO_ANCHOR_CM = (3569893.36, 4588777.34)
-HERO_HEADING = math.radians(-141.55053)
 HERO_SEED = 320819
 # Kit rules both producers apply to every piece: exposed obsidian only, a slope ceiling, and
 # the per-vertex burial fit with its scale retry ladder and 10 cm eight-direction plane fit.
@@ -47,14 +42,6 @@ def formation_pieces(anchor, heading, rng):
         gx=round(ax+math.cos(heading)*along-math.sin(heading)*across)
         gy=round(ay-math.sin(heading)*along-math.cos(heading)*across)
         yield index,gx,gy,sample
-
-
-def candidates(word):
-    if word not in LANDBLOCKS:
-        return
-    for ordinal,gx,gy,sample in formation_pieces(HERO_ANCHOR_CM,HERO_HEADING,random.Random(HERO_SEED)):
-        if ((gx//19200)<<8 | gy//19200)==word:
-            yield ordinal,gx%19200,gy%19200,sample
 
 
 def _patch(word, x, y, salt):
@@ -151,43 +138,6 @@ def fit_piece(blocks, word, x, y, sample, base_heading):
     if not fitted:
         return None
     return variant,c._q16_16(scale),yaw,pitch,roll,fitted_z
-
-
-def build_rows(source,cells,control,fine_mask,key_indices,word,candidate_rows=None):
-    from tools.biome import production_v1 as p
-    from tools.biome import contracts_v1 as c
-    rows=[]
-    if word not in LANDBLOCKS:
-        return rows
-    if candidate_rows is None:
-        candidate_rows=candidates(word)
-    for ordinal,x,y,sample in candidate_rows:
-        cell=cells[(word,x//2400,y//2400)]
-        if cell.profile!='profile/obsidian' or cell.exclusion_bits & ~(1<<c.MaskClass.STATIC):
-            continue
-        # Fine scenery clearance applies at the center; shallow edges may meet scenery.
-        if fine_mask & (1 << ((y//150)*128+x//150)):
-            continue
-        # Admit exposed obsidian only, never roads, snow, lava, water or unknown control.
-        a,b,blend,road=p._temperate_control_sample(control,word,x*control.resolution//19200,y*control.resolution//19200)
-        if road or (blend<255 and a not in TERRAIN_TYPES) or (blend>0 and b not in TERRAIN_TYPES):
-            continue
-        fit=fit_piece(source.blocks,word,x,y,sample,HERO_HEADING)
-        if fit is None:
-            continue
-        variant,scale,yaw,pitch,roll,z=fit
-        species=SPECIES[variant]
-        seed=c._domain_hash('MattekarVolcanicReliefV1',p.EXPECTED_SOURCE,struct.pack('<II',word,ordinal))
-        salt=int.from_bytes(seed[:8],'little')
-        px,py=x//2400,y//2400
-        key=c._placement_key(c._placement_preimage(p.EXPECTED_SOURCE,cell.zone_id,word,c.Layer.MICRO,
-            px,py,ordinal,salt,cell.profile.encode('ascii'),species.encode('ascii'),x,y,z,scale,
-            yaw,pitch,roll,p.PROFILE_REVISION,1,REVISION,p.PRODUCER_REVISION,p.SCHEMA_REVISION))
-        rows.append([p.EXPECTED_SOURCE,cell.zone_id,word,c.Layer.MICRO,px,py,ordinal,0,salt,
-            key_indices[cell.profile],key_indices[species],x,y,z,scale,yaw,pitch,roll,0,
-            p.PROFILE_REVISION,1,REVISION,p.PRODUCER_REVISION,p.SCHEMA_REVISION,key,c._quality_rank(key),
-            c.ResponseClass.MICRO_AGGREGATE,p.PLACEMENT_FLAG_FINE_STATIC_CLEARANCE|p.PLACEMENT_FLAG_REMASTERED_ONLY])
-    return rows
 
 
 def samples(rng=None):

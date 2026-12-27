@@ -21,7 +21,7 @@ BLIGHT = 'blight-standard'
 
 
 def hang(node, bindings):
-    hanging_cloth_motion.hang(bindings['P'].get_outer(), bindings)
+    hanging_cloth_motion.hang(bindings['P'].get_outer(), bindings, building=True)
     return ''
 
 
@@ -52,7 +52,8 @@ def skin(node, bindings):
         paint = node(unreal.MaterialExpressionTextureObject)
         paint.set_editor_property('texture', import_blight_paint(name))
         bindings[name + 'Map'] = paint
-    return hang(node, bindings)
+    hanging_cloth_motion.hang(bindings['P'].get_outer(), bindings)
+    return ''
 
 
 def build_blight():

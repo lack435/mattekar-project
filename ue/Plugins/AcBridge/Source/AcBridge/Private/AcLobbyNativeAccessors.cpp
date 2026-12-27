@@ -304,10 +304,10 @@ uint32 UAcLobbyDomain::QueryNativeUseTarget(uint32 SourceId, uint32 TargetId) co
 	return *bCompatible ? AC_TARGET_QUERY_COMPATIBLE : AC_TARGET_QUERY_INCOMPATIBLE;
 }
 
-bool UAcLobbyDomain::IsNativeAimTarget(uint32 SourceId, uint32 TargetId) const
+bool UAcLobbyDomain::IsNativeAimTarget(uint32 SourceId, uint32 TargetId, bool bAllowCarried) const
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld &&
-		Native->Session->IsAimTarget(SourceId, TargetId);
+		Native->Session->IsAimTarget(SourceId, TargetId, bAllowCarried);
 }
 
 bool UAcLobbyDomain::IsNativeGiveTarget(uint32 TargetId) const

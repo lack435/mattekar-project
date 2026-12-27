@@ -119,6 +119,7 @@ internal static partial class DatReaderSelfTest
         const uint EmptySurface = 0x08000001;
         const uint DanglingSurface = 0x08000002;
         const uint UsableSurface = 0x08000003;
+        const uint AbsentSurface = 0x08000004;
         var portal = new SyntheticDat();
 
         SyntheticEntry SurfaceTexture(uint id, params uint[] images)
@@ -166,20 +167,21 @@ internal static partial class DatReaderSelfTest
         try
         {
             Console.SetError(warnings);
-            foreach (uint surfaceId in new[] { EmptySurface, DanglingSurface })
+            foreach (uint surfaceId in new[] { EmptySurface, DanglingSurface, AbsentSurface })
             {
                 var binding = RuntimeMaterialBindingCodec.Build(surfaceId);
                 check(binding.SurfaceId == surfaceId && binding.SurfaceFlags == SurfaceFlags.Base1Solid &&
                       binding.BlendMode == RuntimeMaterialBlendMode.Opaque && binding.ColorArgb == 0xFFFFFFFF &&
                       binding.TextureSourceId == 0 && binding.PaletteId == 0 && binding.TextureFlags == 0,
-                      $"surface 0x{surfaceId:X8} keeps a solid binding when no image exists");
+                      $"surface 0x{surfaceId:X8} keeps a solid binding when the surface or its image is absent");
             }
             var usable = RuntimeMaterialBindingCodec.Build(UsableSurface);
             check(usable.TextureSourceId == UsableTexture && usable.SurfaceFlags.HasFlag(SurfaceFlags.Base1ClipMap),
                   "a later usable image keeps the original textured binding");
             string[] lines = warnings.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-            check(lines.Length == 2 && lines[0].Contains($"0x{EmptyTexture:X8}") &&
-                  lines[1].Contains($"0x{DanglingTexture:X8}"), "the two unusable surface textures are reported");
+            check(lines.Length == 3 && lines[0].Contains($"0x{EmptyTexture:X8}") &&
+                  lines[1].Contains($"0x{DanglingTexture:X8}") && lines[2].Contains($"0x{AbsentSurface:X8}"),
+                  "the two unusable surface textures and the absent surface are reported");
         }
         finally
         {

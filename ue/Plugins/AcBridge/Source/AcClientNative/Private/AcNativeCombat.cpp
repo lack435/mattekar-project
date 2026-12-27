@@ -285,6 +285,21 @@ EAcNativeStanceRequest FAcNativeCombat::RequestMode(ECombatMode Target, const Ac
 	return EAcNativeStanceRequest::Accepted;
 }
 
+FAcNativeCombatStep FAcNativeCombat::ExpireTimedOutAttack(uint32 Sequence, double Now)
+{
+	if (bAttackInProgress && AttackStartedAt && Now >= *AttackStartedAt + StartedAttackSeconds)
+	{
+		// Only AttackDone ends a started attack, and item uses are refused until then. Should it never come, end the
+		// attack here (#9623).
+		UE_LOG(LogAcNativeCombat, Warning, TEXT("Attack ended without the server's AttackDone after %.1f s repeat=%d"),
+			GetAttackSeconds(Now), IsRepeatingAttack());
+		ClearSentAttack();
+		ClearRepeatAttack();
+		return {AcCore::EncodeCancelAttack(Sequence), TEXT("The server did not finish the attack.")};
+	}
+	return {};
+}
+
 FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	const AcCore::FCombatMotionState& Motion, uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now)
 {
@@ -321,15 +336,9 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	{
 		ClearSentAttack();
 	}
-	if (bAttackInProgress && Now >= *AttackStartedAt + StartedAttackSeconds)
+	if (FAcNativeCombatStep Expired = ExpireTimedOutAttack(Sequence, Now); !Expired.Bytes.empty())
 	{
-		// Only AttackDone ends a started attack, and item uses are refused until then. Should it never come, end the
-		// attack here (#9623).
-		UE_LOG(LogAcNativeCombat, Warning, TEXT("Attack ended without the server's AttackDone after %.1f s repeat=%d"),
-			GetAttackSeconds(Now), IsRepeatingAttack());
-		ClearSentAttack();
-		ClearRepeatAttack();
-		return {AcCore::EncodeCancelAttack(Sequence), TEXT("The server did not finish the attack.")};
+		return Expired;
 	}
 	if (RefusalWatchMode != ECombatMode::Unknown)
 	{

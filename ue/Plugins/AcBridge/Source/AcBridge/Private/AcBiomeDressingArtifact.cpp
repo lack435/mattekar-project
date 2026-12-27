@@ -408,10 +408,15 @@ bool FAcBiomeDressingArtifact::ValidateSpeciesCoverage(
 	bool bRemasteredOnlyAdmitted,
 	int32 MaximumLandblocks,
 	int32 MaximumPlacements,
-	FString& OutError) const
+	FString& OutError,
+	FAcBiomeUnboundSpeciesSummary* OutUnbound) const
 {
 	using namespace AcBiomeDressingArtifactPrivate;
 	OutError.Reset();
+	if (OutUnbound)
+	{
+		*OutUnbound = FAcBiomeUnboundSpeciesSummary{};
+	}
 	if (MaximumLandblocks <= 0 || MaximumPlacements <= 0 ||
 		Blocks.Num() > MaximumLandblocks || PlacementCount > MaximumPlacements)
 	{
@@ -428,6 +433,7 @@ bool FAcBiomeDressingArtifact::ValidateSpeciesCoverage(
 		}
 		BoundSpecies.Add(SpeciesKey);
 	}
+	FAcBiomeUnboundSpeciesSummary LocalUnbound;
 	int32 VisitedPlacements = 0;
 	for (const TPair<uint32, FAcBiomeDressingBlock>& Pair : Blocks)
 	{
@@ -443,12 +449,11 @@ bool FAcBiomeDressingArtifact::ValidateSpeciesCoverage(
 			{
 				continue;
 			}
+			++LocalUnbound.AdmittedPlacementCount;
 			if (!BoundSpecies.Contains(Placement.SpeciesKey))
 			{
-				OutError = FString::Printf(
-					TEXT("biome provider does not bind emitted species %s"),
-					*Placement.SpeciesKey);
-				return false;
+				++LocalUnbound.DroppedPlacementCount;
+				++LocalUnbound.PlacementCountsBySpecies.FindOrAdd(Placement.SpeciesKey);
 			}
 		}
 	}
@@ -456,6 +461,27 @@ bool FAcBiomeDressingArtifact::ValidateSpeciesCoverage(
 	{
 		OutError = TEXT("ACBD provider coverage did not visit every parsed placement");
 		return false;
+	}
+	if (LocalUnbound.AdmittedPlacementCount > 0 &&
+		LocalUnbound.DroppedPlacementCount == LocalUnbound.AdmittedPlacementCount)
+	{
+		TArray<FString> SortedUnbound;
+		LocalUnbound.PlacementCountsBySpecies.GetKeys(SortedUnbound);
+		SortedUnbound.Sort();
+		OutError = FString::Printf(
+			TEXT("biome provider binds none of the %d admitted placements (%d unbound species, first: %s)"),
+			LocalUnbound.AdmittedPlacementCount,
+			SortedUnbound.Num(),
+			SortedUnbound.IsEmpty() ? TEXT("<none>") : *SortedUnbound[0]);
+		if (OutUnbound)
+		{
+			*OutUnbound = MoveTemp(LocalUnbound);
+		}
+		return false;
+	}
+	if (OutUnbound)
+	{
+		*OutUnbound = MoveTemp(LocalUnbound);
 	}
 	return true;
 }

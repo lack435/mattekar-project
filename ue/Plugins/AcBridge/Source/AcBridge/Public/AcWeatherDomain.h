@@ -159,6 +159,7 @@ public:
 	EAcTerrainClimate GetTerrainClimate() const { return CurrentTerrainClimate; }
 	FVector2D GetSurfaceWind() const { return SurfaceWind; }
 	FVector2D GetWeatherWind() const { return WeatherWind; }
+	FVector2D GetCloudWind() const { return CloudWind; }
 	FVector2D GetWindPhaseOffset() const { return WindPhaseOffset; }
 	float GetSnowWindBlend() const { return CurrentSnowWindBlend; }
 	float GetDustActivity() const { return CurrentDustHaze; }
@@ -428,6 +429,8 @@ private:
 	FVector2D SurfaceWind = FVector2D::ZeroVector;
 	// The weather's own wind, which the exterior atmosphere follows while a dungeon breeze owns SurfaceWind.
 	FVector2D WeatherWind = FVector2D::ZeroVector;
+	// Cloud-deck wind: matches WeatherWind outside snow climates, but keeps the unblended speed in snow (#9917).
+	FVector2D CloudWind = FVector2D::ZeroVector;
 	// Preserve the spatial phase through temporary invalid/disabled weather. Zero
 	// wind suppresses motion; resuming must not restart the established gust field.
 	FVector2D WindPhaseOffset = FVector2D::ZeroVector;

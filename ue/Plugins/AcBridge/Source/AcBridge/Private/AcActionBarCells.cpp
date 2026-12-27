@@ -120,7 +120,7 @@ EAcUiItemSlotDrop UAcActionBarWidget::ResolveCellDrop(const UAcSpellDragOperatio
 	bOutOrderChanged = Edit.bOrderChanged;
 	const UAcSpellBarWindows* Windows = GetSpellBarWindows();
 	const bool bBlocked = ActionBarDomain == nullptr || Windows == nullptr || ActionBarDomain->IsFavoriteEditPending() ||
-		Windows->IsDispatchPending();
+		Windows->IsEditPending();
 	if (bBlocked || ActionBarDomain->GetSpellLearnedState(Drag.SpellId) == 0)
 	{
 		return EAcUiItemSlotDrop::Reject;
@@ -196,7 +196,7 @@ EAcUiItemSlotDrop UAcActionBarWidget::DeliverSpellCellDrop(UAcSpellDragOperation
 	}
 	if (Verdict == EAcUiItemSlotDrop::Reject && ActionBarDomain != nullptr)
 	{
-		const bool bPending = ActionBarDomain->IsFavoriteEditPending() || (Windows != nullptr && Windows->IsDispatchPending());
+		const bool bPending = ActionBarDomain->IsFavoriteEditPending() || (Windows != nullptr && Windows->IsEditPending());
 		const bool bDuplicate = bFromOtherTab && Drag.SpellId <= AcLayoutProfileFormat::MaxSpellTabSpellId &&
 			ShownCells.Contains(static_cast<int32>(Drag.SpellId));
 		ActionBarDomain->PostFavoriteRefusal(bDuplicate

@@ -392,6 +392,18 @@ bool FAcSpellBarNativeSplitTest::RunTest(const FString&)
 	Fixture.Tick();
 	TestEqual(TEXT("is asked for once"), FString::Join(Fixture.Sent, TEXT(", ")), FString(TEXT("30 at 1")));
 	TestTrue(TEXT("and awaited"), Fixture.Domain->AwaitsSpellBar());
+	UAcSpellDragOperation* SecondDrag = NewObject<UAcSpellDragOperation>();
+	SecondDrag->SpellId = 40;
+	TestEqual(TEXT("a second drop is refused while native cells are pending"),
+		Fixture.SpellBar->GetSpellDropVerdict(*SecondDrag, 0), EAcUiItemSlotDrop::Reject);
+	TestEqual(TEXT("and delivering it is rejected"),
+		Fixture.SpellBar->DeliverSpellDrop(*SecondDrag, 0), EAcUiItemSlotDrop::Reject);
+	TestFalse(TEXT("PlaceOnTab also blocks while pending cells wait"),
+		Fixture.Windows().PlaceOnTab(0, 40, 0, {40, 10, 20}));
+	TestFalse(TEXT("AppendToTab also blocks while pending cells wait"),
+		Fixture.Windows().AppendToTab(0, 40));
+	TestEqual(TEXT("nothing extra was sent"), FString::Join(Fixture.Sent, TEXT(", ")), FString(TEXT("30 at 1")));
+	TestEqual(TEXT("pending cells stay intact"), Fixture.Windows().GetPendingCellsTab(), 0);
 	Fill(Fixture.Snapshot, 0, {10, 30, 20});
 	Fixture.Tick();
 	TestFalse(TEXT("until the bar shows it"), Fixture.Domain->AwaitsSpellBar());

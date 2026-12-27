@@ -87,7 +87,7 @@ void UAcPreWorldScreen::BuildSceneLayer(UOverlay& FrameStack)
 		{
 			UAcPreWorldScreen* Screen = WeakScreen.Get();
 			// Staying, or a leave that was refused: the creator has the keys again.
-			if (Screen && !(bLeave && Screen->Domain && Screen->Domain->RequestCancelCreation(true)))
+			if (Screen && !(bLeave && Screen->Domain && Screen->Domain->RequestCancelCreation(AcCharacterScreens::IsEnabled())))
 			{
 				Screen->FocusCreationPage();
 			}

@@ -107,7 +107,8 @@ namespace AcCore
 		std::optional<FTransitionContact> LastContact;
 		uint32_t MovingObjectId = 0;
 		bool bMissile = false;
-		bool bEtherealMissile = false;
+		// Retail CPhysicsObj::FindObjCollisions: an ethereal mover passes non-Static objects while Static objects stay solid.
+		bool bMovingEthereal = false;
 		uint32_t MovingDescriptionFlags = 0;
 		// #7283 Modern creature separation: pass through creatures that are not players.
 		bool bIgnoreNonPlayerCreatures = false;
@@ -141,7 +142,7 @@ namespace AcCore
 		float StepDownHeight = 0;
 		bool bAllowStepDown = true;
 		uint32_t MovingObjectId = 0;
-		bool bEtherealMissile = false;
+		bool bMovingEthereal = false;
 		uint32_t MovingDescriptionFlags = 0;
 	};
 
@@ -184,6 +185,11 @@ namespace AcCore
 		// solid: retail CPhysicsObj::check_collision, a placement test of the body against that one object.
 		bool OverlapsObject(const FTransitionCollisionObject& Object, const FTransitionPosition& Position,
 			const FDatSphere& Sphere, const std::optional<FDatSphere>& SecondarySphere) const;
+		// Whether a body standing at Position overlaps any non-Static solid collision object in the cells its
+		// spheres touch: retail CPhysicsObj::ethereal_check_for_collisions when an ethereal mover turns solid.
+		bool OverlapsNonStaticObject(const FTransitionPosition& Position, const FDatSphere& Sphere,
+			const std::optional<FDatSphere>& SecondarySphere, uint32_t MovingObjectId,
+			uint32_t MovingDescriptionFlags) const;
 		// Resolve membership and rebase the origin without testing placement clearance.
 		FTransitionPosition ResolvePlacementDestination(FTransitionPosition Position, FDatVector SphereCenter,
 			std::optional<FTransitionPosition>* OutMissingDestination = nullptr) const;

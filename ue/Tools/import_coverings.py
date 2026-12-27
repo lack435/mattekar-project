@@ -201,7 +201,7 @@ def master(tools, asset, atlas):
                           UV=node(unreal.MaterialExpressionTextureCoordinate),
                           NormalWS=node(unreal.MaterialExpressionVertexNormalWS))
             if asset == 'scarlet-panel':
-                hanging_cloth_motion.hang(mat, inputs)
+                hanging_cloth_motion.hang(mat, inputs, building=True)
         outputs = surface_node(mat, SCRIPT if script else TEXTILE, inputs,
                                [(label,width) for label,_,width in properties])
         for label,channel,_ in properties:

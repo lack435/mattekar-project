@@ -6,6 +6,7 @@
 #include "AcCharacterLookDomain.h"
 #include "AcCharacterSceneFigure.h"
 #include "AcCharacterSceneGestures.h"
+#include "AcCharacterSceneGrounds.h"
 #include "AcCharacterSceneLights.h"
 #include "AcCharacterScenePipelines.h"
 #include "AcCharacterScenePlaces.h"
@@ -16,6 +17,8 @@
 #include "AcFrameContext.h"
 #include "AcGroundWindow.h"
 #include "AcHudLayoutTestViewport.h"
+#include "AcLastPlayedLook.h"
+#include "AcLobbyStore.h"
 #include "AcRegionalScenery.h"
 #include "AcUploadedMeshComponent.h"
 #include "AcWorldStreamer.h"
@@ -686,17 +689,24 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	const auto FindAround = [Scenery](uint32 Heritage)
+	const auto FindAround = [Scenery](uint32 Heritage, bool bOnlyInView = false)
 	{
 		const FSoftObjectPath Native(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/"
 			"MI_AcSurfaceTerrain_Common_Ultra.MI_AcSurfaceTerrain_Common_Ultra"));
-		const uint32 Center = AcCharacterSceneSpots::Find(Heritage).Landblock;
+		const FAcCharacterSceneSpot& Spot = AcCharacterSceneSpots::Find(Heritage);
+		const AcGroundWindow::FScenePlace Place = AcCharacterSceneSpots::FindScenePlace(Spot);
+		const int32 East = static_cast<int32>(Spot.Landblock >> 8);
+		const int32 North = static_cast<int32>(Spot.Landblock & 0xFFu);
 		TArray<FString> Names;
-		for (int32 X = -1; X <= 1; ++X)
+		for (int32 X = East - 1; X <= East + 1; ++X)
 		{
-			for (int32 Y = -1; Y <= 1; ++Y)
+			for (int32 Y = North - 1; Y <= North + 1; ++Y)
 			{
-				if (const FSoftObjectPath Ground = Scenery->FindGround(Center + X * 256 + Y, Native); Ground.IsValid())
+				if (bOnlyInView && !AcGroundWindow::MaySeeBlocks(Place, X, Y, X, Y))
+				{
+					continue;
+				}
+				if (const FSoftObjectPath Ground = Scenery->FindGround(static_cast<uint32>((X << 8) | Y), Native); Ground.IsValid())
 				{
 					Names.AddUnique(Ground.GetAssetName());
 				}
@@ -705,11 +715,175 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 		Names.Sort();
 		return FString::Join(Names, TEXT(" "));
 	};
-	// As a cold tour of the creator compiled them (#9793).
+	// As a cold tour of the creator compiled them (#9793), and with behind-camera blocks skipped (#9798).
 	TestEqual(TEXT("Holtburg, by the marsh"), FindAround(1), FString(TEXT("MI_WetlandMarsh_Common_Ultra")));
 	TestEqual(TEXT("Yaraq, a coast under mountains"), FindAround(2),
 		FString(TEXT("MI_BarrenMountains_Common_Ultra MI_DesertCoast_Common_Ultra MI_DesertCoastBarren_Common_Ultra")));
 	TestEqual(TEXT("Shoushi has the game's own ground"), FindAround(3), FString());
+	TestEqual(TEXT("Lugian 3x3 includes behind-camera tundra paint"), FindAround(8, false),
+		FString(TEXT("MI_TundraPaint_Common_Ultra MI_TundraTerrain_Common_Ultra")));
+	TestEqual(TEXT("Lugian visible ground skips behind-camera tundra paint"), FindAround(8, true),
+		FString(TEXT("MI_TundraTerrain_Common_Ultra")));
+
+	// Server-list and no-history planning (#9798).
+	{
+		FAcCharacterSceneGrounds::FPlanInput Fresh;
+		Fresh.ShownHeritage = 1u;
+		Fresh.SceneRadius = 1;
+		Fresh.EntryRadius = 8;
+		Fresh.bBeforeList = true;
+		const TArray<FAcCharacterSceneGrounds::FArea> Areas = FAcCharacterSceneGrounds::PlanAreas(Fresh);
+		TestTrue(TEXT("no history plans starting towns and creator places"), Areas.Num() >= 11);
+		if (Areas.Num() >= 6)
+		{
+			TestEqual(TEXT("first starting town is Holtburg"), Areas[0].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(1).Landblock));
+			TestEqual(TEXT("second starting town is Yaraq"), Areas[1].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(2).Landblock));
+			TestEqual(TEXT("third starting town is Shoushi"), Areas[2].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(3).Landblock));
+			TestEqual(TEXT("fourth starting town is Sanamar"), Areas[3].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(4).Landblock));
+			TestEqual(TEXT("first creator place after towns is Umbraen"), Areas[4].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(5).Landblock));
+			TestEqual(TEXT("next creator place is Gear Knight"), Areas[5].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(6).Landblock));
+		}
+		for (const FAcCharacterSceneGrounds::FArea& Area : Areas)
+		{
+			TestEqual(TEXT("no-history requests stay at medium priority"), Area.Priority, EPSOPrecachePriority::Medium);
+			TestEqual(TEXT("no-history requests use scene radius"), Area.Radius, 1);
+		}
+	}
+	{
+		const FAcCharacterSceneSpot* Holtburg = &AcCharacterSceneSpots::Find(1);
+		const TArray<const FAcCharacterSceneSpot*> Wanted = {Holtburg};
+		FAcCharacterSceneGrounds::FPlanInput Returning;
+		Returning.EntryLandblock = 0x7C62u;
+		Returning.EntryRadius = 8;
+		Returning.ShownHeritage = 1u;
+		Returning.SceneRadius = 1;
+		Returning.WantedPlaces = Wanted;
+		Returning.bBeforeList = true;
+		const TArray<FAcCharacterSceneGrounds::FArea> OnList = FAcCharacterSceneGrounds::PlanAreas(Returning);
+		TestEqual(TEXT("returning player on server list plans entry plus wanted"), OnList.Num(), 2);
+		if (OnList.Num() == 2)
+		{
+			TestEqual(TEXT("entry landblock comes first"), OnList[0].Landblock, 0x7C62u);
+			TestEqual(TEXT("entry uses player radius"), OnList[0].Radius, 8);
+			TestFalse(TEXT("entry scans all directions without camera frustum filter"), OnList[0].View.IsSet());
+			TestEqual(TEXT("server list keeps entry at medium priority"), OnList[0].Priority, EPSOPrecachePriority::Medium);
+			TestEqual(TEXT("wanted place follows at medium priority"), OnList[1].Priority, EPSOPrecachePriority::Medium);
+			TestTrue(TEXT("scene place carries its camera view to skip behind-camera grounds"), OnList[1].View.IsSet());
+		}
+		Returning.bBeforeList = false;
+		const TArray<FAcCharacterSceneGrounds::FArea> AtSelect = FAcCharacterSceneGrounds::PlanAreas(Returning);
+		if (TestEqual(TEXT("character select plans entry plus wanted"), AtSelect.Num(), 2))
+		{
+			TestEqual(TEXT("character select raises entry to high priority"), AtSelect[0].Priority, EPSOPrecachePriority::High);
+		}
+		Returning.bBeforeList = true;
+		Returning.bUsesOtherDats = true;
+		TestTrue(TEXT("server with its own DATs gets no requests"), FAcCharacterSceneGrounds::PlanAreas(Returning).IsEmpty());
+	}
+	// DAT directory equivalence for default-folder and custom-folder servers (#9798).
+	{
+		TestFalse(TEXT("default server on matching scene DAT folder is allowed"),
+			FAcCharacterSceneGrounds::UsesOtherDatDirectory(TEXT("C:/Turbine/Asheron's Call"), TEXT("C:\\Turbine\\Asheron's Call\\")));
+		TestTrue(TEXT("default server after returning from another DAT folder is suppressed"),
+			FAcCharacterSceneGrounds::UsesOtherDatDirectory(TEXT("C:/CustomServer/Dats"), TEXT("C:/Turbine/Asheron's Call")));
+		TestTrue(TEXT("unresolved target DAT folder is suppressed"),
+			FAcCharacterSceneGrounds::UsesOtherDatDirectory(TEXT("C:/Turbine/Asheron's Call"), FString()));
+		TestTrue(TEXT("unresolved scene DAT folder is suppressed"),
+			FAcCharacterSceneGrounds::UsesOtherDatDirectory(FString(), TEXT("C:/Turbine/Asheron's Call")));
+	}
+	// Switching from a played account to an unplayed account invalidates immediately during settle and
+	// clears prior wanted places so the starting-town fallback applies (#9798).
+	{
+		FAcLobbyState Lobby;
+		FAcLobbyServer Server;
+		Server.Id = TEXT("srv-1");
+		Server.Host = TEXT("127.0.0.1");
+		Server.Port = 9000;
+		Lobby.Servers.Add(Server);
+		FAcLobbyAccount Played;
+		Played.Id = TEXT("acc-played");
+		Played.UserName = TEXT("PlayedUser");
+		FAcLobbyAccount Fresh;
+		Fresh.Id = TEXT("acc-fresh");
+		Fresh.UserName = TEXT("FreshUser");
+		Lobby.Accounts.Add(Played);
+		Lobby.Accounts.Add(Fresh);
+		Lobby.LastServerId = Server.Id;
+		Lobby.LastAccountId = Played.Id;
+
+		FAcLastPlayedLookFinder Finder;
+		TestFalse(TEXT("finder is not current before first answer"), Finder.IsCurrent());
+		// Empty DAT directory resolves synchronously with no history, marking the initial selection current.
+		Finder.Follow(Lobby, []() { return FString(); }, 1.0);
+		TestTrue(TEXT("finder becomes current once initial choice settles"), Finder.IsCurrent());
+
+		// Switching to another account immediately makes the previous selection non-current while settling.
+		Lobby.LastAccountId = Fresh.Id;
+		Finder.Follow(Lobby, []() { return FString(); }, 1.1);
+		TestFalse(TEXT("switching accounts invalidates previous server-list plan during settle"), Finder.IsCurrent());
+
+		// Once settled, the new choice becomes current again and clearing prior wanted places restores
+		// the starting-town fallback.
+		Finder.Follow(Lobby, []() { return FString(); }, 1.1 + FAcLastPlayedLookFinder::SettleSeconds + 0.1);
+		TestTrue(TEXT("finder is current again once switched account settles"), Finder.IsCurrent());
+		TestNull(TEXT("unplayed account has no last-played look"), Finder.Get());
+
+		FAcCharacterScenePlaces Places;
+		Places.Show(&AcCharacterSceneSpots::Find(1));
+		Places.Want({&AcCharacterSceneSpots::Find(2)}, 2);
+		TestEqual(TEXT("prior session left wanted places"), Places.GetWanted().Num(), 1);
+		Places.Want({}, 2);
+		FAcCharacterSceneGrounds::FPlanInput AfterSwitch;
+		AfterSwitch.ShownHeritage = 1u;
+		AfterSwitch.SceneRadius = 1;
+		AfterSwitch.EntryRadius = 8;
+		AfterSwitch.WantedPlaces = Places.GetWanted();
+		AfterSwitch.bBeforeList = true;
+		const TArray<FAcCharacterSceneGrounds::FArea> Areas = FAcCharacterSceneGrounds::PlanAreas(AfterSwitch);
+		TestTrue(TEXT("clearing prior wanted places restores starting-town fallback"), Areas.Num() >= 11 &&
+			Areas[0].Landblock == static_cast<uint32>(AcCharacterSceneSpots::Find(1).Landblock) &&
+			Areas[1].Landblock == static_cast<uint32>(AcCharacterSceneSpots::Find(2).Landblock));
+	}
+	// Cancelling a pending load on plan invalidation (selection switch, empty areas, or phase/priority change)
+	// discards the handle and removes it from Asked so the old plan's ground cannot compile at stale priority (#9798).
+	{
+		const FSoftObjectPath GroundPath(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/"
+			"MI_AcSurfaceTerrain_Common_Ultra.MI_AcSurfaceTerrain_Common_Ultra"));
+		const TArray<FAcCharacterSceneGrounds::FArea> ServerListAreas = {{0x7C62u, 8, EPSOPrecachePriority::Medium}};
+		const TArray<FAcCharacterSceneGrounds::FArea> CharacterListAreas = {{0x7C62u, 8, EPSOPrecachePriority::High}};
+		FAcCharacterSceneGrounds Grounds;
+		Grounds.BeginLoad(GroundPath, EPSOPrecachePriority::Medium, ServerListAreas);
+		TestTrue(TEXT("pending load is tracked before cancellation"), Grounds.Loading.IsValid() && Grounds.Asked.Contains(GroundPath));
+		Grounds.CancelPendingLoad();
+		TestFalse(TEXT("cancellation clears pending load"), Grounds.Loading.IsValid());
+		TestFalse(TEXT("cancellation removes unrequested ground from Asked"), Grounds.Asked.Contains(GroundPath));
+
+		UAcWorldStreamer* Streamer = NewObject<UAcWorldStreamer>();
+		AActor* Actor = World->SpawnActor<AActor>();
+		UStaticMeshComponent* Surface = NewObject<UStaticMeshComponent>(Actor);
+
+		// Unchanged areas do not cancel a pending load (under -nullrhi Loading stays pending; under -RenderOffscreen
+		// with an already-resident asset Update advances it into Current without removing it from Asked, #9879).
+		Grounds.BeginLoad(GroundPath, EPSOPrecachePriority::Medium, ServerListAreas);
+		Grounds.Update(*Streamer, *Scenery, *Surface, ServerListAreas);
+		TestTrue(TEXT("unchanged plan keeps ground in Asked"), Grounds.Asked.Contains(GroundPath));
+		TestTrue(TEXT("unchanged plan keeps pending load or advances it"),
+			Grounds.Loading.IsValid() || Grounds.Current.IsValid());
+		Grounds.Reset();
+
+		// Changing priority/phase (server list -> character select) cancels a pending load before consuming it.
+		Grounds.BeginLoad(GroundPath, EPSOPrecachePriority::Medium, ServerListAreas);
+		Grounds.Update(*Streamer, *Scenery, *Surface, CharacterListAreas);
+		TestFalse(TEXT("phase/priority change cancels stale server-list load"), Grounds.Loading.IsValid());
+		TestFalse(TEXT("phase/priority change removes ground from Asked so High priority can request it"), Grounds.Asked.Contains(GroundPath));
+
+		// Passing an empty plan to Update (e.g. switching to a custom-DAT server) also cancels any pending load.
+		Grounds.BeginLoad(GroundPath, EPSOPrecachePriority::High, CharacterListAreas);
+		TestTrue(TEXT("pending load restarts cleanly after prior cancellation"), Grounds.Loading.IsValid() && Grounds.Asked.Contains(GroundPath));
+		Grounds.Update(*Streamer, *Scenery, *Surface, {});
+		TestFalse(TEXT("empty plan cancels pending load"), Grounds.Loading.IsValid());
+		TestFalse(TEXT("empty plan removes unrequested ground from Asked"), Grounds.Asked.Contains(GroundPath));
+	}
 	return true;
 }
 

@@ -15,6 +15,8 @@ from precision_field import add_world_origin_cm
 
 # AcPrimitiveDataSlots::WallSide: which way along its own Y a cloth faces its room.
 WALL_SIDE_DATA = 12
+# ClothIdleCm, found by name on hanging cloth only. Trees use this slot for WinterPoseBaked.
+IDLE_DATA = 16
 FARTHEST_CM = 135.
 WIND = 'SourceArt/Mattekar/Rendition/Holtburg/CanvasPavilion/pavilion-wind.hlsl'
 
@@ -55,7 +57,56 @@ return clamp(normalize(Blown) - normalize(Still), -.5, .5);
 """
 
 
-def hang(material, bindings, side=None):
+ROOM_DRIFT = """
+if (IdleCm <= 0) return Motion;
+// Use the same pin mask as pavilion-wind, even when the outdoor field is completely still.
+float Weight = Tint.r <= .04045 ? Tint.r/12.92 : pow((Tint.r+.055)/1.055,2.4);
+if (floor(Tint.a*10+.5) != 1 || Reduced > .5) return float3(0,0,0);
+// Each sheet keeps its own phase across world origin shifts. The pin weight grows
+// down the sheet, so the hem follows the shoulder with a small travelling fold.
+float2 At = Object.xy + WorldOrigin.xy;
+float Phase = dot(At, float2(.0173, -.0121));
+float Down = saturate(Weight);
+float LocalTime = Time - .65*Down;
+float Drift = .52 + .35*sin(1.05*LocalTime + Phase) + .13*sin(1.67*LocalTime - .73*Phase);
+float Ripple = .035*sin(2.1*LocalTime + Phase - 8*Down);
+float Out = IdleCm * Down * saturate(Drift + Ripple);
+return float3(Axis.xy * (Side < 0 ? -Out : Out), Out*Out/600);
+"""
+
+
+def room_drift(material, motion, tint, axis=None, side=None):
+    """Only a sheltered placement sets ClothIdleCm. Its wall clearance supplies the outward sign."""
+    editing = unreal.MaterialEditingLibrary
+
+    def node(kind, **settings):
+        value = editing.create_material_expression(material, kind)
+        for key, setting in settings.items():
+            quiet(value, key, setting)
+        return value
+
+    if axis is None:
+        axis = node(unreal.MaterialExpressionTransform,
+                    transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE,
+                    transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+        across = node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0., 1., 0., 1.))
+        if not editing.connect_material_expressions(across, '', axis, ''):
+            raise RuntimeError('Cannot turn the banner away from its wall')
+    side = side or node(unreal.MaterialExpressionScalarParameter, parameter_name='WallSide', default_value=0.,
+                        use_custom_primitive_data=True, primitive_data_index=WALL_SIDE_DATA)
+    idle = node(unreal.MaterialExpressionScalarParameter, parameter_name='ClothIdleCm', default_value=0.,
+                use_custom_primitive_data=True, primitive_data_index=IDLE_DATA)
+    reduced = node(unreal.MaterialExpressionCollectionParameter)
+    reduced.set_editor_property('collection', unreal.load_asset('/Game/Mattekar/RuntimeContent/MPC_AcWeather'))
+    reduced.set_editor_property('parameter_name', 'BiomeReducedMotion')
+    origin = add_world_origin_cm(lambda kind, x, y: node(kind), '/Game/Mattekar/RuntimeContent/MPC_AcWorld', 0, 0)
+    return custom(material, 'Sheltered cloth drift', ROOM_DRIFT, [
+        ('Motion', motion, ''), ('Tint', tint, ''), ('Axis', axis, ''), ('Side', side, ''),
+        ('IdleCm', idle, ''), ('Reduced', reduced, ''), ('Object', node(unreal.MaterialExpressionObjectPositionWS), ''),
+        ('WorldOrigin', origin, ''), ('Time', node(unreal.MaterialExpressionTime), '')])
+
+
+def hang(material, bindings, side=None, *, building=False):
     """Drive the material's world position offset, and make the surface normal in `bindings` follow it.
 
     `side` is a node for a mesh whose cloths face opposite ways; without it the side is the placement's own.
@@ -104,6 +155,8 @@ return float4(R, 0, 0, .1);""", [('Hung', hung, '')], unreal.CustomMaterialOutpu
         ('Wind', wind, ''), ('Hung', hung, ''), ('UV', place, ''), ('Axis', axis, ''), ('Side', side, ''),
         ('Model', mesh_position(material, position), ''),
         ('Shifted', shifted, ''), ('Weather', weather, ''), ('Time', node(unreal.MaterialExpressionTime), '')])
+    if building:
+        swing = room_drift(material, swing, tint, axis, side)
     if not editing.connect_material_property(swing, '', unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET):
         raise RuntimeError('Cannot hang the cloth in the wind')
     quiet(material, 'max_world_position_offset_displacement', FARTHEST_CM)

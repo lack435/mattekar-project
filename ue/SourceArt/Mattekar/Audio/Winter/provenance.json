@@ -141,6 +141,146 @@
       "fade_out_s": 0.12
     },
     {
+      "file": "quick_01.wav",
+      "source": "Snow-432285.mp3",
+      "start": 0.3125,
+      "duration": 0.23,
+      "gain_db": -10.299,
+      "sha256": "109da77a6622717d79b941c59fa9d0c7fa486cb8f5daaecb3450085db6d69c35",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_02.wav",
+      "source": "Snow-432285.mp3",
+      "start": 1.615,
+      "duration": 0.23,
+      "gain_db": -12.968,
+      "sha256": "dbda1928539e805ee635a005cefafd9acefab67949ad0999d9c8177a10a06493",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_03.wav",
+      "source": "Snow-432285.mp3",
+      "start": 1.71,
+      "duration": 0.23,
+      "gain_db": -8.062,
+      "sha256": "db17f360eb743bce054419b4593f4fd762a5928e6cc16b8f2a43a006c38f976b",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_04.wav",
+      "source": "Snow-432285.mp3",
+      "start": 3.0825,
+      "duration": 0.23,
+      "gain_db": -13.931,
+      "sha256": "7d07f87156d16566ff1e8a41585fb19725a759077bd987b60627ac958cf996df",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_05.wav",
+      "source": "Snow-432285.mp3",
+      "start": 4.355,
+      "duration": 0.23,
+      "gain_db": -11.76,
+      "sha256": "0dd0d293d5a12dc1a7b500488944a1e29ecd6a1bcea0bcb933c378c75410874c",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_06.wav",
+      "source": "Snow-432285.mp3",
+      "start": 5.64,
+      "duration": 0.23,
+      "gain_db": -10.54,
+      "sha256": "13c150114919c0b55e655b980a92a7cd56bfa150a4a200e180cd8506c204935f",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_07.wav",
+      "source": "Snow-432285.mp3",
+      "start": 6.965,
+      "duration": 0.23,
+      "gain_db": -12.499,
+      "sha256": "8a579e894404dc1b48f9b08011a394288a45a4535b245fe9bb5658b917d0f4f6",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_08.wav",
+      "source": "Snow-432285.mp3",
+      "start": 8.3075,
+      "duration": 0.23,
+      "gain_db": -11.743,
+      "sha256": "6275ccbf63ca6b14a93a01b45a7a6fe40cb73b49dfe206d3237819122a629e3d",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_09.wav",
+      "source": "Snow-432285.mp3",
+      "start": 9.78,
+      "duration": 0.23,
+      "gain_db": -12.404,
+      "sha256": "def2602cb0529bfa667bf4c02468fcd63271a1455733900c0094dae10314c50b",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_10.wav",
+      "source": "Snow-432285.mp3",
+      "start": 9.88,
+      "duration": 0.23,
+      "gain_db": -7.102,
+      "sha256": "90b727a4f4ca70b206e587277c373ce464a29015c51c35b1b1c70a894e56cf74",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_11.wav",
+      "source": "Snow-432285.mp3",
+      "start": 11.4525,
+      "duration": 0.23,
+      "gain_db": -10.803,
+      "sha256": "55401292897d9253af73bdb65b3cd482100846636f1b8ad874b699ec33dbb9ad",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_12.wav",
+      "source": "Snow-432285.mp3",
+      "start": 12.875,
+      "duration": 0.23,
+      "gain_db": -14.914,
+      "sha256": "8c75bec09a23ce6476e1c6d86a30db92dd8bf41a1ac0d0eb62ee3858e5137c3c",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_13.wav",
+      "source": "Snow-432285.mp3",
+      "start": 12.96,
+      "duration": 0.23,
+      "gain_db": -8.743,
+      "sha256": "db8f72aa78dd4a0105b45183352f4186a7d9e295704d7c4b82b0395233f70110",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
+      "file": "quick_14.wav",
+      "source": "Snow-432285.mp3",
+      "start": 14.32,
+      "duration": 0.23,
+      "gain_db": -12.969,
+      "sha256": "59552cbde5875b5a6c9008eda6368453664ff5961bd95da7c3c65fff9dc782d5",
+      "fade_in_s": 0.003,
+      "fade_out_s": 0.13
+    },
+    {
       "file": "bed_01.wav",
       "source": "Forest-352436.mp3",
       "start": 0.5,
@@ -150,5 +290,5 @@
       "loop_crossfade_s": 3.0
     }
   ],
-  "process": "FFmpeg decode to 32 kHz, mono except stereo bed, DC removal, fades or equal-power loop, gain, crunches decaying after 30 ms (time constant 0.12 s, floor 0.2), matched to -36.9 dB A-weighted energy through alimiter=limit=0.14:attack=5:release=12:level=false:latency=true, PCM16"
+  "process": "FFmpeg decode to 32 kHz, mono except stereo bed, DC removal, fades or equal-power loop, gain, crunches decaying to a floor after a hold and matched to one A-weighted energy through alimiter=limit=0.14:attack=5:release=12:level=false:latency=true: {\"crunch\": {\"hold_s\": 0.03, \"decay_s\": 0.12, \"floor\": 0.2, \"loudness_db\": -36.9}, \"quick\": {\"hold_s\": 0.03, \"decay_s\": 0.12, \"floor\": 0.0, \"loudness_db\": -46.5}}, PCM16"
 }

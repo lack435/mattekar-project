@@ -221,7 +221,7 @@ EAcUiItemSlotDrop UAcActionBarWidget::DeliverSplitSpellTabDrop(UAcSpellDragOpera
 	}
 	if (Verdict == EAcUiItemSlotDrop::Reject && ActionBarDomain != nullptr)
 	{
-		const bool bPending = ActionBarDomain->IsFavoriteEditPending() || (Windows != nullptr && Windows->IsDispatchPending());
+		const bool bPending = ActionBarDomain->IsFavoriteEditPending() || (Windows != nullptr && Windows->IsEditPending());
 		ActionBarDomain->PostFavoriteRefusal(AcActionBarSpellTabDropRefusal(SplitView, Tab, &Drag, bPending,
 			ActionBarDomain->GetSpellLearnedState(Drag.SpellId)));
 	}

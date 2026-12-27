@@ -21,36 +21,9 @@
 #include "MattekarRenditionSubsystemInternal.h"
 #include "MattekarRenditionProviderPlanInternal.h"
 
-static TArray<FString> WithVolcanicOutcropSpecies(TArray<FString> Species)
-{
-	for (int32 Formation = 0; Formation < 8; ++Formation)
-	{
-		for (int32 Ledge = 0; Ledge < 3; ++Ledge)
-		{
-			Species.Add(FString::Printf(TEXT("volcanic-wall-outcrop-%02d-%d"), Formation, Ledge));
-		}
-	}
-	return Species;
-}
-
 static const TCHAR* VolcanicMeshPath(const FString& Slug)
 {
 	if (Slug == TEXT("terrain-outcrop-a9b4")) { return TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcrop_A9B4.SM_TerrainOutcrop_A9B4"); }
-	static const TMap<FString, FString> Outcrops = []
-	{
-		TMap<FString, FString> Paths;
-		for (int32 Formation = 0; Formation < 8; ++Formation)
-		{
-			for (int32 Ledge = 0; Ledge < 3; ++Ledge)
-			{
-				const FString Name = FString::Printf(TEXT("SM_VolcanicOutcrop%02d_%d"), Formation, Ledge);
-				Paths.Add(FString::Printf(TEXT("volcanic-wall-outcrop-%02d-%d"), Formation, Ledge),
-					TEXT("/Game/Mattekar/Rendition/Biome/P2/") + Name + TEXT(".") + Name);
-			}
-		}
-		return Paths;
-	}();
-	if (const FString* Path = Outcrops.Find(Slug)) { return **Path; }
 	const TCHAR* MeshPath = nullptr;
 	if (Slug == TEXT("volcanic-wall-shelf")) { MeshPath = TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_VolcanicWallShelf.SM_VolcanicWallShelf"); }
 	if (Slug == TEXT("volcanic-wall-crown")) { MeshPath = TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_VolcanicWallCrown.SM_VolcanicWallCrown"); }
@@ -666,7 +639,7 @@ namespace
 		FMattekarBiomePresentationResolution& OutProjection)
 	{
 		// Cardinality is checked above; each member was required and unique.
-		const TArray<FString> MicroSpecies = WithVolcanicOutcropSpecies({
+		const FString MicroSpecies[] = {
 			TEXT("volcanic-wall-shelf"), TEXT("volcanic-wall-crown"),
 			TEXT("volcanic-wall-ribbon"), TEXT("volcanic-wall-split"),
 			TEXT("volcanic-fracture-shelf"), TEXT("volcanic-fracture-crown"),
@@ -689,7 +662,7 @@ namespace
 			TEXT("desert-wind-grass"), TEXT("desert-mineral-fragments"),
 			TEXT("desert-spreading-grass"), TEXT("desert-seedhead-grass"), TEXT("desert-palm-frond-litter"), TEXT("desert-weathered-slab"), TEXT("desert-quartz-cluster"), TEXT("desert-dead-scrub"),
 			TEXT("desert-saltbush"), TEXT("desert-spear-rosette"), TEXT("desert-wildflowers"), TEXT("desert-curled-leaf-litter"), TEXT("desert-root-fragments"), TEXT("desert-ironstone-chips"),
-		});
+		};
 		const FString MesoSpecies[] = {
 			TEXT("dry-tuft"), TEXT("fern-clump"), TEXT("fern-clump-b"), TEXT("glassy-shard"),
 			TEXT("hardy-shrub"), TEXT("reed-clump"),

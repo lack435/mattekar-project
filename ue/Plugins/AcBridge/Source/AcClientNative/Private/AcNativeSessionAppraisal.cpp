@@ -126,18 +126,16 @@ void FAcNativeSessionWorker::PumpAppraisals(double Now)
 		return;
 	}
 	TOptional<FAcNativeAppraisalPacer::FNextRequest> Next;
+	uint64 PacerGeneration = 0;
 	{
 		FScopeLock Lock(&UpdateMutex);
-		Next = AppraisalPacer.TakeNext(Now, Interval);
-		if (Next)
-		{
-			// Mark sent before releasing the lock so a game-thread timer query never sees a gap.
-			AppraisalPacer.NoteSent(*Next, Now);
-		}
+		Next = AppraisalPacer.BeginSend(Now, Interval, &PacerGeneration);
 	}
 	if (Next)
 	{
-		SendAppraise(Next->ObjectId);
+		const bool bSent = SendAppraise(Next->ObjectId);
+		FScopeLock Lock(&UpdateMutex);
+		AppraisalPacer.FinishSend(bSent, Now, Interval, PacerGeneration);
 	}
 }
 

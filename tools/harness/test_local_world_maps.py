@@ -127,6 +127,39 @@ class LocalWorldMapsTests(unittest.TestCase):
             self.assertIn("built", self.run_maps())
         self.assertTrue((directory / "active.json").is_file())
 
+    @unittest.skipUnless(os.name == "nt", "Windows ACLs")
+    def test_a_denied_cached_pair_file_builds_uncached(self):
+        # map_pack._publish_pair wraps publication OSErrors in MapPackError; a held or
+        # access-denied cached file in a writable cache directory must still fall back.
+        directory, _ = self.prepare_slot("10086-10009-10002-" + "1" * 64)
+        with mock.patch.object(maps, "_footprints", side_effect=self.export_footprints):
+            self.assertIn("built", self.run_maps())
+        shutil.rmtree(directory)
+        cache_root = self.cache / "local-world-maps"
+        pairs = [path for path in cache_root.iterdir() if path.is_dir() and (path / maps.PACK).is_file()]
+        self.assertEqual(len(pairs), 1)
+        cached_pack = pairs[0] / maps.PACK
+        (pairs[0] / maps.IDENTITY).write_text("{corrupt", encoding="ascii")
+        account = f"{os.environ['USERDOMAIN']}\\{os.environ['USERNAME']}"
+        subprocess.run(["icacls", str(cached_pack), "/deny", f"{account}:(W,D)"], check=True,
+                       capture_output=True)
+        self.addCleanup(subprocess.run, ["icacls", str(self.cache), "/reset", "/T"], capture_output=True)
+        with mock.patch.object(maps, "_footprints", side_effect=self.export_footprints):
+            output = self.run_maps()
+        self.assertIn("cannot be written", output)
+        self.assertIn("built", output)
+        self.assertTrue((directory / "active.json").is_file())
+
+    def test_non_filesystem_map_pack_error_does_not_retry_uncached(self):
+        directory, _ = self.prepare_slot("10086-10009-10002-" + "1" * 64)
+        with (mock.patch.object(maps, "_footprints", side_effect=self.export_footprints),
+              mock.patch.object(map_pack, "build_pack",
+                                side_effect=map_pack.MapPackError("invalid source")) as build):
+            output = self.run_maps()
+        self.assertEqual(build.call_count, 1)
+        self.assertIn("warning: invalid source", output)
+        self.assertFalse((directory / "active.json").exists())
+
     def test_matching_signed_map_skips_local_generation(self):
         iterations = "10086-10009-10002"
         directory, _ = self.prepare_slot(iterations + "-" + "1" * 64)

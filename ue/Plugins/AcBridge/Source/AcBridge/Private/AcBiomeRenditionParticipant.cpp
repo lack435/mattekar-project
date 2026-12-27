@@ -21,6 +21,7 @@
 #include "Containers/Ticker.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/StaticMesh.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Materials/MaterialInterface.h"
 
 namespace
@@ -34,9 +35,36 @@ namespace
 	constexpr const TCHAR* BiomeSpeciesBindingsName =
 		TEXT("payload/environment/biome/biome_species_bindings.json");
 
-	struct FBiomePrepareOperation
+	struct FBiomeArtifactReadState
 	{
 		TAtomic<bool> bCancelled{false};
+		TAtomic<uint64> ReadStartedCycles{0};
+		TAtomic<uint64> ReadFinishedCycles{0};
+	};
+
+	struct FBiomeArtifactReadResult
+	{
+		TSharedPtr<const FAcBiomePreparedArtifacts, ESPMode::ThreadSafe> Artifacts;
+		TSharedPtr<const FAcBiomeDynamicBoundsArtifact, ESPMode::ThreadSafe> DynamicBounds;
+		TSharedPtr<const FAcBiomeCompactCoverageArtifact, ESPMode::ThreadSafe> CompactCoverage;
+		TSharedPtr<const FAcBiomeFamilyDressingArtifact, ESPMode::ThreadSafe> FamilyDressing;
+		TSharedPtr<const FAcBiomeGroundFields, ESPMode::ThreadSafe> GroundFields;
+		TMap<FString, FAcBiomeRuntimeSpeciesRow> RuntimeRows;
+		FString Error;
+		bool bLoaded = false;
+	};
+
+	struct FBiomePrepareOperation
+	{
+		~FBiomePrepareOperation()
+		{
+			check(IsInGameThread());
+		}
+
+		// Shared with the background artifact-read task; FBiomePrepareOperation itself (and its
+		// FStreamableHandle) stays exclusively on the game thread (#9876).
+		TSharedRef<FBiomeArtifactReadState, ESPMode::ThreadSafe> ReadState =
+			MakeShared<FBiomeArtifactReadState, ESPMode::ThreadSafe>();
 		FMattekarRenditionPrepareContext Context;
 		FMattekarBiomePresentationResolution Resolution;
 		TArray<FSoftObjectPath> ObjectPaths;
@@ -58,11 +86,9 @@ namespace
 		/** Restored species: the artifacts are read and the species meshes are being built. */
 		bool bAwaitingRuntimeMeshes = false;
 		// Stage timings (#3971): a prepare that misses the coordinator's deadline names the
-		// stage it was in. The pool thread stamps the read; the game thread owns the rest.
+		// stage it was in. The pool thread stamps ReadState; the game thread owns the rest.
 		const TCHAR* Stage = TEXT("ArtifactRead");
 		uint64 StartedCycles = FPlatformTime::Cycles64();
-		TAtomic<uint64> ReadStartedCycles{0};
-		TAtomic<uint64> ReadFinishedCycles{0};
 		uint64 LoadStartedCycles = 0;
 	};
 
@@ -95,6 +121,8 @@ namespace
 		/** Restored species: the pinned runtime meshes; the commit hands them to the domain. */
 		TSharedPtr<const FAcBiomeRuntimeMeshPins> RuntimeMeshPins;
 		FString ProviderCandidateIdentity;
+		/** Non-empty when unbound emitted species were dropped; published to crash context on Commit. */
+		FString UnboundSpeciesCrashSummary;
 		uint64 CatalogEpoch = 0;
 		uint64 Generation = 0;
 		uint64 Identity = 0;
@@ -213,8 +241,8 @@ static double BiomeCyclesToMs(uint64 From, uint64 To)
 static FString DescribeBiomePrepareTiming(const FBiomePrepareOperation& Operation)
 {
 	const uint64 Now = FPlatformTime::Cycles64();
-	const uint64 ReadStarted = Operation.ReadStartedCycles.Load();
-	const uint64 ReadFinished = Operation.ReadFinishedCycles.Load();
+	const uint64 ReadStarted = Operation.ReadState->ReadStartedCycles.Load();
+	const uint64 ReadFinished = Operation.ReadState->ReadFinishedCycles.Load();
 	return FString::Printf(
 		TEXT("stage=%s total_ms=%.0f queued_ms=%.0f read_ms=%.0f load_ms=%.0f"),
 		Operation.Stage, BiomeCyclesToMs(Operation.StartedCycles, Now),
@@ -241,10 +269,11 @@ public:
 		{
 			if (Pair.Value)
 			{
-				Pair.Value->bCancelled.Store(true);
+				Pair.Value->ReadState->bCancelled.Store(true);
 				if (Pair.Value->LoadHandle)
 				{
 					Pair.Value->LoadHandle->CancelHandle();
+					Pair.Value->LoadHandle.Reset();
 				}
 			}
 		}
@@ -422,57 +451,7 @@ public:
 			Context.TransactionToken, Context.AttemptIndex};
 		Operations.Add(OperationKey, Operation);
 
-		TWeakPtr<FAcBiomeRenditionParticipant> WeakThis = AsShared();
-		Async(EAsyncExecution::ThreadPool,
-			[WeakThis, Operation, OperationKey, Snapshot, RelativeNames = MoveTemp(RelativeNames),
-			 ExpectedSizes = MoveTemp(ExpectedSizes)]() mutable
-		{
-			Operation->ReadStartedCycles.Store(FPlatformTime::Cycles64());
-			TArray<TArray<uint8>> Bytes;
-			Bytes.SetNum(RelativeNames.Num());
-			FString Error;
-			bool bLoaded = true;
-			for (int32 Index = 0; Index < RelativeNames.Num(); ++Index)
-			{
-				if (Operation->bCancelled.Load() ||
-					!FMattekarContentBootstrap::LoadLooseArtifact(
-						Snapshot, *RelativeNames[Index], ExpectedSizes[Index], Bytes[Index], Error))
-				{
-					bLoaded = false;
-					break;
-				}
-			}
-			if (bLoaded && !Operation->bCancelled.Load())
-			{
-				Operation->DynamicBounds = FAcBiomeDynamicBoundsArtifact::Parse(Bytes[0], Error);
-				if (Operation->DynamicBounds)
-				{
-					Operation->Artifacts = FAcBiomePreparedArtifacts::Parse(Bytes[1], Bytes[2], Error);
-				}
-				if (Operation->Artifacts && !Operation->bCancelled.Load())
-				{
-					AcWorldSet::FBiomeTiers Tiers = AcWorldSet::LoadBiomeTiers(Operation->WorldTierRoot);
-					Operation->CompactCoverage = MoveTemp(Tiers.Coverage);
-					Operation->FamilyDressing = MoveTemp(Tiers.Dressing);
-					Operation->GroundFields = MoveTemp(Tiers.Fields);
-				}
-				bLoaded = Operation->DynamicBounds.IsValid() && Operation->Artifacts.IsValid();
-				if (bLoaded && Operation->bRuntimeSpecies)
-				{
-					bLoaded = AcParseBiomeRuntimeSpeciesBindings(
-						Bytes.Last(), Operation->RuntimeRows, Error);
-				}
-			}
-			Operation->ReadFinishedCycles.Store(FPlatformTime::Cycles64());
-			AsyncTask(ENamedThreads::GameThread,
-				[WeakThis, Operation, OperationKey, bLoaded, Error = MoveTemp(Error)]() mutable
-			{
-				if (TSharedPtr<FAcBiomeRenditionParticipant> Participant = WeakThis.Pin())
-				{
-					Participant->BeginObjectLoad(OperationKey, Operation, bLoaded, Error);
-				}
-			});
-		});
+		LaunchArtifactRead(OperationKey, Operation, Snapshot, MoveTemp(RelativeNames), MoveTemp(ExpectedSizes));
 	}
 
 	bool RebaseContinuity(
@@ -549,6 +528,8 @@ public:
 		Domain->bRemasteredOnlyAdmitted = Transaction.bRemasteredOnlyAdmitted;
 		Domain->CatalogEpoch = Transaction.CatalogEpoch;
 		Domain->SetBiomeDressingQuality(Transaction.Quality);
+		FGenericCrashContext::SetGameData(
+			TEXT("Mattekar.BiomeUnboundSpecies"), Transaction.UnboundSpeciesCrashSummary);
 		QualityLatch.Reset();
 	}
 
@@ -564,7 +545,7 @@ public:
 		{
 			UE_LOG(LogAcWorldStream, Display, TEXT("Biome prepare aborted while pending: %s"),
 				*DescribeBiomePrepareTiming(*Operation));
-			Operation->bCancelled.Store(true);
+			Operation->ReadState->bCancelled.Store(true);
 			if (Operation->LoadHandle)
 			{
 				Operation->LoadHandle->CancelHandle();
@@ -580,6 +561,8 @@ private:
 	friend class FAcBiomeRuntimeSpeciesLifecycleTest;
 	friend class FAcBiomeStreamingContinuityTest;
 	friend class FAcBiomeQualitySwapContinuityTest;
+	friend class FAcBiomePrepareLoadHandleThreadSafetyTest;
+	friend class FAcBiomeUnboundSpeciesDroppedTest;
 
 	// Queue every Restored species Setup on the setup-mesh cache; false when the cache cannot
 	// build one (no corpus, or a terminal failure such as an unsupported Setup).
@@ -656,7 +639,7 @@ private:
 	bool AdvanceRuntimeSpecies(FBiomeOperationKey OperationKey)
 	{
 		const TSharedPtr<FBiomePrepareOperation> Operation = Operations.FindRef(OperationKey);
-		if (!Operation || Operation->bCancelled.Load() || !Operation->bAwaitingRuntimeMeshes)
+		if (!Operation || Operation->ReadState->bCancelled.Load() || !Operation->bAwaitingRuntimeMeshes)
 		{
 			return false;
 		}
@@ -773,10 +756,10 @@ private:
 	}
 
 	// The prepared state every species transaction shares; the caller adds the bindings.
-	static FBiomePreparedTransaction MakeSpeciesTransaction(const FBiomePrepareOperation& Operation)
+	static FBiomePreparedTransaction MakeSpeciesTransaction(FBiomePrepareOperation& Operation)
 	{
 		FBiomePreparedTransaction Transaction;
-		Transaction.LoadHandle = Operation.LoadHandle;
+		Transaction.LoadHandle = MoveTemp(Operation.LoadHandle);
 		Transaction.ProviderCandidateIdentity = Operation.Resolution.ProviderCandidateId;
 		Transaction.CatalogEpoch = Operation.Resolution.CatalogEpoch;
 		Transaction.Generation = Operation.Context.ProposedGeneration;
@@ -798,12 +781,14 @@ private:
 		const TArray<FString>& BoundSpeciesKeys, FBiomePreparedTransaction&& Transaction)
 	{
 		FString CoverageError;
+		FAcBiomeUnboundSpeciesSummary UnboundSummary;
 		if (!Operation.Artifacts->GetDressing()->ValidateSpeciesCoverage(
 				BoundSpeciesKeys,
 				Transaction.bRemasteredOnlyAdmitted,
 				FAcBiomeDressingArtifact::P2MaximumProviderCoverageLandblocks,
 				FAcBiomeDressingArtifact::P2MaximumProviderCoveragePlacements,
-				CoverageError))
+				CoverageError,
+				&UnboundSummary))
 		{
 			UE_LOG(LogAcWorldStream, Warning,
 				TEXT("Biome provider coverage prepare failed: %s"), *CoverageError);
@@ -811,6 +796,51 @@ private:
 				? TEXT("BiomeCoverageBudgetExceeded")
 				: TEXT("BiomeSpeciesCoverageIncomplete"));
 			return;
+		}
+		if (UnboundSummary.DroppedPlacementCount > 0)
+		{
+			TArray<FString> UnboundKeys;
+			UnboundSummary.PlacementCountsBySpecies.GetKeys(UnboundKeys);
+			UnboundKeys.Sort();
+			constexpr int32 MaxListedSpecies = 8;
+			FString Listed;
+			for (int32 Index = 0; Index < UnboundKeys.Num(); ++Index)
+			{
+				const FString& SpeciesKey = UnboundKeys[Index];
+				FAcBiomeSpeciesBinding& Binding = Transaction.SpeciesBindings.AddDefaulted_GetRef();
+				Binding.SpeciesKey = SpeciesKey;
+				Binding.bOmitted = true;
+				Binding.MeshCandidateIdentity =
+					Transaction.ProviderCandidateIdentity + TEXT(":unbound:") + SpeciesKey;
+				Binding.MaterialCandidateIdentity = Binding.MeshCandidateIdentity;
+				Binding.LodPolicy = TEXT("unbound");
+				if (Index < MaxListedSpecies)
+				{
+					if (!Listed.IsEmpty())
+					{
+						Listed += TEXT(", ");
+					}
+					Listed += FString::Printf(TEXT("%s (%d)"),
+						*SpeciesKey, UnboundSummary.PlacementCountsBySpecies[SpeciesKey]);
+				}
+			}
+			if (UnboundKeys.Num() > MaxListedSpecies)
+			{
+				Listed += FString::Printf(TEXT(", +%d more"), UnboundKeys.Num() - MaxListedSpecies);
+			}
+			Transaction.UnboundSpeciesCrashSummary = FString::Printf(
+				TEXT("%d species, %d/%d placements: %s"),
+				UnboundKeys.Num(),
+				UnboundSummary.DroppedPlacementCount,
+				UnboundSummary.AdmittedPlacementCount,
+				*Listed);
+			UE_LOG(LogAcWorldStream, Warning,
+				TEXT("Biome provider dropped %d/%d placements across %d unbound species (%s); ")
+				TEXT("regenerate Local biome artifacts if recipes changed"),
+				UnboundSummary.DroppedPlacementCount,
+				UnboundSummary.AdmittedPlacementCount,
+				UnboundKeys.Num(),
+				*Listed);
 		}
 		Transaction.Artifacts = MoveTemp(Operation.Artifacts);
 		Transaction.DynamicBounds = MoveTemp(Operation.DynamicBounds);
@@ -834,15 +864,116 @@ private:
 		Operation.Ready(MakeBiomeHandle(Operation.Identity));
 	}
 
+	TFuture<void> LaunchArtifactRead(
+		FBiomeOperationKey OperationKey,
+		const TSharedRef<FBiomePrepareOperation>& Operation,
+		FMattekarLocalBootstrapSnapshot Snapshot,
+		TArray<FString> RelativeNames,
+		TArray<uint64> ExpectedSizes)
+	{
+		TWeakPtr<FAcBiomeRenditionParticipant> WeakThis = AsShared();
+		const TSharedRef<FBiomeArtifactReadState, ESPMode::ThreadSafe> ReadState = Operation->ReadState;
+		FString WorldTierRoot = Operation->WorldTierRoot;
+		const bool bOperationRuntimeSpecies = Operation->bRuntimeSpecies;
+#if WITH_DEV_AUTOMATION_TESTS
+		TFunction<void()> BeforeUnwind = OnArtifactReadWorkerBeforeUnwindForTesting;
+#endif
+		return Async(EAsyncExecution::ThreadPool,
+			[WeakThis, ReadState, OperationKey, Snapshot = MoveTemp(Snapshot),
+			 RelativeNames = MoveTemp(RelativeNames), ExpectedSizes = MoveTemp(ExpectedSizes),
+			 WorldTierRoot = MoveTemp(WorldTierRoot), bOperationRuntimeSpecies
+#if WITH_DEV_AUTOMATION_TESTS
+			 , BeforeUnwind = MoveTemp(BeforeUnwind)
+#endif
+			]() mutable
+		{
+			ReadState->ReadStartedCycles.Store(FPlatformTime::Cycles64());
+			TArray<TArray<uint8>> Bytes;
+			Bytes.SetNum(RelativeNames.Num());
+			FBiomeArtifactReadResult Result;
+			Result.bLoaded = !RelativeNames.IsEmpty();
+			for (int32 Index = 0; Index < RelativeNames.Num(); ++Index)
+			{
+				if (ReadState->bCancelled.Load() ||
+					!FMattekarContentBootstrap::LoadLooseArtifact(
+						Snapshot, *RelativeNames[Index], ExpectedSizes[Index], Bytes[Index], Result.Error))
+				{
+					Result.bLoaded = false;
+					break;
+				}
+			}
+			if (Result.bLoaded && !ReadState->bCancelled.Load())
+			{
+				Result.DynamicBounds = FAcBiomeDynamicBoundsArtifact::Parse(Bytes[0], Result.Error);
+				if (Result.DynamicBounds)
+				{
+					Result.Artifacts = FAcBiomePreparedArtifacts::Parse(Bytes[1], Bytes[2], Result.Error);
+				}
+				if (Result.Artifacts && !ReadState->bCancelled.Load())
+				{
+					AcWorldSet::FBiomeTiers Tiers = AcWorldSet::LoadBiomeTiers(WorldTierRoot);
+					Result.CompactCoverage = MoveTemp(Tiers.Coverage);
+					Result.FamilyDressing = MoveTemp(Tiers.Dressing);
+					Result.GroundFields = MoveTemp(Tiers.Fields);
+				}
+				Result.bLoaded = Result.DynamicBounds.IsValid() && Result.Artifacts.IsValid();
+				if (Result.bLoaded && bOperationRuntimeSpecies)
+				{
+					Result.bLoaded = AcParseBiomeRuntimeSpeciesBindings(
+						Bytes.Last(), Result.RuntimeRows, Result.Error);
+				}
+			}
+			ReadState->ReadFinishedCycles.Store(FPlatformTime::Cycles64());
+			AsyncTask(ENamedThreads::GameThread,
+				[WeakThis, ReadState, OperationKey, Result = MoveTemp(Result)]() mutable
+			{
+				if (TSharedPtr<FAcBiomeRenditionParticipant> Participant = WeakThis.Pin())
+				{
+					Participant->FinishArtifactRead(OperationKey, ReadState, MoveTemp(Result));
+				}
+			});
+#if WITH_DEV_AUTOMATION_TESTS
+			if (BeforeUnwind)
+			{
+				BeforeUnwind();
+			}
+#endif
+		});
+	}
+
+	void FinishArtifactRead(
+		FBiomeOperationKey OperationKey,
+		const TSharedRef<FBiomeArtifactReadState, ESPMode::ThreadSafe>& ReadState,
+		FBiomeArtifactReadResult&& Result)
+	{
+		check(IsInGameThread());
+		const TSharedPtr<FBiomePrepareOperation>* Current = Operations.Find(OperationKey);
+		if (Current == nullptr || !Current->IsValid() ||
+			&(*Current)->ReadState.Get() != &ReadState.Get() ||
+			ReadState->bCancelled.Load())
+		{
+			return;
+		}
+		const TSharedRef<FBiomePrepareOperation> Operation = Current->ToSharedRef();
+		Operation->Artifacts = MoveTemp(Result.Artifacts);
+		Operation->DynamicBounds = MoveTemp(Result.DynamicBounds);
+		Operation->CompactCoverage = MoveTemp(Result.CompactCoverage);
+		Operation->FamilyDressing = MoveTemp(Result.FamilyDressing);
+		Operation->GroundFields = MoveTemp(Result.GroundFields);
+		Operation->RuntimeRows = MoveTemp(Result.RuntimeRows);
+		BeginObjectLoad(OperationKey, Operation, Result.bLoaded, Result.Error);
+	}
+
 	void BeginObjectLoad(
 		FBiomeOperationKey OperationKey,
 		const TSharedRef<FBiomePrepareOperation>& Operation,
 		bool bArtifactsLoaded,
 		const FString& Error)
 	{
+		check(IsInGameThread());
 		const TSharedPtr<FBiomePrepareOperation>* Current = Operations.Find(OperationKey);
 		if (Current == nullptr || Current->Get() != &Operation.Get() ||
-			Operation->bCancelled.Load())
+			Operation->ReadState->bCancelled.Load())
 		{
 			return;
 		}
@@ -901,7 +1032,7 @@ private:
 	{
 		TSharedPtr<FBiomePrepareOperation> Operation;
 		if (!Operations.RemoveAndCopyValue(OperationKey, Operation) || !Operation ||
-			Operation->bCancelled.Load())
+			Operation->ReadState->bCancelled.Load())
 		{
 			return;
 		}
@@ -931,7 +1062,7 @@ private:
 			}
 			FBiomePreparedTransaction Transaction;
 			Transaction.Profile = Profile;
-			Transaction.LoadHandle = Operation->LoadHandle;
+			Transaction.LoadHandle = MoveTemp(Operation->LoadHandle);
 			Transaction.ProviderCandidateIdentity = Operation->Resolution.ProviderCandidateId;
 			Transaction.CatalogEpoch = Operation->Resolution.CatalogEpoch;
 			Transaction.Generation = Operation->Context.ProposedGeneration;
@@ -1077,6 +1208,9 @@ private:
 	TMap<uint64, FBiomePreparedTransaction> Prepared;
 	/** Registered while a Restored prepare waits on the setup-mesh cache. */
 	FTSTicker::FDelegateHandle RuntimePollHandle;
+#if WITH_DEV_AUTOMATION_TESTS
+	TFunction<void()> OnArtifactReadWorkerBeforeUnwindForTesting;
+#endif
 };
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1157,4 +1291,5 @@ void UAcBiomeDressingDomain::ClearResolvedCandidate()
 	FailedBlocks.Reset();
 	bMesoProfileEnabled = false;
 	bRemasteredOnlyAdmitted = false;
+	FGenericCrashContext::SetGameData(TEXT("Mattekar.BiomeUnboundSpecies"), FString());
 }

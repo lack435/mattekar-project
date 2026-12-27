@@ -313,9 +313,17 @@ bool AcCaptureStudio(const FAcStudioCamera& Camera, double FarthestSubject, UPri
 #endif
 	// At full resolution, not the mips the game camera's distance wanted (#4323).
 	AcStreamInCaptureTextures(*Capture);
+	if (!AcWaitForCapturePipelines(*Capture))
+	{
+		return false;
+	}
 	FlushRenderingCommands();
 	// The first capture of a fresh view state can come back unexposed; discard one.
 	Capture->CaptureScene();
+	if (!AcWaitForCapturePipelines(*Capture))
+	{
+		return false;
+	}
 	Capture->CaptureScene();
 	FImage Rendered;
 	if (bStripes)

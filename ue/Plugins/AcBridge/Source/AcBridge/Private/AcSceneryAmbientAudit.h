@@ -7,7 +7,7 @@
 class UMaterialInterface;
 
 /**
- * ac.SceneryAmbientAudit: which ambient receiver each outdoor scenery and static primitive near the player takes
+ * ac.SceneryAmbientAudit: which ambient receiver each scenery and static primitive near the player takes
  * (AcDungeonAmbientChannels), and whether that fits its art. The classification is pure so it can be tested on
  * strings; the console command in AcSceneryAmbientAudit.cpp gathers the live components and writes the report.
  */
@@ -18,7 +18,7 @@ namespace AcSceneryAmbientAudit
 	{
 		/** A generated scenery batch (one instanced component per model per landblock). */
 		Scenery,
-		/** A landblock or building-cell static placed whole (the source-tagged component itself). */
+		/** A landblock or cell static placed whole (the source-tagged component itself). */
 		Static,
 		/** A piece a presentation owner added beside or in place of a placed static. */
 		Piece,
@@ -51,9 +51,13 @@ namespace AcSceneryAmbientAudit
 		TArray<FSlot> Slots;
 	};
 
+	enum class EDungeonPlacement : uint8 { None, Static, Architecture };
+
 	struct FEntry
 	{
 		EKind Kind = EKind::Static;
+		EDungeonPlacement DungeonPlacement = EDungeonPlacement::None;
+		uint32 SourceModel = 0;
 		FString Mesh;
 		uint32 ChannelMask = 0;
 		bool bVisible = true;
@@ -82,7 +86,8 @@ namespace AcSceneryAmbientAudit
 	 * The mismatches an entry shows, as stable flag names (empty when it fits):
 	 * - remastered_not_prop: Mattekar art that does not take the prop receiver. Scenery, regional scenery and
 	 *   biome ground cover must take it; a placed static or piece may take the architecture receiver instead
-	 *   (a structure). Volcanic walls and terrain outcrops wear the terrain's material and are not audited.
+	 *   (a structure). Dungeon pieces follow their placement's wall-art policy unless explicitly structural.
+	 *   Volcanic walls and terrain outcrops wear the terrain's material and are not audited.
 	 * - retail_on_prop: retail-derived art on the prop receiver, sized for authored materials.
 	 * - retail_material: a slot of Mattekar art whose material comes from outside the remastered set.
 	 * - season_<season>_channel: a season swaps in a mesh whose art wants another receiver than the component has

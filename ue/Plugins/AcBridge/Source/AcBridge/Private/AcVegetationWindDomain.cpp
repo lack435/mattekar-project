@@ -310,10 +310,20 @@ void UAcVegetationWindDomain::AddWorldArt(UStaticMeshComponent& Mesh, bool bShel
 	{
 		return;
 	}
+	// Enclosed dungeon art passes through shelter first. Clear the override when the breeze takes over.
+	static const FName IdleParameter(TEXT("ClothIdleCm"));
+	const int32 IdleIndex = Class == AcVegetationWind::EClass::GroundCover && AcVegetationWind::IsHangingCloth(Asset->GetPathName())
+		? Mesh.GetCustomPrimitiveDataIndexForScalarParameter(IdleParameter) : INDEX_NONE;
+	if (IdleIndex != INDEX_NONE)
+	{
+		// At most seven centimetres at the free hem, fading to zero at the rod.
+		Mesh.SetCustomPrimitiveDataFloat(IdleIndex, bSheltered ? 7.0f : 0.0f);
+		Mesh.SetWorldPositionOffsetDisableDistance(bSheltered
+			? AcVegetationWind::EngineDisableDistance(4000, AcVegetationWind::EngineDistanceScale()) : 0);
+	}
 	if (bSheltered)
 	{
-		// The material's wind reads the one outdoor wind, so only the component can keep it still.
-		Mesh.SetEvaluateWorldPositionOffset(false);
+		Mesh.SetEvaluateWorldPositionOffset(IdleIndex != INDEX_NONE);
 		// Art found to hang from a ceiling was tracked as open air first; its budget would wake it.
 		Tracked.Remove(&Mesh);
 		WakeRaised.Remove(&Mesh);

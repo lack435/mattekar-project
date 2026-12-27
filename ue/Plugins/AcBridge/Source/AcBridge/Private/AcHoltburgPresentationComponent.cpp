@@ -15,7 +15,9 @@
 #include "AcFireComponent.h"
 #include "AcFireProfiles.h"
 #include "AcPrimitiveDataSlots.h"
+#include "AcWallArtAmbient.h"
 #include "AcWorldStreamer.h"
+#include "AcWorldStreamerHelpers.h"
 #include "AcWorldTeardownHelpers.h"
 #include "AcSetupLightService.h"
 #include "Components/PointLightComponent.h"
@@ -323,13 +325,23 @@ UStaticMeshComponent* UAcHoltburgPresentationComponent::AddMesh(UMeshComponent& 
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetVisibility(false);
 	Mesh->ComponentTags.Add(TEXT("MattekarTownSurround"));
-	// Channel 0 receives normal fixtures; channel 1 selects Remastered architecture's own ambient (the
-	// dungeon's flat floor underground, its share of the traced ambient elsewhere). A dungeon's statics
-	// keep the dungeon's own policy. A prop added here selects its own set afterwards (SelectProp).
-	if (Visual.ComponentHasTag(TEXT("MattekarDungeonShell")) ||
-		(!AcDungeonAmbientChannels::IsInDungeonCell(SourceMesh) && !AcDungeonAmbientChannels::IsInDungeonCell(Visual)))
+	// The presenter can hide the placed static. Give the drawn art the same prop and wall-art
+	// policy as SelectStaticAmbient, even when the hidden source is retail geometry.
+	const UMeshComponent& Placement = SourceMesh.ComponentHasTag(AcDungeonAmbientChannels::DungeonCellTag)
+		? SourceMesh : Visual;
+	if (SourceMesh.ComponentHasTag(AcDungeonAmbientChannels::DungeonShellTag) ||
+		Visual.ComponentHasTag(AcDungeonAmbientChannels::DungeonShellTag) ||
+		!Placement.ComponentHasTag(AcDungeonAmbientChannels::DungeonCellTag))
 	{
 		AcDungeonAmbientChannels::SelectArchitecture(*Mesh);
+	}
+	else if (bArchitecture)
+	{
+		AcDungeonAmbientChannels::SelectArchitecturePiece(*Mesh);
+	}
+	else if (AcDungeonAmbientChannels::IsAuthoredArt(*Asset))
+	{
+		AcWallArtAmbient::Select(*Mesh, AcWorldStreamerPrivate::FindSourceModel(Placement));
 	}
 	Mesh->RegisterComponent();
 	Component->Additions.Add(Mesh);

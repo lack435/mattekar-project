@@ -76,7 +76,18 @@ namespace AcCore
 		{
 			return Dat.CopyResidentSoundPlacements(CellId, Out);
 		}
-		void CopyHeldEthereal(std::vector<uint32_t>& Out) const { Dat.CopyHeldEthereal(Out); }
+		void CopyHeldEthereal(std::vector<uint32_t>& Out) const
+		{
+			Dat.CopyHeldEthereal(Out);
+			if (bPendingEtherealClear && ObjectId)
+			{
+				const auto Position = std::lower_bound(Out.begin(), Out.end(), ObjectId);
+				if (Position == Out.end() || *Position != ObjectId)
+				{
+					Out.insert(Position, ObjectId);
+				}
+			}
+		}
 		bool CopyEnclosedVisibleCells(uint32_t CellId, std::vector<uint16_t>& Out) const
 		{
 			const FSphereTransitionWorld* World = Dat.GetResidentWorld();
@@ -105,6 +116,8 @@ namespace AcCore
 		void SetPosition(const FObjectPosition& Position, double Now);
 		// #9103: the player's body where it stands, which keeps a door closing on it passable until it has left.
 		std::optional<FResidentOccupant> FindCollisionOccupant() const;
+		// #9861: match retail's set_ethereal(0) so clearing Ethereal inside a door or creature does not trap the player.
+		void SettlePendingEtherealClear();
 		void SetHeading(float Degrees);
 		void ApplyPosition(const FPositionPack& Position, double Now);
 		uint32_t ApplyMovement(const FMovementUpdate& Update, uint16_t Instance, const FShadowState& World, double Now);
@@ -228,6 +241,8 @@ namespace AcCore
 		static constexpr double ArrivalSettleSeconds = 0.3;
 		uint32_t ServerTakeovers = 0;
 		bool bNeedsInitialMotion = false;
+		// #9861: the server cleared Ethereal while the player overlapped a non-Static solid object; keep Ethereal until clear.
+		bool bPendingEtherealClear = false;
 		// #5771: the stance the player holds while not moving (Ready unless a posture key set one).
 		uint32_t Stance = MotionCommand::Ready;
 	};

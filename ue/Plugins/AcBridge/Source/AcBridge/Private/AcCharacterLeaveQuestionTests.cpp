@@ -149,6 +149,97 @@ bool FAcCharacterLeaveQuestionTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("which is no change to ask about"), Domain->HasCreationChanged());
 	Leave();
 	TestTrue(TEXT("left untouched, it is still kept"), static_cast<bool>(Domain->KeptNativeCreation.Creation));
+
+	// #9657 f1: a pending CreationDraft edit not yet applied to NativeCreation is flushed before Reset so
+	// RequestCancelCreation(true) preserves it in KeptNativeCreation.
+	Open(Creator);
+	Sent.Reset();
+	const int32 NoseBeforePending = Domain->GetPresentedCreation().nose_index;
+	TestTrue(TEXT("a draft edit stages a new nose"), Domain->StepCreation(EAcPreWorldCreationField::Nose, 0, 1));
+	const int32 PendingNose = Domain->GetPresentedCreation().nose_index;
+	TestNotEqual(TEXT("draft changed nose before apply"), PendingNose, NoseBeforePending);
+	Sent.Reset();
+	Domain->RequestCancelCreation(true);
+	TestEqual(TEXT("cancel with keep submitted cancel after flushing"), Sent,
+		TArray<uint32>({AC_PREWORLD_OPERATION_CANCEL_CREATE}));
+	Leave();
+	if (TestTrue(TEXT("kept creation saved the flushed draft"), static_cast<bool>(Domain->KeptNativeCreation.Creation)))
+	{
+		Open(nullptr);
+		TestEqual(TEXT("reopening restores the flushed pending nose edit"),
+			Domain->GetPresentedCreation().nose_index, PendingNose);
+	}
+
+	// #9657 f1 (queued steps): an identity edit with a dependent edit queued behind it -- both when the identity
+	// edit itself is still due and when the identity edit has already applied with the dependent edit still queued.
+	{
+		Domain->KeptNativeCreation = {};
+		const uint32 StartGender = Domain->GetPresentedCreation().gender_key;
+		const uint32 OtherGender = StartGender == 1u ? 2u : 1u;
+		const int32 NoseBeforeQueued = Domain->GetPresentedCreation().nose_index;
+		TestTrue(TEXT("an identity edit stages the other gender"),
+			Domain->StepCreation(EAcPreWorldCreationField::Gender, 0, 1));
+		TestTrue(TEXT("a dependent nose edit queues behind the pending identity edit"),
+			Domain->StepCreation(EAcPreWorldCreationField::Nose, 0, 1));
+		TestTrue(TEXT("the dependent edit is queued"), Domain->CreationDraft.HasQueuedSteps());
+		// First case: apply the identity edit directly so TakeDue is unset while QueuedSteps still holds the nose step.
+		AcPreWorldCreationProposal AppliedIdentity = Domain->GetPresentedCreation();
+		TestTrue(TEXT("identity edit applies to native creator"), Creator->Apply(AppliedIdentity, false));
+		Domain->CreationDraft.MarkSent(AppliedIdentity, Domain->GetModel()->GetCreationState().Echo);
+		Domain->PublishNativeCreation(/*bAcknowledgeProposal=*/true);
+		TestTrue(TEXT("draft settled while queued dependent step remains"),
+			Domain->CreationDraft.IsSettled() && Domain->CreationDraft.HasQueuedSteps());
+		Sent.Reset();
+		Domain->RequestCancelCreation(true);
+		TestEqual(TEXT("cancel with keep submitted cancel after replaying queued step"), Sent,
+			TArray<uint32>({AC_PREWORLD_OPERATION_CANCEL_CREATE}));
+		Leave();
+		if (TestTrue(TEXT("kept creation saved the replayed queued step"), static_cast<bool>(Domain->KeptNativeCreation.Creation)))
+		{
+			Open(nullptr);
+			TestEqual(TEXT("reopening keeps the applied gender"),
+				Domain->GetPresentedCreation().gender_key, OtherGender);
+			TestEqual(TEXT("and the queued nose edit that waited behind it"),
+				Domain->GetPresentedCreation().nose_index, 1 - NoseBeforeQueued);
+		}
+		// Second case: identity edit still due AND dependent edit queued, then immediate RequestCancelCreation(true).
+		Domain->KeptNativeCreation = {};
+		const int32 NoseBeforeBoth = Domain->GetPresentedCreation().nose_index;
+		TestTrue(TEXT("a second identity edit stages back to the original gender"),
+			Domain->StepCreation(EAcPreWorldCreationField::Gender, 0, 1));
+		TestTrue(TEXT("another dependent nose edit queues behind it"),
+			Domain->StepCreation(EAcPreWorldCreationField::Nose, 0, 1));
+		TestTrue(TEXT("both draft and queued step are pending"),
+			!Domain->CreationDraft.IsSettled() && Domain->CreationDraft.HasQueuedSteps());
+		Sent.Reset();
+		Domain->RequestCancelCreation(true);
+		Leave();
+		if (TestTrue(TEXT("kept creation saved both pending identity and queued step"),
+			static_cast<bool>(Domain->KeptNativeCreation.Creation)))
+		{
+			Open(nullptr);
+			TestEqual(TEXT("reopening keeps the flushed identity edit"),
+				Domain->GetPresentedCreation().gender_key, StartGender);
+			TestEqual(TEXT("and the queued nose edit replayed after it"),
+				Domain->GetPresentedCreation().nose_index, 1 - NoseBeforeBoth);
+		}
+	}
+
+	// #9657 f2: with ac.CharacterScreens turned off while the creator is open, Cancel skips the leave question and
+	// does not keep the draft.
+	Domain->KeptNativeCreation = {};
+	Sent.Reset();
+	AcPreWorldCreationProposal ChangedAgain = Domain->GetPresentedCreation();
+	ChangedAgain.nose_index = 1 - ChangedAgain.nose_index;
+	TestTrue(TEXT("another edit makes the creator dirty"), Creator->Apply(ChangedAgain, false));
+	Domain->PublishNativeCreation();
+	TestTrue(TEXT("dirty before switch off"), Domain->HasCreationChanged());
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("0"));
+	Click(*Screen, TEXT("CreationCancel"));
+	TestTrue(TEXT("switch off skips the leave question and cancels directly"),
+		!IsAsked() && Sent == TArray<uint32>({AC_PREWORLD_OPERATION_CANCEL_CREATE}));
+	Leave();
+	TestFalse(TEXT("switch off leaves without keeping the draft"), static_cast<bool>(Domain->KeptNativeCreation.Creation));
 	return true;
 }
 

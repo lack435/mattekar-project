@@ -7,6 +7,19 @@ from tools.biome import terrain_outcrops as fitting, holtburg_outcrops as holtbu
 
 
 class TerrainOutcropTests(unittest.TestCase):
+    def test_triangle_height_and_normal(self):
+        word = 0xB9F1
+        heights = [1000+x*600+y*1200 for x in range(9) for y in range(9)]
+        blocks = {word: SimpleNamespace(word=word, heights_cm=heights)}
+        for split in (False, True):
+            for x, y in ((300, 900), (1200, 600), (1900, 2100)):
+                with patch('tools.biome.production_v1._terrain_split', return_value=split):
+                    height, nz = fitting.terrain_sample(blocks, 0xB9*19200+x, -(0xF1*19200+y))
+                self.assertAlmostEqual(height, 1000+x*.25+y*.5)
+                self.assertAlmostEqual(nz, 1/math.sqrt(1+.25**2+.5**2))
+        with self.assertRaisesRegex(ValueError, 'missing'):
+            fitting.terrain_sample({}, 3550412, -4648429)
+
     def test_fit_follows_different_slopes_and_headings(self):
         bounds = (-100, 100, -80, 80, -8, 30)
         # Different regions and downhill directions exercise the reusable fitter.

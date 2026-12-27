@@ -929,6 +929,7 @@ namespace
 		const TArray<FIntPoint>& Injected, const TArray<FString>& Restored)
 	{
 		const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetBoolField(TEXT("readable"), Before.bValid && After.bValid);
 		Json->SetArrayField(TEXT("cursor_before"), UiPointJson(Before.Cursor));
 		Json->SetArrayField(TEXT("cursor_after"), UiPointJson(After.Cursor));
 		// A hint, not attribution: a move to an injected point would be ours, but the engine's
@@ -954,7 +955,7 @@ namespace
 		{
 			const AcUiPointer::FOsPointerState Settled = AcUiPointer::ReadOsPointerState();
 			SettledJson.SetBoolField(TEXT("os_settled_unchanged"),
-				Settled.bValid && !AcUiPointer::CompareOsPointerState(Before, Settled).Any());
+				Before.bValid && Settled.bValid && !AcUiPointer::CompareOsPointerState(Before, Settled).Any());
 		};
 	}
 

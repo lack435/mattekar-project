@@ -1,4 +1,5 @@
 #include "AcTownDecorationAssets.h"
+#include "AcAssetLibrary.h"
 #include "AcCandethMarket.h"
 #include "AcCandethWaylights.h"
 #include "AcChimneyFlues.h"
@@ -597,6 +598,10 @@ bool UAcWorldStreamer::EnsureTownDecorationAssets(uint32 Landblock, uint32 Model
 
 bool UAcWorldStreamer::EnsureTownDecorationSet(AcTownDecorationAssets::ESet Set, uint32 Landblock)
 {
+	if (AcTownDecorationAssets::UsesTownInteriorMaterial(Set) && Assets)
+	{
+		Assets->RequestTownInteriorPipelines();
+	}
 	TSharedPtr<FAcTownDecorationLoad>& Load = State().TownDecorationLoads.FindOrAdd(static_cast<uint8>(Set));
 	if (!Load)
 	{

@@ -1080,7 +1080,7 @@ EAcUiItemSlotDrop UAcActionBarWidget::GetSpellDropVerdict(const UAcSpellDragOper
 	// sequence still running).
 	const UAcSpellBarWindows* Windows = bSplitViewShown ? GetSpellBarWindows() : nullptr;
 	const bool bBlocked = ActionBarDomain == nullptr || ActionBarDomain->IsFavoriteEditPending() ||
-		(Windows != nullptr && Windows->IsDispatchPending());
+		(Windows != nullptr && Windows->IsEditPending());
 	const int32 Learned = ActionBarDomain != nullptr ? ActionBarDomain->GetSpellLearnedState(Drag.SpellId) : -1;
 	return AcActionBarSpellDropVerdict(Bar, InsertIndex, &Drag, bBlocked, Learned);
 }
@@ -1131,7 +1131,7 @@ EAcUiItemSlotDrop UAcActionBarWidget::GetSpellTabDropVerdict(const UAcSpellDragO
 	const FAcUiActionBarState* Shown = GetShownBar();
 	const UAcSpellBarWindows* Windows = bSplitViewShown ? GetSpellBarWindows() : nullptr;
 	const bool bBlocked = ActionBarDomain == nullptr || ActionBarDomain->IsFavoriteEditPending() ||
-		(Windows != nullptr && Windows->IsDispatchPending());
+		(Windows != nullptr && Windows->IsEditPending());
 	const int32 Learned = ActionBarDomain != nullptr ? ActionBarDomain->GetSpellLearnedState(Drag.SpellId) : -1;
 	return AcActionBarSpellTabDropVerdict(Shown != nullptr ? *Shown : Empty, Tab, &Drag, bBlocked, Learned);
 }

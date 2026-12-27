@@ -1056,7 +1056,8 @@ static FProcMeshVertex BankVertex(const FAcEnvCell& Cell, const AcDarkChamber::F
 	const double Height = BankHeight(Cell, Local);
 	const double Door = BankMouthDistance(Tile, P);
 	const double Clearance = BankClearance(Cell, Tile, Local, Door);
-	FVector Offset = BankRelief(P, Height, Clearance);
+	const FVector BaseRelief = BankRelief(P, Height, Clearance);
+	FVector Offset = BaseRelief;
 	FVector Normal = Host;
 	if (Height > 1.)
 	{
@@ -1122,6 +1123,33 @@ static FProcMeshVertex BankVertex(const FAcEnvCell& Cell, const AcDarkChamber::F
 	}
 	FVector Projection = P;
 	Shaft.Shape(Frame, Local, Vertex.Position, Normal, Projection);
+	if (!Tile.ThinWalls.IsEmpty())
+	{
+		// Enforce thin-wall clearance after RollBankLedge, CapDrop, doorway
+		// arching and shaft shaping so sloped walls never cross the partition.
+		const double Pin = FMath::SmoothStep(0., 12., Height) * FMath::SmoothStep(0., 25., Clearance);
+		const FVector Total = Frame.TransformVectorNoScale(Vertex.Position - Local);
+		const FVector Lifted = AcDarkChamber::ApplyThinWalls(P, Tile, Total, Pin);
+		if (!Lifted.Equals(Total, UE_KINDA_SMALL_NUMBER))
+		{
+			Vertex.Position = Local + Frame.InverseTransformVectorNoScale(Lifted);
+			const FVector Extra = Total - BaseRelief + FVector::UpVector * Drop;
+			const auto SamplePush = [&](const FVector& Q)
+			{
+				FVector Sample = BankRelief(Q, Height, Clearance) + Extra;
+				Sample.Z -= CapDrop(Tile, Q);
+				return AcDarkChamber::ApplyThinWalls(Q, Tile, Sample, Pin) - Sample;
+			};
+			const FVector Along = AcEnvCellPatch::Along(Normal);
+			const FVector Up = FVector::CrossProduct(Normal, Along);
+			const auto Tilt = [&](const FVector& Axis)
+			{
+				const FVector Step = Frame.TransformVectorNoScale(Axis) * 8.;
+				return Axis + Frame.InverseTransformVectorNoScale(SamplePush(P + Step) - SamplePush(P - Step)) / 16.;
+			};
+			Normal = FVector::CrossProduct(Tilt(Along), Tilt(Up)).GetSafeNormal();
+		}
+	}
 	Vertex.Normal = Normal;
 	Vertex.Tangent = FProcMeshTangent(AcEnvCellPatch::Along(Normal), false);
 	// Keep the projection on its original face. Blending the wall flag

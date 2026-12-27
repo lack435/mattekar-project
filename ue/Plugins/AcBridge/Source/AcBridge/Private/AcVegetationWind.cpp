@@ -51,7 +51,7 @@ struct FWindFamily
 
 // The authored WorldArt setup families whose wind this budget owns. Regional kits and dressing placed by
 // their own streams budget their wind there, and Winter's bare trees swap onto components tracked here.
-// Mattekar.SurfaceResponse.VegetationWindCoverage fails when a biome-motion mesh falls outside these.
+// Mattekar.SurfaceResponse.VegetationWindCoverage checks both biome motion and hanging cloth.
 static const FWindFamily WindFamilies[] = {
 	{TEXT("/Game/Mattekar/Rendition/WorldArt/RailFurnishings/wind-")},
 	{TEXT("/Game/Mattekar/Rendition/WorldArt/SilkWebs/")},
@@ -101,9 +101,16 @@ static bool IsNamedTree(const FString& Name)
 	return Words.Contains(TEXT("tree")) || Words.Contains(TEXT("fir")) || Words.Contains(TEXT("sapling"));
 }
 
+bool IsHangingCloth(const FString& MeshPath)
+{
+	return MeshPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/TornHangings/")) ||
+		MeshPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/AcademyBanner/")) ||
+		MeshPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/Coverings/scarlet-panel/"));
+}
+
 bool IsWindFamily(const FString& MeshPath)
 {
-	return MeshPath == AcSeasonAssets::AppleBlossomMesh || FindWindFamily(MeshPath) != nullptr;
+	return MeshPath == AcSeasonAssets::AppleBlossomMesh || FindWindFamily(MeshPath) != nullptr || IsHangingCloth(MeshPath);
 }
 
 EClass ClassifyWorldArt(const FString& MeshPath, double MeshHeightCm)
@@ -111,7 +118,8 @@ EClass ClassifyWorldArt(const FString& MeshPath, double MeshHeightCm)
 	const FWindFamily* Family = FindWindFamily(MeshPath);
 	const FString Name = FPackageName::ObjectPathToObjectName(MeshPath);
 	// The fitted blossom shares its apple's ground-cover wind radius and seasonal shadow refresh.
-	if (MeshPath == AcSeasonAssets::AppleBlossomMesh || (Family && Name == TEXT("yaraq-apple-tree")))
+	if (MeshPath == AcSeasonAssets::AppleBlossomMesh || (Family && Name == TEXT("yaraq-apple-tree")) ||
+		(!Family && IsHangingCloth(MeshPath)))
 	{
 		return EClass::GroundCover;
 	}

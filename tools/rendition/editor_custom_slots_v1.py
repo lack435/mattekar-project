@@ -79,7 +79,9 @@ def _refresh_slot(repo: Path, content_root: Path, slot_root: Path, key: str, dat
         raise
     steps = pack.cookless_export_steps(Path(dat), cache / "AcAssets", cache / "export-source")
     entries = pack._load_export_cache(cache / dat_source.EXPORT_CACHE_NAME)
-    stale = [step.label for step in missing_exports.stale_steps(steps, entries)] if entries else []
+    stale = [step.label for step in missing_exports.stale_steps(
+        steps, entries, dat=Path(dat),
+        loose_root=cache / "AcAssets", source_dir=cache / "export-source")] if entries else []
     if mismatch is None:
         return "stale_exports" if stale else "current"
     if not entries:

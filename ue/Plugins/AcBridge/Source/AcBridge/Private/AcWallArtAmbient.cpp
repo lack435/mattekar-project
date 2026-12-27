@@ -54,8 +54,12 @@ static void LightOutdoorBanner(UPrimitiveComponent& Component, float Share)
 
 /** Add a model here to opt it in. Architecture is what a Remastered wall gets in a dungeon; outdoors it equals the
  *  prop share. Native is the full ambient, for art in the open that no direct light may reach. */
-static AcDungeonAmbientChannels::EReceiver ListedReceiver(uint32 ModelId)
+AcDungeonAmbientChannels::EReceiver AcWallArtAmbient::IndoorReceiver(uint32 ModelId)
 {
+	if (!CVarWallArtAmbient.GetValueOnGameThread())
+	{
+		return AcDungeonAmbientChannels::EReceiver::Prop;
+	}
 	switch (ModelId)
 	{
 	// Wall murals: the large, medium and small of each design, and the half tree.
@@ -89,9 +93,7 @@ void AcWallArtAmbient::Select(UPrimitiveComponent& Component, uint32 ModelId, bo
 	{
 		Component.SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::OutdoorSkyShare, 0.0f);
 	}
-	const AcDungeonAmbientChannels::EReceiver Receiver = CVarWallArtAmbient.GetValueOnGameThread()
-		? ListedReceiver(ModelId) : AcDungeonAmbientChannels::EReceiver::Prop;
-	switch (Receiver)
+	switch (IndoorReceiver(ModelId))
 	{
 	case AcDungeonAmbientChannels::EReceiver::Architecture:
 		Component.SetLightingChannels(true, true, false);

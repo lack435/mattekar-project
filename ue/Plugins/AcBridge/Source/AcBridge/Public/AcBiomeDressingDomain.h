@@ -248,6 +248,7 @@ private:
 	friend class FAcBiomeBlockPlanTest;
 	friend class FAcBiomeGroundFieldsTest;
 	friend class FAcBiomeCoverageVariantsTest;
+	friend class FAcBiomeUnboundSpeciesDroppedTest;
 	struct FGroupPlan
 	{
 		const FAcBiomeSpeciesBinding* Binding = nullptr;

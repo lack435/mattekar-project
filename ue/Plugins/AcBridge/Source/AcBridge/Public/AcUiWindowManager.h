@@ -827,6 +827,10 @@ public:
 	bool GetSpellFilters(TArray<int32>& OutHiddenSchools, TArray<int32>& OutHiddenLevels) const;
 	/** The player's Spellbook filter change; not recorded while a tooling op runs (FAcUiToolingLayoutScope). */
 	void RecordSpellFilters(TConstArrayView<int32> HiddenSchools, TConstArrayView<int32> HiddenLevels);
+	/** #9857: the active profile's Spellbook target filter (All when absent, inactive, or unreadable). */
+	EAcSpellTargetFilter GetSpellTargetFilter() const;
+	/** #9857: the player's Spellbook target filter change; not recorded while a tooling op runs. */
+	void RecordSpellTargetFilter(EAcSpellTargetFilter Filter);
 	/** #7752: a panel entry's option string (`panels.<Id>.options.<Key>`). False when absent or not a string. */
 	bool GetPanelOption(FName Id, const FString& Key, FString& OutValue) const;
 	/** #7752: record a panel option (empty Value removes it); not recorded while a tooling op runs. */

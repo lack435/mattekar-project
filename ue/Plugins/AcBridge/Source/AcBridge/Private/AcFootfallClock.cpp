@@ -220,6 +220,8 @@ FAcFootfall FAcFootfallClock::Advance(const FAcBridgeReader* Reader, const FAcAn
 	Footfall.bPlant = Passed > 0 && !Footfall.bAirborne && !bTogether;
 	if (Footfall.bPlant)
 	{
+		// A long frame can pass several plants and sound one: the pace is still each foot's.
+		Footfall.StepSeconds = LastPlantSeconds >= 0.0 ? static_cast<float>((PlantSeconds - LastPlantSeconds) / Passed) : 0.0f;
 		LastPlantSeconds = PlantSeconds;
 	}
 	if (Passed > 0 && AcFootstepDebugLevel() > 0)

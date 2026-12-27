@@ -55,6 +55,7 @@ void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeather
 	if (!bEnabled)
 	{
 		WeatherWind = FVector2D::ZeroVector;
+		CloudWind = FVector2D::ZeroVector;
 		if (!bDungeonBreeze)
 		{
 			SurfaceWind = FVector2D::ZeroVector;
@@ -65,17 +66,13 @@ void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeather
 	// Keep one prevailing direction while the client-selected profile changes its force.
 	const float Rain = FMath::IsFinite(Profile.RainIntensity)
 		? FMath::Clamp(Profile.RainIntensity, 0.0f, 1.0f) : 0.0f;
-	float Strength = Rain > 0.01f
-		? FMath::Lerp(0.35f, Profile.bStormCapable ? 1.0f : 0.65f, Rain)
-		: 0.35f;
-	Strength = FMath::Lerp(Strength, AcSnowWindStrength(SurfaceSnowIntensity), CurrentSnowWindBlend);
-	if (ClimateWindStrength >= 0.0f) { Strength = ClimateWindStrength; }
 	const float ForcedStrength = CVarWindStrength.GetValueOnGameThread();
 	const bool bForcedStrength = FMath::IsFinite(ForcedStrength) && ForcedStrength >= 0.0f;
-	if (bForcedStrength)
-	{
-		Strength = FMath::Clamp(ForcedStrength, 0.0f, 1.0f);
-	}
+	const float EffectiveForcedStrength = bForcedStrength ? ForcedStrength : -1.0f;
+	const AcWeatherMath::FWindStrengths Strengths = AcWeatherMath::ResolveWindStrengths(
+		Rain, Profile.bStormCapable, AcSnowWindStrength(SurfaceSnowIntensity),
+		CurrentSnowWindBlend, ClimateWindStrength, EffectiveForcedStrength);
+	float Strength = Strengths.Weather;
 	const float ForcedHeading = CVarWindHeading.GetValueOnGameThread();
 	const bool bForcedHeading = FMath::IsFinite(ForcedHeading) && ForcedHeading >= 0.0f;
 	float Heading = bForcedHeading ? FMath::Fmod(ForcedHeading, 360.0f) : 35.0f;
@@ -83,10 +80,13 @@ void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeather
 	// the 0.9..1 storm band in half a second, making clearing look like a motion cut.
 	// Keep diagnostic overrides and direction reversals responsive.
 	const FVector2D WeatherTarget = MakeWindVector(Heading, Strength);
+	const FVector2D CloudTarget = MakeWindVector(Heading, Strengths.Cloud);
 	if (bEnabled)
 	{
-		ChaseWind(WeatherWind, WeatherTarget, AcWeatherMath::WindTransitionSeconds(ForcedStrength, Strength,
+		ChaseWind(WeatherWind, WeatherTarget, AcWeatherMath::WindTransitionSeconds(EffectiveForcedStrength, Strength,
 			WeatherWind.Size(), FVector2D::DotProduct(WeatherTarget, WeatherWind)), Dt);
+		ChaseWind(CloudWind, CloudTarget, AcWeatherMath::WindTransitionSeconds(EffectiveForcedStrength, Strengths.Cloud,
+			CloudWind.Size(), FVector2D::DotProduct(CloudTarget, CloudWind)), Dt);
 	}
 	if (bDungeonBreeze)
 	{
@@ -99,7 +99,7 @@ void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeather
 	}
 	else
 	{
-		ChaseWind(SurfaceWind, WeatherTarget, AcWeatherMath::WindTransitionSeconds(ForcedStrength, Strength,
+		ChaseWind(SurfaceWind, WeatherTarget, AcWeatherMath::WindTransitionSeconds(EffectiveForcedStrength, Strength,
 			SurfaceWind.Size(), FVector2D::DotProduct(WeatherTarget, SurfaceWind)), Dt);
 	}
 	if (Ctx.World && SurfaceWind.Size() >= 0.0001)
@@ -126,7 +126,7 @@ void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeather
 	if (CVarDebugWind.GetValueOnGameThread() != 0 &&
 		FMath::FloorToInt(WeatherClock) != FMath::FloorToInt(WeatherClock - FMath::Max(Dt, 0.0f)))
 	{
-		UE_LOG(LogAcWeather, Display, TEXT("AC wind: toward XY %.3f %.3f strength %.3f target %.3f heading %.1f dungeon %d weather %.3f"),
-			SurfaceWind.X, SurfaceWind.Y, SurfaceWind.Size(), Strength, Heading, bDungeonBreeze ? 1 : 0, WeatherWind.Size());
+		UE_LOG(LogAcWeather, Display, TEXT("AC wind: toward XY %.3f %.3f strength %.3f target %.3f heading %.1f dungeon %d weather %.3f cloud %.3f"),
+			SurfaceWind.X, SurfaceWind.Y, SurfaceWind.Size(), Strength, Heading, bDungeonBreeze ? 1 : 0, WeatherWind.Size(), CloudWind.Size());
 	}
 }

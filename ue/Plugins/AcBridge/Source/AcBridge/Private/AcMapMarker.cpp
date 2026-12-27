@@ -269,34 +269,56 @@ namespace
 		return true;
 	}
 
-	bool ReadBoundedMarkerDocument(const FString& Path, TArray<uint8>& OutBytes, FString& OutError)
+	bool ReadBoundedMarkerDocument(const FString& Path, TArray<uint8>& OutBytes, FString& OutError,
+		bool* bOutReadFailed = nullptr)
 	{
 		OutBytes.Reset();
+		if (bOutReadFailed)
+		{
+			*bOutReadFailed = false;
+		}
 		const int64 Size = IFileManager::Get().FileSize(*Path);
-		if (Size == 0 || Size > FAcMapMarkerStore::MaximumDocumentBytes)
+		if (Size == 0)
 		{
 			OutError = TEXT("marker document size is outside the bounded envelope");
 			return false;
 		}
-		if (!AcUtil::AcReadFileWithRetry(Path, OutBytes, FAcMapMarkerStore::MaximumDocumentBytes) || OutBytes.IsEmpty())
+		if (Size > FAcMapMarkerStore::MaximumDocumentBytes)
+		{
+			if (bOutReadFailed)
+			{
+				*bOutReadFailed = true;
+			}
+			OutError = TEXT("marker document size is outside the bounded envelope");
+			return false;
+		}
+		if (!AcUtil::AcReadFileWithRetry(Path, OutBytes, FAcMapMarkerStore::MaximumDocumentBytes))
 		{
 			OutBytes.Reset();
+			if (bOutReadFailed)
+			{
+				*bOutReadFailed = true;
+			}
 			OutError = FString::Printf(TEXT("cannot read %s"), *Path);
+			return false;
+		}
+		if (OutBytes.IsEmpty())
+		{
+			OutError = TEXT("marker document size is outside the bounded envelope");
 			return false;
 		}
 		return true;
 	}
 }
 
-#if WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
 bool FAcMapMarkerStore::bSkipNextRecoveryWriteForTesting = false;
 
 void FAcMapMarkerStore::SkipNextRecoveryWriteForTesting()
 {
 	bSkipNextRecoveryWriteForTesting = true;
 }
-#endif
-#if WITH_DEV_AUTOMATION_TESTS
+
 int32 FAcMapMarkerStore::PublishesForTesting = 0;
 #endif
 
@@ -536,10 +558,10 @@ bool FAcMapMarkerStore::SerializeDocumentBytes(const TArray<FAcMapMarkerRecord>&
 
 bool FAcMapMarkerStore::LoadCandidate(const FString& Path,
 	TArray<FAcMapMarkerRecord>& OutRecords, FString& OutError,
-	TArray<uint8>* OutValidatedBytes) const
+	TArray<uint8>* OutValidatedBytes, bool* bOutReadFailed) const
 {
 	TArray<uint8> Bytes;
-	if (!ReadBoundedMarkerDocument(Path, Bytes, OutError) ||
+	if (!ReadBoundedMarkerDocument(Path, Bytes, OutError, bOutReadFailed) ||
 		!ParseDocumentBytes(Bytes, OutRecords, OutError)) return false;
 	if (OutValidatedBytes != nullptr) *OutValidatedBytes = MoveTemp(Bytes);
 	return true;
@@ -550,6 +572,7 @@ bool FAcMapMarkerStore::Load(FString& OutDiagnostic)
 	Records.Reset();
 	const FAcLocalAccountScope Scope = AcLocalSettingsScope::ResolveAccountScope();
 	bWritable = Scope.bWritable && !Scope.Token.IsEmpty();
+	bUnreadable = false;
 	MarkerPath = bWritable ? FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Mattekar"),
 		TEXT("Accounts"), Scope.Token, TEXT("markers.json")) : FString();
 	if (!bWritable)
@@ -568,7 +591,8 @@ bool FAcMapMarkerStore::Load(FString& OutDiagnostic)
 	}
 	FString Error;
 	TArray<uint8> ValidatedBytes;
-	if (LoadCandidate(MarkerPath, Records, Error, &ValidatedBytes))
+	bool bPrimaryReadFailed = false;
+	if (LoadCandidate(MarkerPath, Records, Error, &ValidatedBytes, &bPrimaryReadFailed))
 	{
 		Diagnostic = FString::Printf(TEXT("Loaded %d personal markers"), Records.Num());
 		FString BackupError;
@@ -584,14 +608,28 @@ bool FAcMapMarkerStore::Load(FString& OutDiagnostic)
 		if (LoadCandidate(MarkerPath + TEXT(".lkg"), Backup, BackupError))
 		{
 			Records = MoveTemp(Backup);
-			Diagnostic = FString::Printf(TEXT("Marker file rejected; recovered %d last-valid markers: %s"),
-				Records.Num(), *Error);
+			if (bPrimaryReadFailed)
+			{
+				// The primary file exists but could not be read: .lkg can be stale because it is updated
+				// best-effort after the primary, so show it read-only rather than let an edit overwrite newer data.
+				bWritable = false;
+				bUnreadable = true;
+				Diagnostic = FString::Printf(
+					TEXT("Marker file unreadable; showing %d last-valid markers read-only and saving is off: %s"),
+					Records.Num(), *Error);
+			}
+			else
+			{
+				Diagnostic = FString::Printf(TEXT("Marker file rejected; recovered %d last-valid markers: %s"),
+					Records.Num(), *Error);
+			}
 		}
 		else
 		{
 			// The file exists but neither it nor its recovery copy loaded: its markers are unknown, not
 			// absent, so an edit must not publish over them (#9059).
 			bWritable = false;
+			bUnreadable = true;
 			Diagnostic = FString::Printf(TEXT("Marker file rejected; no markers loaded and saving is off: %s; recovery unavailable: %s"),
 				*Error, *BackupError);
 		}
@@ -630,7 +668,9 @@ bool FAcMapMarkerStore::Publish(const TArray<FAcMapMarkerRecord>& Candidate,
 	OutWarningOrError.Reset();
 	if (!bWritable || MarkerPath.IsEmpty())
 	{
-		OutWarningOrError = TEXT("personal marker path is read-only");
+		OutWarningOrError = bUnreadable
+			? TEXT("marker file could not be read; saving is off so it is not overwritten")
+			: TEXT("personal marker path is read-only");
 		return false;
 	}
 	TArray<uint8> Bytes;
@@ -638,8 +678,6 @@ bool FAcMapMarkerStore::Publish(const TArray<FAcMapMarkerRecord>& Candidate,
 		!WriteBytesToPath(Bytes, MarkerPath, OutWarningOrError)) return false;
 #if WITH_DEV_AUTOMATION_TESTS
 	++PublishesForTesting;
-#endif
-#if WITH_EDITOR
 	if (bSkipNextRecoveryWriteForTesting)
 	{
 		bSkipNextRecoveryWriteForTesting = false;

@@ -99,7 +99,8 @@ void FAcGamepadCrosses::StopAsking()
 bool FAcGamepadCrosses::EndAnswerWith(const FKey& Key)
 {
 	const bool bSteps = Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down ||
-		Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right;
+		Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right ||
+		Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder;
 	const bool bEaten = !bSteps && Press(Key, false);
 	StopAsking();
 	return bEaten;

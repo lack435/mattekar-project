@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcUiCommand.h"
+#include "AcUiCommandPointer.h"
 #include "AcVendorWidgetParts.h"
 #include "Kit/AcUiDropdown.h"
 
@@ -187,7 +188,8 @@ bool FAcUiPointerChooseDropdownTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const auto Choose = [this, &Window](const TCHAR* Widget, const TCHAR* Key, FString& OutReason)
+	bool bWarnedUnreadable = false;
+	const auto Choose = [this, &Window, &bWarnedUnreadable](const TCHAR* Widget, const TCHAR* Key, FString& OutReason)
 	{
 		FJsonObject Params;
 		Params.SetStringField(TEXT("action"), TEXT("choose"));
@@ -214,8 +216,33 @@ bool FAcUiPointerChooseDropdownTest::RunTest(const FString& Parameters)
 		}
 		else
 		{
-			TestTrue(TEXT("a choice reports the OS pointer unchanged"),
-				Result.Json->TryGetBoolField(TEXT("os_cursor_unchanged"), bOsUnchanged) && bOsUnchanged);
+			const bool bHasOsUnchanged = Result.Json->TryGetBoolField(TEXT("os_cursor_unchanged"), bOsUnchanged);
+			const TSharedPtr<FJsonObject>* Os = nullptr;
+			bool bReadable = false;
+			TestTrue(TEXT("a choice reports os_cursor_unchanged and os.readable"),
+				bHasOsUnchanged && Result.Json->TryGetObjectField(TEXT("os"), Os) && Os && Os->IsValid() &&
+				(*Os)->TryGetBoolField(TEXT("readable"), bReadable));
+			if (bReadable)
+			{
+				TestTrue(TEXT("a choice reports the OS pointer unchanged"), bOsUnchanged);
+			}
+			else
+			{
+				// Locked/secure/disconnected Windows desktops make GetCursorPos/GetClipCursor fail
+				// (bValid == false); choose sends no pointer events, and ReportOsPointerState fails closed (#9866).
+				TestFalse(TEXT("an unreadable OS desktop fails closed on os_cursor_unchanged"), bOsUnchanged);
+				bool bCaptureUnchanged = false;
+				bool bClipUnchanged = false;
+				TestTrue(TEXT("an unreadable OS desktop still reports unchanged capture and clip"),
+					Os && Os->IsValid() &&
+					(*Os)->TryGetBoolField(TEXT("capture_unchanged"), bCaptureUnchanged) && bCaptureUnchanged &&
+					(*Os)->TryGetBoolField(TEXT("clip_unchanged"), bClipUnchanged) && bClipUnchanged);
+				if (!bWarnedUnreadable)
+				{
+					bWarnedUnreadable = true;
+					AddWarning(TEXT("OS pointer state unreadable (locked or secure desktop): skipped"));
+				}
+			}
 		}
 		return Result.Json->GetStringField(TEXT("result"));
 	};
@@ -244,6 +271,30 @@ bool FAcUiPointerChooseDropdownTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("... widget_disabled"), Reason, FString(TEXT("widget_disabled")));
 	Category->SetIsEnabled(true);
 	TestEqual(TEXT("no refusal changed the choice"), Category->GetSelectedKey(), FName(TEXT("Weapons")));
+
+	// ReportOsPointerState must fail closed and mark os.readable=false when Before is unreadable (#9866).
+	AcUiCommand::FUiActionResult UnreadableResult;
+	UnreadableResult.Json = MakeShared<FJsonObject>();
+	AcUiPointer::FOsPointerState UnreadableBefore;
+	UnreadableBefore.bValid = false;
+	AcUiPointer::ReportOsPointerState(UnreadableBefore, UnreadableResult);
+	if (UnreadableResult.OnSettled)
+	{
+		UnreadableResult.OnSettled(*UnreadableResult.Json);
+	}
+	bool bUnreadableUnchanged = true;
+	bool bUnreadableSettled = true;
+	bool bUnreadableField = true;
+	const TSharedPtr<FJsonObject>* UnreadableOs = nullptr;
+	TestTrue(TEXT("unreadable Before fails closed on os_cursor_unchanged"),
+		UnreadableResult.Json->TryGetBoolField(TEXT("os_cursor_unchanged"), bUnreadableUnchanged) &&
+		!bUnreadableUnchanged);
+	TestTrue(TEXT("unreadable Before fails closed on os_settled_unchanged"),
+		UnreadableResult.Json->TryGetBoolField(TEXT("os_settled_unchanged"), bUnreadableSettled) &&
+		!bUnreadableSettled);
+	TestTrue(TEXT("unreadable Before reports os.readable false"),
+		UnreadableResult.Json->TryGetObjectField(TEXT("os"), UnreadableOs) && UnreadableOs && UnreadableOs->IsValid() &&
+		(*UnreadableOs)->TryGetBoolField(TEXT("readable"), bUnreadableField) && !bUnreadableField);
 	return true;
 }
 

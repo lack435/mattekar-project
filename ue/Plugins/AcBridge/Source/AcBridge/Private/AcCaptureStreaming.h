@@ -19,3 +19,14 @@ bool AcStreamInCaptureTextures(TConstArrayView<UPrimitiveComponent*> Components,
 
 /** As above, for every component on Capture's show-only list. */
 bool AcStreamInCaptureTextures(const USceneCaptureComponent2D& Capture, bool bWait = true);
+
+/**
+ * Wait for background graphics pipeline precaching (#9327, #9836) before a synchronous editor-preview
+ * capture or rendered test reads pixels, so primitives are not held back or drawn with a fallback
+ * while their pipelines compile. Returns false on timeout so callers can fail rather than read back
+ * an unfinished frame. A no-op (returns true) for live game/PIE worlds so it never stalls gameplay.
+ */
+bool AcWaitForCapturePipelines(TConstArrayView<UPrimitiveComponent*> Components, double TimeoutSeconds = 20.0);
+
+/** As above, for every component on Capture's show-only list. */
+bool AcWaitForCapturePipelines(const USceneCaptureComponent2D& Capture, double TimeoutSeconds = 20.0);

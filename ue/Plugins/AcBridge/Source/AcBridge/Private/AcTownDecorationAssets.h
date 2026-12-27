@@ -36,6 +36,11 @@ inline constexpr const TCHAR* BuildingMasterPath = TEXT("/Game/Mattekar/RuntimeC
 
 TArray<ESet> RequiredSets(uint32 Landblock, uint32 ModelOrShape);
 TArray<FSoftObjectPath> Paths(ESet Set);
+/** Whether Set draws rooms with the shared Aluvian town-interior master (/Holtburg/Town/M_Interior). */
+inline bool UsesTownInteriorMaterial(ESet Set)
+{
+	return Set == ESet::Holtburg || Set == ESet::SharedBuildings || Set == ESet::Mage;
+}
 
 inline FSoftObjectPath ObjectPath(const FString& Path)
 {

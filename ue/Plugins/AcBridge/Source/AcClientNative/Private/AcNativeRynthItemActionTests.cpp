@@ -318,6 +318,18 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeRynthItemActionsTest>::Run(FAcNat
 	Heard(Results);
 	Test.TestTrue(TEXT("and is accepted"), Results == Result(19, Accepted));
 	Done(Now + 166.0);
+	// A stuck attack whose AttackDone never arrived expires at the deadline and sends the held Rynth kit instead of Busy.
+	Inbound({0xF7B0, Player, 1, UseDone, 0});
+	Commence();
+	Worker.PumpCombat(Now + 170.0);
+	Sent();
+	Heard(Results);
+	Worker.RunRynthActions({Request(21, Types::Use, Kit)}, Now + 170.0);
+	Worker.RunRynthActions({}, Now + 170.0 + FAcNativeSessionWorker::AttackUseHoldSeconds);
+	Test.TestTrue(TEXT("Stuck attack cancels and the held Rynth kit goes"),
+		Sent() == TArray<uint32>{static_cast<uint32>(AcCore::EMagicCombatActionType::CancelAttack), 0x0036});
+	Heard(Results);
+	Test.TestTrue(TEXT("and is accepted at the deadline"), Results == Result(21, Accepted));
 	return true;
 }
 

@@ -136,6 +136,51 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeRynthAdvanceTest>::Run(FAcNativeR
 	Test.TestTrue(TEXT("The sheet's free raise is confirmed"), Worker.CopyCharacterAdvanceResult(Cursor, Result)
 		&& Result.Request.RequestId == Sheet.RequestId && Result.State == AC_CHARACTER_TERMINAL_SUCCEEDED);
 
+	// #9131: an unaffordable Decal raise still forwards to the server, but does not inflate DecalAdvances and mask a sheet raise.
+	Worker.DecalAdvances.Reset();
+	Update(0x02E3, {1, 0, 90, 0});
+	const std::optional<AcCore::FCharacterAdvanceQuote> SheetQuote = AcCore::QuoteCharacterAdvance(
+		*Worker.WorldState.GetQualities(), Tables, AcCore::ECharacterAdvanceAction::RaiseAttribute, 1, 1);
+	if (!Test.TestTrue(TEXT("The reset rank has a quote"), SheetQuote.has_value()))
+	{
+		return false;
+	}
+	Decal.Action = AcDecal::EAction::AddAttributeExp;
+	Decal.First = 1;
+	Decal.Second = 900; // Available XP is 800.
+	Test.TestEqual(TEXT("Unaffordable Decal raise still forwards"), Worker.SendDecalExperience(Decal), AcDecal::EResult::Succeeded);
+	Test.TestTrue(TEXT("Unaffordable Decal raise reaches the server"), WasSent(Types::RaiseAttribute, 1, 900));
+	Sheet = {3, 1, Fixture::Player, Worker.CharacterRevision, AC_CHARACTER_OPERATION_RAISE_ATTRIBUTE_1, 1, SheetQuote->Cost};
+	Test.TestTrue(TEXT("The sheet raises after an unaffordable Decal raise"), Worker.RequestCharacterAdvance(Sheet, Sequence));
+	Worker.PumpCharacterAdvance(Now);
+	Test.TestTrue(TEXT("The sheet raise reaches the server"), WasSent(Types::RaiseAttribute, 1, SheetQuote->Cost));
+	Update(0x02E3, {1, 1, 90, SheetQuote->Cost});
+	Test.TestTrue(TEXT("Unaffordable Decal raise does not mask the sheet's raise"),
+		Worker.CopyCharacterAdvanceResult(Cursor, Result) &&
+		Result.Request.RequestId == Sheet.RequestId && Result.State == AC_CHARACTER_TERMINAL_SUCCEEDED);
+
+	// #9131: back-to-back Decal raises before the snapshot updates count unreflected spends against available XP (800).
+	Worker.DecalAdvances.Reset();
+	Update(0x02E3, {1, 0, 90, 0});
+	Decal.Second = 500;
+	Test.TestEqual(TEXT("First 500 XP Decal raise forwards"), Worker.SendDecalExperience(Decal), AcDecal::EResult::Succeeded);
+	Test.TestTrue(TEXT("First 500 XP Decal raise reaches the server"), WasSent(Types::RaiseAttribute, 1, 500));
+	Test.TestEqual(TEXT("Second 500 XP Decal raise still forwards"), Worker.SendDecalExperience(Decal), AcDecal::EResult::Succeeded);
+	Test.TestTrue(TEXT("Second 500 XP Decal raise reaches the server"), WasSent(Types::RaiseAttribute, 1, 500));
+	const auto* TrackedAttr = Worker.DecalAdvances.Find({static_cast<uint32>(AcCore::ECharacterAdvanceAction::RaiseAttribute), 1u});
+	Test.TestTrue(TEXT("Only the affordable first 500 XP raise is accumulated in DecalAdvances"),
+		TrackedAttr && TrackedAttr->ExpectedXp == 500u);
+
+	// #9131: a Decal raise on an untrained skill does not inflate DecalAdvances either.
+	AcDecal::FRequest UntrainedDecal{};
+	UntrainedDecal.Action = AcDecal::EAction::AddSkillExp;
+	UntrainedDecal.First = 7;
+	UntrainedDecal.Second = 100;
+	Test.TestEqual(TEXT("Untrained Decal skill raise forwards"), Worker.SendDecalExperience(UntrainedDecal), AcDecal::EResult::Succeeded);
+	Test.TestTrue(TEXT("Untrained Decal skill raise reaches the server"), WasSent(Types::RaiseSkill, 7, 100));
+	Test.TestFalse(TEXT("Untrained Decal skill raise is not recorded in DecalAdvances"),
+		Worker.DecalAdvances.Contains({static_cast<uint32>(AcCore::ECharacterAdvanceAction::RaiseSkill), 7u}));
+
 	Test.TestEqual(TEXT("A free train"), Run(Types::TrainSkill, 7, 0), EActionStatus::Accepted);
 	Test.TestTrue(TEXT("The train reaches the server"), WasSent(Types::TrainSkill, 7, 0));
 	// The server never answers: the slot frees at its deadline.

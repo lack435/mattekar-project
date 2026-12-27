@@ -664,6 +664,47 @@ namespace AcCore
 		return Transition.OverlapsObject(Object);
 	}
 
+	bool FSphereTransitionWorld::OverlapsNonStaticObject(const FTransitionPosition& Position,
+		const FDatSphere& Sphere, const std::optional<FDatSphere>& SecondarySphere, uint32_t MovingObjectId,
+		uint32_t MovingDescriptionFlags) const
+	{
+		if (!Position.CellId || !HasCell(Position.CellId) || !IsFinite(Position.Origin) ||
+			!IsValidSphere(Sphere) || (SecondarySphere && !IsValidSphere(*SecondarySphere)))
+		{
+			return false;
+		}
+		FSphereTransitionInput Input{};
+		Input.Start = Position;
+		Input.Target = Position;
+		Input.Sphere = Sphere;
+		Input.SecondarySphere = SecondarySphere;
+		Input.MovingObjectId = MovingObjectId;
+		Input.MovingDescriptionFlags = MovingDescriptionFlags;
+		FSphereTransition Transition(*this, Input);
+		for (const uint32_t CellId : Transition.FindShadowCells())
+		{
+			const auto Objects = CollisionObjects.find(CellId);
+			if (Objects == CollisionObjects.end())
+			{
+				continue;
+			}
+			for (const FTransitionCollisionObject& Object : Objects->second)
+			{
+				if (Object.bStatic || Object.bMissile || Object.bEthereal ||
+					(Object.ObjectId && Object.ObjectId == MovingObjectId) ||
+					TransitionGeometry::CanPlayersOverlap(MovingDescriptionFlags, Object.DescriptionFlags))
+				{
+					continue;
+				}
+				if (Transition.OverlapsObject(Object))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	ETransitionState FSphereTransition::Collide(uint32_t Id, ECollisionPass Pass, bool bWasInContact)
 	{
 		if (World.IsHouseEntryBlocked(Id, Current, Input, CollisionNormal))
@@ -689,7 +730,7 @@ namespace AcCore
 			{
 				for (const FTransitionCollisionObject& Object : Objects->second)
 				{
-					if (Object.bMissile || (!Object.bStatic && (Input.bEtherealMissile || (Input.bMissile && Object.bEthereal))) ||
+					if (Object.bMissile || (!Object.bStatic && (Input.bMovingEthereal || (Input.bMissile && Object.bEthereal))) ||
 						(Object.ObjectId && Object.ObjectId == Input.MovingObjectId) || (Input.bIgnoreNonPlayerCreatures && IsNonPlayerCreature(Object)) ||
 						TransitionGeometry::CanPlayersOverlap(Input.MovingDescriptionFlags, Object.DescriptionFlags))
 					{

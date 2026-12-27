@@ -62,6 +62,7 @@ public:
 	const FString& GetUserPath() const { return UserPath; }
 	const FString& GetDiagnostic() const { return Diagnostic; }
 	bool IsUserWritable() const { return bUserWritable && !bUserUnreadable; }
+	bool IsUserUnreadable() const { return bUserUnreadable; }
 	/** The locations the user file adds or replaces (its deletions are not counted). */
 	int32 GetUserLocationCount() const;
 
@@ -71,7 +72,7 @@ public:
 	/** The shipped catalog's places the retail client labels itself; empty when the catalog does not load. */
 	static TArray<FAcMapPoiRecord> ReadRetailLabels();
 	static bool ReadBoundedDocument(const FString& Path, TArray<uint8>& OutBytes,
-		FString& OutError);
+		FString& OutError, bool* bOutReadFailed = nullptr);
 	/** Canonical with Overlay applied; an overlay record never takes an id in RetiredIds (when given). */
 	static void ApplyOverlay(const TArray<FAcMapPoiRecord>& Canonical,
 		const TArray<FAcMapPoiOverlayEntry>& Overlay,
@@ -82,7 +83,8 @@ private:
 
 	bool LoadCanonical(FString& OutError, const FAcMapPoiSource& Source = {});
 	bool LoadUserCandidate(const FString& Path, TArray<FAcMapPoiOverlayEntry>& OutEntries,
-		FString& OutError, TArray<uint8>* OutValidatedBytes = nullptr) const;
+		FString& OutError, TArray<uint8>* OutValidatedBytes = nullptr,
+		bool* bOutReadFailed = nullptr) const;
 	bool WriteUserDocument(const TArray<FAcMapPoiOverlayEntry>& Entries,
 		FString& OutError) const;
 	bool WriteDocumentToPath(const TArray<FAcMapPoiOverlayEntry>& Entries,

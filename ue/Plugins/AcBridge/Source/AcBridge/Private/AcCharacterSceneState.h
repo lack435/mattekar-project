@@ -90,6 +90,13 @@ struct FAcCharacterSceneState : IAcPresentationFrameProvider
 	AcCore::FDatRegionLighting Light;
 	/** The DATs the scene was built from; a login to a server with its own changes them. */
 	FString DatDirectory;
+	/** The server DAT assignment last checked on the server list, so it is resolved only when it changes. */
+	bool bCheckedServerDats = false;
+	FString CheckedServerDatFolderId;
+	FString CheckedServerDatDirectory;
+	bool bServerUsesOtherDats = false;
+	/** The server/account selection last observed on the server list. */
+	FString ServerListSelectionKey;
 	uint64 SceneEpoch = 0;
 	uint64 FrameIndex = 0;
 	/** Since when everything in the window stands; 0 while it does not. */

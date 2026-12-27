@@ -910,6 +910,7 @@ void UAcBridgeInput::Tick()
 	// Player-controller input callbacks for this tick have run. Resolve shared chords before the domains consume presses.
 	DispatchDeferredStanceBindings();
 	ReconcileActivePhysicalState();
+	ReleaseGamepadBindingsHeldByUi();
 	// The character autopilot (#2892 P2) drives through every suppression below: it is scripted
 	// capture, usually under the free camera (which blocks the player's input) and without focus.
 	if (bAutopilot)
@@ -970,6 +971,7 @@ void UAcBridgeInput::Tick()
 	if (IsGameplayInputSuppressed())
 	{
 		GamepadLockOn.Pause();
+		GamepadMovement.Reset();
 		// The retail keyboard cleared holds when it opened. Preserve its queued
 		// view and Options close actions until their domains can consume them.
 		if (IsGameplayInputSuppressedOutsideRetailKeyboard())

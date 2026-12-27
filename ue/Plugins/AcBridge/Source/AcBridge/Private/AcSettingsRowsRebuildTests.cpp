@@ -841,6 +841,76 @@ bool FAcSettingsSliderDragStepTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #9379: keyboard and gamepad single-step navigation on Frame Rate Limit crosses the 0..10 and 240..250 gaps cleanly
+// in both directions, while drags and Match display's 60 FPS floor stay unchanged. Runs headless (no renderer needed).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsFrameRateSliderStepTest,
+	"Mattekar.UI.Settings.FrameRateLimit.SliderStep",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcSettingsFrameRateSliderStepTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddExpectedMessage(TEXT("is not a valid local player"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
+		-1, false);
+	FHudLayoutTestViewport Viewport;
+	UAcSettingsWidget* Widget = CreateWidget<UAcSettingsWidget>(Viewport.World, UAcSettingsWidget::StaticClass());
+	if (!TestNotNull(TEXT("the Settings widget is built"), Widget))
+	{
+		return false;
+	}
+	FAcSettingsWidgetTestAccess::Initialize(*Widget);
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	UMattekarSettingsSubsystem* Settings = NewObject<UMattekarSettingsSubsystem>(GameInstance);
+	UAcSettingsModel* Model = NewObject<UAcSettingsModel>(Settings);
+	FAcSettingsWidgetTestAccess::SetSubsystemModel(*Settings, Model);
+	Settings->SetPreviewSuspended(true);
+	Widget->SetSettingsSubsystem(Settings);
+	ON_SCOPE_EXIT
+	{
+		FAcSettingsWidgetTestAccess::SetSubsystemModel(*Settings, nullptr);
+		Widget->SetSettingsSubsystem(nullptr);
+	};
+	Widget->ShowSettings(false, TEXT("Graphics"));
+	USlider* FrameRate = Widget->WidgetTree->FindWidget<USlider>(TEXT("FrameRateLimitSlider"));
+	if (!TestNotNull(TEXT("FrameRateLimitSlider is built"), FrameRate))
+	{
+		return false;
+	}
+	const auto MoveTo = [FrameRate](float Value)
+	{
+		FrameRate->SetValue(Value);
+	};
+	MoveTo(64.4f);
+	TestEqual(TEXT("drag snaps to whole FPS"), Model->GetDraftEngine().FrameRateLimit, 64.0f);
+	MoveTo(3.0f);
+	TestEqual(TEXT("drag under floor stays at 10 FPS"), Model->GetDraftEngine().FrameRateLimit, 10.0f);
+	// Initial mouse-down fires OnMouseCaptureBegin before Slate captures the mouse; it must behave as a drag, not a step.
+	FrameRate->OnMouseCaptureBegin.Broadcast();
+	MoveTo(9.0f);
+	TestEqual(TEXT("mouse click at 9 from 10 stays at 10 FPS"), Model->GetDraftEngine().FrameRateLimit, 10.0f);
+	FrameRate->OnMouseCaptureEnd.Broadcast();
+	MoveTo(9.0f);
+	TestEqual(TEXT("single step left from 10 reaches Match display"), Model->GetDraftEngine().FrameRateLimit,
+		MattekarFrameRate::MatchDisplay);
+	TestEqual(TEXT("Match display handle sits at min"), FrameRate->GetValue(), FrameRate->GetMinValue());
+	TestEqual(TEXT("Match display never caps below 60"), MattekarFrameRate::MatchDisplayLimit(30.0f), 60.0f);
+	MoveTo(1.0f);
+	TestEqual(TEXT("single step right from Match display returns to 10"), Model->GetDraftEngine().FrameRateLimit, 10.0f);
+	TestEqual(TEXT("10 FPS handle sits at 10"), FrameRate->GetValue(), 10.0f);
+	MoveTo(240.0f);
+	FrameRate->OnMouseCaptureBegin.Broadcast();
+	MoveTo(241.0f);
+	TestEqual(TEXT("mouse click at 241 from 240 stays at 240 FPS"), Model->GetDraftEngine().FrameRateLimit, 240.0f);
+	FrameRate->OnMouseCaptureEnd.Broadcast();
+	MoveTo(241.0f);
+	TestEqual(TEXT("single step right from 240 reaches Unlimited"), Model->GetDraftEngine().FrameRateLimit, 0.0f);
+	TestEqual(TEXT("Unlimited handle sits at max"), FrameRate->GetValue(), FrameRate->GetMaxValue());
+	MoveTo(249.0f);
+	TestEqual(TEXT("single step left from Unlimited returns to 240"), Model->GetDraftEngine().FrameRateLimit, 240.0f);
+	TestEqual(TEXT("240 FPS handle sits at 240"), FrameRate->GetValue(), 240.0f);
+	return true;
+}
+
 // Another setting's change does not walk Controls' binding rows (#3908): that took 65 ms a move, so dragging the look
 // sensitivities on that page lagged badly. They follow the bindings' own changes: an edit, and the draft's restore.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsBindingRowsRefreshTest,

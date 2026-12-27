@@ -99,6 +99,7 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 		uint32 CellId = 0;
 		uint32 Block = 0;
 		FPortalWindowRange Windows;
+		bool bFromLandscape = false;
 	};
 	const int32 FirstRoomDraw = OutFrame.Draws.Num();
 	TArray<FRoomGeometry> Geometry;
@@ -129,8 +130,9 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 		// Retail's DrawEnvCell submits a visible cell's whole built mesh: the portal walk only chose the cell, and
 		// the depth buffer sorts its shell against the others. A shell can reach past its own portals (a staircase
 		// whose foot stands in the next room), so clipping it to its window cut the steps off behind the nearer
-		// floor. Building rooms seen from outside keep their entrance window.
-		const FPortalWindowRange ShellWindows = Views.ViewerCell ? FPortalWindowRange{} : Windows;
+		// floor. Building rooms seen through an outdoor entrance (from outside or through an outdoor window,
+		// matching retail PView::DrawPortal) keep their clipped entrance window.
+		const FPortalWindowRange ShellWindows = Room.bFromLandscape ? Windows : FPortalWindowRange{};
 		const AcOriginalViewScenePrivate::FOriginalViewRoomLighting Lighting{ShellWindows, Ambient, ShellDeviceLights, StaticLights};
 		const int32 Before = OutFrame.Draws.Num();
 		AcOriginalViewScenePrivate::AppendOriginalViewGeometry(*Mesh, Transform, Camera, OutFrame, MissingDraws,
@@ -171,7 +173,7 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 			DrawnRoomCells.Add(Room.CellId);
 		}
 		bViewerReady |= Room.CellId == Views.ViewerCell && ShellDraws > 0;
-		Geometry.Add({Data, Room.CellId, Block, Windows});
+		Geometry.Add({Data, Room.CellId, Block, Windows, Room.bFromLandscape});
 	}
 	const UAcEffectsDomain* Effects = Owner.GetDomain<UAcEffectsDomain>();
 	UAcRuntimeContentCacheDomain* ParticleCache = Owner.GetRuntimeParticleCache();
@@ -191,9 +193,10 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 	for (const FRoomGeometry& Room : Geometry)
 	{
 		// Retail admits a cell's static by its drawing sphere against the cell's views and draws it whole, as the
-		// shell above; it can stand across a portal just as a staircase does.
+		// shell above; it can stand across a portal just as a staircase does. Rooms seen through an outdoor
+		// building entrance clip to their entrance window.
 		const AcOriginalViewScenePrivate::FOriginalViewRoomLighting Lighting{Room.Windows, Ambient, DeviceLights,
-			StaticLights, Views.ViewerCell != 0};
+			StaticLights, !Room.bFromLandscape};
 		const int32 Before = OutFrame.Draws.Num();
 		for (const FAcScenePlacement& Static : Room.Cell->Statics)
 		{

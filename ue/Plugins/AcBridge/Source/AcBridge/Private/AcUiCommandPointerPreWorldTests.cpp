@@ -10,6 +10,8 @@
 #include "Dom/JsonObject.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 
 // #2295: ac_ui presses the pre-world screen's controls (a shell, addressed as PreWorld) through the same
@@ -151,6 +153,11 @@ bool FAcUiPointerPreWorldShellTest::RunTest(const FString& Parameters)
 		FString(TEXT("scrolled")));
 
 	// focus id=PreWorld puts the keyboard where the screen would itself, or keeps a control that has it.
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
+	{
+		AddWarning(TEXT("SKIPPED: offscreen run uses NullApplication; focus PreWorld needs real desktop pointer isolation"));
+		return true;
+	}
 	const TSharedPtr<FJsonObject> Focus = ExecuteUiPointerTestLine(World, TEXT("focus PreWorld"), Error);
 	TestEqual(TEXT("focus PreWorld focuses the screen"), ReadUiPointerTestField(Focus, TEXT("result")),
 		FString(TEXT("focused")));

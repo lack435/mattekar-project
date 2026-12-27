@@ -4,6 +4,7 @@
 #include "AcSnowWeather.ush"
 #include "Util/AcPrecipitationCycle.h"
 #include "Util/AcClimateWeather.h"
+#include "Util/AcWeatherMath.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -161,6 +162,68 @@ bool FAcAmbientWeatherTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Strong weather uses three layers"), AcClimateWeather::LayerBudget(1, Ambient, 3), 3.0f);
 		TestEqual(TEXT("No intensity has no layers"), AcClimateWeather::LayerBudget(0, Ambient, 3), 0.0f);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCloudWindStrengthTest, "AcBridge.Weather.CloudWindStrength",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCloudWindStrengthTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FCase
+	{
+		const TCHAR* Name;
+		float RainIntensity;
+		bool bStormCapable;
+		float ExpectedCloud;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Dry"), 0.0f, false, 0.35f },
+		{ TEXT("Light"), 0.72f, false, FMath::Lerp(0.35f, 0.65f, 0.72f) },
+		{ TEXT("Heavy"), 1.0f, true, 1.0f },
+	};
+	for (const FCase& Case : Cases)
+	{
+		const float SnowIntensity = AcSnowIntensity(Case.RainIntensity, Case.bStormCapable);
+		const float SnowCurve = AcSnowWindStrength(SnowIntensity);
+		const AcWeatherMath::FWindStrengths NonSnow = AcWeatherMath::ResolveWindStrengths(
+			Case.RainIntensity, Case.bStormCapable, SnowCurve, 0.0f, -1.0f, -1.0f);
+		const AcWeatherMath::FWindStrengths MidSnow = AcWeatherMath::ResolveWindStrengths(
+			Case.RainIntensity, Case.bStormCapable, SnowCurve, 0.5f, -1.0f, -1.0f);
+		const AcWeatherMath::FWindStrengths FullSnow = AcWeatherMath::ResolveWindStrengths(
+			Case.RainIntensity, Case.bStormCapable, SnowCurve, 1.0f, -1.0f, -1.0f);
+
+		TestEqual(FString::Printf(TEXT("%s cloud strength without snow"), Case.Name),
+			NonSnow.Cloud, Case.ExpectedCloud, 0.0001f);
+		TestEqual(FString::Printf(TEXT("%s cloud strength is equal at snow blend 0 and 1"), Case.Name),
+			FullSnow.Cloud, NonSnow.Cloud, 0.0001f);
+		TestEqual(FString::Printf(TEXT("%s cloud strength stays unchanged mid-blend"), Case.Name),
+			MidSnow.Cloud, NonSnow.Cloud, 0.0001f);
+		TestEqual(FString::Printf(TEXT("%s ground wind matches cloud wind outside snow"), Case.Name),
+			NonSnow.Weather, NonSnow.Cloud, 0.0001f);
+		TestEqual(FString::Printf(TEXT("%s ground wind follows snow curve at blend 1"), Case.Name),
+			FullSnow.Weather, SnowCurve, 0.0001f);
+		TestEqual(FString::Printf(TEXT("%s ground wind blends halfway at blend 0.5"), Case.Name),
+			MidSnow.Weather, FMath::Lerp(NonSnow.Weather, SnowCurve, 0.5f), 0.0001f);
+	}
+
+	// Climate overrides (ash/dust) and ForceWindStrength apply to both ground and cloud wind.
+	const AcWeatherMath::FWindStrengths ClimateOverride = AcWeatherMath::ResolveWindStrengths(
+		0.0f, false, AcSnowWindStrength(0.0f), 1.0f, 0.55f, -1.0f);
+	TestEqual(TEXT("ClimateWindStrength applies to ground wind"), ClimateOverride.Weather, 0.55f, 0.0001f);
+	TestEqual(TEXT("ClimateWindStrength applies to cloud wind"), ClimateOverride.Cloud, 0.55f, 0.0001f);
+
+	const AcWeatherMath::FWindStrengths ForcedCalm = AcWeatherMath::ResolveWindStrengths(
+		1.0f, true, AcSnowWindStrength(1.0f), 1.0f, 0.55f, 0.0f);
+	TestEqual(TEXT("ForceWindStrength=0 stills ground wind"), ForcedCalm.Weather, 0.0f, 0.0001f);
+	TestEqual(TEXT("ForceWindStrength=0 stills cloud wind"), ForcedCalm.Cloud, 0.0f, 0.0001f);
+
+	const AcWeatherMath::FWindStrengths ForcedCustom = AcWeatherMath::ResolveWindStrengths(
+		0.0f, false, AcSnowWindStrength(0.0f), 1.0f, -1.0f, 0.8f);
+	TestEqual(TEXT("ForceWindStrength overrides ground wind"), ForcedCustom.Weather, 0.8f, 0.0001f);
+	TestEqual(TEXT("ForceWindStrength overrides cloud wind"), ForcedCustom.Cloud, 0.8f, 0.0001f);
+
 	return true;
 }
 #endif

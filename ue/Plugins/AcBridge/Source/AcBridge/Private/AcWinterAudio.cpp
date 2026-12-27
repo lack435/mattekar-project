@@ -30,6 +30,29 @@ static constexpr int32 MaxStepVoices = 3;
 // A crunch lasts a walking stride. The next foot down fades it out this fast, so a run stays crisp without clicks.
 static constexpr float CrunchFadeSeconds = 0.08f;
 
+bool FAcStepPace::Advance(float StepSeconds)
+{
+	// The first step, or the first after a pause: nothing to be quick about yet.
+	constexpr float PauseSeconds = 0.6f;
+	if (StepSeconds <= 0.0f || StepSeconds > PauseSeconds)
+	{
+		AverageSeconds = 0.0f;
+		bQuick = false;
+		return false;
+	}
+	AverageSeconds = AverageSeconds > 0.0f ? FMath::Lerp(AverageSeconds, StepSeconds, 0.3f) : StepSeconds;
+	bQuick = AverageSeconds < (bQuick ? LeaveSeconds : EnterSeconds);
+	return bQuick;
+}
+
+float FAcStepPace::GetQuickGain() const
+{
+	// The quick takes are stored 6 dB down for headroom. At the slow end they come close to the full crunch.
+	constexpr float FastestSeconds = 0.105f;
+	return 2.0f * FMath::Lerp(1.0f, 1.4f, FMath::Clamp((AverageSeconds - FastestSeconds) / (LeaveSeconds - FastestSeconds),
+		0.0f, 1.0f));
+}
+
 bool FAcSeasonStride::Advance(const FVector& BodyAbsoluteCm, bool bEnabled, float DeltaSeconds,
 	const FAcFootfall& Footfall)
 {
@@ -129,6 +152,11 @@ void UAcWinterAudio::ConsumeBank()
 			Wave->InitializeFromRuntimeData(MoveTemp(Sound.Data));
 			Crunches.Add(Wave);
 		}
+		else if (Sound.Role == TEXT("quick"))
+		{
+			Wave->InitializeFromRuntimeData(MoveTemp(Sound.Data));
+			QuickCrunches.Add(Wave);
+		}
 		else if (Sound.Role == TEXT("scuff"))
 		{
 			Wave->InitializeFromRuntimeData(MoveTemp(Sound.Data));
@@ -191,6 +219,31 @@ void UAcWinterAudio::UpdateSteps(const FVector& BodyAbsoluteCm, bool bOnSnow, bo
 		}
 		Voices.RemoveAt(0, 1, EAllowShrinking::No);
 	}
+	bOtherFoot = !bOtherFoot;
+	const bool bQuickPace = Pace.Advance(Footfall.StepSeconds);
+	if (!bAutumn && bQuickPace && !QuickCrunches.IsEmpty())
+	{
+		// Any of the half played longest ago, a little higher on one foot than the other: at nine steps a second
+		// a repeat or a fixed level would rattle.
+		const int32 Pick = FMath::RandHelper((QuickCrunches.Num() + 1) / 2);
+		UAcRuntimeSoundWave* const Take = QuickCrunches[Pick];
+		QuickCrunches.RemoveAt(Pick, 1, EAllowShrinking::No);
+		QuickCrunches.Add(Take);
+		const float Pitch = (bOtherFoot ? 1.025f : 0.975f) * FMath::FRandRange(0.97f, 1.03f);
+		const float Level = Pace.GetQuickGain() * FMath::FRandRange(0.85f, 1.15f);
+		UAudioComponent* const Voice = Spawn(*Take, Volume * Stride.GetGain() * Level);
+		if (Voice)
+		{
+			Voice->SetPitchMultiplier(Pitch);
+			Voices.Add(Voice);
+		}
+		if (AcFootstepDebugLevel() > 0)
+		{
+			UE_LOG(LogAcAudio, Log, TEXT("AC_FOOTSTEP audio quick take=%s step=%.3f pitch=%.3f level=%.2f started=%d"),
+				*Take->GetName(), Footfall.StepSeconds, Pitch, Level, Voice ? 1 : 0);
+		}
+		return;
+	}
 	// Never the same take twice in a row.
 	int32& Last = bAutumn ? LastScuff : LastCrunch;
 	Last = Last == INDEX_NONE ? FMath::RandHelper(Takes.Num()) :
@@ -202,8 +255,8 @@ void UAcWinterAudio::UpdateSteps(const FVector& BodyAbsoluteCm, bool bOnSnow, bo
 	}
 	if (AcFootstepDebugLevel() > 0)
 	{
-		UE_LOG(LogAcAudio, Log, TEXT("AC_FOOTSTEP audio %s take=%d started=%d"), bAutumn ? TEXT("scuff") : TEXT("crunch"),
-			Last + 1, Voice ? 1 : 0);
+		UE_LOG(LogAcAudio, Log, TEXT("AC_FOOTSTEP audio %s take=%d started=%d step=%.3f"),
+			bAutumn ? TEXT("scuff") : TEXT("crunch"), Last + 1, Voice ? 1 : 0, Footfall.StepSeconds);
 	}
 }
 
@@ -280,6 +333,7 @@ void UAcWinterAudio::Stop()
 	StopRustle();
 	StopBed();
 	Stride = FAcSeasonStride();
+	Pace = FAcStepPace();
 	Footfalls.Reset();
 	for (const TWeakObjectPtr<UAudioComponent>& Weak : Voices)
 	{
@@ -425,6 +479,28 @@ bool FAcWinterAudioTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("One crunch per plant"), ClockedSteps, 17);
 	Clocked.bPlant = true;
 	TestFalse(TEXT("A plant off the snow is quiet"), Stride.Advance(Body, false, Dt, Clocked));
+
+	// #9825: the time between steps picks the takes, and a pace near the limit keeps the set it has.
+	FAcStepPace Pace;
+	const auto Quick = [&Pace](float StepSeconds, float JitterSeconds)
+	{
+		int32 Steps = 0;
+		for (int32 Index = 0; Index < 40; ++Index)
+		{
+			const bool bQuick = Pace.Advance(StepSeconds + (Index % 2 ? JitterSeconds : -JitterSeconds));
+			Steps += bQuick ? 1 : 0;
+		}
+		return Steps;
+	};
+	TestEqual(TEXT("A normal run keeps the full crunches"), Quick(0.25f, 0.02f), 0);
+	TestEqual(TEXT("So does a pace just above the limit"), Quick(0.162f, 0.015f), 0);
+	TestTrue(TEXT("The fastest run changes within a few steps"), Quick(0.108f, 0.015f) >= 34);
+	const float FastestGain = Pace.GetQuickGain();
+	TestEqual(TEXT("Once quick, the same middle pace stays quick"), Quick(0.162f, 0.015f), 40);
+	TestTrue(TEXT("Closer steps are softer"), FastestGain < Pace.GetQuickGain());
+	TestTrue(TEXT("Slowing to a run goes back to the full crunches"), Quick(0.25f, 0.02f) <= 2);
+	Quick(0.108f, 0.0f);
+	TestFalse(TEXT("The first step after a pause is a full crunch"), Pace.Advance(1.2f));
 	return true;
 }
 #endif

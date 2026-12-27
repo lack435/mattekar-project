@@ -492,6 +492,7 @@ void UAcWeatherDomain::OnBridgeLost()
 	SettledTerrainClimate = EAcTerrainClimate::None;
 	SurfaceWind = FVector2D::ZeroVector;
 	WeatherWind = FVector2D::ZeroVector;
+	CloudWind = FVector2D::ZeroVector;
 	EasedLightingOverlay = FAcWeatherLightingOverlay();
 	LightingOverlay = FAcWeatherLightingOverlay();
 	AdminFog.Reset();
@@ -651,6 +652,7 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		SnowfallRate = 0.0f;
 		SurfaceWind = FVector2D::ZeroVector;
 		WeatherWind = FVector2D::ZeroVector;
+		CloudWind = FVector2D::ZeroVector;
 		bPlayerRegionSnowClimate = false;
 		SettledTerrainClimate = EAcTerrainClimate::None;
 		if (LightningLight) { LightningLight->SetIntensity(0.0f); }
@@ -761,9 +763,9 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		AcDomainProfile::FScopedMs Scope(bProfile, MsClouds);
 		// 200 m/s storm pace at realistic 2.2-2.7 km cloud altitudes, with a quadratic falloff for
 		// lighter wind. Integrating displacement avoids the time * current-velocity jump during heading changes.
-		const float WindStrength = WeatherWind.Size();
+		const float WindStrength = CloudWind.Size();
 		const float TravelScale = AcWeatherMath::CloudTravelScale(WindStrength);
-		const FVector2D CloudWindVelCmPerSec = WeatherWind * TravelScale;
+		const FVector2D CloudWindVelCmPerSec = CloudWind * TravelScale;
 		CloudTravelCm += FVector(CloudWindVelCmPerSec.X, CloudWindVelCmPerSec.Y, 0.0) * FMath::Max(Dt, 0.0f);
 		// Subtle wind-scaled boiling/shear phase; pauses when ForceWindStrength=0 for static captures.
 		CloudDetailPhase += TravelScale * WindStrength * FMath::Max(Dt, 0.0f) / 2500000.0f;
@@ -775,7 +777,7 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		CloudFieldState.DetailPhase = CloudDetailPhase;
 		if (WindStrength > 0.001f)
 		{
-			CloudFieldState.WindDir = WeatherWind / WindStrength;
+			CloudFieldState.WindDir = CloudWind / WindStrength;
 		}
 		if (!bUsingCustomCloudMaterial)
 		{

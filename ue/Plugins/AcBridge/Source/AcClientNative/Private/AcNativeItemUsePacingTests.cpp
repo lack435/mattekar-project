@@ -131,6 +131,10 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeItemUsePacingTestAccessTag>
 	}
 
 	static void PumpDeferred(FAcNativeSessionWorker& Worker, double Now) { Worker.PumpDeferredItemUse(Now); }
+	static void PumpGameplayAt(FAcNativeSessionWorker& Worker, double Now) { Worker.PumpGameplay(Now); }
+	static void PumpCombatAt(FAcNativeSessionWorker& Worker, double Now) { Worker.PumpCombat(Now); }
+	static bool IsAttacking(const FAcNativeSessionWorker& Worker) { return Worker.Combat.IsAttacking(); }
+	static uint64 PendingRequestId(const FAcNativeSessionWorker& Worker) { return Worker.PendingInventoryRequestId; }
 	static void SendDecalUse(FAcNativeSessionWorker& Worker, uint32 ItemId, uint64 Ticket, double Now)
 	{
 		Worker.SendDecalInventory(AcCore::FInventoryIntent{AcCore::EInventoryIntent::Use, ItemId}, Ticket, Now);
@@ -294,6 +298,18 @@ bool FAcNativeItemUsePacingTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and is dispatched"), Access::SendQueued(*Worker, 38.0));
 		TestFalse(TEXT("it does not wait for the swing"), Access::IsDeferred(*Worker));
 		TestEqual(TEXT("nor is it sent"), Access::Sent(*Worker), 1u);
+
+		// A stuck attack whose AttackDone never arrived expires before the held potion is checked at the deadline (#9628).
+		Access::SetAttacking(*Worker, false, 39.0);
+		Access::SetAttacking(*Worker, true, 40.0);
+		Access::PumpCombatAt(*Worker, 40.0);
+		TestTrue(TEXT("a fourth potion queues during the stuck attack"), Worker->RequestInventory(Drink, 54) == Result::Queued);
+		TestTrue(TEXT("and is held"), Access::SendQueued(*Worker, 40.0) && Access::IsDeferred(*Worker));
+		Access::PumpGameplayAt(*Worker, 40.0 + Access::AttackHold);
+		TestFalse(TEXT("the stuck attack expires"), Access::IsAttacking(*Worker));
+		TestFalse(TEXT("and releases the held potion"), Access::IsDeferred(*Worker));
+		TestEqual(TEXT("the fourth potion request was sent rather than refused"), Access::PendingRequestId(*Worker), uint64{54});
+		TestEqual(TEXT("and the potion is now pending"), Access::PendingItem(*Worker), Potion);
 	}
 	return true;
 }

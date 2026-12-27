@@ -8,44 +8,30 @@ from tools.biome import volcanic_corner_v1 as v, production_v1 as p
 
 
 class VolcanicCornerTests(unittest.TestCase):
-    def rows(self, control=(6, 6, 128, 0), mask=0, gap=0, exclusion=0):
-        word = 0xB9EE
-        source = SimpleNamespace(blocks={word: object()})
-        cells = {(word, x, y): SimpleNamespace(profile='profile/obsidian',
-                 exclusion_bits=exclusion, zone_id=bytes(32))
-                 for x in range(8) for y in range(8)}
-        keys = {key: i for i, key in enumerate(('profile/obsidian', *v.SPECIES))}
-        with patch.object(p, '_terrain_gradient', return_value=(0, 0)), \
-             patch.object(p, '_position_height', return_value=1000), \
-             patch.object(p, '_wrapped_position_height', return_value=1000+gap), \
-             patch.object(p, '_temperate_control_sample', return_value=control):
-            return v.build_rows(source, cells, SimpleNamespace(resolution=128), mask, keys, word)
-
-    def test_bounded_repeatable_patch_crosses_landblock_seam(self):
-        rows = [row for word in v.LANDBLOCKS for row in v.candidates(word)]
-        self.assertEqual(rows, [row for word in v.LANDBLOCKS for row in v.candidates(word)])
-        self.assertTrue(tuple(v.candidates(0xB9EE)))
-        self.assertTrue(tuple(v.candidates(0xB9EF)))
-        self.assertFalse(tuple(v.candidates(0xAEAD)))
+    def test_formation_stream_is_deterministic_and_stays_inside_block(self):
+        rows = list(v.formation_stream(0xB9EF, lambda x, y: True))
+        self.assertTrue(rows)
+        self.assertEqual(rows, list(v.formation_stream(0xB9EF, lambda x, y: True)))
         self.assertEqual(len(rows), len({row[0] for row in rows}))
         self.assertTrue(all(0 <= row[1] < 19200 and 0 <= row[2] < 19200 for row in rows))
+        self.assertEqual(list(v.formation_stream(0xB9EF, lambda x, y: False)), [])
 
-    def test_normal_path_is_shallow_remastered_only(self):
-        rows = self.rows()
-        self.assertTrue(rows)
-        self.assertEqual(rows, self.rows())
-        for row in rows:
-            self.assertLess(row[13], 1000)
-            self.assertLess(row[14]/65536, .85)
-            self.assertTrue(row[-1] & p.PLACEMENT_FLAG_REMASTERED_ONLY)
-
-    def test_unsuitable_ground_and_scenery_rejected(self):
-        for control in ((6, 6, 128, 1), (25, 25, 128, 0), (2, 2, 128, 0),
-                        (6, 25, 1, 0), (255, 255, 128, 0)):
-            self.assertFalse(self.rows(control=control))
-        self.assertFalse(self.rows(mask=(1 << (128*128))-1))
-        self.assertFalse(self.rows(gap=11))
-        self.assertFalse(self.rows(exclusion=1))
+    def test_fit_piece_rejects_steep_slopes_and_plane_gaps(self):
+        word = 0xB9EF
+        blocks = {word: object()}
+        sample = next(v.samples())
+        with patch.object(p, '_terrain_gradient', return_value=(0, 0)), \
+             patch.object(p, '_position_height', return_value=1000), \
+             patch.object(p, '_wrapped_position_height', return_value=1000):
+            fit = v.fit_piece(blocks, word, 4800, 4800, sample, 0.0)
+            self.assertIsNotNone(fit)
+            self.assertLess(fit[5], 1000)
+        with patch.object(p, '_terrain_gradient', return_value=(4000, 0)):
+            self.assertIsNone(v.fit_piece(blocks, word, 4800, 4800, sample, 0.0))
+        with patch.object(p, '_terrain_gradient', return_value=(0, 0)), \
+             patch.object(p, '_position_height', return_value=1000), \
+             patch.object(p, '_wrapped_position_height', return_value=1011):
+            self.assertIsNone(v.fit_piece(blocks, word, 4800, 4800, sample, 0.0))
 
     def test_vertex_fit_buries_skirt_over_terrain_crease(self):
         from tools.biome import volcanic_wall_v1 as wall

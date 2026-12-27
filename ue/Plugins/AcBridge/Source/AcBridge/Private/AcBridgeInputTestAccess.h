@@ -188,6 +188,14 @@ struct FAcBridgeInputTestAccess
 	{
 		Input.FollowGamepadSwitch();
 	}
+	static void ReleaseGamepadBindingsHeldByUi(UAcBridgeInput& Input)
+	{
+		Input.ReleaseGamepadBindingsHeldByUi();
+	}
+	static bool IsGamepadMoving(const UAcBridgeInput& Input)
+	{
+		return Input.GamepadMovement.IsMoving();
+	}
 	static FAcInputDeviceTracker& DeviceTracker(UAcBridgeInput& Input)
 	{
 		return Input.DeviceTracker;

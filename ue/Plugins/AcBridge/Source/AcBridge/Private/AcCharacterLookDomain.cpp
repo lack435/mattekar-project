@@ -24,6 +24,7 @@ void UAcCharacterLookDomain::Initialize(UAcBridgeSubsystem& Owner)
 void UAcCharacterLookDomain::Deinitialize()
 {
 	EndRecording();
+	DrainPendingCreatedSaves();
 	Recorder.Finish();
 	Loading = {};
 	Subsystem = nullptr;
@@ -36,6 +37,12 @@ void UAcCharacterLookDomain::OnBridgeLost()
 
 FString UAcCharacterLookDomain::FindAccountScope() const
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (ScopeOverrideForTest.IsSet())
+	{
+		return ScopeOverrideForTest.GetValue();
+	}
+#endif
 	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
 	if (!Lobby || !Lobby->IsNativeBackend() || !Lobby->GetNativeUpdate())
 	{
@@ -45,12 +52,61 @@ FString UAcCharacterLookDomain::FindAccountScope() const
 	return Scope.bWritable && !Scope.bLocalDefault ? Scope.Token : FString();
 }
 
+FString UAcCharacterLookDomain::ResolveDirectory(const FString& Scope) const
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (!DirectoryOverrideForTest.IsEmpty())
+	{
+		return DirectoryOverrideForTest;
+	}
+#endif
+	return AcCharacterLooks::Directory(Scope);
+}
+
+void UAcCharacterLookDomain::FlushPendingCreatedSaves()
+{
+	if (Loading.IsValid() || PendingCreatedSaves.IsEmpty() || LoadedScope.IsEmpty())
+	{
+		return;
+	}
+	if (Recorder.IsIdle())
+	{
+		const FAcCharacterLook Next = PendingCreatedSaves[0];
+		PendingCreatedSaves.RemoveAt(0);
+		Recorder.Save(ResolveDirectory(LoadedScope), Next);
+	}
+}
+
+void UAcCharacterLookDomain::DrainPendingCreatedSaves()
+{
+	if (PendingCreatedSaves.IsEmpty())
+	{
+		return;
+	}
+	if (Loading.IsValid())
+	{
+		Loading.Wait();
+		Loading = {};
+	}
+	if (!LoadedScope.IsEmpty())
+	{
+		const FString Directory = ResolveDirectory(LoadedScope);
+		for (const FAcCharacterLook& Pending : PendingCreatedSaves)
+		{
+			Recorder.Finish();
+			Recorder.Save(Directory, Pending);
+		}
+	}
+	PendingCreatedSaves.Reset();
+}
+
 void UAcCharacterLookDomain::Synchronize()
 {
 	Recorder.Pump();
 	const FString Scope = AcCharacterScreens::IsEnabled() ? FindAccountScope() : FString();
 	if (Scope != LoadedScope)
 	{
+		DrainPendingCreatedSaves();
 		LoadedScope = Scope;
 		Loading = {};
 		Looks.Reset();
@@ -60,12 +116,16 @@ void UAcCharacterLookDomain::Synchronize()
 			return;
 		}
 		TArray<uint32> Roster;
-		for (const FAcNativeCharacter& Character : Subsystem->GetDomain<UAcLobbyDomain>()->GetNativeUpdate()->Characters)
+		if (const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+			Lobby && Lobby->GetNativeUpdate())
 		{
-			Roster.Add(Character.Id);
+			for (const FAcNativeCharacter& Character : Lobby->GetNativeUpdate()->Characters)
+			{
+				Roster.Add(Character.Id);
+			}
 		}
 		Loading = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-			[Directory = AcCharacterLooks::Directory(Scope), Roster = MoveTemp(Roster)]()
+			[Directory = ResolveDirectory(Scope), Roster = MoveTemp(Roster)]()
 			{
 				// An empty roster may only be one that has not arrived.
 				if (!Roster.IsEmpty())
@@ -84,6 +144,7 @@ void UAcCharacterLookDomain::Synchronize()
 		Looks = MoveTemp(Loaded);
 		++Revision;
 	}
+	FlushPendingCreatedSaves();
 }
 
 const FAcCharacterLook* UAcCharacterLookDomain::FindLook(uint32 CharacterId, const FString& Name)
@@ -150,7 +211,24 @@ void UAcCharacterLookDomain::RememberCreated(const FAcCharacterLook& Look)
 	if (!LoadedScope.IsEmpty())
 	{
 		Remember(Look);
-		Recorder.Save(AcCharacterLooks::Directory(LoadedScope), Look);
+		// Defer the disk write while Loading (and its DeleteOthers pass) is still running so DeleteOthers cannot
+		// delete the newly created character's file before the updated roster is known.
+		if (Loading.IsValid() || !PendingCreatedSaves.IsEmpty() || !Recorder.IsIdle())
+		{
+			if (FAcCharacterLook* Existing = PendingCreatedSaves.FindByPredicate(
+				[Id = Look.Look.CharacterId](const FAcCharacterLook& Entry) { return Entry.Look.CharacterId == Id; }))
+			{
+				*Existing = Look;
+			}
+			else
+			{
+				PendingCreatedSaves.Add(Look);
+			}
+		}
+		else
+		{
+			Recorder.Save(ResolveDirectory(LoadedScope), Look);
+		}
 	}
 }
 

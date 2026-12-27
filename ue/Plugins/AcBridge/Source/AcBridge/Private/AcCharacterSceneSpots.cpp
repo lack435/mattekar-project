@@ -309,6 +309,13 @@ FVector AcCharacterSceneSpots::FindFieldBehind(const FVector& FigurePlace, doubl
 	return FigurePlace + Ahead * (HalfSizeCm * (FMath::Abs(Ahead.X) + FMath::Abs(Ahead.Y)) + Gap);
 }
 
+AcGroundWindow::FScenePlace AcCharacterSceneSpots::FindScenePlace(const FAcCharacterSceneSpot& Spot)
+{
+	const double X = (Spot.Landblock >> 8) * static_cast<double>(AcUtil::AcLandblockMeters) + Spot.X;
+	const double Y = (Spot.Landblock & 0xFF) * static_cast<double>(AcUtil::AcLandblockMeters) + Spot.Y;
+	return {Spot.Landblock, FVector(X, -Y, 0.0) * AcUtil::AcToUe, Spot.CameraYaw};
+}
+
 const FAcCharacterSceneSpot& AcCharacterSceneSpots::Find(uint32 Heritage)
 {
 	for (const FAcCharacterSceneSpot& Spot : GetSpots())

@@ -5,7 +5,9 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
+#include "Util/AcConsoleVariableOverride.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAcSceneryAmbientAuditClassifyTest,
@@ -44,6 +46,35 @@ bool FAcSceneryAmbientAuditClassifyTest::RunTest(const FString&)
 	TestTrue(TEXT("Scenery never takes the architecture share"),
 		Classify(Make(EKind::Scenery, Tree, Architecture)).Contains(TEXT("remastered_not_prop")));
 	TestEqual(TEXT("A Remastered static may be a structure"), Classify(Make(EKind::Static, Tree, Architecture)).Num(), 0);
+	FEntry Piece = Make(EKind::Piece, TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/Cave11A9/SM_Boulder.SM_Boulder"), Architecture);
+	Piece.DungeonPlacement = EDungeonPlacement::Static;
+	Piece.SourceModel = 0x020005C9;
+	TestEqual(TEXT("A dungeon boulder on architecture is flagged"), Flags(Piece), FString(TEXT("remastered_not_prop")));
+	FEntry PlacedStatic = Piece;
+	PlacedStatic.Kind = EKind::Static;
+	TestEqual(TEXT("A directly drawn dungeon boulder on architecture is flagged"),
+		Flags(PlacedStatic), FString(TEXT("remastered_not_prop")));
+	Piece.ChannelMask = Prop;
+	TestTrue(TEXT("The drawn boulder takes prop ambient"), Classify(Piece).IsEmpty());
+	Piece.ChannelMask = Architecture;
+	Piece.DungeonPlacement = EDungeonPlacement::Architecture;
+	TestTrue(TEXT("A shell lining or explicit frame takes architecture"), Classify(Piece).IsEmpty());
+	Piece.DungeonPlacement = EDungeonPlacement::Static;
+	FAcConsoleVariableOverride WallArt;
+	ON_SCOPE_EXIT { WallArt.Restore(); };
+	if (TestTrue(TEXT("Enable wall art exceptions"), WallArt.Apply(TEXT("ac.WallArtAmbient"), TEXT("1"))))
+	{
+		Piece.SourceModel = 0x020011FD;
+		TestTrue(TEXT("A dungeon mural takes architecture"), Classify(Piece).IsEmpty());
+		Piece.SourceModel = 0x02000A22;
+		Piece.ChannelMask = Native;
+		TestTrue(TEXT("The listed Lugian painting takes native"), Classify(Piece).IsEmpty());
+		PlacedStatic.SourceModel = Piece.SourceModel;
+		PlacedStatic.ChannelMask = Native;
+		TestTrue(TEXT("A directly drawn Lugian painting takes native"), Classify(PlacedStatic).IsEmpty());
+		WallArt.Set(TEXT("0"));
+		TestTrue(TEXT("With exceptions off the painting needs prop ambient"), !Classify(Piece).IsEmpty());
+	}
 	TestTrue(TEXT("...but not on the native receiver"),
 		Classify(Make(EKind::Piece, Tree, Native)).Contains(TEXT("remastered_not_prop")));
 	TestTrue(TEXT("Retail art on the prop receiver is flagged"),

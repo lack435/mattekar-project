@@ -286,6 +286,14 @@ private:
 	TMap<uint32, FAcBiomeExclusionBlock> Blocks;
 };
 
+/** Emitted species dropped because the active provider no longer binds them (#9878). */
+struct ACBRIDGE_API FAcBiomeUnboundSpeciesSummary
+{
+	TMap<FString, int32> PlacementCountsBySpecies;
+	int32 AdmittedPlacementCount = 0;
+	int32 DroppedPlacementCount = 0;
+};
+
 /**
  * Immutable ADR 0030 ACBD v1 reader. Parse is input-size-bounded and safe to run away
  * from the game thread. It validates the complete internal envelope before exposing a
@@ -308,13 +316,17 @@ public:
 	const FAcBiomeDigest& GetExclusionIdentity() const { return ExclusionIdentity; }
 	const FAcBiomeArtifactIdentities& GetIdentities() const { return Identities; }
 	int32 GetPlacementCount() const { return PlacementCount; }
-	/** Bounded whole-artifact check used before a provider candidate becomes commit-ready. */
+	/** Bounded whole-artifact check used before a provider candidate becomes commit-ready.
+	 *  Rejects budget/structural errors and artifacts where zero admitted placements match any
+	 *  bound species; partial unbound species are reported in OutUnbound so the caller can drop
+	 *  only those placements with a warning instead of blanking the whole world. */
 	bool ValidateSpeciesCoverage(
 		TConstArrayView<FString> BoundSpeciesKeys,
 		bool bRemasteredOnlyAdmitted,
 		int32 MaximumLandblocks,
 		int32 MaximumPlacements,
-		FString& OutError) const;
+		FString& OutError,
+		FAcBiomeUnboundSpeciesSummary* OutUnbound = nullptr) const;
 
 private:
 	FAcBiomeDigest SourceIdentity;

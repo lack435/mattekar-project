@@ -149,6 +149,18 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeRynthCommerceTest>::Run(FAcNative
 	Test.TestTrue(TEXT("A refused order holds nothing"), !Worker.bInventoryQueued);
 	Test.TestTrue(TEXT("and sends nothing"), Sent().IsEmpty());
 
+	// Reopening the same vendor bumps Generation; a stale basket from the earlier opening must not block Rynth (#9347).
+	{
+		FScopeLock Lock(&Worker.UpdateMutex);
+		Worker.CloseVendorLocked(0);
+	}
+	Stock();
+	Test.TestTrue(TEXT("Reopening the same vendor bumps Generation"), Worker.Vendor.Generation != Generation);
+	Test.TestTrue(TEXT("A stale basket from an earlier opening does not block Rynth"),
+		Run(Types::VendorSell, Merchant, 0, {Arrows}, {6}) == EStatus::Accepted);
+	Test.TestTrue(TEXT("and the sale goes out"), Sent() == FSent{{0x0060, Merchant, 1, 6, Arrows}});
+	Stock();
+
 	// A trade with another player (weenie description flag 0x08).
 	Inbound({0xF745, Partner, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x08});
 	Inbound({0xF745, PartnerItem, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0});

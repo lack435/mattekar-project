@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcLayoutProfileStore.h"
 #include "AcMagicModel.h"
 #include "Kit/AcUiKitTypes.h"
 
@@ -17,6 +18,13 @@ namespace AcMagicWidgetParts
 	/** Schools 1..5 (War, Life, Item, Creature, Void) and levels 1..8, as the filters list them. */
 	inline constexpr int32 SchoolCount = 5;
 	inline constexpr int32 LevelCount = 8;
+
+	/**
+	 * #9857: whether Spell passes Filter, decided from its spell-table flags (bHelpful / Bitfield) and target mask
+	 * (TargetType), never from its English name. Helpful player-gear enchantments (Impenetrability, banes, weapon
+	 * and caster buffs that redirect to worn armor or wielded gear when cast on a player) match both Self and Other.
+	 */
+	bool MatchesSpellTargetFilter(const FAcMagicSpellValue& Spell, EAcSpellTargetFilter Filter);
 
 	TArray<FAcUiListColumn> SpellColumns();
 	TArray<FAcUiListColumn> EffectColumns();

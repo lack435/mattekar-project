@@ -7,6 +7,8 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
@@ -54,6 +56,36 @@ bool FAcVegetationWindShelterTest::RunTest(const FString&)
 	UStaticMeshComponent* Other = Place(Cube);
 	Wind->AddWorldArt(*Other, true);
 	TestTrue(TEXT("Shelter leaves meshes that are not world art alone"), Other->bEvaluateWorldPositionOffset);
+
+	UStaticMesh* Banner = LoadObject<UStaticMesh>(nullptr, TEXT(
+		"/Game/Mattekar/Rendition/WorldArt/TornHangings/ram-fork/StaticMeshes/ram-fork.ram-fork"));
+	if (!TestNotNull(TEXT("The sandstone hall's banner"), Banner))
+	{
+		return false;
+	}
+	UStaticMeshComponent* Cloth = Place(Banner);
+	const int32 IdleIndex = Cloth->GetCustomPrimitiveDataIndexForScalarParameter(TEXT("ClothIdleCm"));
+	if (!TestTrue(TEXT("The drawn material accepts indoor drift"), IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	const auto IdleCm = [IdleIndex](const UStaticMeshComponent& Component)
+	{
+		const TArray<float>& Data = Component.GetCustomPrimitiveData().Data;
+		return Data.IsValidIndex(IdleIndex) ? Data[IdleIndex] : 0.0f;
+	};
+	Wind->AddWorldArt(*Cloth, true);
+	TestTrue(TEXT("A sheltered banner drifts close up"), Cloth->bEvaluateWorldPositionOffset && IdleCm(*Cloth) > 0.0f);
+	TestEqual(TEXT("The drift stops at 40 m with the current view distance scale"),
+		Cloth->WorldPositionOffsetDisableDistance,
+		AcVegetationWind::EngineDisableDistance(4000, AcVegetationWind::EngineDistanceScale()));
+	Wind->AddEnclosedWorldArt(*Cloth);
+	TestTrue(TEXT("Dungeon placement replaces shelter with the breeze"),
+		Cloth->bEvaluateWorldPositionOffset && IdleCm(*Cloth) == 0.0f &&
+		Cloth->ShadowCacheInvalidationBehavior == EShadowCacheInvalidationBehavior::Rigid);
+	UStaticMeshComponent* Exposed = Place(Banner);
+	Wind->AddWorldArt(*Exposed, false);
+	TestTrue(TEXT("The outdoor copy still sees weather"), Exposed->bEvaluateWorldPositionOffset && IdleCm(*Exposed) == 0.0f);
 	return true;
 }
 
@@ -64,7 +96,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcVegetationWindCoverageTest, "Mattekar.Surfac
 bool FAcVegetationWindCoverageTest::RunTest(const FString&)
 {
 	static const TCHAR* const WorldArtRoot = TEXT("/Game/Mattekar/Rendition/WorldArt/");
-	// These families are placed by their own owners, which budget their wind there.
+	// These families are placed by their own owners, outside the streamed world-art setup budget.
 	static const TCHAR* const OwnBudget[] = {
 		// Regional streams and their kits.
 		TEXT("/Game/Mattekar/Rendition/WorldArt/NorthernDirelands/"),
@@ -78,11 +110,62 @@ bool FAcVegetationWindCoverageTest::RunTest(const FString&)
 		TEXT("/Game/Mattekar/Rendition/WorldArt/ForestFernClump/"),
 		// Winter's bare trees, which UAcVegetationWindDomain swaps onto the components it already tracks.
 		TEXT("/Game/Mattekar/Rendition/WorldArt/WinterTrees/"),
+		// Exterior cloth attached by the town, fort and gate presenters, not room statics.
+		TEXT("/Game/Mattekar/Rendition/WorldArt/Signs/AluvianFrame/SM_TownCloth."),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/SharedFortifications/SM_banner_cloth."),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CastleFortifications/SM_banner_cloth."),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/Sho/Gates/SM_banner_cloth."),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/Sho/Fences/SM_banner_cloth."),
+		// The same canvas shader also drives tent shells, awnings and windmill sails.
+		TEXT("/Game/Mattekar/Rendition/WorldArt/WeddingPavilion/"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/TentEDC/"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/TentF06/"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/BuildingF38/"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Tent/"),
+		TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Windmill/SM_rotor_3."),
 	};
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	Registry.WaitForCompletion();
-	// Every material that sways in the wind calls MF_AcBiomeMotion, directly or through a parent material.
+	// add_cloth_motion embeds pavilion-wind.hlsl in a custom expression rather than calling
+	// MF_AcBiomeMotion. Follow its shared wind include and cloth inputs through material instances too.
 	TArray<FName> Pending{FName(TEXT("/Game/Mattekar/RuntimeContent/MF_AcBiomeMotion"))};
+#if WITH_EDITOR
+	TArray<FName> WeatherUsers;
+	Registry.GetReferencers(TEXT("/Game/Mattekar/RuntimeContent/MPC_AcWeather"), WeatherUsers,
+		UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard);
+	for (const FName Package : WeatherUsers)
+	{
+		if (!Package.ToString().StartsWith(WorldArtRoot))
+		{
+			continue;
+		}
+		TArray<FAssetData> Assets;
+		Registry.GetAssetsByPackageName(Package, Assets);
+		for (const FAssetData& Asset : Assets)
+		{
+			if (Asset.AssetClassPath != UMaterial::StaticClass()->GetClassPathName())
+			{
+				continue;
+			}
+			const UMaterial* Material = Cast<UMaterial>(Asset.GetAsset());
+			if (!TestNotNull(*Asset.GetObjectPathString(), Material))
+			{
+				continue;
+			}
+			for (const TObjectPtr<UMaterialExpression>& Expression : Material->GetExpressions())
+			{
+				const UMaterialExpressionCustom* Custom = Cast<UMaterialExpressionCustom>(Expression);
+				if (Custom && Custom->IncludeFilePaths.Contains(TEXT("/Plugin/AcBridge/Private/AcWindField.ush")) &&
+					Custom->Inputs.ContainsByPredicate([](const FCustomInput& Input) { return Input.InputName == TEXT("Tint"); }))
+				{
+					Pending.Add(Package);
+					break;
+				}
+			}
+		}
+	}
+	TestTrue(TEXT("The wind walk also found cloth masters"), Pending.Num() > 1);
+#endif
 	TSet<FName> Seen(Pending);
 	TArray<FString> Missing;
 	int32 Meshes = 0;

@@ -3,7 +3,6 @@ import unittest
 from unittest.mock import patch
 
 from tools.biome import volcanic_wall_v1 as wall, production_v1 as production
-from tools.biome import contracts_v1 as contracts
 from tools.biome import volcanic_wall_clusters as clusters
 
 
@@ -61,31 +60,6 @@ class VolcanicWallFitTests(unittest.TestCase):
         row = self.fit(scale=2,visible_relief=True)
         self.assertIsNotNone(row)
         self.assertAlmostEqual(row['max_projection_cm'],wall.TARGET_PROJECTION_CM,delta=1)
-
-    def test_streamed_rows_preserve_fit_and_honor_clearance(self):
-        sample = self.fit(burial=12)
-        sample.update(asset='shelf', uniform_scale=.9)
-        word = sample['landblock']
-        x = round(sample['position'][0])-(word>>8)*19200
-        y = round(-sample['position'][1])-(word&255)*19200
-        cell = production.CellState(x//2400,y//2400,'profile/obsidian',0,0)
-        cells = {(word,x//2400,y//2400):cell}
-        keys = {'profile/obsidian':0,'species/volcanic-wall-shelf':1}
-        bake = lambda mask=0: wall.build_rows(None,cells,mask,keys,word,[sample])
-        rows = bake()
-        self.assertEqual(rows,bake())
-        self.assertEqual(len(rows),1)
-        row = rows[0]
-        self.assertEqual(row[11:14],[x,y,round(sample['position'][2])])
-        self.assertAlmostEqual(row[14]/65536,.9,places=4)
-        # Runtime reverses AC yaw; pitch and roll retain the fitted UE signs.
-        self.assertAlmostEqual(-row[15]*360/32768,sample['yaw'],delta=.012)
-        self.assertAlmostEqual(row[16]*360/32768,sample['pitch'],delta=.012)
-        self.assertEqual(row[-1],production.PLACEMENT_FLAG_FINE_STATIC_CLEARANCE |
-                         production.PLACEMENT_FLAG_REMASTERED_ONLY)
-        self.assertEqual(bake(1<<((y//150)*128+x//150)),[])
-        cell.exclusion_bits = 1<<contracts.MaskClass.ROAD
-        self.assertEqual(bake(),[])
 
     def test_cluster_filter_removes_nested_repeats_without_moving_survivors(self):
         row=self.fit(visible_relief=True)

@@ -6,6 +6,8 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/ICursor.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Windows/WindowsApplication.h"
 
 // Pixel Streaming 2 puts its own GenericApplication in front of the native one while a viewer's pointer is over the
@@ -43,6 +45,11 @@ bool FAcWindowsApplicationOverrideTest::RunTest(const FString& Parameters)
 	if (!FSlateApplication::IsInitialized())
 	{
 		AddInfo(TEXT("no Slate application; nothing to test"));
+		return true;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
+	{
+		AddWarning(TEXT("SKIPPED: offscreen run uses NullApplication; no WindowsApplication at startup"));
 		return true;
 	}
 	FSlateApplication& Slate = FSlateApplication::Get();

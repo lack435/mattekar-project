@@ -73,21 +73,6 @@ def _array(text, marker, *, source, closer="};"):
     return body[:end]
 
 
-def _outcrop_species(text, *, source):
-    """Expand the two bounded C++ loops that declare the terrain-fitted derivatives."""
-    if 'volcanic-wall-outcrop-%02d-%d' not in text:
-        return set()
-    bounds = []
-    for variable in ('Formation', 'Ledge'):
-        values = set(re.findall(
-            rf'for\s*\(int32 {variable} = 0; {variable} < (\d+); \+\+{variable}\)', text))
-        if len(values) != 1:
-            raise _MirrorParseError(f'{source}: ambiguous {variable} bounds in outcrop species')
-        bounds.append(int(values.pop()))
-    return {f'species/volcanic-wall-outcrop-{formation:02d}-{ledge}'
-            for formation in range(bounds[0]) for ledge in range(bounds[1])}
-
-
 def parse_commandlet_species(text, *, source):
     """Species keys the P2 asset-generation commandlet binds into the profiles."""
     section = (
@@ -101,8 +86,6 @@ def parse_commandlet_species(text, *, source):
     species = set(_SPECIES_LITERAL.findall(section))
     species.discard("species/")
     species.discard("species/volcanic-wall-")
-    species.discard("species/volcanic-wall-outcrop-%02d-%d")
-    species.update(_outcrop_species(section, source=source))
     # Short-name arrays that take a fixed prefix. "const TCHAR* AssetIds[] =" occurs
     # twice -- the desert groundcover array, and again inside AddDesertUnderstoryBindings
     # -- so the second read is scoped to that helper's body. (scope, marker, prefix, lower).
@@ -132,7 +115,6 @@ def parse_provider_species(text, *, source):
               else "const FString MicroSpecies[]")
     section = _between(text, marker, "auto AddSpecies =", source=source)
     species = {"species/" + slug for slug in _TEXT_NAME.findall(section)}
-    species.update(_outcrop_species(text, source=source))
     # The botanical understory loops over a brace list whose first name sits in the marker.
     loop = _array(text, 'for (const TCHAR* Name : {TEXT("Yarrow")', source=source, closer="})")
     species.update("species/herb-" + name.lower()
@@ -141,15 +123,6 @@ def parse_provider_species(text, *, source):
 
 
 class BiomeProviderCatalogTests(unittest.TestCase):
-    def test_generated_outcrop_species_mirror_reads_loop_bounds(self):
-        fixture = '''for (int32 Formation = 0; Formation < 2; ++Formation)
-        for (int32 Ledge = 0; Ledge < 1; ++Ledge)
-        TEXT("volcanic-wall-outcrop-%02d-%d")'''
-        self.assertEqual(_outcrop_species(fixture, source='fixture'), {
-            'species/volcanic-wall-outcrop-00-0', 'species/volcanic-wall-outcrop-01-0'})
-        with self.assertRaises(_MirrorParseError):
-            _outcrop_species(fixture.replace('Formation < 2', 'Formation < Count'), source='fixture')
-
     def test_base_catalog_has_classic_none_and_dedicated_remastered_authored_art(self):
         records, bundles = p2_catalog.build_specs()
         built = catalog.build_catalog(records, bundles)

@@ -109,7 +109,29 @@ namespace AcCore
 		{
 			if (Player != World.GetObjects().end())
 			{
-				Object.PhysicsFlags = Player->second.Description.Physics.State;
+				const uint32_t NextFlags = Player->second.Description.Physics.State;
+				const bool bWasEthereal = (Object.PhysicsFlags & ObjectPhysics::Ethereal) != 0;
+				const bool bNextEthereal = (NextFlags & ObjectPhysics::Ethereal) != 0;
+				Object.PhysicsFlags = NextFlags;
+				if (bNextEthereal)
+				{
+					bPendingEtherealClear = false;
+					if (!bWasEthereal)
+					{
+						Object.SlidingNormal.reset();
+					}
+				}
+				else if (bWasEthereal || bPendingEtherealClear)
+				{
+					// #9861: keep Ethereal until the player is clear of any non-Static solid object (as #9103 does for doors).
+					bPendingEtherealClear = true;
+					Object.PhysicsFlags |= ObjectPhysics::Ethereal;
+					if (Object.bCellResolved && Dat.FlushCollisionRows(Object.CellId) && !bRecordedDrive)
+					{
+						Object.SlidingNormal.reset();
+					}
+					SettlePendingEtherealClear();
+				}
 			}
 			const bool bAccepted = Player != World.GetObjects().end() &&
 				Player->second.Description.Physics.Timestamps[2] == Update->StateTimestamp;

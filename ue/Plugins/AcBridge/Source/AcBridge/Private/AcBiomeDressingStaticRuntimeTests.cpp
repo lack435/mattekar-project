@@ -253,14 +253,26 @@ static void CheckSpeciesCoverage(
 		BoundSpeciesKeys.Add(Binding.SpeciesKey);
 	}
 	Error.Reset();
+	FAcBiomeUnboundSpeciesSummary Unbound;
 	Test.TestTrue(TEXT("provider coverage accepts every emitted species"),
 		Prepared->GetDressing()->ValidateSpeciesCoverage(
-			BoundSpeciesKeys, true, 8, 32, Error));
+			BoundSpeciesKeys, true, 8, 32, Error, &Unbound));
+	Test.TestEqual(TEXT("complete coverage drops zero placements"), Unbound.DroppedPlacementCount, 0);
 	BoundSpeciesKeys.Pop();
 	Error.Reset();
-	Test.TestFalse(TEXT("provider coverage rejects a missing emitted species"),
+	Test.TestTrue(TEXT("provider coverage tolerates one unbound species when others are bound"),
 		Prepared->GetDressing()->ValidateSpeciesCoverage(
-			BoundSpeciesKeys, true, 8, 32, Error));
+			BoundSpeciesKeys, true, 8, 32, Error, &Unbound));
+	Test.TestEqual(TEXT("partial coverage reports only the unbound species placements"),
+		Unbound.DroppedPlacementCount, 1);
+	Test.TestEqual(TEXT("partial coverage names the unbound species"),
+		Unbound.PlacementCountsBySpecies.FindRef(TEXT("species/fern-clump")), 1);
+	TArray<FString> UnrelatedSpeciesKeys = {TEXT("species/unrelated")};
+	Error.Reset();
+	Test.TestFalse(TEXT("provider coverage rejects an artifact when zero admitted placements match"),
+		Prepared->GetDressing()->ValidateSpeciesCoverage(
+			UnrelatedSpeciesKeys, true, 8, 32, Error, &Unbound));
+	Test.TestFalse(TEXT("zero-match coverage rejection reports a diagnostic"), Error.IsEmpty());
 	TArray<uint8> RestoredCoverageBytes = Bytes;
 	uint8* RestoredPlacementDirectory = RestoredCoverageBytes.GetData() + 336 + 64;
 	const uint64 RestoredPlacementOffset = ReadTestU64(RestoredPlacementDirectory + 8);
@@ -279,11 +291,17 @@ static void CheckSpeciesCoverage(
 		Error.Reset();
 		Test.TestTrue(TEXT("Restored coverage skips an unbound Remastered-only species"),
 			RestoredCoverageArtifact->ValidateSpeciesCoverage(
-				RestoredSpeciesKeys, false, 8, 32, Error));
+				RestoredSpeciesKeys, false, 8, 32, Error, &Unbound));
+		Test.TestEqual(TEXT("Restored coverage drops zero placements for non-admitted Remastered-only species"),
+			Unbound.DroppedPlacementCount, 0);
 		Error.Reset();
-		Test.TestFalse(TEXT("Remastered coverage still rejects the unbound admitted species"),
+		Test.TestTrue(TEXT("Remastered coverage reports the unbound admitted species without failing the whole provider"),
 			RestoredCoverageArtifact->ValidateSpeciesCoverage(
-				RestoredSpeciesKeys, true, 8, 32, Error));
+				RestoredSpeciesKeys, true, 8, 32, Error, &Unbound));
+		Test.TestEqual(TEXT("Remastered coverage records the unbound admitted placement"),
+			Unbound.DroppedPlacementCount, 1);
+		Test.TestEqual(TEXT("Remastered coverage names the unbound admitted species"),
+			Unbound.PlacementCountsBySpecies.FindRef(TEXT("species/grass-blade")), 1);
 	}
 }
 

@@ -157,6 +157,8 @@ public:
 	void NoteWindowUsed(const FString& WindowKey) { LastUsedWindow = WindowKey; }
 	/** A sequence is still running (its steps wait for the request before them). */
 	bool IsDispatchPending() const { return !Steps.IsEmpty(); }
+	/** A split-bar edit is in flight (either its dispatch steps or pending native-drop cells wait for the bar). */
+	bool IsEditPending() const { return !Steps.IsEmpty() || PendingCellsTab != INDEX_NONE; }
 	/** The last switch-then-cast: milliseconds from the request to the cast leaving (negative: none yet). */
 	double GetLastCastLatencyMs() const { return LastCastLatencyMs; }
 

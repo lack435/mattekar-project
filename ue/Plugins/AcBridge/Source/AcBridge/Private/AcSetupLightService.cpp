@@ -594,6 +594,7 @@ void UAcSetupLightService::AttachSetupLights(AActor* Actor, uint32 SetupId, bool
 		DuskFraction, Assets->GetRequestedEffectsRendition());
 	float HousingLit = 1.0f;
 	int32 Made = 0, Points = 0, Directionals = 0, Spots = 0;
+	const float AppliedShadowM = bFixtureHousing ? AcEffectiveFixtureShadowMaxBoundsM() : -1.0f;
 	for (const FAcLight& L : *Lights)
 	{
 		ULightComponent* Light = nullptr;
@@ -689,6 +690,7 @@ void UAcSetupLightService::AttachSetupLights(AActor* Actor, uint32 SetupId, bool
 		SpawnedLights.Last().SourceCellId = SourceCellId;
 		SpawnedLights.Last().PlacementModelId = PlacementModelId;
 		SpawnedLights.Last().SetupOrigin = SetupOrigin;
+		SpawnedLights.Last().AppliedFixtureShadowM = AppliedShadowM;
 		if (OutComponents != nullptr) { OutComponents->Add(Light); }
 		++Made;
 	}
@@ -1006,7 +1008,8 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		const bool bGlowMoved = Entry.FollowGlow(GlowCompForLights, FixtureGlowGain,
 			bDeriveAll || (Entry.FlickerSlot + DeriveSlot) % DeriveStride == 0);
 		const bool bReapplyLight = bReapply || bGlowMoved;
-		if ((bFixtureChanged || bGlowMoved || bScheduleChanged) && Entry.bFixtureHousing)
+		const bool bEntryShadowGateChanged = Entry.bFixtureHousing && Entry.AppliedFixtureShadowM != FixtureShadowM;
+		if ((bFixtureChanged || bEntryShadowGateChanged || bGlowMoved || bScheduleChanged) && Entry.bFixtureHousing)
 		{
 			if (AActor* Owner = Light->GetOwner())
 			{
@@ -1024,6 +1027,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 						? AcExteriorLightSchedule::CurrentLitFraction(Entry.DuskFraction, EffectsRendition) : 1.0f;
 					AcApplyFixtureHousingTreatment(Owner, bActive, HousingLit);
 				}
+				Entry.AppliedFixtureShadowM = FixtureShadowM;
 			}
 		}
 		if ((bMarkersChanged && Entry.bMarker) || bScheduleToggled)
@@ -1362,4 +1366,5 @@ void UAcSetupLightService::Reset()
 	LastLightIntensityScale = -1.0f;
 	LastLightRadiusScale = -1.0f;
 	LastLightFalloffExp = -1.0f;
+	LastLightFixtureShadowMaxBoundsM = -1.0f;
 }

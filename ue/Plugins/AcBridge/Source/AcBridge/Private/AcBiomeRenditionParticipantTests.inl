@@ -631,3 +631,237 @@ bool FAcBiomeQualitySwapContinuityTest::RunTest(const FString&)
 	TestEqual(TEXT("Off clears committed blocks"), Domain->GetCommittedLandblockCount(), 0);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcBiomePrepareLoadHandleThreadSafetyTest,
+	"Mattekar.Biome.Provider.PrepareCancelReleasesLoadHandleOnGameThread",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #9876: FBiomePrepareOperation owns a game-thread-only FStreamableHandle. The background
+// artifact-read worker shares only FBiomeArtifactReadState, so cancelling or completing an
+// operation on the game thread never leaves the worker releasing FStreamableHandle off-thread.
+bool FAcBiomePrepareLoadHandleThreadSafetyTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UAcBiomeDressingDomain> Domain(NewObject<UAcBiomeDressingDomain>());
+	FStreamableManager StreamableManager;
+
+	TSharedRef<FAcBiomeRenditionParticipant> Participant =
+		MakeShared<FAcBiomeRenditionParticipant>(*Domain.Get());
+
+	const FBiomeOperationKey Key{9876, 0};
+	FEvent* WorkerPosted = FPlatformProcess::GetSynchEventFromPool(true);
+	FEvent* ReleaseWorker = FPlatformProcess::GetSynchEventFromPool(true);
+	TFuture<void> WorkerFuture;
+	ON_SCOPE_EXIT
+	{
+		ReleaseWorker->Trigger();
+		if (WorkerFuture.IsValid())
+		{
+			WorkerFuture.Wait();
+		}
+		FPlatformProcess::ReturnSynchEventToPool(WorkerPosted);
+		FPlatformProcess::ReturnSynchEventToPool(ReleaseWorker);
+	};
+	Participant->OnArtifactReadWorkerBeforeUnwindForTesting = [WorkerPosted, ReleaseWorker]()
+	{
+		WorkerPosted->Trigger();
+		ReleaseWorker->Wait();
+	};
+
+	TSharedPtr<FBiomeArtifactReadState, ESPMode::ThreadSafe> WorkerReadState;
+	TWeakPtr<FBiomePrepareOperation> WeakOperation;
+	TWeakPtr<FStreamableHandle> WeakHandle;
+	{
+		TSharedRef<FBiomePrepareOperation> Operation = MakeShared<FBiomePrepareOperation>();
+		Operation->Context.TransactionToken = Key.TransactionToken;
+		Operation->Context.AttemptIndex = Key.AttemptIndex;
+		Operation->ObjectPaths.Add(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Operation->LoadHandle = StreamableManager.RequestAsyncLoad(
+			Operation->ObjectPaths, FStreamableDelegate(), FStreamableManager::AsyncLoadHighPriority);
+		if (!TestTrue(TEXT("test operation acquired a streamable handle"), Operation->LoadHandle.IsValid()))
+		{
+			return false;
+		}
+		WorkerReadState = Operation->ReadState;
+		WeakOperation = Operation;
+		WeakHandle = Operation->LoadHandle;
+		Participant->Operations.Add(Key, Operation);
+		// Run the production ThreadPool artifact-read lambda and hold it right before unwind.
+		WorkerFuture = Participant->LaunchArtifactRead(
+			Key, Operation, FMattekarLocalBootstrapSnapshot(), {}, {});
+	}
+
+	TestTrue(TEXT("production artifact-read worker reached unwind gate"), WorkerPosted->Wait(10000));
+	// While the production ThreadPool lambda is still unwinding, CancelAll on the game thread
+	// must destroy FBiomePrepareOperation and its FStreamableHandle immediately on the game thread.
+	Participant->CancelAll();
+	TestTrue(TEXT("CancelAll marks ReadState cancelled"), WorkerReadState->bCancelled.Load());
+	TestFalse(TEXT("CancelAll destroys FBiomePrepareOperation on the game thread while worker still holds its frame"),
+		WeakOperation.IsValid());
+	TestFalse(TEXT("CancelAll releases FStreamableHandle on the game thread while worker still holds its frame"),
+		WeakHandle.IsValid());
+
+	ReleaseWorker->Trigger();
+	WorkerFuture.Wait();
+	Participant->OnArtifactReadWorkerBeforeUnwindForTesting.Reset();
+
+	// An uncancelled stale FinishArtifactRead for the same key after a newer operation replaced
+	// it must be rejected by the ReadState identity check (not only by bCancelled).
+	bool bNewFailed = false;
+	TSharedRef<FBiomePrepareOperation> Replacement = MakeShared<FBiomePrepareOperation>();
+	Replacement->Context.TransactionToken = Key.TransactionToken;
+	Replacement->Context.AttemptIndex = Key.AttemptIndex;
+	Replacement->Failed = [&bNewFailed](FName) { bNewFailed = true; };
+	Participant->Operations.Add(Key, Replacement);
+
+	const TSharedRef<FBiomeArtifactReadState, ESPMode::ThreadSafe> UncancelledStaleState =
+		MakeShared<FBiomeArtifactReadState, ESPMode::ThreadSafe>();
+	FBiomeArtifactReadResult StaleResult;
+	StaleResult.bLoaded = false;
+	StaleResult.Error = TEXT("stale worker");
+	Participant->FinishArtifactRead(Key, UncancelledStaleState, MoveTemp(StaleResult));
+	TestFalse(TEXT("uncancelled stale FinishArtifactRead is rejected by ReadState identity"), bNewFailed);
+	TestTrue(TEXT("replacement operation remains active"), Participant->Operations.Contains(Key));
+	Participant->CancelAll();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcBiomeUnboundSpeciesDroppedTest,
+	"Mattekar.Biome.Provider.UnboundSpeciesDroppedWithWarning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcBiomeUnboundSpeciesDroppedTest::RunTest(const FString&)
+{
+	const FString Root = FPaths::Combine(
+		FPaths::ProjectDir(), TEXT("../tests/biome/p0/contracts_v1"));
+	TArray<uint8> ExclusionBytes, DressingBytes, BoundsBytes;
+	if (!TestTrue(TEXT("fixture files load"),
+			FFileHelper::LoadFileToArray(ExclusionBytes, *FPaths::Combine(Root, TEXT("biome_exclusions.acbx"))) &&
+			FFileHelper::LoadFileToArray(DressingBytes, *FPaths::Combine(Root, TEXT("biome_dressing.acbd"))) &&
+			FFileHelper::LoadFileToArray(BoundsBytes, *FPaths::Combine(Root, TEXT("dynamic_bounds.acbo")))))
+	{
+		return false;
+	}
+	FString Error;
+	const TSharedPtr<const FAcBiomePreparedArtifacts, ESPMode::ThreadSafe> Artifacts =
+		FAcBiomePreparedArtifacts::Parse(ExclusionBytes, DressingBytes, Error);
+	const TSharedPtr<const FAcBiomeDynamicBoundsArtifact, ESPMode::ThreadSafe> Bounds =
+		FAcBiomeDynamicBoundsArtifact::Parse(BoundsBytes, Error);
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestTrue(TEXT("biome fixtures parse"), Artifacts.IsValid() && Bounds.IsValid()) ||
+		!TestNotNull(TEXT("synthetic species mesh loads"), Mesh))
+	{
+		return false;
+	}
+
+	TStrongObjectPtr<UAcBiomeDressingDomain> Domain(NewObject<UAcBiomeDressingDomain>(GetTransientPackage()));
+	TSharedRef<FAcBiomeRenditionParticipant> Participant =
+		MakeShared<FAcBiomeRenditionParticipant>(*Domain.Get());
+
+	// Partial match: grass-blade is bound, fern-clump is removed/unbound. The provider must
+	// prepare with an omitted binding for fern-clump and populate the crash summary instead of
+	// blanking the whole world.
+	{
+		FBiomePrepareOperation Operation;
+		Operation.Context.TransactionToken = 98781;
+		Operation.Context.ProposedGeneration = 1;
+		Operation.Identity = 98781;
+		Operation.Quality = EAcBiomeDressingQuality::High;
+		Operation.Resolution.ProviderCandidateId = TEXT("test-provider-partial");
+		Operation.Resolution.EffectiveRendition = EMattekarRenditionChoiceV1::Remastered;
+		Operation.Artifacts = Artifacts;
+		Operation.DynamicBounds = Bounds;
+		bool bReady = false;
+		FName FailedReason = NAME_None;
+		Operation.Ready = [&bReady](TSharedPtr<const FMattekarRenditionPreparedHandle>) { bReady = true; };
+		Operation.Failed = [&FailedReason](FName Reason) { FailedReason = Reason; };
+
+		FBiomePreparedTransaction Transaction = FAcBiomeRenditionParticipant::MakeSpeciesTransaction(Operation);
+		FAcBiomeSpeciesBinding& Grass = Transaction.SpeciesBindings.AddDefaulted_GetRef();
+		Grass.SpeciesKey = TEXT("species/grass-blade");
+		Grass.Mesh = Mesh;
+		Grass.MeshCandidateIdentity = TEXT("test:grass:mesh");
+		Grass.MaterialCandidateIdentity = TEXT("test:grass:material");
+		Grass.LodPolicy = TEXT("test-static");
+
+		Participant->PublishSpeciesTransaction(
+			Operation, *Domain.Get(), {TEXT("species/grass-blade")}, MoveTemp(Transaction));
+
+		TestTrue(TEXT("partial unbound species still publishes ready"), bReady);
+		TestEqual(TEXT("partial unbound species does not fail"), FailedReason, FName(NAME_None));
+		const FBiomePreparedTransaction* PreparedTx = Participant->Prepared.Find(98781);
+		if (!TestNotNull(TEXT("prepared transaction exists"), PreparedTx))
+		{
+			return false;
+		}
+		TestTrue(TEXT("crash summary names the unbound species"),
+			PreparedTx->UnboundSpeciesCrashSummary.Contains(TEXT("species/fern-clump")));
+		const FAcBiomeSpeciesBinding* OmittedFern = PreparedTx->SpeciesBindings.FindByPredicate(
+			[](const FAcBiomeSpeciesBinding& Candidate)
+			{
+				return Candidate.SpeciesKey == TEXT("species/fern-clump");
+			});
+		TestTrue(TEXT("unbound species receives an omitted binding without a mesh"),
+			OmittedFern && OmittedFern->bOmitted && OmittedFern->Mesh == nullptr);
+
+		// Verify block planning drops only the unbound species and still emits grass-blade.
+		UAcBiomeDressingDomain::FBlockPlanInput PlanInput;
+		PlanInput.Landblock = 0x0F5A;
+		PlanInput.Artifact = PreparedTx->Artifacts->GetDressing();
+		PlanInput.Quality = EAcBiomeDressingQuality::Ultra;
+		PlanInput.bRemasteredOnlyAdmitted = true;
+		PlanInput.bMesoProfileEnabled = true;
+		for (const FAcBiomeSpeciesBinding& Binding : PreparedTx->SpeciesBindings)
+		{
+			PlanInput.SpeciesBindings.Add({Binding.SpeciesKey, Binding.MeshCandidateIdentity,
+				Binding.MaterialCandidateIdentity, Binding.LodPolicy, Binding.bOmitted, 10.0f});
+		}
+		TArray<UAcBiomeDressingDomain::FGroupPlan> Groups;
+		FString PlanError;
+		TestTrue(TEXT("block plan succeeds with dropped unbound species"),
+			UAcBiomeDressingDomain::BuildBlockPlan(PlanInput, Groups, PlanError));
+		TestEqual(TEXT("block plan keeps only the bound grass-blade group"), Groups.Num(), 1);
+		if (Groups.Num() == 1)
+		{
+			TestEqual(TEXT("kept group binds grass-blade"),
+				PlanInput.SpeciesBindings[Groups[0].BindingIndex].SpeciesKey,
+				FString(TEXT("species/grass-blade")));
+		}
+		Participant->Prepared.Remove(98781);
+	}
+
+	// Zero match: none of the artifact's admitted placements match any bound species. A truly
+	// broken/mismatched file must still fail closed.
+	{
+		FBiomePrepareOperation Operation;
+		Operation.Context.TransactionToken = 98782;
+		Operation.Context.ProposedGeneration = 2;
+		Operation.Identity = 98782;
+		Operation.Quality = EAcBiomeDressingQuality::High;
+		Operation.Resolution.ProviderCandidateId = TEXT("test-provider-broken");
+		Operation.Resolution.EffectiveRendition = EMattekarRenditionChoiceV1::Remastered;
+		Operation.Artifacts = Artifacts;
+		Operation.DynamicBounds = Bounds;
+		bool bReady = false;
+		FName FailedReason = NAME_None;
+		Operation.Ready = [&bReady](TSharedPtr<const FMattekarRenditionPreparedHandle>) { bReady = true; };
+		Operation.Failed = [&FailedReason](FName Reason) { FailedReason = Reason; };
+
+		FBiomePreparedTransaction Transaction = FAcBiomeRenditionParticipant::MakeSpeciesTransaction(Operation);
+		FAcBiomeSpeciesBinding& Unrelated = Transaction.SpeciesBindings.AddDefaulted_GetRef();
+		Unrelated.SpeciesKey = TEXT("species/unrelated");
+		Unrelated.Mesh = Mesh;
+		Unrelated.MeshCandidateIdentity = TEXT("test:unrelated:mesh");
+		Unrelated.MaterialCandidateIdentity = TEXT("test:unrelated:material");
+		Unrelated.LodPolicy = TEXT("test-static");
+
+		Participant->PublishSpeciesTransaction(
+			Operation, *Domain.Get(), {TEXT("species/unrelated")}, MoveTemp(Transaction));
+
+		TestFalse(TEXT("zero-match artifact must not publish ready"), bReady);
+		TestEqual(TEXT("zero-match artifact fails with BiomeSpeciesCoverageIncomplete"),
+			FailedReason, FName(TEXT("BiomeSpeciesCoverageIncomplete")));
+	}
+
+	Domain->ClearResolvedCandidateForTesting();
+	return true;
+}

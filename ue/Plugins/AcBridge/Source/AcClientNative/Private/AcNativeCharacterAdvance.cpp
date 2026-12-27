@@ -30,6 +30,27 @@ static TOptional<ECharacterAdvanceAction> ResolveCharacterAdvanceAction(uint32 O
 // How long a sent advance may take to show, in seconds.
 static constexpr double CharacterAdvanceWaitSeconds = 10.0;
 
+static uint64 GetCharacterAvailableXp(const AcCore::FPlayerDescriptionQualities& Qualities)
+{
+	const auto& Values = Qualities.Properties.LongIntegers.Entries;
+	const auto Found = Values.find(2);
+	return Found != Values.end() && Found->second >= 0 ? static_cast<uint64>(Found->second) : 0;
+}
+
+static uint32 GetCharacterAvailableCredits(const AcCore::FPlayerDescriptionQualities& Qualities)
+{
+	const auto& Values = Qualities.Properties.Integers.Entries;
+	const auto Found = Values.find(24);
+	return Found != Values.end() && Found->second >= 0 ? static_cast<uint32>(Found->second) : 0;
+}
+
+static bool CanAffordCharacterAdvance(const AcCore::FPlayerDescriptionQualities& Qualities, ECharacterAdvanceAction Action,
+	uint32 Cost)
+{
+	return Cost <= (Action == ECharacterAdvanceAction::TrainSkill ? GetCharacterAvailableCredits(Qualities)
+		: GetCharacterAvailableXp(Qualities));
+}
+
 AcDecal::EResult FAcNativeSessionWorker::SendDecalExperience(const AcDecal::FRequest& Request)
 {
 	using AcDecal::EAction;
@@ -66,10 +87,42 @@ AcDecal::EResult FAcNativeSessionWorker::SendDecalExperience(const AcDecal::FReq
 	const std::optional<AcCore::FPlayerDescriptionQualities>& Qualities = WorldState.GetQualities();
 	const std::optional<AcCore::FCharacterAdvanceProgress> Current = Qualities && QualityTables ?
 		AcCore::ReadCharacterAdvanceProgress(*Qualities, *QualityTables, Action, Request.First) : std::nullopt;
-	// The amount is signed, and the server ignores a negative one.
-	if (Current && Request.Second <= static_cast<uint32>(MAX_int32))
+	const std::optional<AcCore::FCharacterAdvanceQuote> Quote = Qualities && QualityTables ?
+		AcCore::QuoteCharacterAdvance(*Qualities, *QualityTables, Action, Request.First, 1) : std::nullopt;
+	const double Now = FPlatformTime::Seconds();
+	uint64 UnreflectedDecalXp = 0;
+	if (Qualities && QualityTables)
 	{
-		const double Now = FPlatformTime::Seconds();
+		for (const TPair<TPair<uint32, uint32>, FDecalAdvance>& Entry : DecalAdvances)
+		{
+			if (Now >= Entry.Value.SentAt + CharacterAdvanceWaitSeconds)
+			{
+				continue;
+			}
+			const ECharacterAdvanceAction EntryAction = static_cast<ECharacterAdvanceAction>(Entry.Key.Key);
+			const std::optional<AcCore::FCharacterAdvanceProgress> EntryCurrent =
+				AcCore::ReadCharacterAdvanceProgress(*Qualities, *QualityTables, EntryAction, Entry.Key.Value);
+			if (!EntryCurrent)
+			{
+				continue;
+			}
+			const bool bEntryLandedFree = EntryCurrent->Ranks > Entry.Value.Before.Ranks &&
+				EntryCurrent->InvestedXp == Entry.Value.Before.InvestedXp;
+			if (!bEntryLandedFree && Entry.Value.ExpectedXp > EntryCurrent->InvestedXp)
+			{
+				UnreflectedDecalXp += Entry.Value.ExpectedXp - EntryCurrent->InvestedXp;
+			}
+		}
+	}
+	const uint64 AvailableXp = Qualities ? GetCharacterAvailableXp(*Qualities) : 0;
+	const bool bAffordable = UnreflectedDecalXp <= AvailableXp && Request.Second <= AvailableXp - UnreflectedDecalXp;
+	// Only track raises the server can actually apply; an ignored Decal request must not mask a concurrent sheet/Rynth raise.
+	const bool bCanApply = Current && Request.Second > 0 && Request.Second <= static_cast<uint32>(MAX_int32) &&
+		Quote && !Quote->bCapped &&
+		(Action != ECharacterAdvanceAction::RaiseSkill || Current->AdvancementClass >= AC_CHARACTER_CLASS_TRAINED) &&
+		bAffordable;
+	if (bCanApply)
+	{
 		FDecalAdvance& Advance = DecalAdvances.FindOrAdd({static_cast<uint32>(Action), Request.First});
 		const uint64 InFlight = Now < Advance.SentAt + CharacterAdvanceWaitSeconds ? Advance.ExpectedXp : 0;
 		Advance = {FMath::Max<uint64>(InFlight, Current->InvestedXp) + Request.Second, Now, *Current};
@@ -90,27 +143,6 @@ static uint32 GetCharacterRequestedRanks(uint32 Operation)
 	default:
 		return 1;
 	}
-}
-
-static uint64 GetCharacterAvailableXp(const AcCore::FPlayerDescriptionQualities& Qualities)
-{
-	const auto& Values = Qualities.Properties.LongIntegers.Entries;
-	const auto Found = Values.find(2);
-	return Found != Values.end() && Found->second >= 0 ? static_cast<uint64>(Found->second) : 0;
-}
-
-static uint32 GetCharacterAvailableCredits(const AcCore::FPlayerDescriptionQualities& Qualities)
-{
-	const auto& Values = Qualities.Properties.Integers.Entries;
-	const auto Found = Values.find(24);
-	return Found != Values.end() && Found->second >= 0 ? static_cast<uint32>(Found->second) : 0;
-}
-
-static bool CanAffordCharacterAdvance(const AcCore::FPlayerDescriptionQualities& Qualities, ECharacterAdvanceAction Action,
-	uint32 Cost)
-{
-	return Cost <= (Action == ECharacterAdvanceAction::TrainSkill ? GetCharacterAvailableCredits(Qualities)
-		: GetCharacterAvailableXp(Qualities));
 }
 
 bool FAcNativeSession::RequestCharacterAdvance(const FAcNativeCharacterAdvanceRequest& Request, uint32& OutSequence)

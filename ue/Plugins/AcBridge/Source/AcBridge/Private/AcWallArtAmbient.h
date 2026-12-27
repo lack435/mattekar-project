@@ -4,10 +4,14 @@
 
 class UPrimitiveComponent;
 class UWorld;
+namespace AcDungeonAmbientChannels { enum class EReceiver : uint8; }
 
 /** The one list of Remastered wall art (murals, paintings, signs) that is not lit as a loose prop. */
 namespace AcWallArtAmbient
 {
+	/** The receiver for an authored placement in a room, including listed wall art. */
+	AcDungeonAmbientChannels::EReceiver IndoorReceiver(uint32 ModelId);
+
 	/** Gives a placed Remastered model its share of the ambient: the listed one, or the prop share when it is not
 	 *  listed or ac.WallArtAmbient is off. ModelId is the placed model, a Setup (0x02) or a GfxObj (0x01).
 	 *  bOutdoors is whether it stands in the open, in no building or dungeon cell: a crest banner there takes

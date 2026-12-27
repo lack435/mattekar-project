@@ -160,12 +160,18 @@ bool UAcGamepadCrossDomain::IsHelpingOthers() const
 	return Spell && HelpsOthers(*Spell);
 }
 
+bool UAcGamepadCrossDomain::CanAskForItemButton(const UAcBridgeInput& Input, bool bShortcutsValid)
+{
+	return AcGamepad::IsEnabled() && Input.GetLastInputDevice() == EAcInputDevice::Gamepad &&
+		Input.GetGamepadFocus().IsOn() && bShortcutsValid &&
+		(Input.FindGamepadKey(TEXT("gamepad.cross_left")).IsValid() ||
+			Input.FindGamepadKey(TEXT("gamepad.cross_right")).IsValid());
+}
+
 bool UAcGamepadCrossDomain::CanAskForItemButton() const
 {
 	const UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
-	return Input && AcGamepad::IsEnabled() && Input->GetLastInputDevice() == EAcInputDevice::Gamepad &&
-		Shortcuts && Shortcuts->GetState().bValid && (Input->FindGamepadKey(TEXT("gamepad.cross_left")).IsValid() ||
-			Input->FindGamepadKey(TEXT("gamepad.cross_right")).IsValid());
+	return Input && CanAskForItemButton(*Input, Shortcuts && Shortcuts->GetState().bValid);
 }
 
 void UAcGamepadCrossDomain::AskForItemButton(const UAcHudPanel& Asker, int64 Iid, const FString& Name)

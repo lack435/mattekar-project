@@ -370,6 +370,87 @@ class CooklessExportRunnerTests(unittest.TestCase):
                     [step], root / "cache.json", "dat-v1", "datpipe-v1", []))
                 run.assert_not_called()
 
+    def test_stale_steps_detects_changed_pure_python_producer_and_legacy_cache(self):
+        # Issue #9878: a pull that changes a pure-Python producer (biome recipe/species) must
+        # mark that step stale on launch even without an ExportStep.version bump, both for caches
+        # with the producer field and for pre-existing caches that only recorded fingerprint.
+        from tools.rendition import cookless_content_pack_v1 as pack
+        from tools.rendition import cookless_missing_exports_v1 as missing_exports
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            loose = root / "AcAssets"
+            loose.mkdir()
+            dat = root / "dat"
+            dat.mkdir()
+            for name in pack.REQUIRED_DATS:
+                (dat / name).write_bytes(b"dat")
+            recipe = root / "recipe.json"
+            recipe.write_text('{"revision": 1}\n', encoding="utf-8")
+            water_data = root / "water.json"
+            water_data.write_text('{"revision": 1}\n', encoding="utf-8")
+            for name in ("water.bin", "biome.bin", "unrelated.bin"):
+                (loose / name).write_bytes(b"v1")
+
+            water_step = pack.ExportStep(
+                "water", ("python", "water.py"), (loose / "water.bin",),
+                producer_inputs=(water_data,), uses_datpipe=False)
+            biome_step = pack.ExportStep(
+                "biome", ("python", "biome.py"), (loose / "biome.bin",),
+                inputs=(loose / "water.bin",), producer_inputs=(recipe,), uses_datpipe=False)
+            unrelated_step = pack.ExportStep(
+                "unrelated", ("datpipe", "unrelated"), (loose / "unrelated.bin",))
+            steps = [water_step, biome_step, unrelated_step]
+            cache_path = root / "cache.json"
+
+            ran = []
+
+            def run(label, command, timings):
+                ran.append(label)
+                if label in ("water", "biome", "unrelated"):
+                    (loose / f"{label}.bin").write_bytes(recipe.read_bytes())
+                return True
+
+            with mock.patch.object(pack, "REPO", root), \
+                    mock.patch.object(pack, "CONTENT_ACASSETS", loose), \
+                    mock.patch.object(pack, "EXPORT_SOURCE_DIR", root / "source"), \
+                    mock.patch.object(pack, "EXPORT_CACHE_PATH", cache_path), \
+                    mock.patch.object(pack, "DATPIPE_PUBLISHED", root / "datpipe.exe"), \
+                    mock.patch.object(pack, "_datpipe_binary_fingerprint", return_value="datpipe-v1"), \
+                    mock.patch.object(pack, "cookless_export_steps", return_value=steps), \
+                    mock.patch.object(pack.production, "RUNTIME_LOOSE_FILES",
+                                      ("water.bin", "biome.bin", "unrelated.bin")), \
+                    mock.patch.object(pack, "_run", side_effect=run):
+                # Seed a legacy (pre-producer) cache matching revision 1 for both water and biome.
+                dat_fp = pack._dat_content_fingerprint(dat)
+                pack._write_export_cache(cache_path, {
+                    step.label: {
+                        "fingerprint": pack._step_fingerprint(step, dat_fp, "datpipe-v1"),
+                        "outputs": pack._output_stats(step.outputs),
+                        "version": step.version,
+                    }
+                    for step in steps
+                })
+                self.assertEqual(missing_exports.stale_export_labels(dat), [])
+
+                # Recipe changes to revision 2: only biome is stale (water stays cached).
+                recipe.write_text('{"revision": 2}\n', encoding="utf-8")
+                self.assertEqual(missing_exports.stale_export_labels(dat), ["biome"])
+                self.assertEqual(missing_exports.export_missing_loose_files(dat, []), [])
+                self.assertEqual([label for label in ran if label != "build datpipe"], ["biome"])
+                self.assertEqual(missing_exports.stale_export_labels(dat), [])
+
+                # The updated cache now carries producer, so stale_steps detects a further recipe
+                # change even without DATs (e.g. custom-DAT slot checks).
+                entries = pack._load_export_cache(cache_path)
+                self.assertIn("producer", entries["biome"])
+                recipe.write_text('{"revision": 3}\n', encoding="utf-8")
+                self.assertEqual([step.label for step in missing_exports.stale_steps(steps, entries)],
+                                 ["biome"])
+
+                # Changing water's producer flags both water and its downstream consumer biome.
+                water_data.write_text('{"revision": 2}\n', encoding="utf-8")
+                self.assertEqual(missing_exports.stale_export_labels(dat), ["water", "biome"])
+
 
 if __name__ == "__main__":
     unittest.main()

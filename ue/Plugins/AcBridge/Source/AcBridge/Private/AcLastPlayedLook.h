@@ -38,6 +38,8 @@ public:
 	const FAcLastPlayedLook* Get() const { return Found ? &Found.GetValue() : nullptr; }
 	/** There has been an answer since the last Reset. */
 	bool HasAnswer() const { return bAnswered; }
+	/** The last answer matches the choice now selected, with no settle or background read pending. */
+	bool IsCurrent() const { return bAnswered && !Task.IsValid() && Chosen == Wanted; }
 	void Reset();
 
 private:

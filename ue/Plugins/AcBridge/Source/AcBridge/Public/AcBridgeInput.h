@@ -597,6 +597,7 @@ private:
 	bool IsKeyHeldForReleaseGate(const APlayerController& PlayerController, const FKey& Key) const;
 	FString DescribeViewportPointerBlocker(const struct FPointerEvent& Event) const;
 	void ReconcileActivePhysicalState();
+	void ReleaseGamepadBindingsHeldByUi();
 	bool IsRuntimeBindingSuppressed(int32 BindingIndex) const;
 	bool IsGamepadBindingHeldByUi(const FRuntimeBinding& Binding) const;
 	void RecordSuppressedRuntimeControl(int32 BindingIndex);

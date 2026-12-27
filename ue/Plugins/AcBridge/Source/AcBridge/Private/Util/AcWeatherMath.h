@@ -31,6 +31,53 @@ namespace AcWeatherMath
 		return Value < 0.0f ? 0.0f : (Value > 1.0f ? 1.0f : Value);
 	}
 
+	struct FWindStrengths
+	{
+		float Weather = 0.0f;
+		float Cloud = 0.0f;
+	};
+
+	// Resolve target normalized wind strengths for ground weather (WeatherWind) and the
+	// cloud deck (CloudWind). Snow's calm drift slows ground wind, snowflakes and foliage,
+	// while clouds keep the unblended weather strength across every season (#9917).
+	// ClimateWindStrength (>= 0) and ForcedStrength (>= 0) override both.
+	constexpr FWindStrengths ResolveWindStrengths(float RainIntensity, bool bStormCapable,
+		float SnowWindStrength, float SnowWindBlend, float ClimateWindStrength, float ForcedStrength)
+	{
+		const float Rain = Clamp01(RainIntensity);
+		const float Base = Rain > 0.01f
+			? 0.35f + ((bStormCapable ? 1.0f : 0.65f) - 0.35f) * Rain
+			: 0.35f;
+		const float Blend = Clamp01(SnowWindBlend);
+		float Weather = Blend <= 0.0f ? Base
+			: (Blend >= 1.0f ? SnowWindStrength : Base + (SnowWindStrength - Base) * Blend);
+		float Cloud = Base;
+		if (ClimateWindStrength >= 0.0f)
+		{
+			Weather = ClimateWindStrength;
+			Cloud = ClimateWindStrength;
+		}
+		if (ForcedStrength >= 0.0f)
+		{
+			const float Forced = Clamp01(ForcedStrength);
+			Weather = Forced;
+			Cloud = Forced;
+		}
+		return { Weather, Cloud };
+	}
+	static_assert(ResolveWindStrengths(0.0f, false, 0.08f, 0.0f, -1.0f, -1.0f).Cloud == 0.35f,
+		"dry non-snow cloud wind uses dry base strength");
+	static_assert(ResolveWindStrengths(0.0f, false, 0.08f, 1.0f, -1.0f, -1.0f).Cloud == 0.35f,
+		"dry snow cloud wind keeps dry base strength");
+	static_assert(ResolveWindStrengths(0.0f, false, 0.08f, 1.0f, -1.0f, -1.0f).Weather == 0.08f,
+		"dry snow ground wind keeps snow calm");
+	static_assert(ResolveWindStrengths(0.0f, false, 0.08f, 1.0f, 0.55f, -1.0f).Cloud == 0.55f &&
+		ResolveWindStrengths(0.0f, false, 0.08f, 1.0f, 0.55f, -1.0f).Weather == 0.55f,
+		"climate wind override applies to both weather and cloud wind");
+	static_assert(ResolveWindStrengths(0.0f, false, 0.08f, 1.0f, 0.55f, 0.0f).Cloud == 0.0f &&
+		ResolveWindStrengths(0.0f, false, 0.08f, 1.0f, 0.55f, 0.0f).Weather == 0.0f,
+		"forced wind override applies to both weather and cloud wind");
+
 	constexpr float CloudShadow(float Coverage, float RainIntensity, bool bStorm)
 	{
 		return Clamp01(Coverage * 0.28f + RainIntensity * 0.22f + (bStorm ? 0.12f : 0.0f));

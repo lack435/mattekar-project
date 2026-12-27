@@ -45,16 +45,31 @@ namespace AcCore
 		uint32_t EnvironmentSetupId = 0;
 	};
 
+	namespace BarberField
+	{
+		inline constexpr uint32_t None = 0u;
+		inline constexpr uint32_t HairStyle = 1u << 0;
+		inline constexpr uint32_t Eyes = 1u << 1;
+		inline constexpr uint32_t Nose = 1u << 2;
+		inline constexpr uint32_t Mouth = 1u << 3;
+		inline constexpr uint32_t SkinPalette = 1u << 4;
+		inline constexpr uint32_t HairPalette = 1u << 5;
+		inline constexpr uint32_t EyePalette = 1u << 6;
+	}
+
 	class FBarberCatalog final
 	{
 	public:
 		AC_CORE_API bool Load(const FDatContainer& Portal, uint32_t Heritage, uint32_t Gender);
 		AC_CORE_API FBarberChoiceCounts GetCounts() const;
 		AC_CORE_API bool HasBodyOption() const;
-		AC_CORE_API FBarberLook Resolve(const FBarberAppearance& Appearance) const;
-		AC_CORE_API bool Build(const FBarberLook& Look, FBarberAppearance& OutAppearance, FBarberPreview& OutPreview) const;
-		// What the DAT offers no choice of stays as the server sent it, rather than being cleared by Finish.
-		AC_CORE_API void KeepUnoffered(const FBarberLook& Look, const FBarberAppearance& Server, FBarberAppearance& InOutAppearance) const;
+		AC_CORE_API FBarberLook Resolve(const FBarberAppearance& Appearance, uint32_t* OutUnmatchedFields = nullptr) const;
+		AC_CORE_API bool Build(const FBarberLook& Look, FBarberAppearance& OutAppearance, FBarberPreview& OutPreview,
+			const FBarberAppearance* Server = nullptr, uint32_t PreservedFields = BarberField::None) const;
+		// What the DAT offers no choice of (or did not match on open) stays as the server sent it, rather than being
+		// overwritten by Finish.
+		AC_CORE_API void KeepUnoffered(const FBarberLook& Look, const FBarberAppearance& Server, FBarberAppearance& InOutAppearance,
+			uint32_t PreservedFields = BarberField::None) const;
 		AC_CORE_API void ComposePalette(const FDatContainer& Portal, FBarberPreview& InOutPreview) const;
 		AC_CORE_API FBarberSwatches ReadSwatches(const FDatContainer& Portal) const;
 

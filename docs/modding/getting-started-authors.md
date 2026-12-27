@@ -148,16 +148,16 @@ Building uses the Development editor (`MattekarEditor Win64 Development`); build
 you've only used another configuration. Then, from the repository folder:
 
 ```
-py tools\ui_mod_pak.py cook ue\Mods\CompassPlus\CompassPlus.uplugin --kit C:\Downloads\modkit.zip
-mkdir C:\ModRelease
-py tools\ui_mod_pak.py install ue\Mods\CompassPlus\CompassPlus.uplugin --root C:\ModRelease
+py tools\ui_mod_pak.py cook ue\Mods\CompassPlus\CompassPlus.uplugin --kit C:\Users\<you>\Downloads\modkit.zip
+mkdir out\ModRelease
+py tools\ui_mod_pak.py install ue\Mods\CompassPlus\CompassPlus.uplugin --root out\ModRelease
 ```
 
 `--root` must be an existing folder (any empty one will do).
 
 - **`cook`** checks that the kit matches your engine, then builds the mod. A kit from a
   different engine is refused, since players' Mattekar would refuse the mod too.
-- **`install --root`** writes the finished mod to `C:\ModRelease\Mods\CompassPlus\`: its
+- **`install --root`** writes the finished mod to `out\ModRelease\Mods\CompassPlus\`: its
   descriptor, its config file and its packaged content.
 
 Zip **that `CompassPlus` folder**, and that zip is what you share.

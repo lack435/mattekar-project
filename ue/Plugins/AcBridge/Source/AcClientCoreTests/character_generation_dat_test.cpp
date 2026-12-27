@@ -62,7 +62,7 @@ namespace AcCore::Tests
 		Align(Bytes);
 	}
 
-	static std::vector<uint8_t> MakeCharGen(uint32_t HeritageId = 7, bool bHasHairStyle = true)
+	static std::vector<uint8_t> MakeCharGen(uint32_t HeritageId = 7, bool bHasHairStyle = true, bool bBaldHairStyle = true)
 	{
 		std::vector<uint8_t> Bytes;
 		Words(Bytes, {0x0E000002, 0x0E000002});
@@ -102,7 +102,7 @@ namespace AcCore::Tests
 		if (bHasHairStyle)
 		{
 			Words(Bytes, {39});
-			Bytes.push_back(1);
+			Bytes.push_back(bBaldHairStyle ? 1 : 0);
 			Words(Bytes, {40});
 			Appearance(Bytes);
 		}
@@ -319,6 +319,267 @@ namespace AcCore::Tests
 		std::filesystem::remove_all(Directory);
 	}
 
+	static void AppendObjDescLayer(std::vector<uint8_t>& Bytes, uint8_t PartIndex, uint16_t PartId,
+		uint16_t OldTexture, uint16_t NewTexture)
+	{
+		Align(Bytes);
+		Bytes.push_back(0x11);
+		Bytes.push_back(0); // Subpalettes.
+		Bytes.push_back(OldTexture ? 1 : 0); // Texture changes.
+		Bytes.push_back(PartId ? 1 : 0); // Animation part changes.
+		if (OldTexture)
+		{
+			Bytes.push_back(PartIndex);
+			Append(Bytes, OldTexture);
+			Append(Bytes, NewTexture);
+		}
+		if (PartId)
+		{
+			Bytes.push_back(PartIndex);
+			Append(Bytes, PartId);
+		}
+		Align(Bytes);
+	}
+
+	// #9153: unmatched server appearance fields stay preserved in both FinishBarber and the preview until edited.
+	static void CheckBarberPreservesUnmatched()
+	{
+		std::vector<uint8_t> CharGen;
+		Words(CharGen, {0x0E000002, 0x0E000002});
+		CharGen.push_back(1);
+		ArchiveText(CharGen, "Town");
+		CharGen.push_back(1);
+		Words(CharGen, {0x12340102});
+		for (float Value : {1.0f, 2.0f, 3.0f, 1.0f, 0.0f, 0.0f, 0.0f})
+		{
+			Append(CharGen, Value);
+		}
+		CharGen.insert(CharGen.end(), {2, 1});
+		Words(CharGen, {7u});
+		ArchiveText(CharGen, "Heritage");
+		Words(CharGen, {20, 21, 22, 330, 50});
+		CharGen.push_back(1);
+		Words(CharGen, {0});
+		CharGen.push_back(1);
+		Words(CharGen, {0xFFFFFFFF});
+		CharGen.push_back(1);
+		Words(CharGen, {3, 0, 6});
+		CharGen.push_back(1);
+		ArchiveText(CharGen, "Profession");
+		Words(CharGen, {23, 24, 55, 40, 45, 50, 70, 70});
+		CharGen.push_back(1);
+		Words(CharGen, {3});
+		CharGen.push_back(1);
+		Words(CharGen, {10});
+		CharGen.insert(CharGen.end(), {2, 1});
+		Words(CharGen, {2u});
+		ArchiveText(CharGen, "Gender");
+		Words(CharGen, {100, 0x02000030, 31, 32, 33, 34, 35, 36, 37});
+		Appearance(CharGen, true);
+		CharGen.push_back(2); // Hair palettes.
+		Words(CharGen, {38, 39});
+		CharGen.push_back(2); // Two hair styles.
+		Words(CharGen, {40});
+		CharGen.push_back(0);
+		Words(CharGen, {0x02000040});
+		AppendObjDescLayer(CharGen, 0x10, 0x0010, 0x0100, 0x0101);
+		Words(CharGen, {41});
+		CharGen.push_back(0);
+		Words(CharGen, {0x02000041});
+		AppendObjDescLayer(CharGen, 0x10, 0x0011, 0x0100, 0x0102);
+		CharGen.push_back(2); // Two eye colors.
+		Words(CharGen, {0x04000041, 0x04000042});
+		CharGen.push_back(2); // Two eye strips.
+		Words(CharGen, {42, 43});
+		AppendObjDescLayer(CharGen, 0x10, 0, 0x0200, 0x0201);
+		AppendObjDescLayer(CharGen, 0x10, 0, 0x0200, 0x0211);
+		Words(CharGen, {44, 45});
+		AppendObjDescLayer(CharGen, 0x10, 0, 0x0200, 0x0202);
+		AppendObjDescLayer(CharGen, 0x10, 0, 0x0200, 0x0212);
+		CharGen.push_back(2); // Two nose strips.
+		Words(CharGen, {46});
+		AppendObjDescLayer(CharGen, 0x10, 0, 0x0300, 0x0301);
+		Words(CharGen, {47});
+		AppendObjDescLayer(CharGen, 0x10, 0, 0x0300, 0x0302);
+		CharGen.push_back(2); // Two mouth strips.
+		Words(CharGen, {48});
+		AppendObjDescLayer(CharGen, 0x10, 0, 0x0400, 0x0401);
+		Words(CharGen, {49});
+		AppendObjDescLayer(CharGen, 0x10, 0, 0x0400, 0x0402);
+		for (uint32_t StartingItem : {50u, 51u, 52u, 53u})
+		{
+			CharGen.push_back(1);
+			ArchiveText(CharGen, "Style");
+			Words(CharGen, {0x10000001, StartingItem});
+		}
+		CharGen.push_back(1);
+		Words(CharGen, {11});
+
+		std::map<uint32_t, std::vector<uint8_t>> Records;
+		Records[CharacterGenerationDatId] = std::move(CharGen);
+		Words(Records[34], {34, 2, 0x04000010, 0x04000011});
+		Words(Records[38], {38, 2, 0x04000020, 0x04000021});
+		Words(Records[39], {39, 2, 0x04000030, 0x04000031});
+
+		const std::filesystem::path Directory = std::filesystem::temp_directory_path() /
+			("mattekar-barber-unmatched-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		std::filesystem::create_directories(Directory);
+		assert(AcCoreTest::WriteMovementDat(Directory / "client_portal.dat", Records));
+		{
+			FDatContainer Portal;
+			FBarberCatalog Barber;
+			assert(Portal.Open(Directory / "client_portal.dat") && Barber.Load(Portal, 7, 2));
+
+			FBarberAppearance Server{};
+			Server.BasePaletteId = 0x04000905;
+			Server.HeadObjectId = 0x01000999;
+			Server.Hair = {0x05000901, 0x05000100};
+			Server.Eyes = {0x05000902, 0x05000200};
+			Server.Nose = {0x05000903, 0x05000300};
+			Server.Mouth = {0x05000904, 0x05000400};
+			Server.SkinPaletteId = 0x04000910;
+			Server.HairPaletteId = 0x04000920;
+			Server.EyesPaletteId = 0x04000930;
+			Server.SetupId = 0x02000999;
+
+			uint32_t Unmatched = 0;
+			FBarberLook Look = Barber.Resolve(Server, &Unmatched);
+			const uint32_t AllFields = BarberField::HairStyle | BarberField::Eyes | BarberField::Nose |
+				BarberField::Mouth | BarberField::SkinPalette | BarberField::HairPalette | BarberField::EyePalette;
+			assert(Unmatched == AllFields);
+
+			const auto HasPart = [](const FObjDesc& Parts, uint32_t PartId)
+			{
+				for (const FAnimationPartChange& Change : Parts.AnimationPartChanges)
+				{
+					if (Change.PartId == PartId)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			const auto HasTexture = [](const FObjDesc& Parts, uint32_t OldId, uint32_t NewId)
+			{
+				for (const FTextureMapChange& Change : Parts.TextureChanges)
+				{
+					if (Change.OldTextureId == OldId && Change.NewTextureId == NewId)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			const auto HasSubpalette = [](const FObjDesc& Parts, uint32_t PaletteId, uint16_t Offset)
+			{
+				for (const FSubpalette& Sub : Parts.Subpalettes)
+				{
+					if (Sub.PaletteId == PaletteId && Sub.Offset == Offset)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+
+			FBarberAppearance Built{};
+			FBarberPreview Preview{};
+			assert(Barber.Build(Look, Built, Preview, &Server, Unmatched));
+			assert(Built.BasePaletteId == Server.BasePaletteId && Preview.Parts.PaletteId == Server.BasePaletteId);
+			assert(Built.SetupId == Server.SetupId && Built.HeadObjectId == Server.HeadObjectId);
+			assert(Built.Hair.TextureId == Server.Hair.TextureId && Built.Eyes.TextureId == Server.Eyes.TextureId);
+			assert(Built.Nose.TextureId == Server.Nose.TextureId && Built.Mouth.TextureId == Server.Mouth.TextureId);
+			assert(Built.SkinPaletteId == Server.SkinPaletteId && Built.HairPaletteId == Server.HairPaletteId &&
+				Built.EyesPaletteId == Server.EyesPaletteId);
+			assert(HasPart(Preview.Parts, Server.HeadObjectId));
+			assert(!HasPart(Preview.Parts, 0x01000010));
+			assert(HasTexture(Preview.Parts, Server.Hair.DefaultTextureId, Server.Hair.TextureId));
+			assert(HasTexture(Preview.Parts, Server.Eyes.DefaultTextureId, Server.Eyes.TextureId));
+			assert(HasTexture(Preview.Parts, Server.Nose.DefaultTextureId, Server.Nose.TextureId));
+			assert(HasTexture(Preview.Parts, Server.Mouth.DefaultTextureId, Server.Mouth.TextureId));
+			assert(HasSubpalette(Preview.Parts, Server.SkinPaletteId, 0));
+			assert(HasSubpalette(Preview.Parts, Server.HairPaletteId, 192));
+			assert(HasSubpalette(Preview.Parts, Server.EyesPaletteId, 256));
+
+			// Edit only Eyes: Eyes updates to catalog choice 1 while every other unmatched field stays preserved.
+			Look.Eyes = 1;
+			uint32_t Preserved = Unmatched & ~BarberField::Eyes;
+			assert(Barber.Build(Look, Built, Preview, &Server, Preserved));
+			assert(Built.Eyes.TextureId == 0x05000202 && Built.Eyes.DefaultTextureId == 0x05000200);
+			assert(Built.HeadObjectId == Server.HeadObjectId && Built.Hair.TextureId == Server.Hair.TextureId);
+			assert(Built.Nose.TextureId == Server.Nose.TextureId && Built.Mouth.TextureId == Server.Mouth.TextureId);
+			assert(Built.SkinPaletteId == Server.SkinPaletteId && Built.HairPaletteId == Server.HairPaletteId &&
+				Built.EyesPaletteId == Server.EyesPaletteId && Built.SetupId == Server.SetupId);
+			assert(HasTexture(Preview.Parts, 0x05000200, 0x05000202));
+			assert(!HasTexture(Preview.Parts, Server.Eyes.DefaultTextureId, Server.Eyes.TextureId));
+			assert(HasPart(Preview.Parts, Server.HeadObjectId));
+			assert(HasTexture(Preview.Parts, Server.Nose.DefaultTextureId, Server.Nose.TextureId));
+			assert(HasSubpalette(Preview.Parts, Server.SkinPaletteId, 0));
+
+			// Edit HairStyle as well: hair/head/setup update while nose, mouth and palettes remain preserved.
+			Look.HairStyle = 1;
+			Preserved &= ~BarberField::HairStyle;
+			assert(Barber.Build(Look, Built, Preview, &Server, Preserved));
+			assert(Built.BasePaletteId == Server.BasePaletteId && Preview.Parts.PaletteId == Server.BasePaletteId);
+			assert(Built.HeadObjectId == 0x01000011 && Built.Hair.TextureId == 0x05000102 && Built.SetupId == 0x02000041);
+			assert(Built.Nose.TextureId == Server.Nose.TextureId && Built.Mouth.TextureId == Server.Mouth.TextureId);
+			assert(Built.SkinPaletteId == Server.SkinPaletteId && Built.HairPaletteId == Server.HairPaletteId &&
+				Built.EyesPaletteId == Server.EyesPaletteId);
+			assert(HasPart(Preview.Parts, 0x01000011));
+			assert(HasTexture(Preview.Parts, 0x05000100, 0x05000102));
+			assert(HasTexture(Preview.Parts, Server.Mouth.DefaultTextureId, Server.Mouth.TextureId));
+		}
+		std::filesystem::remove_all(Directory);
+
+		// Heritages 6, 12, and 13 normally send no hair texture; a custom non-zero hair texture must be preserved.
+		std::map<uint32_t, std::vector<uint8_t>> OlthoiRecords;
+		OlthoiRecords[CharacterGenerationDatId] = MakeCharGen(12, true, false);
+		Words(OlthoiRecords[34], {34, 1, 0x04000001});
+		Words(OlthoiRecords[38], {38, 1, 0x04000002});
+		const std::filesystem::path OlthoiDirectory = std::filesystem::temp_directory_path() /
+			("mattekar-barber-olthoi-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		std::filesystem::create_directories(OlthoiDirectory);
+		assert(AcCoreTest::WriteMovementDat(OlthoiDirectory / "client_portal.dat", OlthoiRecords));
+		{
+			FDatContainer Portal;
+			FBarberCatalog Barber;
+			assert(Portal.Open(OlthoiDirectory / "client_portal.dat") && Barber.Load(Portal, 12, 2));
+
+			FBarberAppearance Standard{};
+			Standard.BasePaletteId = 0x04000905;
+			Standard.HeadObjectId = 0;
+			Standard.Hair = {0, 0};
+			Standard.SkinPaletteId = 0x04000001;
+			Standard.HairPaletteId = 0x04000002;
+			Standard.EyesPaletteId = 41;
+			Standard.SetupId = 40;
+			uint32_t StandardUnmatched = 0;
+			(void)Barber.Resolve(Standard, &StandardUnmatched);
+			assert((StandardUnmatched & BarberField::HairStyle) == 0);
+
+			FBarberAppearance Custom = Standard;
+			Custom.Hair = {0x05000999, 0x05000100};
+			uint32_t CustomUnmatched = 0;
+			const FBarberLook CustomLook = Barber.Resolve(Custom, &CustomUnmatched);
+			assert((CustomUnmatched & BarberField::HairStyle) != 0);
+			FBarberAppearance Built{};
+			FBarberPreview Preview{};
+			assert(Barber.Build(CustomLook, Built, Preview, &Custom, CustomUnmatched));
+			assert(Built.Hair.TextureId == Custom.Hair.TextureId && Built.Hair.DefaultTextureId == Custom.Hair.DefaultTextureId);
+			assert(Built.BasePaletteId == Custom.BasePaletteId && Preview.Parts.PaletteId == Custom.BasePaletteId);
+			bool bHasCustomHairTex = false;
+			for (const FTextureMapChange& Change : Preview.Parts.TextureChanges)
+			{
+				if (Change.OldTextureId == Custom.Hair.DefaultTextureId && Change.NewTextureId == Custom.Hair.TextureId)
+				{
+					bHasCustomHairTex = true;
+				}
+			}
+			assert(bHasCustomHairTex);
+		}
+		std::filesystem::remove_all(OlthoiDirectory);
+	}
+
 	// Optional local check on installed DATs: every body they offer can be made and shown.
 	static void CheckInstalled(const std::filesystem::path& Directory)
 	{
@@ -382,6 +643,7 @@ int main(int ArgumentCount, char** Arguments)
 	CheckClothingTable();
 	CheckMissingRecords();
 	CheckBarberWithoutHairStyles();
+	CheckBarberPreservesUnmatched();
 	if (ArgumentCount == 2)
 	{
 		CheckInstalled(Arguments[1]);

@@ -748,7 +748,8 @@ bool UAcRynthPanelsDomain::DrawsAt(const FVector2f& Pixel) const
 	{
 		for (const RynthFrames::FUiCommand& Command : List.Commands)
 		{
-			if (!Command.ElementCount || Command.ClipX1 <= Command.ClipX0 || Command.ClipY1 <= Command.ClipY0
+			if (!FindBrush(Command.Texture) || !Command.ElementCount || Command.ClipX1 <= Command.ClipX0
+				|| Command.ClipY1 <= Command.ClipY0
 				|| Pixel.X < Command.ClipX0 - RynthWindowEdgePixels || Pixel.X > Command.ClipX1 + RynthWindowEdgePixels
 				|| Pixel.Y < Command.ClipY0 - RynthWindowEdgePixels || Pixel.Y > Command.ClipY1 + RynthWindowEdgePixels)
 			{

@@ -101,6 +101,8 @@ public:
 	void Save(const FString& InDirectory, const FAcCharacterLook& Look);
 	/** Starts a write that had to wait for the last one, and reports one that failed. */
 	void Pump();
+	/** True when neither a worker write nor a queued write is pending. */
+	bool IsIdle() const { return !BackgroundSave.IsPending() && QueuedDirectory.IsEmpty(); }
 	/** Waits until everything is written (the game is closing). */
 	void Finish();
 

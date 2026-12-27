@@ -28,8 +28,22 @@ internal static class EnvCellPatchesTests
             "nonplanar face rejected");
         Check(EnvCellPatches.AnalyzePolygon(7,new[] { Vector3.Zero,Vector3.UnitX,new Vector3(1,1,0),new Vector3(0,1,.0004f) }) is not null,
             "submillimetre native corridor rounding retains the complete slot");
-        Check(EnvCellPatches.AnalyzePolygon(7,new[] { Vector3.Zero,Vector3.UnitX,new Vector3(1,1,0),new Vector3(0,1,.0006f) }) is null,
+        // On a unit quad, lifting one corner by 1.2 mm places vertices 0.6 mm off the area-weighted plane (> 0.5 mm).
+        Check(EnvCellPatches.AnalyzePolygon(7,new[] { Vector3.Zero,Vector3.UnitX,new Vector3(1,1,0),new Vector3(0,1,.0012f) }) is null,
             "faces beyond the bounded rounding tolerance remain native");
+        // Royal Hall (0x31D6015F, 0x0D0005FB struct 2, poly 2): first three corners are nearly collinear with a 0.13 mm dip.
+        var royalHallFloor = new[]
+        {
+            new Vector3(-10.5f, -10.5f, 0.10000000f),
+            new Vector3(-4.75364f, -10.5f, 0.09987250f),
+            new Vector3(6.77472f, -10.5f, 0.09987250f),
+            new Vector3(6.78f, 12f, 0.1f),
+            new Vector3(-10.5f, 12f, 0.1f),
+        };
+        var hallPatch = EnvCellPatches.AnalyzePolygon(6, royalHallFloor);
+        Check(hallPatch is not null && hallPatch.Outline.Length == 4 && hallPatch.Normal.Z > .999f &&
+            MathF.Abs(hallPatch.Distance - .1f) < .001f,
+            "nearly collinear first three corners keep the whole polygon's floor normal");
         var tiltedNormal=Vector3.Normalize(new Vector3(.01f,.02f,1));
         var tiltedAlong=EnvCellPatches.Along(tiltedNormal);
         Check(MathF.Abs(Vector3.Dot(tiltedNormal,tiltedAlong))<1e-6f && MathF.Abs(tiltedAlong.LengthSquared()-1)<1e-6f,

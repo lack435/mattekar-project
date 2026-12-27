@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcCameraBodyTestHelpers.h"
+#include "AcDungeonAmbientChannels.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcTownDecorationAssets.h"
 #include "Components/StaticMeshComponent.h"
@@ -52,6 +53,14 @@ bool FAcGharundimCaveTest::RunTest(const FString& Parameters)
 		UStaticMeshComponent* Source = NewObject<UStaticMeshComponent>(Actor);
 		Actor->SetRootComponent(Source);
 		Source->SetStaticMesh(Native);
+		if (Identity == AcGharundimCave::BoulderId)
+		{
+			Source->ComponentTags.Add(AcDungeonAmbientChannels::DungeonCellTag);
+		}
+		else if (AcGharundimCave::IsRoom(Identity))
+		{
+			Source->ComponentTags.Add(AcDungeonAmbientChannels::DungeonShellTag);
+		}
 		Source->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 		Source->RegisterComponent();
 		const FTransform Pose(FRotator(0, 37, 0), FVector(7350, -6100, 1200));
@@ -70,9 +79,18 @@ bool FAcGharundimCaveTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Room stays visible for native fixtures"), Source->IsVisible(), AcGharundimCave::IsRoom(Identity));
 			TArray<UStaticMeshComponent*> Components;
 			Actor->GetComponents(Components);
+			if (Identity == AcGharundimCave::BoulderId)
+			{
+				TestEqual(TEXT("One boulder replacement beside its hidden source"), Components.Num(), 2);
+			}
 			for (UStaticMeshComponent* Visual : Components)
 			{
 				if (Visual == Source) { continue; }
+				TestTrue(TEXT("Remastered draws the cave addition"), Visual->IsVisible());
+				const AcDungeonAmbientChannels::EReceiver Expected = Identity == AcGharundimCave::BoulderId
+					? AcDungeonAmbientChannels::EReceiver::Prop : AcDungeonAmbientChannels::EReceiver::Architecture;
+				TestEqual(TEXT("Only the dungeon boulder takes prop ambient"),
+					AcDungeonAmbientChannels::ReceiverFor(GetLightingChannelMaskForStruct(Visual->LightingChannels)), Expected);
 				TestTrue(TEXT("Native placement frame retained"), Visual->GetComponentTransform().Equals(Pose));
 				TestEqual(TEXT("Authored rock adds no gameplay collision"), Visual->GetCollisionResponseToChannel(ECC_Pawn), ECR_Ignore);
 				// A replaced exterior or boulder stops the camera itself; a room's dressing leaves it to the shell.

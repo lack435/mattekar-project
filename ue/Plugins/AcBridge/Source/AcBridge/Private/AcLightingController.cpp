@@ -428,6 +428,7 @@ void UAcLightingController::Deinitialize()
 	GAcSunHeight = 0.0f;
 	GAcWeatherExposureOffsetEV = 0.0f;
 	GAcPlayerInDungeon = false;
+	AcMegaLightsPolicy::ApplyDungeonLocalShadows(false);
 	AcSceneExposure::ApplyEffectBlindMeter(*this, EAcExposureZone::Surface);
 }
 
@@ -461,6 +462,7 @@ void UAcLightingController::OnBridgeLost()
 	SetSunRaysEnabled(false);
 	ApplySeasonGrade(0.0f);
 	HideDungeonViewerLight();
+	AcMegaLightsPolicy::ApplyDungeonLocalShadows(false);
 	bNightLightsSnap = true;
 	if (SecondMoonAtmosphereSun)
 	{
@@ -522,6 +524,7 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		GAcRoomExposure = AcSceneExposure::FRoomOffset();
 		AcSceneExposure::ApplyEffectBlindMeter(*this, EAcExposureZone::Surface);
 		HideDungeonViewerLight();
+		AcMegaLightsPolicy::ApplyDungeonLocalShadows(false);
 		return;
 	}
 	// Match AC's dim lighting once the world is up (the placeholder map's daylight is far too bright).
@@ -561,6 +564,9 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	AcSceneExposure::ApplyEffectBlindMeter(*this, Ctx.WorldPresentation().bSuppressOverworld
 		? EAcExposureZone::Dungeon : EAcExposureZone::Surface);
 	UpdateAcLighting(Ctx.WorldPresentation().bSuppressOverworld); // kill the sun + fill the interior indoors; restore outdoors (edge-triggered)
+	// High and Medium keep soft 4/2 local shadows in towns, buildings and outdoors (#9847),
+	// falling back to hard local shadows only in dungeons that do not run MegaLights (#3816).
+	AcMegaLightsPolicy::SyncDungeonLocalShadows(Ctx.WorldPresentation().bSuppressOverworld && !Ctx.bCharacterScene);
 	UpdateDungeonViewerLight(Ctx, Ctx.WorldPresentation().bSuppressOverworld);
 	UpdateAcMoons(Ctx, Ctx.WorldPresentation().bSuppressOverworld); // draw Auberean's two moons (#1437); publishes the dominant moon for UpdateAcSun (#1468)
 	UpdateStars(Ctx);           // the retail star layer behind them (#1832)

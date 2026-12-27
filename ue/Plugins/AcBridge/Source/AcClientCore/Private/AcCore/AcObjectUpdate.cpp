@@ -267,7 +267,7 @@ namespace AcCore
 			Input.StationaryFallFrames = State.StationaryFallFrames;
 			Input.bGravity = (State.PhysicsFlags & Gravity) != 0;
 			Input.bMissile = (State.PhysicsFlags & ObjectPhysics::Missile) != 0;
-			Input.bEtherealMissile = Input.bMissile && (State.PhysicsFlags & ObjectPhysics::Ethereal) != 0;
+			Input.bMovingEthereal = (State.PhysicsFlags & ObjectPhysics::Ethereal) != 0;
 			Input.bAllowStepDown = !Input.bMissile;
 			Input.bAllowEntireWater = Input.bMissile;
 			Input.bAvoidCliffs = (State.PhysicsFlags & EdgeSlide) != 0;

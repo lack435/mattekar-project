@@ -89,9 +89,6 @@ namespace
 	constexpr float RainImpactRecenterDistance = 700.0f;
 	constexpr float RainImpactAnchorGrid = 1000.0f;
 	constexpr float RainImpactFieldHalfExtent = 1000.0f;
-	constexpr float RainImpactSpawnHeight = 1400.0f;
-	// How far below the anchor a drop's trace reaches; the canopy search covers the same depth.
-	constexpr float RainDropTraceDepth = 5000.0f;
 
 	TAutoConsoleVariable<int32> CVarForcePrecipitation(TEXT("ac.weather.ForcePrecipitation"), -1,
 		TEXT("Force the VISIBLE precipitation field for testing "
@@ -125,6 +122,75 @@ void AcWeatherDomainInternal::StartPrecipitationLayer(UNiagaraComponent& Layer, 
 	Layer.SetWorldRotation(FRotator::ZeroRotator);
 	Layer.SetWorldScale3D(FVector::OneVector);
 	Layer.Activate(true);
+}
+
+bool AcWeatherDomainInternal::TraceRainDropLanding(const UWorld& World, const FVector& SpawnStart,
+	const FVector& DropVelocity, float AnchorZ, float TraceDepth, const FCollisionQueryParams& WorldQuery,
+	FAcWeatherCanopies& Canopies, const FCollisionQueryParams& CanopyQuery,
+	FVector& OutLanding, float& OutFallSeconds)
+{
+	if (DropVelocity.Z >= -KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+	const double VerticalSpeed = -DropVelocity.Z;
+	const double SkyZ = FMath::Max(static_cast<double>(AnchorZ + RoofCaptureHeight), SpawnStart.Z);
+	const double SkySeconds = (SkyZ - SpawnStart.Z) / VerticalSpeed;
+	// Start the single WeatherBlocker trace at sky height upwind along the drop's trajectory so
+	// ceilings and domes taller than RainImpactSpawnHeight (e.g. Sanamar's Royal Hall, #9894)
+	// intercept the drop before it can spawn inside the room.
+	const FVector SkyStart = SpawnStart - DropVelocity * SkySeconds;
+	const double BottomZ = static_cast<double>(AnchorZ - TraceDepth);
+	const double TraceSeconds = SpawnStart.Z > BottomZ ? (SpawnStart.Z - BottomZ) / VerticalSpeed : 0.0;
+	const FVector TraceEnd = SpawnStart + DropVelocity * TraceSeconds;
+
+	FHitResult Hit;
+	bool bLands = World.LineTraceSingleByChannel(Hit, SkyStart, TraceEnd, ECC_GameTraceChannel1, WorldQuery);
+	if (bLands && (Hit.bStartPenetrating || Hit.ImpactPoint.Z >= SpawnStart.Z))
+	{
+		return false;
+	}
+
+	const double CanopyTopZ = FMath::Max(static_cast<double>(AnchorZ + RainDropCanopyHeight), SpawnStart.Z);
+	const double CanopySeconds = (CanopyTopZ - SpawnStart.Z) / VerticalSpeed;
+	const FVector CanopyStart = SpawnStart - DropVelocity * CanopySeconds;
+	const FBox CanopyPath(CanopyStart.ComponentMin(TraceEnd), CanopyStart.ComponentMax(TraceEnd));
+	if (!Canopies.HoldsFootprint(CanopyPath))
+	{
+		// Widen past this path too, so the next drifted drops do not each gather again.
+		const FBox Footprint = CanopyPath.ExpandBy(FVector(1000.0, 1000.0, 0.0));
+		FBox Wider = Canopies.GetRegion();
+		Wider = Wider.IsValid
+			? FBox(FVector(FMath::Min(Wider.Min.X, Footprint.Min.X), FMath::Min(Wider.Min.Y, Footprint.Min.Y),
+					FMath::Min(Wider.Min.Z, Footprint.Min.Z)),
+				FVector(FMath::Max(Wider.Max.X, Footprint.Max.X), FMath::Max(Wider.Max.Y, Footprint.Max.Y),
+					FMath::Max(Wider.Max.Z, Footprint.Max.Z)))
+			: Footprint;
+		Canopies.Gather(World, Wider, CanopyQuery);
+	}
+	double CanopyFraction = 1.0;
+	if (Canopies.Intersect(CanopyStart, TraceEnd, CanopyFraction))
+	{
+		const FVector CanopyHit = FMath::Lerp(CanopyStart, TraceEnd, CanopyFraction);
+		// Along a downward trajectory, a higher Z is strictly earlier in flight.
+		if (!bLands || CanopyHit.Z > Hit.ImpactPoint.Z)
+		{
+			bLands = true;
+			Hit.ImpactPoint = CanopyHit;
+		}
+	}
+	if (!bLands)
+	{
+		return false;
+	}
+	const float FallSeconds = AcRainMath::FallSeconds(SpawnStart.Z, Hit.ImpactPoint.Z);
+	if (FallSeconds <= 0.0f)
+	{
+		return false;
+	}
+	OutLanding = Hit.ImpactPoint;
+	OutFallSeconds = FallSeconds;
+	return true;
 }
 
 void UAcWeatherDomain::ResetPrecipitationField(float RestartDelaySeconds)
@@ -318,9 +384,10 @@ void UAcWeatherDomain::UpdateRainImpacts(const FAcFrameContextV2& Ctx, float Rai
 		const FVector2D FieldCenter = ViewForward.IsNearlyZero() ? FVector2D(RainImpactAnchor.X, RainImpactAnchor.Y) : ViewOrigin;
 		const double FieldHalfExtent = ViewForward.IsNearlyZero() ? RainImpactFieldHalfExtent : 2400.0;
 		RainDropCanopies.Gather(*Ctx.World,
-			FBox(FVector(FieldCenter.X - FieldHalfExtent, FieldCenter.Y - FieldHalfExtent, RainImpactAnchor.Z - RainDropTraceDepth),
+			FBox(FVector(FieldCenter.X - FieldHalfExtent, FieldCenter.Y - FieldHalfExtent,
+					RainImpactAnchor.Z - AcWeatherDomainInternal::RainDropTraceDepth),
 				FVector(FieldCenter.X + FieldHalfExtent, FieldCenter.Y + FieldHalfExtent,
-					RainImpactAnchor.Z + RainImpactSpawnHeight)),
+					RainImpactAnchor.Z + AcWeatherDomainInternal::RainDropCanopyHeight)),
 			CanopyQuery);
 	}
 	const float SpawnRate = FMath::Lerp(8.0f, RainImpactPublishRate,
@@ -350,52 +417,31 @@ void UAcWeatherDomain::UpdateRainImpacts(const FAcFrameContextV2& Ctx, float Rai
 				RainImpactAnchor.Y + FMath::Lerp(-RainImpactFieldHalfExtent,
 					RainImpactFieldHalfExtent, NextRandomUnit()));
 		}
-		const FVector TraceStart(
+		const FVector SpawnStart(
 			DropXY.X,
 			DropXY.Y,
-			RainImpactAnchor.Z + RainImpactSpawnHeight);
+			RainImpactAnchor.Z + AcWeatherDomainInternal::RainImpactSpawnHeight);
 		// Freeze the velocity for this short flight. The trace, visible streak and
 		// published landing must describe the same trajectory even if wind turns.
 		const FVector DropVelocity = AcRainGustMath::Velocity(SurfaceWind,
-			TraceStart + FVector(Origin), Ctx.World->GetTimeSeconds(), WindPhaseOffset);
-		const float TraceSeconds = AcRainMath::FallSeconds(
-			TraceStart.Z, RainImpactAnchor.Z - RainDropTraceDepth);
-		const FVector TraceEnd = TraceStart + DropVelocity * TraceSeconds;
-		FCollisionQueryParams Query(SCENE_QUERY_STAT(AcRainDropSource), false, EffectsActor);
-		FHitResult Hit;
+			SpawnStart + FVector(Origin), Ctx.World->GetTimeSeconds(), WindPhaseOffset);
+		const FCollisionQueryParams Query(SCENE_QUERY_STAT(AcRainDropSource), false, EffectsActor);
 		RainDropSpawnBudget -= 1.0f;
-		bool bLands = Ctx.World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_GameTraceChannel1, Query);
-		const FBox DropPath = FBox(TraceStart.ComponentMin(TraceEnd), TraceStart.ComponentMax(TraceEnd));
-		if (!RainDropCanopies.HoldsFootprint(DropPath))
-		{
-			// Widen past this path too, so the next drifted drops do not each gather again.
-			const FBox Footprint = DropPath.ExpandBy(FVector(1000.0, 1000.0, 0.0));
-			FBox Wider = RainDropCanopies.GetRegion();
-			Wider = Wider.IsValid
-				? FBox(FVector(FMath::Min(Wider.Min.X, Footprint.Min.X), FMath::Min(Wider.Min.Y, Footprint.Min.Y), Wider.Min.Z),
-					FVector(FMath::Max(Wider.Max.X, Footprint.Max.X), FMath::Max(Wider.Max.Y, Footprint.Max.Y), Wider.Max.Z))
-				: Footprint;
-			RainDropCanopies.Gather(*Ctx.World, Wider, CanopyQuery);
-		}
-		double CanopyFraction = 1.0;
-		if (RainDropCanopies.Intersect(TraceStart, TraceEnd, CanopyFraction) &&
-			(!bLands || CanopyFraction * (TraceEnd - TraceStart).Size() < Hit.Distance))
-		{
-			bLands = true;
-			Hit.ImpactPoint = FMath::Lerp(TraceStart, TraceEnd, CanopyFraction);
-		}
-		if (!bLands)
+		FVector Landing = FVector::ZeroVector;
+		float FallSeconds = 0.0f;
+		if (!AcWeatherDomainInternal::TraceRainDropLanding(*Ctx.World, SpawnStart, DropVelocity,
+			RainImpactAnchor.Z, AcWeatherDomainInternal::RainDropTraceDepth, Query,
+			RainDropCanopies, CanopyQuery, Landing, FallSeconds))
 		{
 			continue;
 		}
 		UNiagaraComponent* Drop = RainDropComponents[DropIndex];
-		const float FallSeconds = AcRainMath::FallSeconds(TraceStart.Z, Hit.ImpactPoint.Z);
-		if (!Drop || FallSeconds <= 0.0f) { continue; }
-		Drop->SetWorldLocation(TraceStart);
+		if (!Drop) { continue; }
+		Drop->SetWorldLocation(SpawnStart);
 		Drop->SetVariableVec3(TEXT("User.RainVelocity"), DropVelocity);
 		Drop->SetVariableFloat(TEXT("User.DropLifetime"), FallSeconds);
 		Drop->Activate(true);
-		RainDropLandings[DropIndex] = Hit.ImpactPoint;
+		RainDropLandings[DropIndex] = Landing;
 		RainDropLandingTimes[DropIndex] = static_cast<float>(Now + FallSeconds);
 		RainDropActive[DropIndex] = 1;
 	}

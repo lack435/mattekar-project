@@ -162,6 +162,7 @@ namespace AcCoreTest
 		AcCoreTest::CheckPlayerHouseEntry(Folder, SetupId, EndCell, RestrictedCell, HouseMarker);
 		AcCoreTest::CheckDepartedObjectCollision(Folder, SetupId, EndCell, PropSetupId);
 		AcCoreTest::CheckClosingDoorCollision(Folder, SetupId, EndCell, PropSetupId);
+		AcCoreTest::CheckEtherealPlayerCollision(Folder, SetupId, EndCell, PropSetupId);
 		AcCoreTest::CheckInterpretedCombat(Folder, SetupId, StartCell, AnimationId, true);
 		AcCoreTest::CheckInterpretedCombat(Folder, SetupId, StartCell, AnimationId, false);
 		AcCoreTest::CheckLethalSwingFromApproach(Folder, SetupId, StartCell, CombatReadyAnimation, CombatRunAnimation, AnimationId);

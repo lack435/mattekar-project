@@ -179,8 +179,8 @@ public:
 		TArray<AcInventoryNode>& OutPartnerItems, uint32& OutCompletionCount) const;
 	/** #7113: AC_TARGET_QUERY_COMPATIBLE or _INCOMPATIBLE for the native source over TargetId, else _UNAVAILABLE. */
 	uint32 QueryNativeUseTarget(uint32 SourceId, uint32 TargetId) const;
-	/** #9506: whether a gamepad offers TargetId for the native source: the player, or something in the world. */
-	bool IsNativeAimTarget(uint32 SourceId, uint32 TargetId) const;
+	/** #9506: whether a gamepad offers TargetId for the native source: the player, something in the world, or (when bAllowCarried) a carried item. */
+	bool IsNativeAimTarget(uint32 SourceId, uint32 TargetId, bool bAllowCarried = false) const;
 	/** #9506: whether a gamepad offers TargetId, who stands in the world, as someone to give an item to. */
 	bool IsNativeGiveTarget(uint32 TargetId) const;
 	/** Whether the object stands or lies in the world, with nobody carrying or wearing it. */

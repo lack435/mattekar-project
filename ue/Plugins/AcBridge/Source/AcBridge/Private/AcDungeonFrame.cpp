@@ -148,7 +148,7 @@ void UAcDungeonFrameFinish::DressSupport(UMeshComponent& Support, uint32 ModelId
 	if (UStaticMeshComponent* Addition = UAcHoltburgPresentationComponent::AddMesh(Support, Support, Mesh,
 		EAcPresentationLighting::SourceProxy, NAME_None, Frame, Finish))
 	{
-		AcDungeonAmbientChannels::SelectArchitecture(*Addition);
+		AcDungeonAmbientChannels::SelectArchitecturePiece(*Addition);
 		AcUtil::OptOutOfCameraCollision(*Addition);
 		UAcHoltburgPresentationComponent::ReplaceSource(Support, nullptr, EAcPresentationLighting::SourceProxy);
 	}

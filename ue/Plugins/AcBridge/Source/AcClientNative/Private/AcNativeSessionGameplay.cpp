@@ -31,6 +31,7 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 	ResumeConfirmedCraftUse(Now);
 	ExpireSpellCast(Now);
 	ExpireInventory(Now);
+	ExpireTimedOutAttack(Now);
 	PumpDeferredItemUse(Now);
 	PumpHeldSpellCast();
 	PumpAppraisals(Now);

@@ -58,6 +58,7 @@ bool FAcRynthPanelsStalledHostTest::RunTest(const FString&)
 	Panels->bShowing = true;
 	Panels->TestAreaOrigin = FVector2D::ZeroVector;
 	Panels->TestAreaSize = FVector2D(Area.Max);
+	Panels->Brushes.Add(0, FSlateBrush());
 
 	// The host's last frame: the pointer over its window and a text box with the keyboard. It never sends another.
 	Panels->Frame = MakeStalledHostFrame(Pointer | Typing, Window, Window);
@@ -118,6 +119,14 @@ bool FAcRynthPanelsStalledHostTest::RunTest(const FString&)
 	Panels->HandleCharacter(FCharacterEvent('w', FModifierKeysState(), 0, false));
 	Panels->UpdateStall(40.0);
 	TestTrue(TEXT("a typed character waits for a frame"), Panels->UpdateStall(40.5));
+	// A command whose texture has no brush is skipped by OnPaint and must not capture pointer presses (#9338).
+	const TSharedRef<RynthFrames::FUiFrame> MissingBrushFrame = MakeStalledHostFrame(Pointer, Window, Window);
+	MissingBrushFrame->Lists[0].Commands[0].Texture = 999;
+	Panels->TakeFrame(MissingBrushFrame);
+	TestFalse(TEXT("a command with no brush does not capture clicks"),
+		Panels->TakesPointerPressAt(Inside, EKeys::LeftMouseButton));
+	TestFalse(TEXT("and its press goes to the game"),
+		Panels->HandleMouseButton(MakeStalledHostPointer(Inside), true));
 	return true;
 }
 

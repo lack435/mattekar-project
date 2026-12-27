@@ -1,4 +1,5 @@
 #include "AcAssetLibrary.h"
+#include "AcTownDecorationAssets.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 
@@ -48,6 +49,20 @@ bool FAcTerrainShaderSelectionTest::RunTest(const FString& Parameters)
 	Assets->bSurfaceShaderTierReady = false;
 	TestEqual(TEXT("unavailable tiers retain the source"),
 		Assets->ResolveSurfaceShaderVariant(Full, false), static_cast<UMaterialInterface*>(Full));
+
+	// Shared Aluvian town-interior material triggers (#9798).
+	TestTrue(TEXT("Holtburg uses town interior material"),
+		AcTownDecorationAssets::UsesTownInteriorMaterial(AcTownDecorationAssets::ESet::Holtburg));
+	TestTrue(TEXT("shared Aluvian buildings use town interior material"),
+		AcTownDecorationAssets::UsesTownInteriorMaterial(AcTownDecorationAssets::ESet::SharedBuildings));
+	TestTrue(TEXT("Aluvian mage towers use town interior material"),
+		AcTownDecorationAssets::UsesTownInteriorMaterial(AcTownDecorationAssets::ESet::Mage));
+	TestFalse(TEXT("Gharu'ndim bazaar does not use Aluvian town interior material"),
+		AcTownDecorationAssets::UsesTownInteriorMaterial(AcTownDecorationAssets::ESet::GharundimBazaar));
+	TestFalse(TEXT("Sho smith does not use Aluvian town interior material"),
+		AcTownDecorationAssets::UsesTownInteriorMaterial(AcTownDecorationAssets::ESet::ShoSmith));
+	TestFalse(TEXT("tavern does not use shared M_Interior master"),
+		AcTownDecorationAssets::UsesTownInteriorMaterial(AcTownDecorationAssets::ESet::Tavern));
 	return true;
 }
 #endif

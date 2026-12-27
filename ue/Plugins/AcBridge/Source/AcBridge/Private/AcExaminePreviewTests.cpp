@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcCaptureStreaming.h"
 #include "AcCharacterPreviewStage.h"
 #include "AcOwnPrimitiveData.h"
 #include "AcPrimitiveDataSlots.h"
@@ -274,8 +275,22 @@ bool FAcExaminePreviewIgnoresWorldLightsTest::RunTest(const FString&)
 		return Pixels[16 * 32 + 16];
 	};
 
-	// Warm one capture so any initial material/shader state is resident before measuring.
+	// Warm one capture so any initial material/shader/pipeline state is resident before measuring.
+	const TArray<UPrimitiveComponent*> SubjectComponents = {SubjectMesh};
+	if (!TestTrue(TEXT("examine preview pipelines finish precaching"), AcWaitForCapturePipelines(SubjectComponents)))
+	{
+		return false;
+	}
 	(void)SampleCenter(*ExamineCapture);
+	if (GShaderCompilingManager)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+	if (!TestTrue(TEXT("examine preview pipelines finish precaching after warm-up"),
+		AcWaitForCapturePipelines(SubjectComponents)))
+	{
+		return false;
+	}
 	const FLinearColor BaselineExamine = SampleCenter(*ExamineCapture);
 	TestTrue(TEXT("studio lights illuminate the subject in the examine preview"),
 		BaselineExamine.R > 0.02f && BaselineExamine.G > 0.02f && BaselineExamine.B > 0.02f);

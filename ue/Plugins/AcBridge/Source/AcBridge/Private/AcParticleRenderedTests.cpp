@@ -8,6 +8,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcCaptureStreaming.h"
 #include "Components/SceneComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/DirectionalLightComponent.h"
@@ -153,6 +154,12 @@ bool FAcParticleRenderedAlphaTest::RunTest(const FString&)
 		}
 		return Pixels[16 * 32 + 16];
 	};
+	const TArray<UPrimitiveComponent*> AlphaPrimitives = {
+		Red, Blue, Hybrid, Alpha, Inverse, InverseAdditive, AlphaWins, InverseClip};
+	if (!TestTrue(TEXT("particle pipelines finish precaching"), AcWaitForCapturePipelines(AlphaPrimitives)))
+	{
+		return false;
+	}
 	Red->GetWorld()->SendAllEndOfFrameUpdates();
 	FlushRenderingCommands();
 	TestTrue(TEXT("Red has a render proxy"), Red->GetSceneProxy() != nullptr);
@@ -174,6 +181,10 @@ bool FAcParticleRenderedAlphaTest::RunTest(const FString&)
 		Particle->HideParticle();
 	}
 	if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
+	if (!TestTrue(TEXT("particle pipelines finish precaching after warm-up"), AcWaitForCapturePipelines(AlphaPrimitives)))
+	{
+		return false;
+	}
 	FlushRenderingCommands();
 	Red->Present(FTransform(FVector(200, 0, 0)), FVector::ZeroVector, EAcParticleFacingMode::Fixed, nullptr, 0.5f);
 	Blue->Present(FTransform(FVector(300, 0, 0)), FVector::ZeroVector, EAcParticleFacingMode::Fixed, nullptr, 0.5f);
@@ -365,6 +376,11 @@ bool FAcParticleRenderedSurfaceTest::RunTest(const FString&)
 		}
 		Primitive->HideParticle();
 	}
+	const TArray<UPrimitiveComponent*> SurfacePrimitives = {Opaque, Cutout, Clear, Blue, Green};
+	if (!TestTrue(TEXT("surface particle pipelines finish precaching"), AcWaitForCapturePipelines(SurfacePrimitives)))
+	{
+		return false;
+	}
 	AddCommand(new FFunctionLatentCommand([this, Fixture, Opaque, Cutout, Clear, Light, Front, Sample,
 		bWaitedForFrame = false]() mutable
 	{
@@ -548,6 +564,15 @@ bool FAcParticleRenderedHybridTest::RunTest(const FString&)
 	{
 		for (float Alpha : {1.0f, 0.3f}) { Present(Case.Primitive, 200, Alpha); Sample(); }
 		Case.Primitive->HideParticle();
+	}
+	TArray<UPrimitiveComponent*> HybridPrimitives = {Blue, Red, Green, GreenClip};
+	for (const FCase& Case : Cases)
+	{
+		HybridPrimitives.Add(Case.Primitive);
+	}
+	if (!TestTrue(TEXT("hybrid particle pipelines finish precaching"), AcWaitForCapturePipelines(HybridPrimitives)))
+	{
+		return false;
 	}
 	AddCommand(new FFunctionLatentCommand([this, Fixture, Blue, Red, Green, GreenClip, Camera, Cases, Sample, Present, bPrepared = false]() mutable
 	{

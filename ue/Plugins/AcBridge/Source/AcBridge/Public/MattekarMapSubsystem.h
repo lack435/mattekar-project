@@ -265,6 +265,7 @@ private:
 	void EnsurePoiFeatures(int32 Level) const;
 	bool ResolvePreferredMarkerPosition(FVector2D& OutNormalized) const;
 	FString SelectedPersonalMarkerId() const;
+	void SetMarkerEditPlayerMessage(bool bSucceeded, const TCHAR* SucceededText, const TCHAR* FailedText);
 	/** The file the Map's options live in: the test's, else MattekarUser.ini once Initialized, else none. */
 	FConfigFile* GetOptionsConfig() const;
 	void LoadOptions();
@@ -326,6 +327,8 @@ private:
 	FString PinnedPoiId;
 	FString DraggedMarkerId;
 	bool bMarkerPlayerMessageWarning = false;
+	bool bMarkerReadOnlyNoticeShown = false;
+	bool bPoiReadOnlyNoticeShown = false;
 	bool bFlyToRequested = false;
 	FVector2D DraggedMarkerPreview = FVector2D::ZeroVector;
 	/** Whether the drag has taken a pointer place yet: until then a finish moves nothing. */

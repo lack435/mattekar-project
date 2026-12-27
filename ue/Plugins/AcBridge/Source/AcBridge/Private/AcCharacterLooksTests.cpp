@@ -1,14 +1,17 @@
 #include "AcCharacterLooks.h"
+#include "AcCharacterLookDomain.h"
 #include "AcTestScratch.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Util/AcConsoleVariableOverride.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 
 static constexpr uint32 GAcTestCharacter = 0x5000000Au;
 
@@ -278,6 +281,87 @@ bool FAcCharacterLookPlaceTest::RunTest(const FString&)
 	TestTrue(TEXT("an unnamed dungeon has no words"), AcCharacterLooks::DescribePlace(Place).IsEmpty());
 	Place.Name = TEXT("Glenden Wood Dungeon");
 	TestEqual(TEXT("a named one its name"), AcCharacterLooks::DescribePlace(Place).ToString(), Place.Name);
+	return true;
+}
+
+struct FAcCharacterLookDomainTestAccess
+{
+	static void BeginBlockedLoad(UAcCharacterLookDomain& Domain, const FString& Scope, const FString& Directory,
+		UE::Tasks::FTaskEvent& Gate, TArray<uint32> Roster)
+	{
+		Domain.ScopeOverrideForTest = Scope;
+		Domain.DirectoryOverrideForTest = Directory;
+		Domain.LoadedScope = Scope;
+		Domain.Loading = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[Directory, Roster = MoveTemp(Roster), Gate]() mutable
+			{
+				Gate.Wait();
+				if (!Roster.IsEmpty())
+				{
+					AcCharacterLooks::DeleteOthers(Directory, Roster);
+				}
+				return AcCharacterLooks::LoadAll(Directory);
+			}, UE::Tasks::ETaskPriority::BackgroundNormal);
+	}
+
+	static void WaitLoading(UAcCharacterLookDomain& Domain)
+	{
+		if (Domain.Loading.IsValid())
+		{
+			Domain.Loading.Wait();
+		}
+	}
+
+	static void FinishRecorder(UAcCharacterLookDomain& Domain)
+	{
+		Domain.Recorder.Finish();
+	}
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLookCreatedDuringLoadTest,
+	"Mattekar.UI.PreWorld.CharacterLooks.CreatedSurvivesInitialLoad",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterLookCreatedDuringLoadTest::RunTest(const FString&)
+{
+	const FString Scratch = MakeScratch();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Scratch, false, true);
+	};
+	FAcConsoleVariableOverride Switch;
+	ON_SCOPE_EXIT { Switch.Restore(); };
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+
+	const uint32 ExistingId = GAcTestCharacter;
+	const uint32 DeletedId = GAcTestCharacter + 1;
+	const uint32 CreatedId = GAcTestCharacter + 2;
+	TestTrue(TEXT("existing character written"), AcCharacterLooks::Write(Scratch, MakeLook(ExistingId, TEXT("Existing"))).bSaved);
+	TestTrue(TEXT("deleted character written"), AcCharacterLooks::Write(Scratch, MakeLook(DeletedId, TEXT("Deleted"))).bSaved);
+
+	UAcCharacterLookDomain* Domain = NewObject<UAcCharacterLookDomain>(GetTransientPackage());
+	UE::Tasks::FTaskEvent Gate(UE_SOURCE_LOCATION);
+	FAcCharacterLookDomainTestAccess::BeginBlockedLoad(*Domain, TEXT("v1-test"), Scratch, Gate, {ExistingId});
+
+	const FAcCharacterLook Created = MakeLook(CreatedId, TEXT("Newbie"));
+	Domain->RememberCreated(Created);
+	TestNotNull(TEXT("newly created look is visible in memory immediately"), Domain->FindLook(CreatedId, TEXT("Newbie")));
+	TestFalse(TEXT("disk write waits until Loading and DeleteOthers finish"),
+		IFileManager::Get().FileExists(*AcCharacterLooks::FilePath(Scratch, CreatedId)));
+
+	Gate.Trigger();
+	FAcCharacterLookDomainTestAccess::WaitLoading(*Domain);
+	TestFalse(TEXT("load finishes"), Domain->IsLoading());
+	FAcCharacterLookDomainTestAccess::FinishRecorder(*Domain);
+
+	TestFalse(TEXT("deleted character was pruned by DeleteOthers"),
+		IFileManager::Get().FileExists(*AcCharacterLooks::FilePath(Scratch, DeletedId)));
+	TestTrue(TEXT("newly created look survived DeleteOthers and was saved to disk"),
+		IFileManager::Get().FileExists(*AcCharacterLooks::FilePath(Scratch, CreatedId)));
+	const TMap<uint32, FAcCharacterLook> OnDisk = AcCharacterLooks::LoadAll(Scratch);
+	TestTrue(TEXT("both existing and newly created records load back from disk"),
+		OnDisk.Contains(ExistingId) && OnDisk.Contains(CreatedId) &&
+		IsSameRecord(OnDisk.FindChecked(CreatedId), Created));
 	return true;
 }
 
