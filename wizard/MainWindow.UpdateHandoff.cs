@@ -30,10 +30,12 @@ public partial class MainWindow
             installer.Progress += (done, total, label) =>
                 Dispatcher.InvokeAsync(() => OnDownloadProgress(done, total, label));
             installer.Note += line => Dispatcher.InvokeAsync(() => note(line));
+            Stopwatch stageWatch = Stopwatch.StartNew();
             (entry, DownloadSummary summary) = await UpdateHandoff.StageAsync(
                 installer, offer.BaseUri, offer.Pointer, root, ChannelInstaller.LoadSeed(root, offer.Current), _cts.Token);
             note($"staged {version}'s setup: {summary.Kept:N0} kept, {summary.Linked:N0} linked from "
-                 + $"{offer.Current}, {summary.Fetched:N0} downloaded ({summary.FetchedBytes / 1e6:N1} MB)");
+                 + $"{offer.Current}, {summary.Fetched:N0} downloaded ({summary.FetchedBytes / 1e6:N1} MB) "
+                 + $"in {stageWatch.Elapsed.TotalSeconds.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}s");
         }
         catch (NewerSetupNeededException exception)
         {
@@ -65,6 +67,7 @@ public partial class MainWindow
         int code;
         string? failure = null;
         bool securityBlocked = false;
+        Stopwatch handoffWatch = Stopwatch.StartNew();
         try
         {
             using Process process = Process.Start(UpdateHandoff.StartInfo(entry, root, version, _opts.Auto))
@@ -81,7 +84,8 @@ public partial class MainWindow
         }
         OpenCheckLog(root, append: true);
         string? now = PlayerLayout.CurrentVersion(root);
-        note($"{version}'s setup exited {code}{(failure is null ? "" : $" ({failure})")}; current is {now}");
+        note($"{version}'s setup exited {code}{(failure is null ? "" : $" ({failure})")} in "
+             + $"{handoffWatch.Elapsed.TotalSeconds.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}s; current is {now}");
         // Under the lock: another launch's hand-off may be staging or running by now.
         using (FileStream? relocked = PlayerLayout.TryLock(root))
         {

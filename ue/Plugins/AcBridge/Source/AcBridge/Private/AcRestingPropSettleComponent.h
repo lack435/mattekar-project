@@ -26,7 +26,8 @@ class UWorld;
  * gaps are left alone and reported (ac.PropSettle.Report). Terrain standing proud of a base is contact,
  * never a lift: retail sets stones into the ground, and the terrain drawn is its own (#4426). Presentation
  * only: the client keeps the placement, its collision and its use; Classic draws the prop where retail put
- * it. The counterpart of
+ * it. Reviewed large outdoor props can only lower, up to 45 cm at first contact (#9849).
+ * The counterpart of
  * UAcWallMountClearanceComponent (#3962), which moves a hanging out of the wall's relief.
  */
 UCLASS(Transient)
@@ -37,8 +38,8 @@ public:
 	UAcRestingPropSettleComponent();
 	/** Attach to each small static among a realized env cell's actors (Shell, the cell's own, is skipped). */
 	static void AttachCell(const AActor& Shell, TConstArrayView<TWeakObjectPtr<AActor>> Actors);
-	/** Attach to a landblock static standing outdoors (in no building cell) if it is small (#4426). */
-	static void AttachOutdoor(AActor& Actor);
+	/** Outdoor statics also admit reviewed large ground props (#9849). */
+	static void AttachOutdoor(AActor& Actor, uint32 ModelId, uint32 LandblockWord = 0);
 	/** A surface began or stopped drawing, or moved (a late addition, a settled prop under another): the
 	 *  props resting within reach above it measure again. */
 	static void NotifySurfaceChanged(const UPrimitiveComponent& Surface);
@@ -53,8 +54,9 @@ public:
 private:
 	friend class FAcRestingPropSettleTest;
 	friend struct FAcRestingPropSettleReport;
-	/** Watch Actor if its static is prop-sized; null otherwise (furniture, hangings, animated scenery). */
-	static UAcRestingPropSettleComponent* AttachIfResting(AActor& Actor);
+	static UAcRestingPropSettleComponent* AttachIfResting(AActor& Actor, uint32 OutdoorModelId = 0);
+	/** Keep the whole placement fixed if water, a load or a side support makes lowering unsafe. */
+	TOptional<double> MeasureLargeGapCm();
 	/**
 	 * The smallest gap (cm) between the prop's drawn base, at its native place, and the drawn surface under
 	 * it, over a grid of columns across its footprint: where it would touch first. Negative when a surface
@@ -80,6 +82,10 @@ private:
 	FVector NativeLocation = FVector::ZeroVector;
 	double SettleUntilSeconds = 0.0;
 	double AppliedLiftCm = 0.0;
+	double NextMeasureSeconds = 0.0;
+	uint32 LargeModelId = 0;
+	uint32 Landblock = 0;
+	const TCHAR* LargeSkipReason = TEXT("pending");
 	TOptional<double> LastGapCm;
 	/** The root and its attached components' mobility before a lift made them Movable; restored when the
 	 *  prop goes back to its native place. Empty while it sits there. */

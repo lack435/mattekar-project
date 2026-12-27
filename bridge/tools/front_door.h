@@ -5,6 +5,9 @@
 // exit code; P1 adds the update check in front of that.
 #include <windows.h>
 
+#include <cstdio>
+#include <cstdlib>
+#include <cwctype>
 #include <optional>
 #include <string>
 
@@ -148,11 +151,11 @@ inline std::wstring UnreadableRecordMessage(DWORD error) {
            L").\n\nRun MattekarSetup to repair it.";
 }
 
-// Whether update.json allows the launch-time check: only an explicit "checks": false turns it off.
+// Whether update.json allows a boolean flag: only an explicit "<key>": false turns it off.
 // Narrow on purpose (setup writes the file); anything unreadable leaves the decision to setup,
 // which plays the installed version on any doubt.
-inline bool ParseChecksEnabled(const std::string& json) {
-    const std::string key = "\"checks\"";
+inline bool ParseJsonBoolDefaultTrue(const std::string& json, const char* keyName) {
+    const std::string key = std::string("\"") + keyName + "\"";
     size_t at = json.find(key);
     if (at == std::string::npos) {
         return true;
@@ -165,6 +168,100 @@ inline bool ParseChecksEnabled(const std::string& json) {
     return json.compare(at, 5, "false") != 0;
 }
 
+// Channel-keyed default for background updates (#9913): on for the test channel, off for beta and
+// stable until promoted (release-runbook "Risky features behind a switch"). One place in C++,
+// matching PlayerLayout.DefaultBackgroundUpdates in wizard/PlayerLayout.cs.
+inline bool DefaultBackgroundUpdatesForChannel(const std::string& channel) {
+    return channel == "test";
+}
+
+// Parse an explicit JSON boolean field ("true" -> 1, "false" -> 0, absent/other -> -1).
+inline int ParseOptionalJsonBool(const std::string& json, const char* keyName) {
+    const std::string key = std::string("\"") + keyName + "\"";
+    size_t at = json.find(key);
+    if (at == std::string::npos) {
+        return -1;
+    }
+    at += key.size();
+    while (at < json.size() && (json[at] == ' ' || json[at] == '\t' || json[at] == '\r' ||
+                                json[at] == '\n' || json[at] == ':')) {
+        ++at;
+    }
+    if (json.compare(at, 4, "true") == 0) {
+        return 1;
+    }
+    if (json.compare(at, 5, "false") == 0) {
+        return 0;
+    }
+    return -1;
+}
+
+inline std::string ParseJsonStringField(const std::string& json, const char* keyName) {
+    const std::string key = std::string("\"") + keyName + "\"";
+    size_t at = json.find(key);
+    if (at == std::string::npos) {
+        return {};
+    }
+    at += key.size();
+    while (at < json.size() && (json[at] == ' ' || json[at] == '\t' || json[at] == '\r' ||
+                                json[at] == '\n' || json[at] == ':')) {
+        ++at;
+    }
+    if (at >= json.size() || json[at] != '"') {
+        return {};
+    }
+    ++at;
+    const size_t end = json.find('"', at);
+    return end == std::string::npos ? std::string() : json.substr(at, end - at);
+}
+
+inline bool ParseChecksEnabled(const std::string& json) {
+    return ParseJsonBoolDefaultTrue(json, "checks");
+}
+
+inline bool ParseBackgroundUpdatesEnabled(const std::string& json, const std::string& fallbackChannel = {}) {
+    const int explicitFlag = ParseOptionalJsonBool(json, "background_updates");
+    if (explicitFlag >= 0) {
+        return explicitFlag == 1;
+    }
+    const std::string channel = ParseJsonStringField(json, "channel");
+    return DefaultBackgroundUpdatesForChannel(channel.empty() ? fallbackChannel : channel);
+}
+
+// Deterministic 16-hex root identifier (64-bit FNV-1a over ASCII-uppercased UTF-16LE trimmed path),
+// matching BackgroundEnvironment.RootEventSuffix in wizard/BackgroundEnvironment.cs.
+// Only ASCII a-z is case-folded so C++ and C# always agree regardless of OS/CRT locale.
+inline std::wstring RootEventSuffix(const std::wstring& root) {
+    std::wstring normalized = root;
+    for (wchar_t& ch : normalized) {
+        if (ch == L'/') {
+            ch = L'\\';
+        }
+    }
+    while (normalized.size() > 3 && normalized.back() == L'\\') {
+        normalized.pop_back();
+    }
+    unsigned long long hash = 0xcbf29ce484222325ULL;
+    for (wchar_t ch : normalized) {
+        wchar_t upper = ch;
+        if (upper >= L'a' && upper <= L'z') {
+            upper = static_cast<wchar_t>(upper - L'a' + L'A');
+        }
+        const unsigned short code = static_cast<unsigned short>(upper);
+        hash ^= static_cast<unsigned char>(code & 0xFFu);
+        hash *= 0x100000001b3ULL;
+        hash ^= static_cast<unsigned char>((code >> 8) & 0xFFu);
+        hash *= 0x100000001b3ULL;
+    }
+    wchar_t hex[17] = {};
+    _snwprintf_s(hex, _countof(hex), _TRUNCATE, L"%016llx", hash);
+    return std::wstring(hex);
+}
+
+inline std::wstring PrepareStopEventName(const std::wstring& root) {
+    return L"Local\\MattekarBgPrepareStop-" + RootEventSuffix(root);
+}
+
 // Setup receives its mode and install root. The launcher's arguments go to the host only.
 inline std::wstring SetupCommandLine(const std::wstring& setup, const std::wstring& root, const wchar_t* mode) {
     std::wstring command;
@@ -173,6 +270,13 @@ inline std::wstring SetupCommandLine(const std::wstring& setup, const std::wstri
     command += mode;
     command += L" --root ";
     rodat_detail::AppendQuotedArg(command, root);
+    return command;
+}
+
+inline std::wstring BackgroundUpdateCommandLine(const std::wstring& setup, const std::wstring& root, DWORD hostPid) {
+    std::wstring command = SetupCommandLine(setup, root, L"--background-update");
+    command += L" --watch-pid ";
+    command += std::to_wstring(hostPid);
     return command;
 }
 

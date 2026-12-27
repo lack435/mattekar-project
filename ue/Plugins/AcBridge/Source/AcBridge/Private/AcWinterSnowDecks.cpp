@@ -268,3 +268,288 @@ void AcWinterSnow::SplitRailedFloors(const FSnowField& Field, const FSnowSurface
 		if (!Floor[Index]) { AcWinterSnow::AddCell(Field, Index, OutRest); }
 	}
 }
+
+void AcWinterSnow::FSnowSurfaceMask::Build(const FSnowField& Field, const FSnowSurfaceCells& Surface)
+{
+	MinX = Surface.MinX;
+	MinY = Surface.MinY;
+	Width = Surface.MaxX - Surface.MinX + 1;
+	Height = Surface.MaxY - Surface.MinY + 1;
+	Cells.SetNumZeroed(Width * Height);
+	for (const int32 Cell : Surface.Cells)
+	{
+		const int32 CX = Cell % Field.NX;
+		const int32 CY = Cell / Field.NX;
+		Cells[(CY - MinY) * Width + (CX - MinX)] = 1;
+	}
+}
+
+int32 AcWinterSnow::FSnowSurfaceMask::EdgeReach(const FSnowField& Field, int32 FromX, int32 FromY, int32 ToX, int32 ToY,
+	int32 Step, float FromZ, float ToZ, bool& bOutConnected) const
+{
+	// Only treat a broken corridor as a tier split when the two nodes actually lie on different roof heights;
+	// small curved-eave notches at the same elevation stay intact (#9918).
+	const float HeightDiff = FMath::Abs(FromZ - ToZ);
+	if (HeightDiff <= TierStepMinCm)
+	{
+		bOutConnected = true;
+		return Step;
+	}
+	const int32 DirX = FMath::Clamp(ToX - FromX, -1, 1);
+	const int32 DirY = FMath::Clamp(ToY - FromY, -1, 1);
+	const int32 PerpX = -FMath::Abs(DirY);
+	const int32 PerpY = -FMath::Abs(DirX);
+	const float StepMax = StepMaxCm(Field.Cell);
+	const float MaxEdgeRiseCm = 2.4f * Step * Field.Cell + 30.0f;
+	auto CellsLink = [&Field, StepMax](int32 IndexA, int32 IndexB)
+	{
+		return !Field.AreSplit(IndexA, IndexB) && FMath::Abs(Field.Top[IndexA] - Field.Top[IndexB]) <= StepMax;
+	};
+	auto CellAt = [&](int32 Slice, int32 Side, int32& OutIndex)
+	{
+		const int32 BaseX = FromX + (DirX > 0 ? Slice : (DirX < 0 ? -1 - Slice : 0));
+		const int32 BaseY = FromY + (DirY > 0 ? Slice : (DirY < 0 ? -1 - Slice : 0));
+		const int32 CX = BaseX + Side * PerpX;
+		const int32 CY = BaseY + Side * PerpY;
+		if (!Contains(CX, CY)) { return false; }
+		OutIndex = Field.Index(CX, CY);
+		return true;
+	};
+	auto LinkSides = [&](int32 Slice, bool (&Reach)[2], int32 (&SliceIndex)[2])
+	{
+		if (Reach[0] == Reach[1]) { return; }
+		int32 Index0 = INDEX_NONE;
+		int32 Index1 = INDEX_NONE;
+		if (CellAt(Slice, 0, Index0) && CellAt(Slice, 1, Index1) && CellsLink(Index0, Index1))
+		{
+			Reach[0] = true;
+			Reach[1] = true;
+			SliceIndex[0] = Index0;
+			SliceIndex[1] = Index1;
+		}
+	};
+	bool Reach[2] = {false, false};
+	int32 CurIndex[2] = {INDEX_NONE, INDEX_NONE};
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		if (!CellAt(0, Side, CurIndex[Side])) { continue; }
+		int32 BehindIndex = INDEX_NONE;
+		if (CellAt(-1, Side, BehindIndex) && !CellsLink(BehindIndex, CurIndex[Side]) &&
+			FMath::Abs(Field.Top[BehindIndex] - FromZ) < FMath::Abs(Field.Top[CurIndex[Side]] - FromZ))
+		{
+			continue;
+		}
+		Reach[Side] = true;
+	}
+	LinkSides(0, Reach, CurIndex);
+	int32 Reached = (Reach[0] || Reach[1]) ? 1 : 0;
+	for (int32 Slice = 1; Slice < Step && (Reach[0] || Reach[1]); ++Slice)
+	{
+		bool NextReach[2] = {false, false};
+		int32 NextIndex[2] = {INDEX_NONE, INDEX_NONE};
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			if (Reach[Side] && CellAt(Slice, Side, NextIndex[Side]) && CellsLink(CurIndex[Side], NextIndex[Side]))
+			{
+				NextReach[Side] = true;
+			}
+		}
+		LinkSides(Slice, NextReach, NextIndex);
+		Reach[0] = NextReach[0];
+		Reach[1] = NextReach[1];
+		CurIndex[0] = NextIndex[0];
+		CurIndex[1] = NextIndex[1];
+		if (Reach[0] || Reach[1]) { Reached = Slice + 1; }
+	}
+	bool bEndConnects = false;
+	if (Reached == Step)
+	{
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			if (!Reach[Side]) { continue; }
+			int32 LastIndex = INDEX_NONE;
+			if (!CellAt(Step - 1, Side, LastIndex)) { continue; }
+			int32 BeyondIndex = INDEX_NONE;
+			if (CellAt(Step, Side, BeyondIndex) && !CellsLink(LastIndex, BeyondIndex) &&
+				FMath::Abs(Field.Top[BeyondIndex] - ToZ) < FMath::Abs(Field.Top[LastIndex] - ToZ))
+			{
+				continue;
+			}
+			bEndConnects = true;
+		}
+	}
+	bOutConnected = bEndConnects && HeightDiff <= MaxEdgeRiseCm;
+	return Reached;
+}
+
+bool AcWinterSnow::FSnowSurfaceMask::FindMainComponent(const FSnowField& Field, int32 NodeCX, int32 NodeCY, int32 Box,
+	TArray<int32, TInlineAllocator<64>>& OutCells) const
+{
+	const int32 Side = 2 * Box;
+	const int32 Area = Side * Side;
+	const int32 X0 = NodeCX - Box;
+	const int32 Y0 = NodeCY - Box;
+	const float StepMax = StepMaxCm(Field.Cell);
+	TArray<int32, TInlineAllocator<64>> Label;
+	Label.Init(INDEX_NONE, Area);
+	TArray<int32, TInlineAllocator<64>> Stack;
+	TArray<float, TInlineAllocator<8>> CompMeanZ;
+	int32 ComponentCount = 0;
+	int32 BestComp = INDEX_NONE;
+	bool bBestTouchesCenter = false;
+	int32 BestSize = 0;
+	for (int32 LY = 0; LY < Side; ++LY)
+	{
+		for (int32 LX = 0; LX < Side; ++LX)
+		{
+			const int32 Local = LY * Side + LX;
+			if (Label[Local] != INDEX_NONE || !Contains(X0 + LX, Y0 + LY)) { continue; }
+			const int32 Comp = ComponentCount++;
+			Label[Local] = Comp;
+			Stack.Reset();
+			Stack.Add(Local);
+			int32 CompSize = 0;
+			double CompZSum = 0.0;
+			bool bTouchesCenter = false;
+			while (!Stack.IsEmpty())
+			{
+				const int32 Cur = Stack.Pop(EAllowShrinking::No);
+				const int32 CLX = Cur % Side;
+				const int32 CLY = Cur / Side;
+				++CompSize;
+				if (CLX >= Box - 1 && CLX <= Box && CLY >= Box - 1 && CLY <= Box) { bTouchesCenter = true; }
+				const int32 CurField = Field.Index(X0 + CLX, Y0 + CLY);
+				CompZSum += Field.Top[CurField];
+				const int32 Offsets[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+				for (const int32 (&Off)[2] : Offsets)
+				{
+					const int32 NLX = CLX + Off[0];
+					const int32 NLY = CLY + Off[1];
+					if (NLX < 0 || NLX >= Side || NLY < 0 || NLY >= Side) { continue; }
+					const int32 Next = NLY * Side + NLX;
+					if (Label[Next] != INDEX_NONE || !Contains(X0 + NLX, Y0 + NLY)) { continue; }
+					const int32 NextField = Field.Index(X0 + NLX, Y0 + NLY);
+					if (Field.AreSplit(CurField, NextField) ||
+						FMath::Abs(Field.Top[NextField] - Field.Top[CurField]) > StepMax) { continue; }
+					Label[Next] = Comp;
+					Stack.Add(Next);
+				}
+			}
+			CompMeanZ.Add(static_cast<float>(CompZSum / CompSize));
+			if (BestComp == INDEX_NONE || (bTouchesCenter && !bBestTouchesCenter) ||
+				(bTouchesCenter == bBestTouchesCenter && CompSize > BestSize))
+			{
+				BestComp = Comp;
+				bBestTouchesCenter = bTouchesCenter;
+				BestSize = CompSize;
+			}
+		}
+	}
+	if (ComponentCount <= 1) { return false; }
+	// Leave same-elevation curved eaves untouched; prune only when another component sits on a distinct height tier.
+	bool bHasTierStep = false;
+	for (int32 Comp = 0; Comp < ComponentCount; ++Comp)
+	{
+		if (Comp != BestComp && FMath::Abs(CompMeanZ[Comp] - CompMeanZ[BestComp]) > TierStepMinCm)
+		{
+			bHasTierStep = true;
+			break;
+		}
+	}
+	if (!bHasTierStep) { return false; }
+	OutCells.Reset();
+	OutCells.Reserve(BestSize);
+	for (int32 LY = 0; LY < Side; ++LY)
+	{
+		for (int32 LX = 0; LX < Side; ++LX)
+		{
+			if (Label[LY * Side + LX] == BestComp) { OutCells.Add(Field.Index(X0 + LX, Y0 + LY)); }
+		}
+	}
+	return true;
+}
+
+void AcWinterSnow::LiftOverRidges(const FSnowField& Field, const FSnowSurfaceCells& Surface, int32 Step,
+	const FIntRect& Nodes, const TArray<float>& Coverage, float Iso, bool bFineRoof, TFunctionRef<float(int32)> GetHeight,
+	TFunctionRef<void(int32, float)> Raise)
+{
+	constexpr float ClearanceCm = 3.0f;
+	const float MaxTierRise = 2.4f * Step * Field.Cell + 30.0f;
+	// A thatched hip can stand more than one close mesh step above the mean of
+	// the pitches either side. Keep the tier rejection and the distant budget.
+	const float MaxLift = (bFineRoof ? 1.25f : 0.75f) * Step * Field.Cell;
+	TArray<float> Lifts;
+	Lifts.Init(0.0f, Coverage.Num());
+	for (const int32 Cell : Surface.Cells)
+	{
+		const int32 X = Cell % Field.NX;
+		const int32 Y = Cell / Field.NX;
+		const float AcrossX = (X % Step + 0.5f) / Step;
+		const float AcrossY = (Y % Step + 0.5f) / Step;
+		const int32 First = (Y / Step - Nodes.Min.Y) * Nodes.Width() + X / Step - Nodes.Min.X;
+		const int32 Around[4] = {First, First + 1, First + Nodes.Width(), First + Nodes.Width() + 1};
+		float Weights[4] = {(1.0f - AcrossX) * (1.0f - AcrossY), AcrossX * (1.0f - AcrossY), (1.0f - AcrossX) * AcrossY, AcrossX * AcrossY};
+		// A complete close quad is two triangles along 00-11. Bilinear interpolation can
+		// miss a hip running across that diagonal. Keep the estimate for clipped quads.
+		if (bFineRoof && Coverage[Around[0]] >= Iso && Coverage[Around[1]] >= Iso &&
+			Coverage[Around[2]] >= Iso && Coverage[Around[3]] >= Iso)
+		{
+			Weights[0] = 1.0f - FMath::Max(AcrossX, AcrossY);
+			Weights[1] = FMath::Max(AcrossX - AcrossY, 0.0f);
+			Weights[2] = FMath::Max(AcrossY - AcrossX, 0.0f);
+			Weights[3] = FMath::Min(AcrossX, AcrossY);
+		}
+		// The top sample can land in a groove. Reuse the same-surface course
+		// lips measured before smoothing so a raised bundle between samples clears.
+		const float Crest = bFineRoof ? Field.Lips[Cell] : Field.Top[Cell];
+		const float Wanted = FMath::Max(Crest + ClearanceCm, Field.Smooth[Cell] + 0.5f * Field.Depth[Cell]);
+		float Skin = 0.0f;
+		float Total = 0.0f;
+		float Squares = 0.0f;
+		bool bSameTier[4] = {false, false, false, false};
+		for (int32 K = 0; K < 4; ++K)
+		{
+			if (Coverage[Around[K]] < Iso) { continue; }
+			const float CornerZ = GetHeight(Around[K]);
+			if (FMath::Abs(CornerZ - Wanted) > MaxTierRise) { continue; }
+			bSameTier[K] = true;
+			Skin += Weights[K] * CornerZ;
+			Total += Weights[K];
+			Squares += Weights[K] * Weights[K];
+		}
+		if (Total < 0.5f) { continue; }
+		// Cap the close lift. Dropping it outright exposes the tallest reeds.
+		const float Gap = Wanted - Skin / Total;
+		if (Gap <= 0.0f || (!bFineRoof && Gap > MaxLift)) { continue; }
+		const float Short = FMath::Min(Gap, MaxLift);
+		for (int32 K = 0; K < 4; ++K)
+		{
+			if (bSameTier[K])
+			{
+				Lifts[Around[K]] = FMath::Max(Lifts[Around[K]], Short * Weights[K] * Total / Squares);
+			}
+		}
+	}
+	for (int32 Node = 0; Node < Lifts.Num(); ++Node)
+	{
+		if (Lifts[Node] > 0.0f) { Raise(Node, Lifts[Node]); }
+	}
+}
+
+void AcWinterSnow::PartitionQuadCorners(const bool (&bIn)[4], const bool (&bEdgeConnected)[4], int32 (&OutComponent)[4])
+{
+	for (int32 K = 0; K < 4; ++K) { OutComponent[K] = bIn[K] ? K : INDEX_NONE; }
+	for (int32 Pass = 0; Pass < 3; ++Pass)
+	{
+		for (int32 K = 0; K < 4; ++K)
+		{
+			const int32 Next = (K + 1) % 4;
+			if (bEdgeConnected[K])
+			{
+				const int32 Shared = FMath::Min(OutComponent[K], OutComponent[Next]);
+				OutComponent[K] = Shared;
+				OutComponent[Next] = Shared;
+			}
+		}
+	}
+}

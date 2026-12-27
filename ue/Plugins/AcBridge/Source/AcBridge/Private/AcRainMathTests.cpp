@@ -4,6 +4,8 @@
 #include "Util/AcWeatherMath.h"
 #include "Util/AcSkyCharacter.h"
 #include "AcEnvironmentPresentationTypes.h"
+#include "AcWeatherDomain.h"
+#include "HAL/IConsoleManager.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -303,6 +305,36 @@ bool FAcCloudPhaseProfileTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Character sweep moves from low dense cumulus to higher wispy cirrus"),
 		Cumulus.Density > CirrusHeavy.Density && Cumulus.LayerBottomKm < CirrusHeavy.LayerBottomKm &&
 		CirrusHeavy.CirrusAmount > Cumulus.CirrusAmount + 0.4f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCloudFastPathTest, "AcBridge.Weather.CloudFastPath",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCloudFastPathTest::RunTest(const FString& Parameters)
+{
+	IConsoleVariable* FastPathCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.weather.CloudFastPath"));
+	TestNotNull(TEXT("ac.weather.CloudFastPath CVar is registered"), FastPathCVar);
+	if (!FastPathCVar)
+	{
+		return false;
+	}
+	const int32 Prior = FastPathCVar->GetInt();
+	const EConsoleVariableFlags PriorFlags = FastPathCVar->GetFlags();
+
+	FastPathCVar->Set(1, ECVF_SetByConsole);
+	TestTrue(TEXT("Fast path enabled when CVar is 1"), UAcWeatherDomain::IsCloudFastPathEnabled());
+	const float FastDistKm = UAcWeatherDomain::ResolveCloudTracingStartMaxDistanceKm(true);
+	const float LegacyDistKm = UAcWeatherDomain::ResolveCloudTracingStartMaxDistanceKm(false);
+	// Horizon cutoff in AcCloudField.ush is 165 km horizontal; bound up to 25 km vertical cloud top.
+	TestTrue(TEXT("Fast TracingStartMaxDistance strictly bounds 165 km horizontal + 25 km top"),
+		FastDistKm > FMath::Sqrt(165.0f * 165.0f + 25.0f * 25.0f) && FastDistKm < 170.0f);
+	TestEqual(TEXT("Legacy TracingStartMaxDistance matches stock 350 km"), LegacyDistKm, 350.0f);
+
+	FastPathCVar->Set(0, ECVF_SetByConsole);
+	TestFalse(TEXT("Fast path disabled when CVar is 0"), UAcWeatherDomain::IsCloudFastPathEnabled());
+
+	FastPathCVar->Set(Prior, static_cast<EConsoleVariableFlags>(PriorFlags & ECVF_SetByMask));
 	return true;
 }
 #endif

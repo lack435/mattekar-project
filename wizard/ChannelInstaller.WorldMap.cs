@@ -134,6 +134,10 @@ public sealed partial class ChannelInstaller
         }
     }
 
+    internal static bool HasInstalledWorldMap(string gameDirectory, string? previousGame, string sourceIdentity) =>
+        TryReadInstalledMap(gameDirectory, sourceIdentity) is not null
+        || (previousGame is not null && TryReadInstalledMap(previousGame, sourceIdentity) is not null);
+
     internal async Task<bool> RetainWorldMapAsync(Uri releaseBase, string gameDirectory, string? previousGame,
         string sourceIdentity, Func<Task<(string Terrain, string Control)>> observeTerrain,
         IMapPairValidator validator, CancellationToken ct)

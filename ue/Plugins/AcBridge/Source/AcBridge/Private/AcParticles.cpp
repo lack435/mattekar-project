@@ -164,7 +164,7 @@ void UAcParticleComponent::AdvanceForView(float DeltaTime, bool bCellEligible, b
 	if (!Visual.Mesh && Assets.IsValid())
 	{
 		bool bPending = false;
-		if (const FAcParticleVisual* Resolved = Assets->ResolveNativeParticleVisual(Spec.GfxId, bPending))
+		if (const FAcParticleVisual* Resolved = Assets->ResolveNativeParticleVisual(Spec.GfxId, bPending, 0, Spec.EmitterInfoId))
 		{
 			Visual = *Resolved;
 		}
@@ -571,7 +571,8 @@ void UAcParticleComponent::UpdateInstance(int32 Index, const FParticle& P, const
 	if (SelectedGfx != Spec.GfxId)
 	{
 		bool bPending = false;
-		SelectedVisual = Assets.IsValid() ? Assets->ResolveNativeParticleVisual(Spec.GfxId, bPending, SelectedGfx) : nullptr;
+		SelectedVisual = Assets.IsValid()
+			? Assets->ResolveNativeParticleVisual(Spec.GfxId, bPending, SelectedGfx, Spec.EmitterInfoId) : nullptr;
 		if (!SelectedVisual) { HideInstance(Index); return; }
 	}
 	if (!SelectedVisual->Mesh) { HideInstance(Index); return; }

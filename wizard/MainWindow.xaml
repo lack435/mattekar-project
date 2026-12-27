@@ -18,6 +18,8 @@
                 <Border Margin="3" BorderBrush="{c:Codex horn}" BorderThickness="0.75">
                     <DockPanel Margin="18,24,18,14">
                         <StackPanel DockPanel.Dock="Bottom">
+                            <Button x:Name="UpdateSettingsLink" Style="{StaticResource Codex.InkLinkButton}"
+                                    Content="Update settings" Visibility="Collapsed" Click="OnUpdates" Margin="0,0,0,6"/>
                             <Button x:Name="SupportLogsLink" Style="{StaticResource Codex.InkLinkButton}"
                                     Content="Save logs for support" Click="OnSaveLogs" Margin="0,0,0,6"/>
                             <Button x:Name="LicencesLink" Content="Terms and licences"
@@ -278,6 +280,21 @@
                     </WrapPanel>
                     <TextBlock x:Name="DatFolderNote" Style="{StaticResource Codex.Caption}" Margin="0,10,0,0"
                                TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <!-- background updates setting (#9913): controls update.json's "background_updates" -->
+                <StackPanel x:Name="StepUpdates" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource Codex.Heading}" Text="Updates"/>
+                    <Border Style="{StaticResource Codex.Rule}"/>
+                    <TextBlock Style="{StaticResource Codex.Body}"
+                               Text="Mattekar can get the next version ready for you, so you don't wait when it comes out."/>
+                    <CheckBox x:Name="BackgroundUpdatesBox"
+                              Content="Download and prepare updates in the background" Margin="0,18,0,0"
+                              Checked="OnBackgroundUpdatesChanged" Unchecked="OnBackgroundUpdatesChanged"/>
+                    <TextBlock Style="{StaticResource Codex.Caption}" Margin="24,6,0,0" TextWrapping="Wrap"
+                               Text="Downloads slowly while you play, then prepares your game files after you quit. You can stop it at any time."/>
+                    <TextBlock x:Name="BackgroundUpdatesSpaceNote" Style="{StaticResource Codex.Caption}"
+                               Margin="24,8,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
             </Grid>
         </DockPanel>

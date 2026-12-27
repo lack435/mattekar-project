@@ -88,7 +88,7 @@ def build_lods(asset,distant_screen):
     # The close LOD2 is left out where the distant bake takes over within a hair of its switch:
     # the exterior's drew from .24 to .20 and held 43 MB (#4995). The arcades' bake comes at .05.
     if narrow_band(levels[-1][1],distant_screen):levels=levels[:-1]
-    section_preserving_lods.build(asset,levels,weighted=True)
+    section_preserving_lods.build(asset,levels,weighted=True,preserve_surfaces=True)
 
 
 def build():

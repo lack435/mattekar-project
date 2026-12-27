@@ -85,12 +85,16 @@ AcCharacterScreenStyle::FColumns AcCharacterScreenStyle::FindColumns(const FVect
 	const float Edge = Columns.Edge;
 	const float Free = static_cast<float>(ViewSize.X) - (bPanel ? Edge + Columns.PanelWidth : 0.0f);
 	// The name keeps clear of the quiet actions beside it: in a narrow view it moves off the middle, the figure over
-	// it, and with no room beside them it goes above them instead.
+	// it, and with no room beside them it goes above them instead. Reserve at least TipWidth beside a panel so showing
+	// or hiding a bottom-left notice or tip never shifts the figure horizontally (#9909).
 	static constexpr float WidestCentre = 640.0f;
 	static constexpr float NarrowestCentre = 440.0f;
 	static constexpr float SmallestCentre = PrimaryWidth + 40.0f;
-	const float Room = Free - Edge - static_cast<float>(Utilities.X) - 40.0f;
-	const float Beside = Edge + static_cast<float>(Utilities.X) + 20.0f;
+	const float QuietWidth = TipWidth * FMath::Max(1.0f, AcUiPresentation::GetTextScale());
+	const float UtilitiesWidth = bPanel ? FMath::Max(static_cast<float>(Utilities.X), QuietWidth)
+		: static_cast<float>(Utilities.X);
+	const float Room = Free - Edge - UtilitiesWidth - 40.0f;
+	const float Beside = Edge + UtilitiesWidth + 20.0f;
 	Columns.Centre = Free * 0.5f;
 	Columns.CentreWidth = FMath::Min(WidestCentre, 2.0f * (Columns.Centre - Beside));
 	// With no panel it never leaves the middle.
@@ -119,6 +123,11 @@ static void PaintCharacterScreenPanel(UBorder& Panel)
 	Brush.OutlineSettings.CornerRadii = FVector4(4.0f, 4.0f, 4.0f, 4.0f);
 	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 	Panel.SetBrush(Brush);
+}
+
+void AcCharacterScreenStyle::PaintPanel(UBorder& Panel)
+{
+	PaintCharacterScreenPanel(Panel);
 }
 
 UBorder* AcCharacterScreenStyle::MakePanel(UWidgetTree& Tree, FName Name)

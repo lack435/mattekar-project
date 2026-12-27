@@ -750,12 +750,28 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// While a loading hold covers the world the per-tick build caps follow the Frame Rate Limit (#4480).
 	// So does the character scene, but for the cover of a place made ready beside the one shown.
 	HoldBudgetScale = Ctx.bCharacterScene && !Ctx.bStreamsAhead ? AcHoldPacing::GetSceneBudgetScale(Ctx.bStreamsCovered) : TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0;
+	const bool bStartingCoveringHold = TeleportGate && TeleportGate->WillBeginCoveringHoldThisTick(Ctx);
+	const bool bCoveredByPortal = bStartingCoveringHold || (TeleportGate && TeleportGate->HidesWorld());
 	UpdateNightGrass();
 	ApplySmallCoverDistanceScaleIfChanged();
+	if (!bStartingCoveringHold)
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsRetire);
 		DrainRetiredBlocks(false);
 	}
+	bool bSkipResponseBehindCover = bStartingCoveringHold;
+	if (!bSkipResponseBehindCover && bCoveredByPortal && !CommittedActors.IsEmpty())
+	{
+		for (const TPair<uint32, FCommittedBlock>& Pair : CommittedActors)
+		{
+			if (!WantedLandblocks.Contains(Pair.Key))
+			{
+				bSkipResponseBehindCover = true;
+				break;
+			}
+		}
+	}
+	if (!bSkipResponseBehindCover)
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsResponse);
 		if (ResponsePresentation)
@@ -852,16 +868,20 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 				bUpdatedFlowersThisTick = true;
 			}
 		}
-		// Behind a loading hold's cover the window that was left goes a slice a frame, not all at once (#9462).
-		const bool bCovered = TeleportGate && TeleportGate->HidesWorld();
-		const double PruneDeadline = FPlatformTime::Seconds() + AcHoldPacing::ScaleSeconds(0.001, HoldBudgetScale);
-		int32 Pruned = 0;
-		for (uint32 Landblock : Remove)
+		// Behind a loading hold's cover (including Tick 0 before TeleportGate ticks, #9947) the window that was left goes a slice a frame (#9462).
+		// On Tick 0 itself, let the portal tunnel raise before pruning; ClearDeparturesOnceVisible flushes if cover does not engage.
+		if (!bStartingCoveringHold)
 		{
-			if (bCovered && AcWorldStreamerPrivate::ShouldYieldIncrementalBuild(
-				PruneDeadline, FPlatformTime::Seconds(), Pruned)) { break; }
-			DestroyBlock(Landblock, true);
-			++Pruned;
+			const bool bCovered = TeleportGate && TeleportGate->HidesWorld();
+			const double PruneDeadline = FPlatformTime::Seconds() + AcHoldPacing::ScaleSeconds(0.004, HoldBudgetScale);
+			int32 Pruned = 0;
+			for (uint32 Landblock : Remove)
+			{
+				if (bCovered && AcWorldStreamerPrivate::ShouldYieldIncrementalBuild(
+					PruneDeadline, FPlatformTime::Seconds(), Pruned)) { break; }
+				DestroyBlock(Landblock, true);
+				++Pruned;
+			}
 		}
 		if (PendingBlock && !Resident.Contains(PendingBlock->Landblock))
 		{
@@ -879,12 +899,12 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			PendingBlock.Reset();
 		}
 	}
-	if (PendingBlock && !Ctx.bStreamRests && !FAcAheadAllowance::IsSpent())
+	if (PendingBlock && !bStartingCoveringHold && !Ctx.bStreamRests && !FAcAheadAllowance::IsSpent())
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsPending);
 		AdvancePendingBlock();
 	}
-	if (!PendingBlock && !Ctx.bStreamRests && FAcAheadAllowance::HasRoomForStep())
+	if (!PendingBlock && !bStartingCoveringHold && !Ctx.bStreamRests && FAcAheadAllowance::HasRoomForStep())
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsScan);
 		TArray<uint32> OrderedResident = Resident.Array();

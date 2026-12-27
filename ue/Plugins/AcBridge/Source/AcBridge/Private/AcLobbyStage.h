@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcLobbyStatus.h"
 #include "Internationalization/Text.h"
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
@@ -48,8 +49,8 @@ public:
 	UVerticalBox& GetUtilityColumn() const { return *UtilityColumn; }
 	/** The panel the pages other than Play share. */
 	UBorder& GetPagesPanel() const { return *PagesPanel; }
-	/** Puts the server's own line and the status in one place in Column; the caller keeps their words and colours. */
-	void PlaceLine(UVerticalBox& Column, UTextBlock& InServer, UTextBlock& InStatus);
+	/** Puts the server's own line and the status block in one place in Column; the caller keeps their words and colours. */
+	void PlaceLine(UVerticalBox& Column, UTextBlock& InServer, UWidget& InStatusBlock, UTextBlock& InStatusHeadline);
 	/** The status again under the pages' panel, where the centre column does not show. */
 	UTextBlock& GetPagesStatus() const { return *PagesStatus; }
 
@@ -58,7 +59,13 @@ public:
 	/** Play's parts, or the panel of another page. bHasServers: there is a list to show. */
 	void ShowPlay(bool bPlay, bool bHasServers);
 	/** What the lobby has to say, shown in the server line's place; quiet news gives way to that line after a while. */
-	void PresentStatus(const FText& InStatus, bool bInQuiet);
+	void PresentStatus(const FAcLobbyStatusMessage& InStatus, bool bInQuiet);
+	/** Available width of the centre column in layout units (for status line measurement). */
+	float GetCentreWidth() const { return CentreWidth; }
+	/** Height cap for a long scrolling status panel so it never pushes the server name over the figure. */
+	float GetStatusScrollMaxHeight() const { return StatusScrollMaxHeight; }
+	/** Current visible opacity of the status block (0 to 1). */
+	float GetStatusOpacity() const;
 	/** How much of the plain dark stage covers the scene, 0 to 1. */
 	void SetGround(float Opacity);
 	/** How far a place has come up behind the large title, 0 to 1: a soft shade under the title comes with it. */
@@ -71,6 +78,7 @@ public:
 	float GetPresence() const;
 
 	float GetFigureFraction() const { return FigureFraction; }
+	float GetHeadCover() const;
 	float GetFootCover() const { return FootCover; }
 
 private:
@@ -101,6 +109,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidget> CentreFit = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> CentreColumn = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ServerLine = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UWidget> StatusBlock = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusLine = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> UtilityColumn = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> PagesBox = nullptr;
@@ -109,7 +118,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BuildStamp = nullptr;
 
 	TOptional<EAcLobbyStageLook> Look;
-	FText Status;
+	FAcLobbyStatusMessage Status;
 	bool bStatusQuiet = false;
 	bool bPlayShown = true;
 	/** The tabs leave the corner room for at least the emblem. */
@@ -124,6 +133,9 @@ private:
 	float StatusLight = 0.0f;
 	float StatusAge = 0.0f;
 	float Leaving = 0.0f;
+	FVector2D FittedView = FVector2D::ZeroVector;
+	float CentreWidth = 480.0f;
+	float StatusScrollMaxHeight = 200.0f;
 	float FigureFraction = 0.4f;
 	float FootCover = 0.3f;
 };

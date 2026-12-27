@@ -96,16 +96,30 @@ internal static partial class Program
         PlayerLayout.UpdateSettings settings = PlayerLayout.ReadUpdateSettings(root.Path)!;
         Equal("http://127.0.0.1:18765/player/", settings.BaseUrl, "base url");
         True(settings.Checks, "checks default on");
+        False(settings.BackgroundUpdates, "background updates default off on stable");
+        Equal(null, settings.BackgroundUpdatesSetting, "no explicit override recorded yet");
         Equal("AQID", settings.TrustKey, "loopback trust key recorded");
         Equal("{\n  \"base_url\": \"http://127.0.0.1:18765/player/\",\n  \"channel\": \"stable\",\n  \"checks\": true,\n"
               + "  \"dat\": null,\n  \"mods\": true,\n  \"skipped_version\": null,\n  \"trust_key\": \"AQID\"\n}\n",
               File.ReadAllText(Path.Combine(root.Path, PlayerLayout.UpdateFileName)), "canonical update.json");
 
-        // The player's own choices survive a re-install; a hosted channel never records a key.
-        PlayerLayout.WriteUpdateSettings(root.Path, settings with { Checks = false, SkippedVersion = "2026.09.27.1" });
+        // Switching channels with no explicit choice follows the new channel's default (test=on, beta=off).
+        PlayerLayout.RecordChannel(root.Path, loopback, "test", [1, 2, 3]);
+        True(PlayerLayout.ReadUpdateSettings(root.Path)!.BackgroundUpdates, "test channel defaults on");
+        PlayerLayout.RecordChannel(root.Path, loopback, "beta", [1, 2, 3]);
+        False(PlayerLayout.ReadUpdateSettings(root.Path)!.BackgroundUpdates, "switching test->beta follows beta default");
+
+        // The player's own choices survive a re-install and channel change; a hosted channel never records a key.
+        PlayerLayout.WriteUpdateSettings(root.Path, settings with
+        {
+            Checks = false,
+            BackgroundUpdatesSetting = true,
+            SkippedVersion = "2026.09.27.1",
+        });
         PlayerLayout.RecordChannel(root.Path, new Uri("https://cdn.example.test/player/"), "stable", [1, 2, 3]);
         settings = PlayerLayout.ReadUpdateSettings(root.Path)!;
         False(settings.Checks, "checks-off kept");
+        True(settings.BackgroundUpdates, "explicit background-updates-on kept on stable");
         Equal("2026.09.27.1", settings.SkippedVersion, "skipped version kept");
         Equal(null, settings.TrustKey, "no trust key for a hosted channel");
 

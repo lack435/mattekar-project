@@ -3,18 +3,157 @@
 #include "AcTextStyle.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Layout/Geometry.h"
+#include "MaterialShared.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/CoreDelegates.h"
+#include "RHI.h"
 #include "Rendering/DrawElements.h"
+#include "Rendering/SlateRenderer.h"
+#include "SlateMaterialBrush.h"
 #include "Templates/Function.h"
+#include "UObject/StrongObjectPtr.h"
 
 using EAcLightRole = AcTextStyle::EAcPaletteRole;
+
+namespace
+{
+	static constexpr const TCHAR* GAcSoftLightMaterialPath = TEXT("/Game/Mattekar/UI/M_UiSoftLight.M_UiSoftLight");
+
+	struct FAcSoftLightCache
+	{
+		TStrongObjectPtr<UMaterialInterface> Material;
+		TUniquePtr<FSlateMaterialBrush> Brush;
+		bool bLoadAttempted = false;
+		bool bShutdownBound = false;
+
+		void Reset()
+		{
+			Brush.Reset();
+			Material.Reset();
+			bLoadAttempted = false;
+		}
+
+		const FSlateBrush* GetBrush()
+		{
+			if (!bShutdownBound)
+			{
+				bShutdownBound = true;
+				FCoreDelegates::OnEnginePreExit.AddLambda([this]() { Reset(); });
+			}
+			if (!bLoadAttempted)
+			{
+				bLoadAttempted = true;
+				if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, GAcSoftLightMaterialPath))
+				{
+					// Submits and waits for this tiny UI material's shader map on first load so frame 0 draws it
+					// with no hitch or fallback (in cooked builds the shader map is already complete).
+					Loaded->EnsureIsComplete();
+					Material.Reset(Loaded);
+					Brush = MakeUnique<FSlateMaterialBrush>(*Loaded, FVector2D(64.0, 64.0));
+				}
+			}
+			if (!Material.IsValid() || !Brush.IsValid())
+			{
+				return nullptr;
+			}
+			const FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform);
+			if (!Resource || !Resource->IsGameThreadShaderMapComplete())
+			{
+				return nullptr;
+			}
+			return Brush.Get();
+		}
+	};
+
+	FAcSoftLightCache& SoftLightCache()
+	{
+		static FAcSoftLightCache Cache;
+		return Cache;
+	}
+
+	bool AcTryGetSoftLightHandle(FSlateResourceHandle& OutHandle)
+	{
+		if (!FSlateApplication::IsInitialized())
+		{
+			return false;
+		}
+		FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
+		if (!Renderer)
+		{
+			return false;
+		}
+		const FSlateBrush* Brush = SoftLightCache().GetBrush();
+		if (!Brush)
+		{
+			return false;
+		}
+		OutHandle = Renderer->GetResourceHandle(*Brush);
+		return OutHandle.IsValid();
+	}
+
+	bool AcPaintSoftLightBox(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
+		const FLinearColor& Color, float Outset, float Inset, bool bPool)
+	{
+		const float Whole = FMath::Clamp(Color.A, 0.0f, 0.98f);
+		if (Whole <= 0.002f)
+		{
+			return true;
+		}
+		FSlateResourceHandle Handle;
+		if (!AcTryGetSoftLightHandle(Handle))
+		{
+			return false;
+		}
+		const FVector2f Size(Geometry.GetLocalSize());
+		const FVector2f OuterSize = Size + FVector2f(2.0f * Outset, 2.0f * Outset);
+		if (OuterSize.X <= 2.0f || OuterSize.Y <= 2.0f)
+		{
+			return true;
+		}
+		const FVector2f OuterHalf = OuterSize * 0.5f;
+		const float Span = FMath::Max(0.001f, Outset + Inset);
+		const FVector2f HalfNorm = OuterHalf / Span;
+		const bool bTight = !bPool && Inset <= 0.001f;
+		const float BaseRadius = bPool ? 1.0f : (bTight ? 1.15f : 2.0f);
+		const FVector2f InnerNorm(HalfNorm.X - BaseRadius, HalfNorm.Y - BaseRadius);
+		const FVector2f EncodedInner(
+			bPool ? InnerNorm.X - 1000.0f : InnerNorm.X,
+			bTight ? InnerNorm.Y + 1000.0f : InnerNorm.Y);
+		const FColor VertexColor = FLinearColor(Color.R, Color.G, Color.B, Whole).ToFColor(true);
+		const FSlateRenderTransform& Transform = Geometry.GetAccumulatedRenderTransform();
+
+		const FVector2f MinPos(-Outset, -Outset);
+		const FVector2f MaxPos(Size.X + Outset, Size.Y + Outset);
+		TArray<FSlateVertex> Vertices;
+		Vertices.Reserve(4);
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(MinPos.X, MinPos.Y),
+			FVector2f(-HalfNorm.X, -HalfNorm.Y), EncodedInner, VertexColor));
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(MaxPos.X, MinPos.Y),
+			FVector2f(HalfNorm.X, -HalfNorm.Y), EncodedInner, VertexColor));
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(MaxPos.X, MaxPos.Y),
+			FVector2f(HalfNorm.X, HalfNorm.Y), EncodedInner, VertexColor));
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(MinPos.X, MaxPos.Y),
+			FVector2f(-HalfNorm.X, HalfNorm.Y), EncodedInner, VertexColor));
+		static const TArray<SlateIndex> Indices = {0, 1, 2, 0, 2, 3};
+		FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId, Handle, Vertices, Indices, nullptr, 0, 0);
+		return true;
+	}
+}
+
+void AcUiSoftLight::WarmMaterial()
+{
+	SoftLightCache().GetBrush();
+}
 
 static FLinearColor AcLightScale(const FLinearColor& Color, float Scale, float Alpha)
 {
 	return FLinearColor(Color.R * Scale, Color.G * Scale, Color.B * Scale, Alpha);
 }
 
-/** GrowAt: how far past Geometry's box a step reaches, from its share of the steps. */
+/** Fallback when M_UiSoftLight cannot load: GrowAt gives how far past Geometry's box each step reaches. */
 static int32 AcPaintLightSteps(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
 	const FLinearColor& Color, float Outset, float Inset, int32 StepCount, TFunctionRef<float(float)> GrowAt)
 {
@@ -46,6 +185,10 @@ static int32 AcPaintLightSteps(FSlateWindowElementList& OutDrawElements, int32 L
 int32 AcUiSoftLight::Paint(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
 	const FLinearColor& Color, float Outset, float Inset)
 {
+	if (AcPaintSoftLightBox(OutDrawElements, LayerId, Geometry, Color, Outset, Inset, false))
+	{
+		return LayerId;
+	}
 	static constexpr int32 StepCount = 14;
 	return AcPaintLightSteps(OutDrawElements, LayerId, Geometry, Color, Outset, Inset, StepCount, [=](float Along)
 	{
@@ -57,6 +200,10 @@ int32 AcUiSoftLight::Paint(FSlateWindowElementList& OutDrawElements, int32 Layer
 int32 AcUiSoftLight::PaintPool(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
 	const FLinearColor& Color, float Outset, float Inset)
 {
+	if (AcPaintSoftLightBox(OutDrawElements, LayerId, Geometry, Color, Outset, Inset, true))
+	{
+		return LayerId;
+	}
 	static constexpr int32 StepCount = 48;
 	return AcPaintLightSteps(OutDrawElements, LayerId, Geometry, Color, Outset, Inset, StepCount, [=](float Along)
 	{
@@ -64,6 +211,94 @@ int32 AcUiSoftLight::PaintPool(FSlateWindowElementList& OutDrawElements, int32 L
 		const float Eased = 0.5f - FMath::Sin(FMath::Asin(1.0f - 2.0f * Along) / 3.0f);
 		return FMath::Lerp(Outset, -Inset, Eased);
 	});
+}
+
+int32 AcUiSoftLight::PaintHalo(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
+	const FLinearColor& Color, float OutsetX, float OutsetY, float InnerRatio)
+{
+	const float Whole = FMath::Clamp(Color.A, 0.0f, 0.98f);
+	if (Whole <= 0.002f)
+	{
+		return LayerId;
+	}
+	const FVector2f Size(Geometry.GetLocalSize());
+	if (Size.X + 2.0f * OutsetX <= 2.0f || Size.Y + 2.0f * OutsetY <= 2.0f)
+	{
+		return LayerId;
+	}
+	FSlateResourceHandle Handle;
+	if (AcTryGetSoftLightHandle(Handle))
+	{
+		const FVector2f HaloTag(1000.0f + FMath::Clamp(InnerRatio, 0.0f, 0.95f), 0.0f);
+		const FColor VertexColor = FLinearColor(Color.R, Color.G, Color.B, Whole).ToFColor(true);
+		const FSlateRenderTransform& Transform = Geometry.GetAccumulatedRenderTransform();
+		const FVector2f MinPos(-OutsetX, -OutsetY);
+		const FVector2f MaxPos(Size.X + OutsetX, Size.Y + OutsetY);
+		TArray<FSlateVertex> Vertices;
+		Vertices.Reserve(4);
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(MinPos.X, MinPos.Y),
+			FVector2f(-1.0f, -1.0f), HaloTag, VertexColor));
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(MaxPos.X, MinPos.Y),
+			FVector2f(1.0f, -1.0f), HaloTag, VertexColor));
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(MaxPos.X, MaxPos.Y),
+			FVector2f(1.0f, 1.0f), HaloTag, VertexColor));
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(MinPos.X, MaxPos.Y),
+			FVector2f(-1.0f, 1.0f), HaloTag, VertexColor));
+		static const TArray<SlateIndex> Indices = {0, 1, 2, 0, 2, 3};
+		FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId, Handle, Vertices, Indices, nullptr, 0, 0);
+		return LayerId;
+	}
+	return PaintPool(OutDrawElements, LayerId, Geometry, Color, FMath::Max(OutsetX, OutsetY), 40.0f);
+}
+
+int32 AcUiSoftLight::PaintEdge(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
+	const FLinearColor& Color, bool bFromTop)
+{
+	const float Whole = FMath::Clamp(Color.A, 0.0f, 1.0f);
+	if (Whole <= 0.002f)
+	{
+		return LayerId;
+	}
+	const FVector2f Size(Geometry.GetLocalSize());
+	if (Size.X <= 0.0f || Size.Y <= 0.0f)
+	{
+		return LayerId;
+	}
+	FSlateResourceHandle Handle;
+	if (AcTryGetSoftLightHandle(Handle))
+	{
+		const float TopFromEdge = bFromTop ? 0.0f : 1.0f;
+		const float BottomFromEdge = bFromTop ? 1.0f : 0.0f;
+		const FVector2f EdgeTag(0.0f, -1000.0f);
+		const FColor VertexColor = FLinearColor(Color.R, Color.G, Color.B, Whole).ToFColor(true);
+		const FSlateRenderTransform& Transform = Geometry.GetAccumulatedRenderTransform();
+
+		TArray<FSlateVertex> Vertices;
+		Vertices.Reserve(4);
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(0.0f, 0.0f),
+			FVector2f(0.0f, TopFromEdge), EdgeTag, VertexColor));
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(Size.X, 0.0f),
+			FVector2f(1.0f, TopFromEdge), EdgeTag, VertexColor));
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(Size.X, Size.Y),
+			FVector2f(1.0f, BottomFromEdge), EdgeTag, VertexColor));
+		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(0.0f, Size.Y),
+			FVector2f(0.0f, BottomFromEdge), EdgeTag, VertexColor));
+		static const TArray<SlateIndex> Indices = {0, 1, 2, 0, 2, 3};
+		FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId, Handle, Vertices, Indices, nullptr, 0, 0);
+		return LayerId;
+	}
+	static constexpr int32 StopCount = 9;
+	TArray<FSlateGradientStop> Stops;
+	for (int32 Index = 0; Index < StopCount; ++Index)
+	{
+		const float Along = static_cast<float>(Index) / (StopCount - 1);
+		const float FromEdge = bFromTop ? Along : 1.0f - Along;
+		const float Light = FMath::SmoothStep(0.0f, 1.0f, FromEdge);
+		Stops.Emplace(FVector2f(0.0f, Along * Size.Y), FLinearColor(Color.R, Color.G, Color.B, Whole * (1.0f - Light)));
+	}
+	FSlateDrawElement::MakeGradient(OutDrawElements, LayerId, Geometry.ToPaintGeometry(), MoveTemp(Stops),
+		Orient_Horizontal, ESlateDrawEffect::None);
+	return LayerId;
 }
 
 int32 AcUiSoftLight::PaintPlate(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,

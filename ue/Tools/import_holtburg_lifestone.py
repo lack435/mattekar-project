@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lifestone_materials
 import authored_roof_weather as weather
 from material_weather_intent import exempt
+import section_preserving_lods
 
 SOURCE = Path(__file__).resolve().parents[1]/'SourceArt/Mattekar/Rendition/Holtburg/LifeStone'
 ROOT = '/Game/Mattekar/Rendition/Holtburg/LifeStone/'
@@ -98,15 +99,10 @@ def build():
             [unreal.Vector2D(*v) for v in data['uvs']], mat, ROOT+'SM_'+role, vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
         if not mesh:
             raise RuntimeError('Cannot build '+role)
-        options = unreal.StaticMeshReductionOptions()
-        options.auto_compute_lod_screen_size = False
-        options.reduction_settings = [unreal.StaticMeshReductionSettings(percent_triangles=p, screen_size=s)
-                                      for p, s in manifest['lods']]
-        if editor.set_lods(mesh, options) < 0 or mesh.get_num_lods() != 4:
-            raise RuntimeError('Cannot build distance LODs: '+role)
+        section_preserving_lods.build(mesh, manifest['lods'], preserve_surfaces=True)
         if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
             raise RuntimeError('Cannot save '+role)
-        print('LIFESTONE_MESH', role, [mesh.get_num_triangles(i) for i in range(4)])
+        print('LIFESTONE_MESH', role, [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())])
     print('LIFESTONE_IMPORT_COMPLETE')
 
 

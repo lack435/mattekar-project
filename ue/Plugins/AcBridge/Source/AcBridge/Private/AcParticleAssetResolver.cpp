@@ -19,6 +19,9 @@
 #include "Util/AcManifest.h" // AcUtil::AcLooseArtifactPath
 
 #include "AcBridgeLog.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 // Emissive transfer for ADDITIVE particle masters (M_RuntimeParticleAdditive, built by
 // ue/Tools/build_runtime_content_base.py). The client adds these sprites into its gamma-encoded
@@ -319,7 +322,7 @@ const TMap<uint32, FVector2f>& UAcParticleAssetResolver::GetScriptTextureVelocit
 }
 
 const FAcParticleVisual* UAcParticleAssetResolver::ResolveNativeParticleVisual(uint32 GfxId,
-	bool& bOutPending, uint32 SelectedGfxId)
+	bool& bOutPending, uint32 SelectedGfxId, uint32 EmitterInfoId)
 {
 	EnsureManifestsLoaded();
 	bOutPending = false;
@@ -336,7 +339,7 @@ const FAcParticleVisual* UAcParticleAssetResolver::ResolveNativeParticleVisual(u
 	// An early request must not cache a permanent miss while the runtime corpus binds.
 	if (!bParticleRuntimeReady) { bOutPending = true; return nullptr; }
 	UStaticMesh* Mesh = ResolveParticleMesh(GfxId, &bOutPending, Variant);
-	return Mesh ? ResolveParticleVisual(GfxId, Mesh, Variant) : nullptr;
+	return Mesh ? ResolveParticleVisual(GfxId, Mesh, Variant, EmitterInfoId) : nullptr;
 }
 
 UStaticMesh* UAcParticleAssetResolver::ResolveParticleMesh(
@@ -421,17 +424,84 @@ UStaticMesh* UAcParticleAssetResolver::ResolveParticleMesh(
 	return nullptr;
 }
 
-// Shared surface materials per Gfx, never per birth; opacity belongs to each primitive.
-const FAcParticleVisual* UAcParticleAssetResolver::ResolveParticleVisual(uint32 GfxId, UStaticMesh* Mesh,
-	uint32 Variant)
+// Amber owns both of its graphics. The other springs share sprites with unrelated effects,
+// so only their specific emitter/graphic pairs get a separate material cache entry.
+namespace
 {
-	const uint64 Key = (uint64(Variant) << 32) | GfxId;
+	struct FMineralGeyserFinish
+	{
+		uint32 VisualId = 0;
+		const TCHAR* Material = nullptr;
+	};
+}
+
+static FMineralGeyserFinish MineralGeyserFinish(uint32 GfxId, uint32 EmitterInfoId)
+{
+	switch (GfxId)
+	{
+	case 0x01001626:
+		return {GfxId, TEXT("/Game/Mattekar/RuntimeContent/Effects/Geysers/M_AmberGeyserMist.M_AmberGeyserMist")};
+	case 0x01001686:
+		return {GfxId, TEXT("/Game/Mattekar/RuntimeContent/Effects/Geysers/M_AmberGeyserPlume.M_AmberGeyserPlume")};
+	case 0x01001627:
+		if (EmitterInfoId == 0x320002A3)
+		{
+			return {EmitterInfoId, TEXT("/Game/Mattekar/RuntimeContent/Effects/Geysers/M_RedGeyserMist.M_RedGeyserMist")};
+		}
+		break;
+	case 0x0100167F:
+		if (EmitterInfoId == 0x320002D0)
+		{
+			return {EmitterInfoId, TEXT("/Game/Mattekar/RuntimeContent/Effects/Geysers/M_RedGeyserPlume.M_RedGeyserPlume")};
+		}
+		break;
+	case 0x0100162B:
+		if (EmitterInfoId == 0x320002A0)
+		{
+			return {EmitterInfoId, TEXT("/Game/Mattekar/RuntimeContent/Effects/Geysers/M_SulphurGeyserMist.M_SulphurGeyserMist")};
+		}
+		break;
+	case 0x01001687:
+		if (EmitterInfoId == 0x320002D2)
+		{
+			return {EmitterInfoId, TEXT("/Game/Mattekar/RuntimeContent/Effects/Geysers/M_SulphurGeyserPlume.M_SulphurGeyserPlume")};
+		}
+		break;
+	}
+	return {GfxId, nullptr};
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMineralGeyserFinishTest, "Mattekar.Effects.MineralGeyser.SharedSprites",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAcMineralGeyserFinishTest::RunTest(const FString&)
+{
+	const FMineralGeyserFinish Mist = MineralGeyserFinish(0x0100162B, 0x320002A0);
+	const FMineralGeyserFinish Other = MineralGeyserFinish(0x0100162B, 0x3200066A);
+	TestNotNull(TEXT("Sulphur mist is authored"), Mist.Material);
+	TestNull(TEXT("The other effect retains its original sprite"), Other.Material);
+	TestNotEqual(TEXT("Shared graphics cannot poison each other's cached visual"), Mist.VisualId, Other.VisualId);
+	TestNull(TEXT("Unidentified shared sprites use the original"), MineralGeyserFinish(0x0100162B, 0).Material);
+	TestNull(TEXT("Shared red mist stays local to the spring"), MineralGeyserFinish(0x01001627, 0x3200067F).Material);
+	TestNull(TEXT("Shared green wisps stay local to the spring"), MineralGeyserFinish(0x01001687, 0x3200038C).Material);
+	return true;
+}
+#endif
+
+// Shared surface materials, never per birth. Opacity belongs to each primitive.
+const FAcParticleVisual* UAcParticleAssetResolver::ResolveParticleVisual(uint32 GfxId, UStaticMesh* Mesh,
+	uint32 Variant, uint32 EmitterInfoId)
+{
+	const uint64 MeshKey = (uint64(Variant) << 32) | GfxId;
 	// Classic particles are runtime-only. Imported meshes carry blank legacy masters, not
 	// usable surface bindings; never pretend those slots can render or consume primitive alpha.
-	if (!Mesh || !bParticleRuntimeReady || !RuntimeParticleCache || !RuntimeParticlePins.Contains(Key))
+	if (!Mesh || !bParticleRuntimeReady || !RuntimeParticleCache || !RuntimeParticlePins.Contains(MeshKey))
 	{
 		return nullptr;
 	}
+	// The variant still selects geometry. Emitter infos (0x32) and graphics (0x01) have disjoint IDs.
+	const FMineralGeyserFinish Finish = MineralGeyserFinish(GfxId, EmitterInfoId);
+	const uint64 Key = (uint64(Variant) << 32) | Finish.VisualId;
 	if (const FAcParticleVisual* Cached = ParticleVisualCache.Find(Key); Cached && Cached->Mesh == Mesh)
 	{
 		return Cached;
@@ -441,15 +511,10 @@ const FAcParticleVisual* UAcParticleAssetResolver::ResolveParticleVisual(uint32 
 	const EMattekarRenditionChoiceV1 Requested =
 		static_cast<EMattekarRenditionChoiceV1>(
 			Owner->GetRequestedEffectsRendition());
-	// These single-surface graphics belong exclusively to the amber spring's low and rising emitters.
 	// Keep the source geometry, motion, facing, lifetime and per-primitive opacity on both draw paths.
-	if (Requested == EMattekarRenditionChoiceV1::Remastered && Mesh->GetStaticMaterials().Num() == 1 &&
-		(GfxId == 0x01001626 || GfxId == 0x01001686))
+	if (Finish.Material && Requested == EMattekarRenditionChoiceV1::Remastered && Mesh->GetStaticMaterials().Num() == 1)
 	{
-		const TCHAR* Path = GfxId == 0x01001626 ?
-			TEXT("/Game/Mattekar/RuntimeContent/Effects/Geysers/M_AmberGeyserMist.M_AmberGeyserMist") :
-			TEXT("/Game/Mattekar/RuntimeContent/Effects/Geysers/M_AmberGeyserPlume.M_AmberGeyserPlume");
-		if (UMaterialInterface* Material = Owner->TimedLoad<UMaterialInterface>(Path))
+		if (UMaterialInterface* Material = Owner->TimedLoad<UMaterialInterface>(Finish.Material))
 		{
 			FAcParticleSurfaceMaterials& Surface = Visual.Surfaces.AddDefaulted_GetRef();
 			Surface.FullOpacity = Material;

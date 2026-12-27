@@ -45,6 +45,7 @@ from tools.biome import contracts_v1 as contracts
 from tools.biome import family_dressing_compositions_v1 as compositions
 from tools.biome import desert_corner_v1 as desert_corner
 from tools.biome import snow_corner_v1 as snow_corner
+from tools.biome import temperate_outcrop_v1 as temperate_outcrop
 from tools.biome import volcanic_corner_v1 as volcanic_corner
 from tools.biome import volcanic_wall_clusters
 from tools.biome import volcanic_wall_v1 as volcanic_wall
@@ -315,6 +316,7 @@ def recipe_document() -> dict[str, object]:
             "max_plane_gap_cm": volcanic_corner.MAX_PLANE_GAP_CM,
         },
         "compositions": compositions.recipe_section(),
+        "temperate_hillside_outcrop": temperate_outcrop.recipe_section(),
     }
 
 
@@ -645,7 +647,8 @@ def _volcanic_rows(
 
 def _build_block(task) -> tuple[int, int, bytes, bytes, int, dict[int, int]]:
     """One landblock: (word, base_z, frames, record_bytes, candidate_count, per-kit counts)."""
-    word, block, neighbours, parent_admitted, fine_mask, scenery_mask = task
+    word, block, neighbours, parent_admitted, fine_mask, scenery_mask = task[:6]
+    destinations = task[6] if len(task) > 6 else ()
     control = _WORKER_CONTROL
     if control is None:
         _fail("family dressing worker lacks terrain control")
@@ -726,6 +729,13 @@ def _build_block(task) -> tuple[int, int, bytes, bytes, int, dict[int, int]]:
             )
             rows.extend(volcanic_rows)
             candidates += volcanic_candidates
+        outcrop_rows, outcrop_candidates = temperate_outcrop.block_rows(
+            block, neighbours, parent_admitted, scenery_mask, control,
+            KIT_INDEX[KIT_TEMPERATE_HILLSIDE_OUTCROP.key], SPECIES_INDEX,
+            destinations=destinations,
+        )
+        rows.extend(outcrop_rows)
+        candidates += outcrop_candidates
     rows.sort(key=lambda row: (row[2], row[3], row[0], row[1]))
     # The reader requires (x, y, kit, species) strictly increasing and fails the whole block
     # otherwise; two meadow tufts may land on one centimetre, so keep the first of a tie.
@@ -835,6 +845,29 @@ def _neighbourhood(source: production.SourceDocument, word: int) -> dict[int, pr
     return result
 
 
+def _block_outdoor_destinations(town_idx, word: int, margin_cm: int = 1200) -> tuple[tuple[int, int], ...]:
+    """Outdoor town_index destinations (portals, lifestones, signs, NPCs, wells, forges)
+    in or within `margin_cm` of landblock `word`, returned in `word`-local centimetres."""
+    if town_idx is None:
+        return ()
+    bx, by = word >> 8, word & 0xFF
+    out: list[tuple[int, int]] = []
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            nx, ny = bx + dx, by + dy
+            if not (0 <= nx <= 0xFE and 0 <= ny <= 0xFE):
+                continue
+            nw = (nx << 8) | ny
+            for inst in town_idx.blocks.get(nw, ()):
+                if not inst.outdoor:
+                    continue
+                lx = dx * BLOCK_CM + inst.x_cm
+                ly = dy * BLOCK_CM + inst.y_cm
+                if -margin_cm <= lx < BLOCK_CM + margin_cm and -margin_cm <= ly < BLOCK_CM + margin_cm:
+                    out.append((lx, ly))
+    return tuple(out)
+
+
 def region_tasks(inputs, targets) -> tuple[list, frozenset[int]]:
     """The block tasks a region sends its workers, and the targets whose footprints failed."""
     source, scenery = inputs.source, inputs.scenery
@@ -852,7 +885,7 @@ def region_tasks(inputs, targets) -> tuple[list, frozenset[int]]:
         (word, source.blocks[word], _neighbourhood(source, word),
          compact._parent_admitted(source.blocks[word], inputs.building_cells,
                                   inputs.care_destinations), fine_masks[word],
-         scenery_masks[word])
+         scenery_masks[word], _block_outdoor_destinations(getattr(inputs, "town_index", None), word))
         for word in targets if word not in failed_words
     ]
     return tasks, failed_words

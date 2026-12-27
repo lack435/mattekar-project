@@ -440,6 +440,18 @@ TArray<uint8> UAcRegionalScenerySubsystem::CopyGrassExclusion(uint32 Landblock) 
 	return Combined;
 }
 
+TArray<uint8> UAcRegionalScenerySubsystem::CopyMountainGroundMask(uint32 Landblock) const
+{
+	if (const UAcRegionalSceneryData* Mountain = MountainByWord.FindRef(Landblock))
+	{
+		if (const FAcRegionalGrassMask* Mask = Mountain->MountainGroundMasks.Find(Landblock))
+		{
+			return Mask->Exclusion;
+		}
+	}
+	return {};
+}
+
 void UAcRegionalScenerySubsystem::RestoreGround(uint32 Landblock, const FGroundBinding& Binding)
 {
 	UStaticMeshComponent* Surface = Binding.Component.Get();
@@ -673,7 +685,9 @@ void UAcRegionalScenerySubsystem::RequestGroundEarly(const UAcWorldStreamer& Str
 	// The native NoVolcanic ground is what a block near obsidian plains spawns with, so it has nothing to show until that is ready (#9352).
 	static const TCHAR* const Families[] = {
 		TEXT("RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceTerrain_NoVolcanic"),
-		TEXT("Rendition/WorldArt/BarrenMountains/Shared/MI_BarrenMountains_Common"), TEXT("Rendition/WorldArt/BarrenMountains/Shared/MI_BarrenMountains_NoVolcanic"),
+		TEXT("Rendition/WorldArt/BarrenMountains/Shared/MI_BarrenMountains_Common"),
+		TEXT("Rendition/WorldArt/BarrenMountains/Shared/MI_BarrenMountains_Tundra"),
+		TEXT("Rendition/WorldArt/BarrenMountains/Shared/MI_BarrenMountains_NoVolcanic"),
 		TEXT("Rendition/WorldArt/DesertCoast/Shared/MI_DesertCoast_Common"), TEXT("Rendition/WorldArt/DesertCoast/Shared/MI_DesertCoast_NoVolcanic"),
 		TEXT("Rendition/WorldArt/DesertCoast/Shared/MI_DesertCoastBarren_Common"), TEXT("Rendition/WorldArt/DesertCoast/Shared/MI_DesertCoastBarren_NoVolcanic"),
 		TEXT("Rendition/WorldArt/Wetland/Shared/MI_WetlandMarsh_Common"), TEXT("Rendition/WorldArt/Wetland/Shared/MI_WetlandMarsh_NoVolcanic"),

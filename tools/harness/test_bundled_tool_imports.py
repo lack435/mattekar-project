@@ -200,8 +200,8 @@ class BundledToolImportTests(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, "-B", "-c",
                  "from tools.biome import volcanic_wall_v1 as w, volcanic_corner_v1 as c, "
-                 "holtburg_outcrops as h\n"
-                 "[w.mesh_vertices(a) for a in w.ASSETS]; c.mesh_bounds(); h.source_points()"],
+                 "hillside_outcrop_mesh_v1 as h\n"
+                 "[w.mesh_vertices(a) for a in w.ASSETS]; c.mesh_bounds(); h.build_member_mesh(0)"],
                 cwd=bundle, capture_output=True, text=True, check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)

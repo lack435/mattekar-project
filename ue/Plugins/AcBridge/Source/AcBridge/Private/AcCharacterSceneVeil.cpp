@@ -61,6 +61,11 @@ void UAcCharacterSceneVeil::Update(ACameraActor& Camera, const FVector& Feet, fl
 	Material->SetVectorParameterValue(VeilFeet, FLinearColor(FromLens));
 }
 
+bool UAcCharacterSceneVeil::IsVisible() const
+{
+	return IsValid(Card) && Card->IsVisible();
+}
+
 void UAcCharacterSceneVeil::Clear()
 {
 	PlaceShare = 1.0f;

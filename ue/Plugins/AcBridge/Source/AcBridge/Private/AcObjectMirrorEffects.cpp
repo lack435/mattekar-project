@@ -1024,7 +1024,7 @@ void UAcEffectsDomain::AttachParticleEmitters(AActor* Actor, uint32 SetupId,
 			}
 			continue; // no runtime particle mesh (build pending, or a terminal corpus miss); skip this emitter
 		}
-		const FAcParticleVisual* Visual = Assets->ResolveParticleVisual(Spec.GfxId, Mesh);
+		const FAcParticleVisual* Visual = Assets->ResolveParticleVisual(Spec.GfxId, Mesh, 0, Spec.EmitterInfoId);
 		if (!Visual) { continue; }
 		// Runtime setup emitters retain their recovered part placement at the actor root.
 		// Stable live-part attachment across rig replacement remains a separate refinement.

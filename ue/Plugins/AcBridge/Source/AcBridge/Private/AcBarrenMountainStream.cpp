@@ -135,14 +135,17 @@ bool FAcBarrenMountainStream::Open()
 	}
 	for (const TCHAR* Quality : {TEXT("Off"), TEXT("Low"), TEXT("High"), TEXT("Ultra")})
 	{
-		for (const TCHAR* Family : {TEXT("Common"), TEXT("NoVolcanic"), TEXT("Volcanic")})
-		{
-			const bool bVolcanic = FCString::Strcmp(Family, TEXT("Volcanic")) == 0;
-			const FString NativeSuffix = bVolcanic ? FString(Quality) : FString::Printf(TEXT("%s_%s"), Family, Quality);
-			const FString Suffix = FString::Printf(TEXT("%s_%s"), Family, Quality);
-			Add(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants"), TEXT("MI_AcSurfaceTerrain_") + NativeSuffix);
-			Add(Root / TEXT("Shared"), TEXT("MI_BarrenMountains_") + Suffix);
-		}
+		const FString CommonSuffix = FString::Printf(TEXT("Common_%s"), Quality);
+		const FString TundraSuffix = FString::Printf(TEXT("Tundra_%s"), Quality);
+		const FString NoVolcanicSuffix = FString::Printf(TEXT("NoVolcanic_%s"), Quality);
+		const FString VolcanicSuffix = FString::Printf(TEXT("Volcanic_%s"), Quality);
+		Add(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants"), TEXT("MI_AcSurfaceTerrain_") + CommonSuffix);
+		Add(Root / TEXT("Shared"), TEXT("MI_BarrenMountains_") + CommonSuffix);
+		Add(Root / TEXT("Shared"), TEXT("MI_BarrenMountains_") + TundraSuffix);
+		Add(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants"), TEXT("MI_AcSurfaceTerrain_") + NoVolcanicSuffix);
+		Add(Root / TEXT("Shared"), TEXT("MI_BarrenMountains_") + NoVolcanicSuffix);
+		Add(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants"), TEXT("MI_AcSurfaceTerrain_") + FString(Quality));
+		Add(Root / TEXT("Shared"), TEXT("MI_BarrenMountains_") + VolcanicSuffix);
 	}
 	return !Pages.IsEmpty();
 }
@@ -162,7 +165,8 @@ UAcRegionalSceneryData* FAcBarrenMountainStream::Realize(UAcRegionalScenerySubsy
 	}
 	UAcRegionalSceneryData* Region = NewObject<UAcRegionalSceneryData>(&Owner);
 	const uint8* Data = PageBytes.GetData();
-	Region->MountainContext = FAcRuntimeTexture::CreateLinearField(Data, Page.ContextBytes, 66);
+	const TArray64<uint8> ContextPixels = FAcRuntimeTexture::DecodeLinearField(Data, Page.ContextBytes, 66);
+	Region->MountainContext = FAcRuntimeTexture::CreateLinearField(ContextPixels, 66);
 	Data += Page.ContextBytes;
 	Region->MountainSurface = FAcRuntimeTexture::CreateLinearField(Data, Page.SurfaceBytes, 66);
 	Data += Page.SurfaceBytes;
@@ -172,6 +176,15 @@ UAcRegionalSceneryData* FAcBarrenMountainStream::Realize(UAcRegionalScenerySubsy
 		!FCompression::UncompressMemory(NAME_Zlib, Trim.GetData(), Trim.Num(), Data, Page.GrassBytes))
 	{
 		return nullptr;
+	}
+	TArray<uint8>& GroundMask = Region->MountainGroundMasks.Add(Word).Exclusion;
+	GroundMask.SetNumUninitialized(64 * 64);
+	for (int32 Y = 0; Y < 64; ++Y)
+	{
+		for (int32 X = 0; X < 64; ++X)
+		{
+			GroundMask[Y * 64 + X] = ContextPixels[((Y + 1) * 66 + (X + 1)) * 4 + 3];
+		}
 	}
 	Data += Page.GrassBytes;
 	TArray<uint8>& Mask = Region->GrassMasks.Add(Word).Exclusion;
@@ -183,22 +196,25 @@ UAcRegionalSceneryData* FAcBarrenMountainStream::Realize(UAcRegionalScenerySubsy
 			Mask[Y*128+X] = Trim[(Y/2)*64+X/2];
 		}
 	}
-	for (int32 Index = MeshCount + 4; Index + 5 < Assets.Num(); Index += 6)
+	for (int32 Index = MeshCount + 4; Index + 6 < Assets.Num(); Index += 7)
 	{
 		UMaterialInterface* CommonParent = Cast<UMaterialInterface>(Assets[Index].ResolveObject());
 		UMaterialInterface* CommonVariant = Cast<UMaterialInterface>(Assets[Index + 1].ResolveObject());
-		UMaterialInterface* NoVolcanicParent = Cast<UMaterialInterface>(Assets[Index + 2].ResolveObject());
-		UMaterialInterface* NoVolcanicVariant = Cast<UMaterialInterface>(Assets[Index + 3].ResolveObject());
-		UMaterialInterface* VolcanicParent = Cast<UMaterialInterface>(Assets[Index + 4].ResolveObject());
-		UMaterialInterface* VolcanicVariant = Cast<UMaterialInterface>(Assets[Index + 5].ResolveObject());
-		if (!CommonParent || !CommonVariant || !NoVolcanicParent || !NoVolcanicVariant || !VolcanicParent || !VolcanicVariant)
+		UMaterialInterface* TundraVariant = Cast<UMaterialInterface>(Assets[Index + 2].ResolveObject());
+		UMaterialInterface* NoVolcanicParent = Cast<UMaterialInterface>(Assets[Index + 3].ResolveObject());
+		UMaterialInterface* NoVolcanicVariant = Cast<UMaterialInterface>(Assets[Index + 4].ResolveObject());
+		UMaterialInterface* VolcanicParent = Cast<UMaterialInterface>(Assets[Index + 5].ResolveObject());
+		UMaterialInterface* VolcanicVariant = Cast<UMaterialInterface>(Assets[Index + 6].ResolveObject());
+		if (!CommonParent || !CommonVariant || !TundraVariant || !NoVolcanicParent || !NoVolcanicVariant || !VolcanicParent || !VolcanicVariant)
 		{
 			return nullptr;
 		}
 		Region->TerrainVariants.Add(CommonParent, CommonVariant);
 		Region->TerrainVariants.Add(NoVolcanicParent, NoVolcanicVariant);
 		Region->TerrainVariants.Add(VolcanicParent, VolcanicVariant);
-		Region->TundraTerrainVariants.Add(CommonParent, NoVolcanicVariant);
+		// Common blocks have no obsidian terrain type 6 (verified per block by ShowsObsidianGround):
+		// route them to the Ob=0 Tundra overlap variant while NoVolcanic keeps Ob=1 (#9943).
+		Region->TundraTerrainVariants.Add(CommonParent, TundraVariant);
 		Region->TundraTerrainVariants.Add(NoVolcanicParent, NoVolcanicVariant);
 	}
 	FAcRegionalSceneryCell& Cell = Region->Cells.AddDefaulted_GetRef();
@@ -347,25 +363,36 @@ UAcRegionalSceneryData* FAcBarrenMountainStream::Realize(UAcRegionalScenerySubsy
 	return Region;
 }
 
-FSoftObjectPath FAcBarrenMountainStream::FindGround(uint32 Word, const FSoftObjectPath& Native, bool bUnderTundra) const
+FSoftObjectPath FAcBarrenMountainStream::ResolveGroundVariant(const FSoftObjectPath& Native, bool bUnderTundra)
 {
-	// Six for each quality: the native ground and the mountain's for Common, NoVolcanic and Volcanic, as Realize pairs them.
-	for (int32 Index = MeshCount + 4; Covers(Word) && Index + 5 < Assets.Num(); Index += 6)
+	auto MakePath = [](const FString& Folder, const FString& Name)
 	{
-		if (Assets[Index] == Native)
+		return FSoftObjectPath(Folder / Name + TEXT(".") + Name);
+	};
+	const FString NativeRoot = TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants");
+	const FString MountainRoot = TEXT("/Game/Mattekar/Rendition/WorldArt/BarrenMountains/Shared");
+	for (const TCHAR* Quality : {TEXT("Off"), TEXT("Low"), TEXT("High"), TEXT("Ultra")})
+	{
+		if (MakePath(NativeRoot, FString::Printf(TEXT("MI_AcSurfaceTerrain_Common_%s"), Quality)) == Native)
 		{
-			return Assets[Index + (bUnderTundra ? 3 : 1)];
+			return MakePath(MountainRoot, FString::Printf(TEXT("MI_BarrenMountains_%s_%s"),
+				bUnderTundra ? TEXT("Tundra") : TEXT("Common"), Quality));
 		}
-		if (Assets[Index + 2] == Native)
+		if (MakePath(NativeRoot, FString::Printf(TEXT("MI_AcSurfaceTerrain_NoVolcanic_%s"), Quality)) == Native)
 		{
-			return Assets[Index + 3];
+			return MakePath(MountainRoot, FString::Printf(TEXT("MI_BarrenMountains_NoVolcanic_%s"), Quality));
 		}
-		if (Assets[Index + 4] == Native)
+		if (MakePath(NativeRoot, FString::Printf(TEXT("MI_AcSurfaceTerrain_%s"), Quality)) == Native)
 		{
-			return bUnderTundra ? FSoftObjectPath() : Assets[Index + 5];
+			return bUnderTundra ? FSoftObjectPath() : MakePath(MountainRoot, FString::Printf(TEXT("MI_BarrenMountains_Volcanic_%s"), Quality));
 		}
 	}
 	return FSoftObjectPath();
+}
+
+FSoftObjectPath FAcBarrenMountainStream::FindGround(uint32 Word, const FSoftObjectPath& Native, bool bUnderTundra) const
+{
+	return Covers(Word) ? ResolveGroundVariant(Native, bUnderTundra) : FSoftObjectPath();
 }
 
 bool FAcBarrenMountainStream::IsPending(uint32 Word) const

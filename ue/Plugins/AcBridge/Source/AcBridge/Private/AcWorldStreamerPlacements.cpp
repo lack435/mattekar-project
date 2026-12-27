@@ -964,6 +964,12 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		{
 			UAcShoSmithPropComponent::Attach(Presented, P.ModelId);
 		}
+		// These three flights serve the 03A9 and 02EF buildings. The other
+		// outdoor copies belong to Sanctuary ruins and keep their stone.
+		if (P.ModelId == 0x020003C4 && LandblockWord == 0xBC11)
+		{
+			Presented.ComponentTags.Add(TEXT("FittedStair"));
+		}
 		if (!AcCragstoneStructures::IsExterior(P.ModelId)) { FinishCragstoneStructure(Presented, P.ModelId); }
 		if (P.ModelId != AcGharundimBazaar::ExteriorId) { AcGharundimBazaar::Attach(Presented, P.ModelId); }
 		if (CanDressSharedBuilding(P.ModelId)) { AcGeneralStore::AttachStairs(*Mesh, P.ModelId); }
@@ -982,11 +988,11 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		}
 		// An item as a static (a weapon rack) draws its item, yielding to the owners above (#4291, #9069).
 		UAcItemReplacementComponent::AttachStatic(*Mesh, P.ModelId);
-		// A small static outdoors settles onto the ground or the static under it (#4426); one standing in a
+		// A resting outdoor static settles onto the ground or the static under it. One standing in a
 		// building cell settles when its room is built (AttachContainedStaticFits).
 		if (bOutdoor)
 		{
-			UAcRestingPropSettleComponent::AttachOutdoor(*Actor);
+			UAcRestingPropSettleComponent::AttachOutdoor(*Actor, P.ModelId, LandblockWord);
 			if (UAcWinterFestiveDomain* Festive = Subsystem->GetDomain<UAcWinterFestiveDomain>())
 			{
 				Actor->ForEachComponent<UStaticMeshComponent>(false, [Festive](UStaticMeshComponent* Part)

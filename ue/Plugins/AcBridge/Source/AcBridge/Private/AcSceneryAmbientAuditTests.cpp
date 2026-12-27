@@ -59,6 +59,18 @@ bool FAcSceneryAmbientAuditClassifyTest::RunTest(const FString&)
 	Piece.ChannelMask = Architecture;
 	Piece.DungeonPlacement = EDungeonPlacement::Architecture;
 	TestTrue(TEXT("A shell lining or explicit frame takes architecture"), Classify(Piece).IsEmpty());
+	FEntry Stairs = Make(EKind::Static, Retail, Native);
+	Stairs.DungeonPlacement = EDungeonPlacement::Static;
+	Stairs.SourceModel = 0x020003C4;
+	Stairs.Slots.Add(Authored);
+	TestTrue(TEXT("Stone stairs with a new finish keep native room light"), Classify(Stairs).IsEmpty());
+	Stairs.ChannelMask = Prop;
+	TestFalse(TEXT("Stone stairs on the prop channel are flagged"), Classify(Stairs).IsEmpty());
+	Stairs.Kind = EKind::Piece;
+	Stairs.Mesh = TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/FittedStairs/SM_End.SM_End");
+	TestFalse(TEXT("The upper extension cannot use prop light"), Classify(Stairs).IsEmpty());
+	Stairs.ChannelMask = Native;
+	TestTrue(TEXT("The upper extension shares the room's native light"), Classify(Stairs).IsEmpty());
 	Piece.DungeonPlacement = EDungeonPlacement::Static;
 	FAcConsoleVariableOverride WallArt;
 	ON_SCOPE_EXIT { WallArt.Restore(); };

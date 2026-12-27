@@ -31,13 +31,17 @@ return v*v < width*margin ? 1.0 : 0.0;
 """
 
 
-def material():
-    path = ROOT+'/TemperateCorner/M_CreepingLeaf'
+MOUNDS = ('darkmoss-crescent', 'darkmoss-cushion', 'darkmoss-lobe')
+
+
+def material(mound=False):
+    name = 'M_DarkMossMound' if mound else 'M_CreepingLeaf'
+    path = ROOT+'/TemperateCorner/'+name
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         result = unreal.load_asset(path)
     else:
         result = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-            'M_CreepingLeaf', ROOT+'/TemperateCorner', unreal.Material, unreal.MaterialFactoryNew())
+            name, ROOT+'/TemperateCorner', unreal.Material, unreal.MaterialFactoryNew())
     editing = unreal.MaterialEditingLibrary
 
     def node(cls):
@@ -63,6 +67,9 @@ def material():
                                    [('UV', bindings['UV'], '')], unreal.CustomMaterialOutputType.CMOT_FLOAT1, 50, 800)
         if not editing.connect_material_property(mask, '', unreal.MaterialProperty.MP_OPACITY_MASK):
             raise RuntimeError('Cannot connect leaf margin')
+        if mound:
+            import darkmoss_motion
+            darkmoss_motion.compose(result, bindings, stable, SOURCE)
         surface = surface_node(result, (SOURCE/'creeping_leaf.hlsl').read_text(encoding='ascii'), bindings,
                                (('Colour', 3), ('Normal', 3), ('Roughness', 1), ('Subsurface', 3)))
         for name, prop in (('Colour', unreal.MaterialProperty.MP_BASE_COLOR),
@@ -74,20 +81,21 @@ def material():
         specular = node(unreal.MaterialExpressionConstant)
         quiet(specular, 'r', .24)
         editing.connect_material_property(specular, '', unreal.MaterialProperty.MP_SPECULAR)
-        motion = node(unreal.MaterialExpressionMaterialFunctionCall)
-        motion.set_material_function(unreal.load_asset('/Game/Mattekar/RuntimeContent/MF_AcBiomeMotion'))
-        for pin, value in dict(Archetype=.25, CalmBreeze=0, Rooted=1, RootHeightCm=1,
-                               MaximumOffsetCm=3, SpringHz=1.2, MotionStrength=.22,
-                               RawPush=1, ContactResponse=1).items():
-            scalar = node(unreal.MaterialExpressionConstant)
-            quiet(scalar, 'r', value)
-            if not editing.connect_material_expressions(scalar, '', motion, pin):
-                raise RuntimeError('Cannot connect motion '+pin)
-        rooted = node(unreal.MaterialExpressionMultiply)
-        if not (editing.connect_material_expressions(motion, 'WorldPositionOffset', rooted, 'A')
-                and editing.connect_material_expressions(pigment, 'A', rooted, 'B')
-                and editing.connect_material_property(rooted, '', unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)):
-            raise RuntimeError('Cannot connect leaf motion')
+        if not mound:
+            motion = node(unreal.MaterialExpressionMaterialFunctionCall)
+            motion.set_material_function(unreal.load_asset('/Game/Mattekar/RuntimeContent/MF_AcBiomeMotion'))
+            for pin, value in dict(Archetype=.25, CalmBreeze=0, Rooted=1, RootHeightCm=1,
+                                   MaximumOffsetCm=3, SpringHz=1.2, MotionStrength=.22,
+                                   RawPush=1, ContactResponse=1).items():
+                scalar = node(unreal.MaterialExpressionConstant)
+                quiet(scalar, 'r', value)
+                if not editing.connect_material_expressions(scalar, '', motion, pin):
+                    raise RuntimeError('Cannot connect motion '+pin)
+            rooted = node(unreal.MaterialExpressionMultiply)
+            if not (editing.connect_material_expressions(motion, 'WorldPositionOffset', rooted, 'A')
+                    and editing.connect_material_expressions(pigment, 'A', rooted, 'B')
+                    and editing.connect_material_property(rooted, '', unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)):
+                raise RuntimeError('Cannot connect leaf motion')
         if not unreal.AcSurfaceMaterialGeneratorLibrary.compose_vegetation_weather(result, True):
             raise RuntimeError('Cannot compose exterior weather')
         seasons.frost_brush(result)
@@ -135,16 +143,22 @@ def stand_fir(donor):
     return result
 
 
-def build():
+def build(mounds_only=False):
     require_no_play_session('Importing DarkMoss vegetation')
     trees.build_specs()
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     corner = ROOT+'/TemperateCorner'
-    finishes = {'creeping-leaf': material()}
+    finishes = {} if mounds_only else {'creeping-leaf': material()}
+    mound = material(mound=True)
     for asset in trees.DARKMOSS_SCENERY.values():
+        if mounds_only and asset not in MOUNDS:
+            continue
         record = json.loads((SOURCE/(asset+'.provenance.json')).read_bytes())
         mesh = tree_mesh_import.import_mesh(corner, asset, SOURCE/(asset+'.glb'))
         for index, donor in enumerate(record['materials']):
+            if asset in MOUNDS:
+                mesh.set_material(index, mound)
+                continue
             if donor not in finishes:
                 path = ROOT+'/AcademyFern' if donor == 'academy-low-open-fern' else corner
                 original = unreal.load_asset(f'{path}/{donor}/StaticMeshes/{donor}')
@@ -159,8 +173,13 @@ def build():
         mesh.set_editor_property('lod_for_collision', mesh.get_num_lods()-1)
         pad = 45 if 'fir-' in asset else 20
         for key in ('positive_bounds_extension', 'negative_bounds_extension'):
-            mesh.set_editor_property(key, unreal.Vector(pad, pad, pad))
+            extension = unreal.Vector(pad, pad, pad)
+            if asset in MOUNDS:
+                extension = unreal.Vector(65, 65, 155 if key.startswith('negative') else 65)
+            mesh.set_editor_property(key, extension)
         for level in range(mesh.get_num_lods()):
+            if asset in MOUNDS and editor.get_num_uv_channels(mesh, level) != 4:
+                raise RuntimeError(f'Lost leaf pivots on {asset} LOD {level}')
             name = asset + (f'-lod{level}' if level else '')
             lod = json.loads((SOURCE/(name+'.provenance.json')).read_bytes())
             if (mesh.get_num_sections(level) != len(record['materials'])

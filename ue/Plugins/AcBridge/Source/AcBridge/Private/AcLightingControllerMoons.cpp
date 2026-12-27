@@ -438,6 +438,7 @@ void UAcLightingController::EnsureSecondMoonAtmosphereLight()
 					D->SetAtmosphereSunLightIndex(1);
 					D->ForwardShadingPriority = 7;
 					D->AtmosphereSunDiskColorScale = FLinearColor::Black;
+					D->CloudScatteredLuminanceScale = FLinearColor::Black;
 					D->MarkRenderStateDirty();
 				}
 			}

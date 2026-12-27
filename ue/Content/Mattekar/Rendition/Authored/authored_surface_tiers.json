@@ -182,6 +182,24 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/M_Binding.M_Binding",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SurfaceTiers/MI_Binding_SurfaceOff.MI_Binding_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SurfaceTiers/MI_Binding_SurfaceLow.MI_Binding_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SurfaceTiers/MI_Binding_SurfaceHigh.MI_Binding_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SurfaceTiers/MI_Binding_SurfaceUltra.MI_Binding_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/M_Hewn.M_Hewn",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SurfaceTiers/MI_Hewn_SurfaceOff.MI_Hewn_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SurfaceTiers/MI_Hewn_SurfaceLow.MI_Hewn_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SurfaceTiers/MI_Hewn_SurfaceHigh.MI_Hewn_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SurfaceTiers/MI_Hewn_SurfaceUltra.MI_Hewn_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_EstateSignPaint.M_EstateSignPaint",
       "variants": [
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_EstateSignPaint_SurfaceOff.MI_EstateSignPaint_SurfaceOff",
@@ -5357,6 +5375,15 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/FittedStairs/M_Quarry.M_Quarry",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/FittedStairs/SurfaceTiers/MI_Quarry_SurfaceOff.MI_Quarry_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/FittedStairs/SurfaceTiers/MI_Quarry_SurfaceLow.MI_Quarry_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/FittedStairs/SurfaceTiers/MI_Quarry_SurfaceHigh.MI_Quarry_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/FittedStairs/SurfaceTiers/MI_Quarry_SurfaceUltra.MI_Quarry_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/FloatingBridges/M_Stone.M_Stone",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/FloatingBridges/SurfaceTiers/MI_Stone_SurfaceOff.MI_Stone_SurfaceOff",
@@ -9098,6 +9125,15 @@
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_CreepingLeaf_SurfaceLow.MI_CreepingLeaf_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_CreepingLeaf_SurfaceHigh.MI_CreepingLeaf_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_CreepingLeaf_SurfaceUltra.MI_CreepingLeaf_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_DarkMossMound.M_DarkMossMound",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_DarkMossMound_SurfaceOff.MI_DarkMossMound_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_DarkMossMound_SurfaceLow.MI_DarkMossMound_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_DarkMossMound_SurfaceHigh.MI_DarkMossMound_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_DarkMossMound_SurfaceUltra.MI_DarkMossMound_SurfaceUltra"
       ]
     },
     {

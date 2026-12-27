@@ -29,8 +29,8 @@
             float3 flakes(float2 q) {
                 int2 k=int2(floor(q)); float2 f=frac(q);
                 float3 best=0.;
-                [unroll] for(int j=-1;j<=1;j++) {
-                    [unroll] for(int i=-1;i<=1;i++) {
+                [loop] for(int j=-1;j<=1;j++) {
+                    [loop] for(int i=-1;i<=1;i++) {
                         int2 ij=int2(i,j), key=k+ij;
                         float h=hash(key),u=hash(key+19),v=hash(key-27);
                         float2 d=f-ij-lerp(.17,.83,float2(h,v));
@@ -47,9 +47,9 @@
             float4 slab(float3 q) {
                 int3 k=int3(floor(q)); float3 f=frac(q);
                 float first=12.,second=12.,seed=0.; float3 v1=0.,v2=0.;
-                [unroll] for(int z=-1;z<=1;z++){
-                    [unroll] for(int y=-1;y<=1;y++){
-                        [unroll] for(int x=-1;x<=1;x++){
+                [loop] for(int z=-1;z<=1;z++){
+                    [loop] for(int y=-1;y<=1;y++){
+                        [loop] for(int x=-1;x<=1;x++){
                             int3 offset=int3(x,y,z), cell=k+offset;
                             int2 key=cell.xy+int2(313,-57)*cell.z;
                             float h=hash(key);
@@ -271,8 +271,8 @@
                         float2 f=frac(q);
                         float3 best=0.;
                         RidgeField field;
-                        [unroll] for(int j=-1;j<=1;j++) {
-                            [unroll] for(int i=-1;i<=1;i++) {
+                        [loop] for(int j=-1;j<=1;j++) {
+                            [loop] for(int i=-1;i<=1;i++) {
                                 int2 offset=int2(i,j), key=cell+offset;
                                 float a=field.hash(key),b=field.hash(key+73),tone=field.hash(key-39);
                                 float2 d=f-offset-float2(.12+.76*a,.13+.74*b);
@@ -307,7 +307,7 @@
         float shaleNear=0.,shaleHeight=0.;
         // A shale fan fed by the cleft above the river; all relief is painted on the native slope.
         float riverNorth=-p.y;
-        if(mountainSurface.b>.001) {
+        [branch] if(mountainSurface.b>.001) {
             float drop=-p.z;
             float travel=1.-steep;
             float lateral=along*.83+across*.31;
@@ -357,8 +357,8 @@
                         float2 f=frac(q);
                         float4 best=0.;
                         RidgeField field;
-                        [unroll] for(int j=-1;j<=1;j++) {
-                            [unroll] for(int i=-1;i<=1;i++) {
+                        [loop] for(int j=-1;j<=1;j++) {
+                            [loop] for(int i=-1;i<=1;i++) {
                                 int2 offset=int2(i,j),key=cell+offset;
                                 float a=field.hash(key), b=field.hash(key+23), tint=field.hash(key-61);
                                 float2 delta=f-float2(offset)-float2(.08+.84*a,.10+.80*b);

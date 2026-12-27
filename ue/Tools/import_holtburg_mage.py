@@ -13,6 +13,7 @@ from preview_holtburg_tavern_patch import material as make_material
 from material_graph_edit import mesh_position
 import authored_roof_weather as weather
 from material_weather_intent import exempt
+import section_preserving_lods
 
 ROOT = '/Game/Mattekar/Rendition/Holtburg'
 DEST = ROOT + '/Town/Remaster'
@@ -106,12 +107,7 @@ def build():
             unreal.load_asset(DEST+'/M_ForgeStone') if name=='MageChimney' else oak,path, vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
         if not mesh: raise RuntimeError('Cannot create '+name)
         mesh.set_editor_property('generate_mesh_distance_field',True)
-        options = unreal.StaticMeshReductionOptions()
-        options.auto_compute_lod_screen_size = False
-        options.reduction_settings = [unreal.StaticMeshReductionSettings(percent_triangles=p,screen_size=s)
-                                      for p,s in ((1,1),(.5,.24),(.2,.08))]
-        if editor.set_lods(mesh,options)<0 or mesh.get_num_lods()!=3:
-            raise RuntimeError('LOD failure: '+name)
+        section_preserving_lods.build(mesh,((1,1),(.5,.24),(.2,.08)),preserve_surfaces=True)
         if not unreal.EditorAssetLibrary.save_loaded_asset(mesh): raise RuntimeError('Cannot save '+name)
         meshes[name] = mesh
         print('MAGE_MESH_SAVED',name,len(data['triangles'])//3)

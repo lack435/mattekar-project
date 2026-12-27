@@ -6,6 +6,7 @@
 #include "AcCharacterLookDomain.generated.h"
 
 class UAcBridgeSubsystem;
+struct FAcNativeCharacter;
 
 /** A held item of a composed look: how it is dressed, and where it hangs on the figure (UE axes, centimetres). */
 struct FAcComposedHeldItem
@@ -59,6 +60,16 @@ public:
 	uint32 GetRevision();
 	/** The records are still being read, so FindLook does not know yet. */
 	bool IsLoading();
+	/** The account scope whose records this domain holds or is loading; empty without one. */
+	const FString& GetLoadedScope();
+	/**
+	 * The id of the enter-eligible character in Characters with the latest LastPlayedUtc look record (matching id and
+	 * name); 0 when the switch is off, records are still loading, or none matches.
+	 */
+	uint32 FindLastPlayedCharacterId(TConstArrayView<FAcNativeCharacter> Characters);
+	/** Pure selection helper shared by FindLastPlayedCharacterId and automation tests. */
+	static uint32 SelectLastPlayedCharacterId(
+		const TMap<uint32, FAcCharacterLook>& InLooks, TConstArrayView<FAcNativeCharacter> Characters);
 	/**
 	 * Look through the DATs of the login that is open, at the character list or in world. False when they lack its body
 	 * (it was recorded with other DATs): show no figure. It reads the DATs, so call it when the look changes.

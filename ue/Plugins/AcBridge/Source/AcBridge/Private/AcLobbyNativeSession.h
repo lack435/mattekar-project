@@ -18,7 +18,9 @@ struct FAcNativeLobbySession
 	uint32 SessionEpoch = 0;
 	FString AccountScope;
 	FString PreviousAccountScope;
-	FString LocalContentError;
+	FAcLobbyStatusMessage LocalContentStatus;
+	// The last raw server ErrorText logged for this session, so Closing + Closed/Failed log it cleanly once (#9910).
+	FString LoggedServerEndText;
 	// The custom DAT folder this login uses, by its Setup name; empty for the retail folder (#8013).
 	FString CustomDatFolderName;
 	bool bQuitAfterClose = false;

@@ -1,6 +1,13 @@
 #include "AcRetailBuildingShells.h"
 
+#include "AcBridgeLog.h"
+#include "AcCore/AcDatOverlay.h"
+#include "AcDatRoomSurface.h"
+#include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
+
+#include <filesystem>
+#include <vector>
 
 const TMap<uint32, FString>& AcRetailBuildingShells::RetailDigests()
 {
@@ -96,4 +103,46 @@ bool AcRetailBuildingShells::ShouldDress(bool bRetailWorld, uint32 RecordId,
 	const FString* Digest = Expected.Find(RecordId);
 	TArray<uint8> Record;
 	return Digest && ReadRecord(Record) && RecordDigest(Record) == *Digest;
+}
+
+bool AcRetailBuildingShells::FRecordChecks::CanDress(const FString& DatDirectory, uint32 RecordId,
+	const TMap<uint32, FString>& Expected)
+{
+	if (DatDirectory.IsEmpty())
+	{
+		return false;
+	}
+	const uint64 Generation = AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Portal);
+	if (Directory != DatDirectory || PortalGeneration != Generation)
+	{
+		Reset();
+		Directory = DatDirectory;
+		PortalGeneration = Generation;
+	}
+	if (const bool* Answer = Known.Find(RecordId))
+	{
+		return *Answer;
+	}
+	const bool bDress = ShouldDress(false, RecordId, [&DatDirectory, RecordId](TArray<uint8>& OutRecord)
+	{
+		std::vector<uint8> Bytes;
+		if (!AcDatRoom::ReadPortalRecord(std::filesystem::path(*(DatDirectory / TEXT("client_portal.dat"))), RecordId, Bytes))
+		{
+			return false;
+		}
+		OutRecord.Append(Bytes.data(), static_cast<int32>(Bytes.size()));
+		return true;
+	}, Expected);
+	if (Expected.Contains(RecordId))
+	{
+		UE_LOG(LogAcWorldStream, Display, TEXT("shared building finishes for record 0x%08X: %s"), RecordId,
+			bDress ? TEXT("matches retail") : TEXT("differs from retail or is unreadable; keeping the server's own"));
+	}
+	Known.Add(RecordId, bDress);
+	return bDress;
+}
+
+void AcRetailBuildingShells::FRecordChecks::Reset()
+{
+	Known.Reset();
 }

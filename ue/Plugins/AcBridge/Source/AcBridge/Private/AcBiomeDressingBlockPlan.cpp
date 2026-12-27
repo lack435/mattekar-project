@@ -1,14 +1,46 @@
 // Pure biome planning over immutable artifact and game-thread settings snapshots.
 // Expansion, filtering, classification, grouping and sorting run together on one worker.
 #include "AcBiomeDressingDomain.h"
+#include "AcBiomeHillsideOutcropProfiles.h"
 #include "AcBiomeAuthoredMotion.h"
 #include "AcBiomeCoverageVariants.h"
 #include "AcBiomeGroundFields.h"
 #include "AcBiomeLawnClumps.h"
+#include "AcBridgeLog.h"
 #include "AcTownWearArtifact.h"
 #include "AcTerrainGroundCoverage.h"
 #include "AcVegetationWind.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+
+namespace
+{
+	FCriticalSection UnresolvedSpeciesWarnLock;
+	TSet<FString> WarnedUnresolvedSpecies;
+
+	void WarnUnresolvedSpeciesOnce(const FString& SpeciesKey)
+	{
+		bool bAlreadyWarned = false;
+		{
+			FScopeLock Scope(&UnresolvedSpeciesWarnLock);
+			WarnedUnresolvedSpecies.Add(SpeciesKey, &bAlreadyWarned);
+		}
+		if (!bAlreadyWarned)
+		{
+			UE_LOG(LogAcWorldStream, Warning,
+				TEXT("biome species '%s' is unresolved; skipping its placements"), *SpeciesKey);
+		}
+	}
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void UAcBiomeDressingDomain::ResetUnresolvedSpeciesWarningsForTesting()
+{
+	FScopeLock Scope(&UnresolvedSpeciesWarnLock);
+	WarnedUnresolvedSpecies.Reset();
+}
+#endif
 
 static constexpr int32 MaximumComponentsPerLandblock = 128;
 // One cap for every block (ADR 0049). It leaves room for a region's lawn (about 150k roots in a
@@ -258,9 +290,17 @@ void UAcBiomeDressingDomain::ApplyTownWear(const FBlockPlanInput& Input,
 	{
 		return;
 	}
+	const TArray<FAcBiomeFamilyDressingKit>* KitTable =
+		Input.FamilyDressing ? Input.FamilyDressing->FindKits(Input.Landblock) : nullptr;
+	const int32 HillsideOutcropKit = KitTable ? KitTable->IndexOfByPredicate(
+		[](const FAcBiomeFamilyDressingKit& Kit) { return Kit.Key == TEXT("kit/temperate-hillside-outcrop"); }) : INDEX_NONE;
 	const FAcTownWearArtifact& Wear = *Input.TownWear;
-	const auto Worn = [&Wear](FAcBiomeDressingPlacement& Placement)
+	const auto Worn = [&Wear, HillsideOutcropKit](FAcBiomeDressingPlacement& Placement)
 	{
+		if (HillsideOutcropKit != INDEX_NONE && Placement.FamilyKitIndex == HillsideOutcropKit)
+		{
+			return false;
+		}
 		const float Sampled = Wear.Sample(Placement.Landblock, Placement.LocalXcm, Placement.LocalYcm);
 		if (Placement.IsWornAway(Sampled))
 		{
@@ -292,21 +332,31 @@ bool UAcBiomeDressingDomain::SelectBlockPlacements(const FBlockPlanInput& Input,
 	// The lawn (ADR 0049) shares the meadow tufts' species and their Required flag, but its
 	// thousands of roots are optional dressing the quality tier thins, as the town carpet was.
 	int32 LawnKit = INDEX_NONE;
+	int32 HillsideOutcropKit = INDEX_NONE;
 	if (const TArray<FAcBiomeFamilyDressingKit>* KitTable =
 			Input.FamilyDressing ? Input.FamilyDressing->FindKits(Input.Landblock) : nullptr)
 	{
 		LawnKit = KitTable->IndexOfByPredicate([](const FAcBiomeFamilyDressingKit& Kit)
 			{ return Kit.Key == TEXT("kit/temperate-lawn"); });
+		HillsideOutcropKit = KitTable->IndexOfByPredicate([](const FAcBiomeFamilyDressingKit& Kit)
+			{ return Kit.Key == TEXT("kit/temperate-hillside-outcrop"); });
 	}
 	for (const FAcBiomeDressingPlacement& Placement : Placements)
 	{
-		if (!AcBiomePlacementContract::IsAdmitted(
+		// Pre-#9829 Local ACBD artifacts may still carry retired FineTownClearance rows
+		// (the hand-placed Holtburg outcrop and its seam grass) until Setup regenerates;
+		// parse them cleanly on load and ignore them here.
+		if ((Placement.Flags & AcBiomePlacementFlags::FineTownClearance) != 0 ||
+			!AcBiomePlacementContract::IsAdmitted(
 				Placement.Flags, bRemasteredOnlyAdmitted))
 		{
 			continue;
 		}
-		const bool bRequired = (Placement.Flags & AcBiomePlacementFlags::Required) != 0 &&
-			(LawnKit == INDEX_NONE || Placement.FamilyKitIndex != LawnKit);
+		const bool bIsHillsideOutcrop =
+			HillsideOutcropKit != INDEX_NONE && Placement.FamilyKitIndex == HillsideOutcropKit;
+		const bool bRequired = bIsHillsideOutcrop ||
+			((Placement.Flags & AcBiomePlacementFlags::Required) != 0 &&
+			(LawnKit == INDEX_NONE || Placement.FamilyKitIndex != LawnKit));
 		if (OmittedSpecies.Contains(Placement.SpeciesKey))
 		{
 			continue;
@@ -425,9 +475,10 @@ bool UAcBiomeDressingDomain::GroupSparsePlacements(const FBlockPlanInput& Input,
 			});
 		if (!Binding)
 		{
-			OutError = FString::Printf(
-				TEXT("biome species '%s' is unresolved"), *Placement.SpeciesKey);
-			return false;
+			// World sets ship independently of game builds; skip only placements for an
+			// unknown species and warn once so the rest of the landblock still renders.
+			WarnUnresolvedSpeciesOnce(Placement.SpeciesKey);
+			continue;
 		}
 		FGroupPlan* Group = OutGroups.FindByPredicate(
 			[Binding, &SpeciesBindings, &Placement](const FGroupPlan& Candidate)
@@ -601,6 +652,187 @@ void UAcBiomeDressingDomain::SortGroupPlans(const FBlockPlanInput& Input,
 	}
 }
 
+void UAcBiomeDressingDomain::ApplyHillsideOutcrops(
+	const FBlockPlanInput& Input, int32 HillsideOutcropKit,
+	TArray<FAcBiomeDressingPlacement>& Placements, TArray<FAcBiomeDressingPlacement>& CompactPlacements)
+{
+	// Exclude hillside outcrops wherever a regional BarrenMountains shader overrides
+	// M_AcTerrainSplat (suppressing 3D triplanar rock and painting barren mountain soil).
+	constexpr int32 MountainMaskSide = 64;
+	constexpr uint8 MountainGroundThreshold = 32;
+	if (Input.RegionalMountainGroundMask.Num() == MountainMaskSide * MountainMaskSide)
+	{
+		const auto OnBarrenMountainGround = [&Input, HillsideOutcropKit](const FAcBiomeDressingPlacement& Placement) -> bool
+		{
+			if (Placement.FamilyKitIndex != HillsideOutcropKit)
+			{
+				return false;
+			}
+			const int32 X = FMath::Clamp(Placement.LocalXcm / 300, 0, MountainMaskSide - 1);
+			const int32 Y = FMath::Clamp(Placement.LocalYcm / 300, 0, MountainMaskSide - 1);
+			return Input.RegionalMountainGroundMask[Y * MountainMaskSide + X] > MountainGroundThreshold;
+		};
+		Placements.RemoveAll(OnBarrenMountainGround);
+		CompactPlacements.RemoveAll(OnBarrenMountainGround);
+	}
+	struct FOutcropInstance
+	{
+		const AcBiomeHillsideOutcropProfiles::FMemberProfile* Profile = nullptr;
+		FVector Origin;
+		FQuat Rotation;
+		FQuat InvRotation;
+		float InvScale = 1.0f;
+		float Scale = 1.0f;
+		float BoundRadius = 0.0f;
+	};
+	TArray<FOutcropInstance> Outcrops;
+	for (const FAcBiomeDressingPlacement& Placement : Placements)
+	{
+		if (Placement.FamilyKitIndex != HillsideOutcropKit)
+		{
+			continue;
+		}
+		const FBlockPlanInput::FSpecies* Binding = Input.SpeciesBindings.FindByPredicate(
+			[&Placement](const FBlockPlanInput::FSpecies& Candidate)
+			{
+				return Candidate.SpeciesKey == Placement.SpeciesKey;
+			});
+		if (!Binding || Binding->bOmitted)
+		{
+			continue;
+		}
+		const AcBiomeHillsideOutcropProfiles::FMemberProfile* Profile =
+			AcBiomeHillsideOutcropProfiles::FindProfile(Placement.SpeciesKey);
+		if (!Profile)
+		{
+			continue;
+		}
+		const float Scale = FMath::Max(static_cast<float>(Placement.ScaleQ16_16) / 65536.0f, 0.1f);
+		const float PitchDeg = static_cast<float>(Placement.PitchTurnI16) * (360.0f / 32768.0f);
+		const float RollDeg = static_cast<float>(Placement.RollTurnI16) * (360.0f / 32768.0f);
+		const float YawDeg = -static_cast<float>(Placement.YawTurnI16) * (360.0f / 32768.0f);
+		const FQuat SurfaceTilt(FRotator(PitchDeg, 0.0f, RollDeg));
+		const FQuat LocalYaw(FVector::UpVector, FMath::DegreesToRadians(YawDeg));
+		const FQuat Rot = SurfaceTilt * LocalYaw;
+		FOutcropInstance Inst;
+		Inst.Profile = Profile;
+		Inst.Origin = FVector(
+			static_cast<double>(Placement.LocalXcm),
+			-static_cast<double>(Placement.LocalYcm),
+			static_cast<double>(Placement.LocalZcm));
+		Inst.Rotation = Rot;
+		Inst.InvRotation = Rot.Inverse();
+		Inst.Scale = Scale;
+		Inst.InvScale = 1.0f / Scale;
+		const float MaxExtent = FMath::Max(
+			FMath::Max(FMath::Abs(Profile->MinX), FMath::Abs(Profile->MaxX)),
+			FMath::Max(FMath::Abs(Profile->MinY), FMath::Abs(Profile->MaxY)));
+		Inst.BoundRadius = MaxExtent * Scale + 180.0f;
+		Outcrops.Add(Inst);
+	}
+	if (Outcrops.IsEmpty())
+	{
+		return;
+	}
+	const auto AdjustGrassForOutcrops = [&Outcrops, HillsideOutcropKit](FAcBiomeDressingPlacement& Tuft) -> bool
+	{
+		if (Tuft.FamilyKitIndex == HillsideOutcropKit)
+		{
+			return false;
+		}
+		const FVector Pos(
+			static_cast<double>(Tuft.LocalXcm),
+			-static_cast<double>(Tuft.LocalYcm),
+			static_cast<double>(Tuft.LocalZcm));
+		float BestLift = 0.0f;
+		bool bOnStoneFace = false;
+		bool bDownhillOfFace = false;
+		for (const FOutcropInstance& Inst : Outcrops)
+		{
+			const FVector Delta = Pos - Inst.Origin;
+			if (FMath::Abs(Delta.X) > Inst.BoundRadius || FMath::Abs(Delta.Y) > Inst.BoundRadius)
+			{
+				continue;
+			}
+			const FVector Local = Inst.InvRotation.RotateVector(Delta) * Inst.InvScale;
+			float HeightCm = -16.0f;
+			uint8 SlopeQ = 0;
+			if (AcBiomeHillsideOutcropProfiles::Sample(
+					*Inst.Profile, static_cast<float>(Local.X), static_cast<float>(Local.Y),
+					HeightCm, SlopeQ))
+			{
+				const FVector SurfaceWorld = Inst.Origin + Inst.Rotation.RotateVector(
+					FVector(Local.X, Local.Y, static_cast<double>(HeightCm)) * static_cast<double>(Inst.Scale));
+				const float GapAboveGround = static_cast<float>(SurfaceWorld.Z - Pos.Z);
+				if (GapAboveGround > 3.0f && SlopeQ >= AcBiomeHillsideOutcropProfiles::StoneFaceSlopeThresholdQ)
+				{
+					bOnStoneFace = true;
+					break;
+				}
+				if (GapAboveGround > 1.5f)
+				{
+					BestLift = FMath::Max(BestLift, GapAboveGround);
+				}
+			}
+			// Probe directly uphill (+Y in local frame) to see if this tuft stands
+			// in the 1.6 m downhill apron right in front of an exposed stone face.
+			if (!bDownhillOfFace)
+			{
+				const float ProbeOffsets[] = { 45.0f, 95.0f, 150.0f };
+				for (float Dy : ProbeOffsets)
+				{
+					float ProbeH = -16.0f;
+					uint8 ProbeS = 0;
+					if (AcBiomeHillsideOutcropProfiles::Sample(
+							*Inst.Profile, static_cast<float>(Local.X),
+							static_cast<float>(Local.Y) + Dy * Inst.InvScale,
+							ProbeH, ProbeS) &&
+						ProbeH > 6.0f &&
+						ProbeS >= AcBiomeHillsideOutcropProfiles::StoneFaceSlopeThresholdQ)
+					{
+						bDownhillOfFace = true;
+						break;
+					}
+				}
+			}
+		}
+		if (bOnStoneFace)
+		{
+			return true;
+		}
+		if (BestLift > 1.5f)
+		{
+			if (BestLift > 12.0f && (
+					Tuft.SpeciesKey == TEXT("species/holtburg-hill-fern") ||
+					Tuft.SpeciesKey == TEXT("species/holtburg-hillside-scrub")))
+			{
+				return true;
+			}
+			Tuft.LocalZcm += FMath::RoundToInt(BestLift);
+			return false;
+		}
+		if (bDownhillOfFace)
+		{
+			// Keep low ground plants and seam grass; clear bushes/ferns and thin tall grass
+			// directly downhill of the stone face so the rock reads clearly from afar.
+			if (Tuft.SpeciesKey == TEXT("species/holtburg-hill-fern") ||
+				Tuft.SpeciesKey == TEXT("species/holtburg-hillside-scrub") ||
+				Tuft.SpeciesKey == TEXT("species/holtburg-hill-grass"))
+			{
+				return true;
+			}
+			if (Tuft.SpeciesKey == TEXT("species/holtburg-fine-grass") &&
+				Tuft.PlacementKey.Bytes[6] < 205)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	CompactPlacements.RemoveAll(AdjustGrassForOutcrops);
+	Placements.RemoveAll(AdjustGrassForOutcrops);
+}
+
 bool UAcBiomeDressingDomain::BuildBlockPlan(
 	const FBlockPlanInput& Input, TArray<FGroupPlan>& OutGroups, FString& OutError)
 {
@@ -652,6 +884,16 @@ bool UAcBiomeDressingDomain::BuildBlockPlan(
 	ApplyGroundFieldShape(Input, Placements, CompactPlacements);
 	ApplyGroundCutout(Input, Placements, CompactPlacements);
 	ApplyTownWear(Input, Placements, CompactPlacements);
+	if (const TArray<FAcBiomeFamilyDressingKit>* Kits = Input.FamilyDressing
+			? Input.FamilyDressing->FindKits(Input.Landblock) : nullptr)
+	{
+		const int32 HillsideOutcropKit = Kits->IndexOfByPredicate(
+			[](const FAcBiomeFamilyDressingKit& Kit) { return Kit.Key == TEXT("kit/temperate-hillside-outcrop"); });
+		if (HillsideOutcropKit != INDEX_NONE)
+		{
+			ApplyHillsideOutcrops(Input, HillsideOutcropKit, Placements, CompactPlacements);
+		}
+	}
 	TSet<const FAcBiomeDressingPlacement*> Included;
 	if (!SelectBlockPlacements(Input, OmittedSpecies, Placements, CompactPlacements, Included))
 	{

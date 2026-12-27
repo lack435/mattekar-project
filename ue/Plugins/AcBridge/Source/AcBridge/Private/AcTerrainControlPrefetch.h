@@ -4,11 +4,14 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "CoreTypes.h"
+#include "HAL/CriticalSection.h"
 #include "Math/Vector.h"
 #include "Tasks/Task.h"
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 
 class FAcBakedTerrainReader;
+struct FAcTerrainControlBuildScratch;
 
 /** One landblock's terrain control data as SpawnTerrainGenerated uses it: plain bytes, no UObject. */
 struct FAcTerrainControlPlanes
@@ -39,8 +42,8 @@ struct FAcTerrainControlPlanes
 class FAcTerrainControlPrefetch final
 {
 public:
-	explicit FAcTerrainControlPrefetch(FAcBakedTerrainReader& InReader) : Reader(InReader) {}
-	~FAcTerrainControlPrefetch() { Reset(); }
+	explicit FAcTerrainControlPrefetch(FAcBakedTerrainReader& InReader);
+	~FAcTerrainControlPrefetch();
 	FAcTerrainControlPrefetch(const FAcTerrainControlPrefetch&) = delete;
 	FAcTerrainControlPrefetch& operator=(const FAcTerrainControlPrefetch&) = delete;
 
@@ -54,7 +57,10 @@ public:
 	void Prune(TFunctionRef<bool(uint32 LandblockWord)> Keep);
 	/** Waits for the workers and forgets everything; the reader's files may close afterwards. */
 	void Reset();
+	/** Releases idle worker scratch buffers after an arrival burst. */
+	void TrimScratch();
 	int32 Num() const { return Tasks.Num(); }
+	SIZE_T GetCachedScratchBytes() const;
 
 	/**
 	 * The blocks that enter the (2 * Radius + 1)^2 window if the player crosses an edge of their block that is
@@ -68,6 +74,15 @@ public:
 	static FAcTerrainControlPlanes Build(FAcBakedTerrainReader& Reader, uint32 LandblockWord, int32 Padding, bool bKeepPaddedIdx);
 
 private:
+	static constexpr int32 MaxCachedScratches = 8;
+	static constexpr SIZE_T MaxScratchBytes = 2 * 1024 * 1024;
+	static FAcTerrainControlPlanes BuildWithScratch(FAcBakedTerrainReader& Reader, uint32 LandblockWord, int32 Padding,
+		bool bKeepPaddedIdx, FAcTerrainControlBuildScratch& Scratch);
+	TUniquePtr<FAcTerrainControlBuildScratch> AcquireScratch();
+	void ReleaseScratch(TUniquePtr<FAcTerrainControlBuildScratch> Scratch);
+
 	FAcBakedTerrainReader& Reader;
 	TMap<uint32, UE::Tasks::TTask<FAcTerrainControlPlanes>> Tasks;
+	mutable FCriticalSection ScratchLock;
+	TArray<TUniquePtr<FAcTerrainControlBuildScratch>> FreeScratches;
 };

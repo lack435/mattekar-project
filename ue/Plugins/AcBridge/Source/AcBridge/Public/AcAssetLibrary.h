@@ -397,7 +397,8 @@ public:
 	 *  first (FindParticleMeshPath / the typed EffectsAssetV1 resolvers) and then resolve by id. */
 	UStaticMesh* ResolveParticleMesh(uint32 GfxId, bool* bOutPending = nullptr, uint32 Variant = 0);
 	const FString* FindParticleMeshPath(uint32 GfxId) const;
-	const FAcParticleVisual* ResolveParticleVisual(uint32 GfxId, UStaticMesh* Mesh, uint32 Variant = 0);
+	const FAcParticleVisual* ResolveParticleVisual(uint32 GfxId, UStaticMesh* Mesh, uint32 Variant = 0,
+		uint32 EmitterInfoId = 0);
 	/** Rendition commit fence: subsequent particle spawns rebuild their MID from the committed source. */
 	void InvalidateParticleRenditionCache();
 	const FAcWeatherProfile* FindWeatherProfile(uint32 DayGroupIndex) const
@@ -543,7 +544,7 @@ public:
 	bool IsParentLocalEmitter(uint32 EmitterInfoId) const;
 	/** Native rows require an accepted mesh fact; unknown Gfx never defaults to fixed facing. */
 	const FAcParticleVisual* ResolveNativeParticleVisual(uint32 GfxId, bool& bOutPending,
-		uint32 SelectedGfxId = 0);
+		uint32 SelectedGfxId = 0, uint32 EmitterInfoId = 0);
 
 	/** setup_id -> complete authored LIGHTINFO descriptors. */
 	TMap<uint32, TArray<FAcLight>> SetupLightDefs;

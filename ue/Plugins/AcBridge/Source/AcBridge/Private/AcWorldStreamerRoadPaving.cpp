@@ -8,6 +8,7 @@
 
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
+#include "AcBakedTerrainReader.h"
 #include "AcGroundWindow.h"
 #include "AcHoldPacing.h"
 #include "AcRoadPavingStreamer.h"
@@ -216,8 +217,12 @@ bool UAcRoadPavingStreamer::PrepareRoadPaving(UAcWorldStreamer& Streamer, uint32
 			TSharedPtr<const AcRoadPaving::FBlockInputs> Inputs = RoadPavingInputCache.FindRef(NeighborWord);
 			if (!Inputs.IsValid())
 			{
-				TArray<uint8> Idx, Wt;
-				if (!Streamer.ReadControlPlanes(NeighborWord, Idx, Wt))
+				if (!ControlReadScratch)
+				{
+					ControlReadScratch = MakeShared<FAcControlReadScratch>();
+				}
+				TArray<uint8> Wt;
+				if (!Streamer.ReadControlPlanes(NeighborWord, ControlIdxScratch, Wt, *ControlReadScratch))
 				{
 					N.Grids[DX + 1][DY + 1].Reset();
 					continue;
@@ -369,6 +374,7 @@ void UAcRoadPavingStreamer::TickRoadPaving(UAcWorldStreamer& Streamer, bool bHav
 		RoadPavingBlocks.GetKeys(Words);
 		for (const uint32 Word : Words) { RemoveRoadPaving(Streamer, Word); }
 		bSettled = true;
+		TrimReadScratch();
 		return;
 	}
 	// Retire paving that fell outside the window plus one block of hysteresis.
@@ -447,6 +453,10 @@ void UAcRoadPavingStreamer::TickRoadPaving(UAcWorldStreamer& Streamer, bool bHav
 	if (BestDistance == INT32_MAX)
 	{
 		bSettled = InFlight.IsEmpty();
+		if (bSettled)
+		{
+			TrimReadScratch();
+		}
 		return;
 	}
 	if (PrepareRoadPaving(Streamer, Best))
@@ -460,8 +470,15 @@ void UAcRoadPavingStreamer::TickRoadPaving(UAcWorldStreamer& Streamer, bool bHav
 	}
 }
 
+void UAcRoadPavingStreamer::TrimReadScratch()
+{
+	ControlReadScratch.Reset();
+	ControlIdxScratch.Empty();
+}
+
 void UAcRoadPavingStreamer::ResetForHibernation()
 {
+	TrimReadScratch();
 	RoadPavingBlocks.Reset();
 	RoadPavingLoadHandle.Reset();
 	RoadPavingMeshes.Reset();

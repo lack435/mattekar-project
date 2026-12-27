@@ -162,19 +162,48 @@ void UAcFarTerrainDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	const uint64 ResidencyRevision = Streamer->GetResidencyRevision();
 	const UAcRegionalScenerySubsystem* Regional = Ctx.World->GetSubsystem<UAcRegionalScenerySubsystem>();
 	const uint64 GroundVisibilityRevision = Regional ? Regional->GetGroundVisibilityRevision() : 0;
-	if (PlayerX != BuiltPlayerX || PlayerY != BuiltPlayerY || WindowRadius != BuiltWindowRadius ||
+	const bool bStartingCoveringHold = TeleportGate && TeleportGate->WillBeginCoveringHoldThisTick(Ctx);
+	const bool bCovered = bStartingCoveringHold || (TeleportGate && TeleportGate->HidesWorld());
+	const uint32 CoverTicks = TeleportGate ? TeleportGate->GetCoveringHoldTickCount() : 0u;
+	// Defer Rebuild past Tick 0..1 of a covering hold so residency touch + initial teardown on Tick 1 do not stack (#9947).
+	const bool bDeferRebuild = bStartingCoveringHold || CoverTicks == 1u;
+	const bool bNeedsRebuild = PlayerX != BuiltPlayerX || PlayerY != BuiltPlayerY || WindowRadius != BuiltWindowRadius ||
 		FarRadius != BuiltFarRadius || BuiltSceneRevision != AcGroundWindow::GetSceneRevision() || ResidencyRevision != BuiltResidencyRevision ||
-		GroundVisibilityRevision != BuiltGroundVisibilityRevision)
+		GroundVisibilityRevision != BuiltGroundVisibilityRevision;
+	bool bRebuiltThisTick = false;
+	if (bNeedsRebuild)
 	{
-		BuiltSceneRevision = AcGroundWindow::GetSceneRevision();
-		BuiltResidencyRevision = ResidencyRevision;
-		BuiltGroundVisibilityRevision = GroundVisibilityRevision;
-		Rebuild(PlayerX, PlayerY, WindowRadius, FarRadius, Regional);
+		if (bDeferRebuild)
+		{
+			bRebuildDeferred = true;
+			DeferredPlayerX = PlayerX;
+			DeferredPlayerY = PlayerY;
+			DeferredWindowRadius = WindowRadius;
+			DeferredFarRadius = FarRadius;
+		}
+		else
+		{
+			bRebuildDeferred = false;
+			BuiltSceneRevision = AcGroundWindow::GetSceneRevision();
+			BuiltResidencyRevision = ResidencyRevision;
+			BuiltGroundVisibilityRevision = GroundVisibilityRevision;
+			Rebuild(PlayerX, PlayerY, WindowRadius, FarRadius, Regional, bCovered);
+			bRebuiltThisTick = true;
+		}
 	}
+	else
+	{
+		// Current inputs already match the built state (e.g. rapid return to origin): clear any stale deferred target (#9947).
+		bRebuildDeferred = false;
+	}
+	// Do not drain queued evictions while Rebuild is deferred (a rapid return could want a queued tile again) or on the covered Rebuild tick.
+	const bool bDeferTileWork = bDeferRebuild || (bCovered && bRebuiltThisTick);
+	DrainPendingEvictions(bCovered, bDeferTileWork, TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0);
 	if (!PendingTiles.IsEmpty())
 	{
 		// What a place behind character select shows for its first build costs no frame the player sees move.
-		if (!Ctx.bStreamRests && !FAcAheadAllowance::IsSpent())
+		// On Tick 0 (and the covered Rebuild tick) of a covering teleport hold, defer tile builds so no tunnel frame stutters (#9947).
+		if (!bDeferTileWork && !Ctx.bStreamRests && !FAcAheadAllowance::IsSpent())
 		{
 			const FAcAheadAllowance::FSpend Spend;
 			BuildPendingTiles(*Ctx.World, Ctx.bStreamsCovered ? AcHoldPacing::GetSceneBudgetScale(true) : 1.0);
@@ -253,9 +282,10 @@ bool UAcFarTerrainDomain::EnsureRig(UWorld& World)
 }
 
 void UAcFarTerrainDomain::Rebuild(int32 PlayerX, int32 PlayerY, int32 WindowRadius, int32 FarRadius,
-	const UAcRegionalScenerySubsystem* Regional)
+	const UAcRegionalScenerySubsystem* Regional, bool bDeferEvictions)
 {
 	using namespace AcFarTerrainMesh;
+	bRebuildDeferred = false;
 	const bool bAdjacentStep = BuiltPlayerX >= 0 &&
 		FMath::Abs(PlayerX - BuiltPlayerX) <= 2 && FMath::Abs(PlayerY - BuiltPlayerY) <= 2;
 	if (PlayerX != BuiltPlayerX || PlayerY != BuiltPlayerY || WindowRadius != BuiltWindowRadius || FarRadius != BuiltFarRadius)
@@ -277,7 +307,8 @@ void UAcFarTerrainDomain::Rebuild(int32 PlayerX, int32 PlayerY, int32 WindowRadi
 	{
 		Tile.bUrgentSeamUpdate = bAdjacentStep && Tile.bWindowNear && Tile.Drawn != TileDrawnMasks.FindRef(Tile.Key);
 	}
-	// Tiles past the far edge go at once; urgent window-seam handoff tiles rebuild first, then nearest to horizon.
+	PendingEvictions.RemoveAllSwap([&Wanted](const FIntPoint& Key) { return Wanted.Contains(Key); });
+	// Tiles past the far edge go at once unless behind portal cover (#9947); urgent window-seam handoff tiles rebuild first.
 	TArray<FIntPoint> EvictKeys;
 	for (const TPair<FIntPoint, TObjectPtr<UAcUploadedMeshComponent>>& Pair : TileMeshes)
 	{
@@ -286,9 +317,20 @@ void UAcFarTerrainDomain::Rebuild(int32 PlayerX, int32 PlayerY, int32 WindowRadi
 			EvictKeys.Add(Pair.Key);
 		}
 	}
-	for (const FIntPoint& Key : EvictKeys)
+	if (bDeferEvictions)
 	{
-		DestroyTile(Key);
+		for (const FIntPoint& Key : EvictKeys)
+		{
+			PendingEvictions.AddUnique(Key);
+		}
+	}
+	else
+	{
+		FlushPendingEvictions();
+		for (const FIntPoint& Key : EvictKeys)
+		{
+			DestroyTile(Key);
+		}
 	}
 	for (TMap<FIntPoint, TSharedPtr<FAcFarTileSources>>::TIterator It(TileSources); It; ++It)
 	{
@@ -415,6 +457,7 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World, double BudgetScale)
 	{
 		TileSources.Reset();
 		if (Prefetch) { Prefetch->Reset(); }
+		if (BuildScratch) { BuildScratch->NonNearCardsBlocks.Invalidate(); }
 		TileSourcesRevision = Revision;
 	}
 	// A few milliseconds of tiles a tick (#8327): the first build after world entry is a whole far window, which
@@ -425,29 +468,50 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World, double BudgetScale)
 	const bool bSeamsShow = !FAcAheadAllowance::IsOn() && (!TeleportGate || !TeleportGate->HidesWorld());
 	const double Deadline = FPlatformTime::Seconds() + FMath::Min(FAcAheadAllowance::GetSecondsLeft(),
 		AcHoldPacing::ScaleSeconds(Prefetch && !Prefetch->IsEmpty() ? PreparedTileBudgetSeconds : TileBuildBudgetSeconds, BudgetScale));
+	if (!BuildScratch)
+	{
+		BuildScratch = MakeShared<FBuildScratch>();
+	}
+	FBuildScratch& Scratch = *BuildScratch;
 	do
 	{
 		const FPendingTile Tile = PendingTiles.Pop(EAllowShrinking::No);
 		FAcStreamSplit Split(AcWorldStreamerPrivate::StreamProfileEnabled());
-		FTileMesh Mesh;
+		FTileMesh& Mesh = Scratch.Mesh;
 		const TSharedPtr<FAcPreparedFarTile> Prepared = Prefetch ? Prefetch->Take(Tile.Key) : nullptr;
 		TSharedPtr<FAcFarTileSources> Sources = TileSources.FindRef(Tile.Key);
-		if (!Sources)
+		FTileGround* GroundPtr = nullptr;
+		FForestCardBlocks* CardBlocksPtr = nullptr;
+		if (!Sources && Prepared)
 		{
-			if (Prepared)
-			{
-				Sources = Prepared->Sources;
-			}
-			else
-			{
-				Sources = MakeShared<FAcFarTileSources>();
-				BuildTileGround(Tile.Key.X, Tile.Key.Y, Sample, CoverAffinity, SpringArid, WinterShelter, Sources->Ground);
-			}
+			Sources = Prepared->Sources;
 		}
-		if (Tile.bWindowNear) { TileSources.Add(Tile.Key, Sources); }
-		else { TileSources.Remove(Tile.Key); }
+		if (Sources)
+		{
+			if (Tile.bWindowNear) { TileSources.Add(Tile.Key, Sources); }
+			else { TileSources.Remove(Tile.Key); }
+			GroundPtr = &Sources->Ground;
+			CardBlocksPtr = &Sources->Cards;
+		}
+		else if (Tile.bWindowNear)
+		{
+			Sources = MakeShared<FAcFarTileSources>();
+			BuildTileGround(Tile.Key.X, Tile.Key.Y, Sample, CoverAffinity, SpringArid, WinterShelter,
+				Sources->Ground, Scratch);
+			TileSources.Add(Tile.Key, Sources);
+			GroundPtr = &Sources->Ground;
+			CardBlocksPtr = &Sources->Cards;
+		}
+		else
+		{
+			TileSources.Remove(Tile.Key);
+			BuildTileGround(Tile.Key.X, Tile.Key.Y, Sample, CoverAffinity, SpringArid, WinterShelter,
+				Scratch.NonNearGround, Scratch);
+			GroundPtr = &Scratch.NonNearGround;
+			CardBlocksPtr = &Scratch.NonNearCardsBlocks;
+		}
 		BuildTileFaces(Tile.Key.X, Tile.Key.Y, Tile.Drawn,
-			FBlockRect{Tile.Window.Min.X, Tile.Window.Min.Y, Tile.Window.Max.X, Tile.Window.Max.Y}, Sources->Ground, Mesh);
+			FBlockRect{Tile.Window.Min.X, Tile.Window.Min.Y, Tile.Window.Max.X, Tile.Window.Max.Y}, *GroundPtr, Mesh);
 		Split.Mark(TEXT("tile"));
 		if (Mesh.Triangles.IsEmpty())
 		{
@@ -486,17 +550,18 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World, double BudgetScale)
 		}
 		if (!TilesWithMaps.Contains(Tile.Key) && Res.Material)
 		{
-			FTileMaps Maps;
+			const FTileMaps* MapsPtr = nullptr;
 			if (Prepared && Prepared->bHasMaps)
 			{
-				Maps = MoveTemp(Prepared->Maps);
+				MapsPtr = &Prepared->Maps;
 			}
 			else
 			{
-				BuildTileMaps(Tile.Key.X, Tile.Key.Y, SampleWord, Maps);
+				BuildTileMaps(Tile.Key.X, Tile.Key.Y, SampleWord, Scratch.Maps, Scratch);
+				MapsPtr = &Scratch.Maps;
 			}
-			Res.NormalCanopyTex = CreateFarTerrainTileTexture(this, MapResolution, false, Maps.NormalCanopyPixels);
-			Res.AlbedoFeatureTex = CreateFarTerrainTileTexture(this, MapResolution, true, Maps.AlbedoFeaturePixels);
+			Res.NormalCanopyTex = CreateFarTerrainTileTexture(this, MapResolution, false, MapsPtr->NormalCanopyPixels);
+			Res.AlbedoFeatureTex = CreateFarTerrainTileTexture(this, MapResolution, true, MapsPtr->AlbedoFeaturePixels);
 			if (Res.NormalCanopyTex)
 			{
 				OwnedRenderObjects.Add(Res.NormalCanopyTex);
@@ -523,9 +588,9 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World, double BudgetScale)
 		// Section 1: procedural distant forest ridge silhouette cross-cards (#8998).
 		if (ForestCardsMaterial)
 		{
-			FForestCardsMesh Cards;
+			FForestCardsMesh& Cards = Scratch.Cards;
 			BuildForestCards(Tile.Key.X, Tile.Key.Y, Tile.Drawn, SampleWord, CoverAffinity, SpringArid, WinterShelter,
-				Sources->Cards, Cards);
+				*CardBlocksPtr, Cards);
 			Split.Mark(TEXT("cards"));
 			if (!Cards.Triangles.IsEmpty())
 			{
@@ -550,16 +615,73 @@ void UAcFarTerrainDomain::BuildPendingTiles(UWorld& World, double BudgetScale)
 		}
 	}
 	while (!PendingTiles.IsEmpty() && ((bSeamsShow && PendingTiles.Last().bUrgentSeamUpdate) || FPlatformTime::Seconds() < Deadline));
-	if (PendingTiles.IsEmpty() && bDrawingCrossing)
+	if (PendingTiles.IsEmpty())
 	{
-		// Tiles this crossing did not redraw, such as those behind the other of two near edges.
-		bDrawingCrossing = false;
-		if (Prefetch) { Prefetch->Reset(); }
+		BuildScratch.Reset();
+		if (bDrawingCrossing)
+		{
+			// Tiles this crossing did not redraw, such as those behind the other of two near edges.
+			bDrawingCrossing = false;
+			if (Prefetch) { Prefetch->Reset(); }
+		}
+	}
+}
+
+void UAcFarTerrainDomain::DrainPendingEvictions(bool bCovered, bool bStartingCoveringHold, double HoldBudgetScale)
+{
+	if (PendingEvictions.IsEmpty() || bStartingCoveringHold)
+	{
+		return;
+	}
+	if (!bCovered)
+	{
+		FlushPendingEvictions();
+		return;
+	}
+	const double Deadline = FPlatformTime::Seconds() + AcHoldPacing::ScaleSeconds(0.004, HoldBudgetScale);
+	int32 Destroyed = 0;
+	while (!PendingEvictions.IsEmpty())
+	{
+		if (AcWorldStreamerPrivate::ShouldYieldIncrementalBuild(Deadline, FPlatformTime::Seconds(), Destroyed))
+		{
+			break;
+		}
+		const FIntPoint Key = PendingEvictions.Pop(EAllowShrinking::No);
+		DestroyTile(Key);
+		++Destroyed;
+	}
+	if (PendingEvictions.IsEmpty())
+	{
+		PendingEvictions.Reset();
+	}
+}
+
+void UAcFarTerrainDomain::FlushPendingEvictions()
+{
+	if (PendingEvictions.IsEmpty())
+	{
+		return;
+	}
+	TArray<FIntPoint> Keys = MoveTemp(PendingEvictions);
+	PendingEvictions.Reset();
+	for (const FIntPoint& Key : Keys)
+	{
+		DestroyTile(Key);
 	}
 }
 
 void UAcFarTerrainDomain::FinishSeamTiles(UWorld& World)
 {
+	if (bRebuildDeferred && Streamer && DeferredPlayerX >= 0)
+	{
+		bRebuildDeferred = false;
+		const UAcRegionalScenerySubsystem* Regional = World.GetSubsystem<UAcRegionalScenerySubsystem>();
+		BuiltSceneRevision = AcGroundWindow::GetSceneRevision();
+		BuiltResidencyRevision = Streamer->GetResidencyRevision();
+		BuiltGroundVisibilityRevision = Regional ? Regional->GetGroundVisibilityRevision() : 0;
+		Rebuild(DeferredPlayerX, DeferredPlayerY, DeferredWindowRadius, DeferredFarRadius, Regional, /*bDeferEvictions=*/false);
+	}
+	FlushPendingEvictions();
 	if (!FAcAheadAllowance::IsOn() && bVisible && Rig && Rig->GetWorld() == &World && !PendingTiles.IsEmpty() && PendingTiles.Last().bUrgentSeamUpdate)
 	{
 		BuildPendingTiles(World, 1.0);
@@ -749,6 +871,8 @@ void UAcFarTerrainDomain::DestroyAll()
 	TilesWithMaps.Reset();
 	TilesWithForestCards.Reset();
 	PendingTiles.Reset();
+	PendingEvictions.Reset();
+	BuildScratch.Reset();
 	Prefetch.Reset();
 	PrefetchQueue.Reset();
 	PrefetchSteps = FIntPoint::ZeroValue;
@@ -758,6 +882,8 @@ void UAcFarTerrainDomain::DestroyAll()
 	ForestCardsMaterial = nullptr;
 	AppliedTone = FTone{};
 	BuiltPlayerX = BuiltPlayerY = BuiltWindowRadius = BuiltFarRadius = -1;
+	bRebuildDeferred = false;
+	DeferredPlayerX = DeferredPlayerY = DeferredWindowRadius = DeferredFarRadius = -1;
 	BuiltResidencyRevision = 0;
 	BuiltGroundVisibilityRevision = 0;
 	bVisible = false;

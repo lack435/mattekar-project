@@ -335,7 +335,14 @@ void UAcVegetationWindDomain::AddWorldArt(UStaticMeshComponent& Mesh, bool bShel
 		Asset->GetFName() == TEXT("yaraq-apple-tree");
 	const int32 WinterWindIndex = bLiftBranches ? FindWinterWindIndex(Mesh) : INDEX_NONE;
 	const int32 WinterBakedIndex = WinterWindIndex != INDEX_NONE ? FindWinterBakedIndex(Mesh, true) : INDEX_NONE;
-	Track(Mesh, FTracked{Class == AcVegetationWind::EClass::Tree, true, WinterWindIndex, WinterBakedIndex});
+	FTracked Entry{Class == AcVegetationWind::EClass::Tree, true, WinterWindIndex, WinterBakedIndex};
+	if (Asset->GetFName() == TEXT("darkmoss-cushion") || Asset->GetFName() == TEXT("darkmoss-crescent") ||
+		Asset->GetFName() == TEXT("darkmoss-lobe"))
+	{
+		static const FName MoundWindParameter(TEXT("MoundWindRadiusCm"));
+		Entry.MoundWindIndex = Mesh.GetCustomPrimitiveDataIndexForScalarParameter(MoundWindParameter);
+	}
+	Track(Mesh, Entry);
 }
 
 void UAcVegetationWindDomain::AddCeilingArt(UStaticMeshComponent& Mesh)
@@ -726,10 +733,19 @@ double UAcVegetationWindDomain::Apply(UStaticMeshComponent& Mesh, const FTracked
 	{
 		Mesh.SetCustomPrimitiveDataFloat(Entry.WinterWindIndex, Setting.WinterWindRadiusCm);
 	}
-	// Both setters return early when nothing changes, so the per-tick pass is a bounds check. The engine scales the
-	// disable distance by the view distance (#4968); this undoes it, so the edge stays at the wind radius.
-	Mesh.SetWorldPositionOffsetDisableDistance(
-		AcVegetationWind::EngineDisableDistance(Setting.DisableDistanceCm, AcVegetationWind::EngineDistanceScale()));
+	if (Entry.MoundWindIndex != INDEX_NONE)
+	{
+		// A VSM clipmap can disable displacement even beside the camera, leaving the
+		// unpressed canopy's shadow on the hollow. Keep the CPU distance switch below.
+		Mesh.SetCustomPrimitiveDataFloat(Entry.MoundWindIndex, GroundCoverRadius);
+		Mesh.SetWorldPositionOffsetDisableDistance(0);
+	}
+	else
+	{
+		// Undo the engine view-distance scale so the edge stays at the wind radius (#4968).
+		Mesh.SetWorldPositionOffsetDisableDistance(
+			AcVegetationWind::EngineDisableDistance(Setting.DisableDistanceCm, AcVegetationWind::EngineDistanceScale()));
+	}
 	Mesh.SetEvaluateWorldPositionOffset(Setting.bEvaluate);
 	ApplyStaticPoseState(Setting);
 	// 150 m: a tree's fixed edge when ground cover is unlimited (AcVegetationWind::Resolve).

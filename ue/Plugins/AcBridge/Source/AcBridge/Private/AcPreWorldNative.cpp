@@ -1,9 +1,13 @@
 #include "AcPreWorldDomain.h"
 
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterLookDomain.h"
+#include "AcCharacterSceneDomain.h"
+#include "AcCharacterScreens.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeSessionTypes.h"
 #include "AcPreWorldNativeCreation.h"
+#include "AcPreWorldScreen.h"
 #include "AcRetailRosterScreen.h"
 #include "AcRetailCreationScreen.h"
 #include "AcTeleportGate.h"
@@ -17,6 +21,7 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 	if (!Update)
 	{
 		bPreferRetailRoster = false;
+		bAwaitingInitialLookSelection = false;
 		if (NativeRevision)
 		{
 			NativeRevision = 0;
@@ -53,6 +58,7 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 			const bool bDeleting = NativeDeletionRequestId && Update->Deletion.RequestId == NativeDeletionRequestId;
 			if (bRestoring || bDeleting)
 			{
+				bAwaitingInitialLookSelection = false;
 				using EResult = FAcNativeSessionUpdate::FCharacterMutationResult::EState;
 				const FAcNativeSessionUpdate::FCharacterMutationResult& Mutation =
 					bRestoring ? Update->Restoration : Update->Deletion;
@@ -79,12 +85,22 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 			else if (!NativeCreation)
 			{
 				const uint32 SelectedId = static_cast<uint32>(Model->GetSelectedGid());
-				ApplyNativeRoster(*Update, SelectedId ? SelectedId : Update->LastPlayedCharacterId);
+				uint32 DesiredId = SelectedId ? SelectedId : Update->LastPlayedCharacterId;
+				if (DesiredId != 0u)
+				{
+					bAwaitingInitialLookSelection = false;
+				}
+				else
+				{
+					DesiredId = ResolveInitialNativeSelection(*Update);
+				}
+				ApplyNativeRoster(*Update, DesiredId);
 				Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());
 			}
 			else if (NativeCreationRequestId && Update->Creation.RequestId == NativeCreationRequestId &&
 				Update->Creation.State != FAcNativeSessionUpdate::FCharacterMutationResult::EState::Pending)
 			{
+				bAwaitingInitialLookSelection = false;
 				using EResult = FAcNativeSessionUpdate::FCharacterMutationResult::EState;
 				PendingOperation = {};
 				if (Update->Creation.State == EResult::Succeeded)
@@ -128,6 +144,35 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 	if (Update->Phase != EAcNativeSessionPhase::CharacterList)
 	{
 		bPreferRetailRoster = false;
+		bAwaitingInitialLookSelection = false;
+	}
+	else if (bAwaitingInitialLookSelection)
+	{
+		if (NativeCreation || NativeCreationRequestId || NativeDeletionRequestId || NativeRestoreRequestId ||
+			PendingOperation.bActive || !AcCharacterScreens::IsEnabled())
+		{
+			bAwaitingInitialLookSelection = false;
+		}
+		else if (UAcCharacterLookDomain* Looks = Subsystem ? Subsystem->GetDomain<UAcCharacterLookDomain>() : nullptr)
+		{
+			if (!Looks->IsLoading())
+			{
+				bAwaitingInitialLookSelection = false;
+				const uint32 LastPlayedId = Looks->FindLastPlayedCharacterId(Update->Characters);
+				if (LastPlayedId != 0u && LastPlayedId != static_cast<uint32>(Model->GetSelectedGid()))
+				{
+					ApplyNativeRoster(*Update, LastPlayedId);
+					if (Screen)
+					{
+						Screen->ResetRosterFocusToSelection();
+					}
+				}
+			}
+		}
+		else
+		{
+			bAwaitingInitialLookSelection = false;
+		}
 	}
 	if (bPreferRetailRoster && Model->GetMode() == EAcPreWorldPresentationMode::Creating &&
 		(!Portal || !Portal->IsPreWorldPresentationPending()) && EnsureRetailCreationScreen())
@@ -168,6 +213,42 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 	{
 		TeardownPreview();
 	}
+}
+
+uint32 UAcPreWorldDomain::ResolveInitialNativeSelection(const FAcNativeSessionUpdate& Update)
+{
+	bAwaitingInitialLookSelection = false;
+	if (!AcCharacterScreens::IsEnabled() || !Subsystem)
+	{
+		return 0u;
+	}
+	UAcCharacterLookDomain* Looks = Subsystem->GetDomain<UAcCharacterLookDomain>();
+	if (!Looks)
+	{
+		return 0u;
+	}
+	if (!Looks->IsLoading())
+	{
+		return Looks->FindLastPlayedCharacterId(Update.Characters);
+	}
+	bAwaitingInitialLookSelection = true;
+	const FString& AccountScope = Looks->GetLoadedScope();
+	const UAcCharacterSceneDomain* Scene = Subsystem->GetDomain<UAcCharacterSceneDomain>();
+	uint32 SceneCharacterId = 0u;
+	FString SceneName;
+	if (!AccountScope.IsEmpty() && Scene &&
+		Scene->FindServerListLastPlayed(AccountScope, SceneCharacterId, SceneName))
+	{
+		for (const FAcNativeCharacter& Character : Update.Characters)
+		{
+			if (Character.Id == SceneCharacterId && !Character.bDeleted && Character.GreyedSeconds == 0u &&
+				AcCharacterLooks::IsSameName(SceneName, Character.Name))
+			{
+				return SceneCharacterId;
+			}
+		}
+	}
+	return 0u;
 }
 
 void UAcPreWorldDomain::ApplyNativeRoster(const FAcNativeSessionUpdate& Update, uint32 DesiredId, bool bCreating)

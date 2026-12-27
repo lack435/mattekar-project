@@ -19,6 +19,7 @@ from tools.biome import contracts_v1 as contracts
 from tools.biome import corner_accents_v1 as corner_accents
 from tools.biome import desert_corner_v1 as desert_corner
 from tools.biome import snow_corner_v1 as snow_corner
+from tools.biome import temperate_outcrop_v1 as temperate_outcrop
 from tools.biome import volcanic_corner_v1 as volcanic_corner
 from tools.biome import volcanic_wall_v1 as volcanic_wall
 from tools.biome import family_v1 as family
@@ -128,6 +129,11 @@ SPECIES = (
         Species(key, _MICRO, _AGGREGATE,
                 ALIGN_UPRIGHT if corner_accents.upright(index) else ALIGN_SURFACE, _FINE_FLAGS)
         for index, key in enumerate(corner_accents.SPECIES)
+        if key not in {row.key for row in SPECIES}
+    ),
+    *(
+        Species(key, _MICRO, _AGGREGATE, ALIGN_SURFACE, _FINE_FLAGS)
+        for key in temperate_outcrop.SPECIES
         if key not in {row.key for row in SPECIES}
     ),
 )
@@ -248,13 +254,16 @@ KIT_VOLCANIC_OUTCROP_FIELD = Kit(
 # twig. A kit of its own, so the lawn's shape fields (a region's lawn height) leave it its own size
 # and the lawn stays the rows that ignore the settlement keepout. Its scale is per species.
 KIT_TEMPERATE_LAWN_CLUTTER = Kit("kit/temperate-lawn-clutter", family.TEMPERATE, LAWN_REVISION, 0, 0, .55, 1.80)
+KIT_TEMPERATE_HILLSIDE_OUTCROP = Kit(
+    "kit/temperate-hillside-outcrop", family.TEMPERATE, temperate_outcrop.REVISION, 256, 0, .35, 1.25,
+)
 KITS: tuple[Kit, ...] = (
     KIT_TEMPERATE_BASE, KIT_TEMPERATE_ACCENT, KIT_DESERT_FINE, KIT_DESERT_POCKETS,
     KIT_DESERT_BROAD_STROKES, KIT_DESERT_UNDERSTORY, KIT_DESERT_GROUND_BASELINE,
     KIT_TUNDRA_SHELVES, KIT_TUNDRA_HERBS, KIT_TUNDRA_GRASS, KIT_TUNDRA_STONES,
     KIT_VOLCANIC_WALL, KIT_VOLCANIC_RELIEF, KIT_TEMPERATE_MEADOW, KIT_TEMPERATE_MEADOW_ACCENT,
     KIT_TEMPERATE_LAWN, KIT_TEMPERATE_FOREST_ACCENT, KIT_TUNDRA_FOREGROUND, KIT_TUNDRA_RIBBON,
-    KIT_VOLCANIC_OUTCROP_FIELD, KIT_TEMPERATE_LAWN_CLUTTER,
+    KIT_VOLCANIC_OUTCROP_FIELD, KIT_TEMPERATE_LAWN_CLUTTER, KIT_TEMPERATE_HILLSIDE_OUTCROP,
 )
 KIT_INDEX = {kit.key: index for index, kit in enumerate(KITS)}
 VOLCANIC_WALL_DOMAIN = "MattekarBiomeFamilyVolcanicWallV1"

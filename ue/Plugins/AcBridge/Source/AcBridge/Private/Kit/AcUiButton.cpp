@@ -178,6 +178,10 @@ void UAcUiButton::SetLabelSize(int32 InLabelSize)
 
 void UAcUiButton::SetLuminous(bool bInLuminous, bool bStill)
 {
+	if (bInLuminous)
+	{
+		AcUiSoftLight::WarmMaterial();
+	}
 	if (bLuminous != bInLuminous || bLuminousStill != bStill)
 	{
 		bLuminous = bInLuminous;

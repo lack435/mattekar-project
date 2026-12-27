@@ -143,6 +143,10 @@ void UAcWeatherDomain::ResetDesertHeat()
 	DesertHeatMaterial = nullptr;
 	HeatScanSeconds = 0.0f;
 	LastHeatScan = FVector::ZeroVector;
+	DesertHeatVertices.Empty();
+	DesertHeatIndices.Empty();
+	DesertHeatCoordinates.Empty();
+	DesertHeatSiteColors.Empty();
 }
 
 void UAcWeatherDomain::UpdateDesertHeat(const FAcFrameContextV2& Context, bool bClear, float DeltaSeconds)
@@ -183,13 +187,26 @@ void UAcWeatherDomain::UpdateDesertHeat(const FAcFrameContextV2& Context, bool b
 
 	// One depth-tested mesh. Keep the hot air in short, irregular pockets
 	// with gaps between them even on a perfectly flat expanse of sand.
-	TArray<FVector> Vertices;
-	TArray<int32> Indices;
-	TArray<FVector2D> Coordinates;
-	TArray<FLinearColor> SiteColors;
+	constexpr int32 InitialDesertHeatStrips = 1088;
+	constexpr int32 MaxCachedDesertHeatVerts = 12288;
+	TArray<FVector>& Vertices = DesertHeatVertices;
+	TArray<int32>& Indices = DesertHeatIndices;
+	TArray<FVector2D>& Coordinates = DesertHeatCoordinates;
+	TArray<FLinearColor>& SiteColors = DesertHeatSiteColors;
+	Vertices.Reset();
+	Indices.Reset();
+	Coordinates.Reset();
+	SiteColors.Reset();
 	const auto AddStrip = [&](const FVector& Site, const FVector& HalfSpan, double Height, double Phase,
 		float Left, float Middle, float Right, const FLinearColor& Color)
 	{
+		if (Vertices.IsEmpty() && Vertices.Max() < InitialDesertHeatStrips * 6)
+		{
+			Vertices.Reserve(InitialDesertHeatStrips * 6);
+			SiteColors.Reserve(InitialDesertHeatStrips * 6);
+			Coordinates.Reserve(InitialDesertHeatStrips * 6);
+			Indices.Reserve(InitialDesertHeatStrips * 12);
+		}
 		const int32 First = Vertices.Num();
 		const float Heights[] = { Left, Middle, Right };
 		for (int32 Column = 0; Column < 3; ++Column)
@@ -278,6 +295,10 @@ void UAcWeatherDomain::UpdateDesertHeat(const FAcFrameContextV2& Context, bool b
 		{
 			DesertHeat->SetVisibility(false);
 		}
+		Vertices.Empty();
+		Indices.Empty();
+		Coordinates.Empty();
+		SiteColors.Empty();
 		return;
 	}
 	if (!DesertHeat)
@@ -303,6 +324,13 @@ void UAcWeatherDomain::UpdateDesertHeat(const FAcFrameContextV2& Context, bool b
 	DesertHeat->CreateMeshSection_LinearColor(0, Vertices, Indices, TArray<FVector>(), Coordinates,
 		SiteColors, TArray<FProcMeshTangent>(), false);
 	DesertHeat->SetVisibility(true);
+	if (Vertices.Max() > MaxCachedDesertHeatVerts)
+	{
+		Vertices.Empty();
+		Indices.Empty();
+		Coordinates.Empty();
+		SiteColors.Empty();
+	}
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

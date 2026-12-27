@@ -106,7 +106,7 @@ namespace
 		TEXT("ac.weather.SkyTypeAmount"),
 		TEXT("ac.weather.ForceSkyCharacter"),
 		TEXT("ac.weather.ForceSkyDrift"),
-		TEXT("ac.weather.CloudPerSampleTransmittance"),
+		TEXT("ac.weather.CloudPerSampleTransmittance"), TEXT("ac.weather.CloudFastPath"),
 		TEXT("ac.weather.FogDensityScale"),
 		TEXT("ac.weather.NightFogDensity"),
 		TEXT("ac.weather.NightFogStartM"),

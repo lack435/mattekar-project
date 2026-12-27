@@ -60,26 +60,15 @@ float AcCloudRidged3(float2 P)
 	return R0 * R0 * 0.50f + R1 * R1 * 0.32f + R2 * R2 * 0.18f;
 }
 
-// 2D macro coverage & upper cirrus field.
-// WorldPosXYCm: UE origin-relative world XY in cm.
-// MacroTravelUV: rebase-compensated (CloudTravelCm - OriginDelta) / MacroScaleCm.
-// WindDirXY: normalized wind travel direction (used to shear upper cirrus streaks).
-// Outputs:
-//   LowerMacro: 0..1 lower-deck macro cloud coverage
-//   LocalTopScale: 0.42..1.0 per-cloud height multiplier (breaks up flat ruler tops)
-//   CirrusMask: 0..1 wispy high-altitude cirrus/cirrostratus veil
-//   StormCell: 0..1 convective core intensity (drives storm anvil spread & overcast texture)
-void AcCloudSampleMacro(
+// Lower-deck 2D macro coverage, height variation and storm cores.
+void AcCloudSampleLowerMacro(
 	float2 WorldPosXYCm,
 	float2 MacroTravelUV,
 	float MacroScaleCm,
 	float Coverage,
 	float CloudType,
-	float CirrusAmount,
-	float2 WindDirXY,
 	out float LowerMacro,
 	out float LocalTopScale,
-	out float CirrusMask,
 	out float StormCell)
 {
 	float InvScale = 1.0f / max(MacroScaleCm, 100000.0f);
@@ -112,45 +101,94 @@ void AcCloudSampleMacro(
 	// Carve dramatic clearing lanes and undulating billow troughs into rain/storm/snow decks
 	// so overcast skies never flatten into a featureless ceiling -- while severe whiteouts
 	// (Blizzard, Cov >= 0.78) lift the rift floor into a continuous, churning snow-squall blanket.
-	float RiftField = MediumBanks * 0.54f + CumulusPuffs * 0.30f + BroadFront * 0.16f;
-	float RiftLane = smoothstep(0.40f, 0.62f, RiftField);
-	float WaveSignal = smoothstep(0.28f, 0.76f, MediumBanks * 0.48f + CumulusPuffs * 0.52f);
-	float OvercastWave = lerp(0.16f, 1.0f, WaveSignal);
-	float WhiteoutSeal = smoothstep(0.68f, 0.78f, Cov);
-	float SealedRift = lerp(RiftLane, lerp(0.64f, 1.0f, RiftLane), WhiteoutSeal);
-	float SealedWave = lerp(OvercastWave, lerp(0.58f, 1.0f, WaveSignal), WhiteoutSeal);
-	LowerMacro = lerp(BaseCov, BaseCov * SealedRift * SealedWave, smoothstep(0.44f, 0.68f, Cov));
+	float RiftBlend = smoothstep(0.44f, 0.68f, Cov);
+	LowerMacro = BaseCov;
+	if (RiftBlend > 0.0f)
+	{
+		float RiftField = MediumBanks * 0.54f + CumulusPuffs * 0.30f + BroadFront * 0.16f;
+		float RiftLane = smoothstep(0.40f, 0.62f, RiftField);
+		float WaveSignal = smoothstep(0.28f, 0.76f, MediumBanks * 0.48f + CumulusPuffs * 0.52f);
+		float OvercastWave = lerp(0.16f, 1.0f, WaveSignal);
+		float WhiteoutSeal = smoothstep(0.68f, 0.78f, Cov);
+		float SealedRift = lerp(RiftLane, lerp(0.64f, 1.0f, RiftLane), WhiteoutSeal);
+		float SealedWave = lerp(OvercastWave, lerp(0.58f, 1.0f, WaveSignal), WhiteoutSeal);
+		LowerMacro = lerp(BaseCov, BaseCov * SealedRift * SealedWave, RiftBlend);
+	}
 
 	// Vary cloud top heights across regional weather cells with a gentle plateau across puffs
 	// (avoiding peaked BaseCov pyramids while 3D Worley lobes sculpt rounded cauliflower tops).
 	LocalTopScale = saturate(0.62f + 0.08f * sqrt(BaseCov) + 0.28f * (BroadFront - 0.5f) + 0.16f * (MediumBanks - 0.5f));
 	StormCell = smoothstep(0.36f, 0.80f, BroadFront * 0.52f + MediumBanks * 0.48f) * BaseCov;
+}
 
-	// Upper-level wispy cirrus veil: fine 4:1 wind-sheared ice strands and delicate mare's-tails.
-	CirrusMask = 0.0f;
-	if (CirrusAmount > 0.005f)
+// Upper-level wispy cirrus veil: fine 4:1 wind-sheared ice strands and delicate mare's-tails.
+float AcCloudSampleCirrusMask(
+	float2 WorldPosXYCm,
+	float2 MacroTravelUV,
+	float MacroScaleCm,
+	float CirrusAmount,
+	float2 WindDirXY,
+	bool bEarlyPatchGate)
+{
+	if (CirrusAmount <= 0.005f)
 	{
-		float2 Dir = length(WindDirXY) > 0.001f ? normalize(WindDirXY) : float2(0.819f, 0.574f);
-		// Rotate +24 deg for upper-troposphere wind shear.
-		float2 ShearDir = float2(Dir.x * 0.914f - Dir.y * 0.407f, Dir.x * 0.407f + Dir.y * 0.914f);
-		float2 ShearPerp = float2(-ShearDir.y, ShearDir.x);
-
-		// Match world-space advection rate with the lower deck so one wind velocity vector tracks both layers.
-		float2 CirrusP = (WorldPosXYCm * InvScale - MacroTravelUV) * 0.58f;
-		float2 Aligned = float2(dot(CirrusP, ShearDir), dot(CirrusP, ShearPerp));
-		float2 BroadCurl = float2(
-			AcCloudFbm2(Aligned * float2(0.55f, 0.95f) + float2(7.3f, 19.1f)),
-			AcCloudFbm2(Aligned * float2(0.55f, 0.95f) + float2(31.7f, 11.4f))) - 0.5f;
-
-		float2 Feathered = Aligned * float2(0.72f, 1.85f) + BroadCurl * float2(0.95f, 0.80f);
-		float Filaments = AcCloudRidged3(Feathered * 1.85f);
-		float FineWisps = AcCloudRidged3(Feathered * 3.80f + BroadCurl * 1.25f + float2(41.2f, 17.8f));
-		float Strands = saturate(Filaments * 0.55f + FineWisps * 0.55f);
-
-		float Patches = AcCloudFbm2(Aligned * float2(0.36f, 0.56f) + BroadCurl * 0.55f + float2(53.2f, 14.8f));
-		float PatchGate = smoothstep(0.40f, 0.72f, Patches + (CirrusAmount - 0.5f) * 0.26f);
-		CirrusMask = saturate(smoothstep(0.42f, 0.86f, Strands) * PatchGate * CirrusAmount);
+		return 0.0f;
 	}
+	float InvScale = 1.0f / max(MacroScaleCm, 100000.0f);
+	float2 Dir = length(WindDirXY) > 0.001f ? normalize(WindDirXY) : float2(0.819f, 0.574f);
+	// Rotate +24 deg for upper-troposphere wind shear.
+	float2 ShearDir = float2(Dir.x * 0.914f - Dir.y * 0.407f, Dir.x * 0.407f + Dir.y * 0.914f);
+	float2 ShearPerp = float2(-ShearDir.y, ShearDir.x);
+
+	// Match world-space advection rate with the lower deck so one wind velocity vector tracks both layers.
+	float2 CirrusP = (WorldPosXYCm * InvScale - MacroTravelUV) * 0.58f;
+	float2 Aligned = float2(dot(CirrusP, ShearDir), dot(CirrusP, ShearPerp));
+	float2 BroadCurl = float2(
+		AcCloudFbm2(Aligned * float2(0.55f, 0.95f) + float2(7.3f, 19.1f)),
+		AcCloudFbm2(Aligned * float2(0.55f, 0.95f) + float2(31.7f, 11.4f))) - 0.5f;
+
+	float Patches = AcCloudFbm2(Aligned * float2(0.36f, 0.56f) + BroadCurl * 0.55f + float2(53.2f, 14.8f));
+	float PatchGate = smoothstep(0.40f, 0.72f, Patches + (CirrusAmount - 0.5f) * 0.26f);
+	// Since smoothstep(0.42, 0.86, Strands) <= 1, CirrusMask cannot exceed PatchGate * CirrusAmount.
+	// Skipping the two 3-octave ridged strand fields when that upper bound is <= 0.004 is exact.
+	if (bEarlyPatchGate && (PatchGate * CirrusAmount <= 0.004f))
+	{
+		return 0.0f;
+	}
+
+	float2 Feathered = Aligned * float2(0.72f, 1.85f) + BroadCurl * float2(0.95f, 0.80f);
+	float Filaments = AcCloudRidged3(Feathered * 1.85f);
+	float FineWisps = AcCloudRidged3(Feathered * 3.80f + BroadCurl * 1.25f + float2(41.2f, 17.8f));
+	float Strands = saturate(Filaments * 0.55f + FineWisps * 0.55f);
+	return saturate(smoothstep(0.42f, 0.86f, Strands) * PatchGate * CirrusAmount);
+}
+
+// 2D macro coverage & upper cirrus field.
+// WorldPosXYCm: UE origin-relative world XY in cm.
+// MacroTravelUV: rebase-compensated (CloudTravelCm - OriginDelta) / MacroScaleCm.
+// WindDirXY: normalized wind travel direction (used to shear upper cirrus streaks).
+// Outputs:
+//   LowerMacro: 0..1 lower-deck macro cloud coverage
+//   LocalTopScale: 0.42..1.0 per-cloud height multiplier (breaks up flat ruler tops)
+//   CirrusMask: 0..1 wispy high-altitude cirrus/cirrostratus veil
+//   StormCell: 0..1 convective core intensity (drives storm anvil spread & overcast texture)
+void AcCloudSampleMacro(
+	float2 WorldPosXYCm,
+	float2 MacroTravelUV,
+	float MacroScaleCm,
+	float Coverage,
+	float CloudType,
+	float CirrusAmount,
+	float2 WindDirXY,
+	out float LowerMacro,
+	out float LocalTopScale,
+	out float CirrusMask,
+	out float StormCell)
+{
+	AcCloudSampleLowerMacro(WorldPosXYCm, MacroTravelUV, MacroScaleCm, Coverage, CloudType,
+		LowerMacro, LocalTopScale, StormCell);
+	CirrusMask = AcCloudSampleCirrusMask(WorldPosXYCm, MacroTravelUV, MacroScaleCm,
+		CirrusAmount, WindDirXY, false);
 }
 
 // Conservative upper-bound density for UE's VolumetricCloud empty-space acceleration.
@@ -167,44 +205,97 @@ float4 AcCloudEvaluateConservative(
 	float LowerTopFrac,
 	float AnvilStrength,
 	float CirrusAmount,
-	float2 WindDirXY)
+	float2 WindDirXY,
+	float FastPath)
 {
-	// Skip the 1-pixel sea-horizon depth seam and beyond-horizon rays right in the conservative pass
-	// so UE's empty-space skipper strides past them without invoking the 3D volume evaluator, while
-	// letting storm and rain decks sweep all the way down to the curved horizon (~165 km).
-	float3 FromCamCm = WorldPosCm - CameraPosCm;
-	float HorizDistKm = length(FromCamCm.xy) * 0.00001f;
-	float SinRay = FromCamCm.z / max(length(FromCamCm), 1.0f);
-	if (SinRay <= 0.001f || HorizDistKm >= 165.0f)
+	bool bFastPath = (FastPath > 0.5f);
+
+	// Fast reject outside the cloud shell (catches out-of-layer shadow steps at NormAltitude == 0 or 1
+	// with zero procedural hashes before UE's shadow loop reaches its altitude break).
+	if (bFastPath && (NormAltitude <= 0.0f || NormAltitude >= 1.0f))
 	{
 		return float4(0.0f, 0.0f, 0.5f, 0.0f);
 	}
-
-	float LowerMacro = 0.0f;
-	float LocalTopScale = 0.5f;
-	float CirrusMask = 0.0f;
-	float StormCell = 0.0f;
-
-	// Avoid computing cirrus when the sample is well below the upper ice sheet.
-	float ActiveCirrus = (NormAltitude > 0.86f) ? CirrusAmount : 0.0f;
-	AcCloudSampleMacro(WorldPosCm.xy, MacroTravelUV, MacroScaleCm, Coverage, CloudType,
-		ActiveCirrus, WindDirXY, LowerMacro, LocalTopScale, CirrusMask, StormCell);
 
 	float TopFrac = clamp(LowerTopFrac, 0.18f, 0.98f);
 	// Keep fair-weather cumulus graceful and expansive rather than towering overhead boulders,
 	// while stratus decks and convective thunderheads (AnvilStrength) fill their full vertical budget.
 	float CumulusHeightCap = lerp(0.42f, 1.0f, saturate(CloudType * 0.75f + AnvilStrength));
-	float EffectiveTop = TopFrac * CumulusHeightCap * lerp(LocalTopScale, 1.0f, saturate(CloudType * 0.55f + AnvilStrength * 0.5f));
-	float LowerNormH = NormAltitude / max(EffectiveTop, 0.08f);
+	float MaxEffectiveTop = max(TopFrac * CumulusHeightCap, 0.08f);
 
-	// Convective anvil spread flares horizontally near the upper third of towering storm clouds.
-	float AnvilBell = smoothstep(0.58f, 0.80f, LowerNormH) * (1.0f - smoothstep(0.86f, 1.0f, LowerNormH));
-	float LowerWithAnvil = saturate(LowerMacro + AnvilStrength * 0.30f * StormCell * AnvilBell);
+	// Exact analytic band checks (LocalTopScale <= 1 so EffectiveTop <= MaxEffectiveTop;
+	// Coverage <= 0.0005 keeps BaseCov <= 0.00061 and LowerWithAnvil <= 0.0008 < 0.002;
+	// CirrusHeight is strictly 0 outside (0.875, 0.972)).
+	bool bCanHaveLower = !bFastPath || ((Coverage > 0.0005f) && (NormAltitude < 0.998f * MaxEffectiveTop));
+	bool bCanHaveCirrus = !bFastPath || ((CirrusAmount > 0.005f) && (NormAltitude > 0.875f) && (NormAltitude < 0.972f));
+	if (bFastPath && !bCanHaveLower && !bCanHaveCirrus)
+	{
+		return float4(0.0f, 0.0f, 0.5f, 0.0f);
+	}
 
-	float LowerPresent = (LowerNormH > 0.002f && LowerNormH < 0.998f && LowerWithAnvil > 0.002f) ? 1.0f : 0.0f;
-	float CirrusPresent = (NormAltitude > 0.87f && NormAltitude < 0.975f && CirrusMask > 0.004f) ? 1.0f : 0.0f;
+	// Skip the 1-pixel sea-horizon depth seam and beyond-horizon rays right in the conservative pass
+	// so UE's empty-space skipper strides past them without invoking the 3D volume evaluator, while
+	// letting storm and rain decks sweep all the way down to the curved horizon (~165 km).
+	float3 FromCamCm = WorldPosCm - CameraPosCm;
+	float HorizDistKm = length(FromCamCm.xy) * 0.00001f;
+	float DistCm = max(length(FromCamCm), 1.0f);
+	float SinRay = FromCamCm.z / DistCm;
+	if (SinRay <= 0.001f || HorizDistKm >= 165.0f)
+	{
+		return float4(0.0f, 0.0f, 0.5f, 0.0f);
+	}
+	if (bFastPath)
+	{
+		float HorizonElevFade = smoothstep(0.001f, 0.010f, SinRay);
+		float HorizonDistFade = 1.0f - smoothstep(105.0f, 165.0f, HorizDistKm);
+		if (HorizonElevFade * HorizonDistFade <= 0.001f)
+		{
+			return float4(0.0f, 0.0f, 0.5f, 0.0f);
+		}
+	}
+
+	float LowerWithAnvil = 0.0f;
+	float EffectiveTop = MaxEffectiveTop;
+	float LowerPresent = 0.0f;
+	if (bCanHaveLower)
+	{
+		float LowerMacro = 0.0f;
+		float LocalTopScale = 0.5f;
+		float StormCell = 0.0f;
+		AcCloudSampleLowerMacro(WorldPosCm.xy, MacroTravelUV, MacroScaleCm, Coverage, CloudType,
+			LowerMacro, LocalTopScale, StormCell);
+
+		EffectiveTop = TopFrac * CumulusHeightCap * lerp(LocalTopScale, 1.0f, saturate(CloudType * 0.55f + AnvilStrength * 0.5f));
+		float LowerNormH = NormAltitude / max(EffectiveTop, 0.08f);
+
+		// Convective anvil spread flares horizontally near the upper third of towering storm clouds.
+		float AnvilBell = smoothstep(0.58f, 0.80f, LowerNormH) * (1.0f - smoothstep(0.86f, 1.0f, LowerNormH));
+		LowerWithAnvil = saturate(LowerMacro + AnvilStrength * 0.30f * StormCell * AnvilBell);
+
+		LowerPresent = (LowerNormH > 0.002f && LowerNormH < 0.998f && LowerWithAnvil > 0.002f) ? 1.0f : 0.0f;
+		if (bFastPath && LowerPresent > 0.0f)
+		{
+			// Exact BaseLift match from AcCloudEvaluateVolume (BaseLift <= 0.14 < 0.62, so AnvilShelf is 0).
+			float BaseLift = lerp(0.14f, 0.0f, saturate(LowerWithAnvil)) * saturate(CloudType);
+			if (LowerNormH <= BaseLift)
+			{
+				LowerPresent = 0.0f;
+			}
+		}
+	}
+
+	float CirrusMask = 0.0f;
+	float CirrusPresent = 0.0f;
+	if (bCanHaveCirrus)
+	{
+		// Avoid computing cirrus when the sample is well below the upper ice sheet (legacy path).
+		float ActiveCirrus = (NormAltitude > 0.86f) ? CirrusAmount : 0.0f;
+		CirrusMask = AcCloudSampleCirrusMask(WorldPosCm.xy, MacroTravelUV, MacroScaleCm,
+			ActiveCirrus, WindDirXY, bFastPath);
+		CirrusPresent = (NormAltitude > 0.87f && NormAltitude < 0.975f && CirrusMask > 0.004f) ? 1.0f : 0.0f;
+	}
+
 	float Conservative = max(LowerPresent * LowerWithAnvil, CirrusPresent * CirrusMask);
-
 	return float4(Conservative, LowerWithAnvil, EffectiveTop, CirrusMask);
 }
 
@@ -433,6 +524,7 @@ void AcCloudEvaluateVolume(
 // 1:1 sky-locked shadow on the terrain at ~0.2 ms GPU.
 float3 AcCloudEvaluateShadow(
 	float3 WorldPosCm,
+	float3 CameraPosCm,
 	Texture3D ShapeVolume,
 	SamplerState ShapeVolumeSampler,
 	float2 MacroTravelUV,
@@ -446,11 +538,26 @@ float3 AcCloudEvaluateShadow(
 	float CloudShadowHeightCm,
 	float CloudShadowThicknessCm,
 	float ShadowStrength,
-	float ShadowMinTransmittance)
+	float ShadowMinTransmittance,
+	float CloudShadowFadeCm,
+	float FastPath)
 {
 	if (ShadowStrength <= 0.001f || Coverage <= 0.01f)
 	{
 		return float3(1.0f, 1.0f, 1.0f);
+	}
+	bool bFastPath = (FastPath > 0.5f);
+	if (bFastPath && CloudShadowFadeCm > 0.0f)
+	{
+		// Both LightFunctionPixelShader.usf and VolumetricFogLightFunction.usf fade the light
+		// function strictly to DisabledBrightness (1.0) at ViewDistance >= LightFunctionFadeDistance,
+		// including every sky pixel (DeviceZ == 0). The 0.1% margin guards 1-ULP boundary ties.
+		float3 DeltaCam = WorldPosCm - CameraPosCm;
+		float FadeLimit = CloudShadowFadeCm * 1.001f;
+		if (dot(DeltaCam, DeltaCam) >= FadeLimit * FadeLimit)
+		{
+			return float3(1.0f, 1.0f, 1.0f);
+		}
 	}
 	// Focus on the dense lower-mid belly (SlabFrac 0.05..0.64) of the exact lower cloud ceiling
 	// (LayerHeightKm * LowerTopFrac * CumulusHeightCap). Starting at the condensation base (0.05)
@@ -465,6 +572,8 @@ float3 AcCloudEvaluateShadow(
 	float MaxThicknessCm = max(CloudShadowThicknessCm, 120000.0f) * CumulusHeightCap;
 	float BaseSoft = lerp(0.16f, 0.26f, Type);
 	float TopSoft = lerp(0.45f, 0.68f, Type);
+	float PenumbraLow = lerp(0.26f, 0.18f, Type);
+	float PenumbraHigh = lerp(0.76f, 0.96f, Type);
 
 	const float ShapeScaleCm = 280000.0f;
 	float2 ShapeTravelUV = frac(MacroTravelUV * (MacroScaleCm / ShapeScaleCm));
@@ -485,6 +594,12 @@ float3 AcCloudEvaluateShadow(
 		{
 			break;
 		}
+		// When CrispShade is already saturated at 1.0 and ShadowStrength >= 1.0, CoreBoost >= 1.0
+		// guarantees Atten = saturate(CrispShade * CoreBoost * ShadowStrength) == 1.0 regardless of PeakStorm.
+		if (bFastPath && OpticalDepth >= PenumbraHigh && ShadowStrength >= 1.0f)
+		{
+			break;
+		}
 		float SlabFrac = lerp(SlabStart, SlabEnd, ((float)StepIdx + 0.5f) / (float)NumSteps);
 		float SampleZ = CloudShadowHeightCm + SlabFrac * MaxThicknessCm;
 		float DeltaZ = max(SampleZ - WorldPosCm.z, 10000.0f);
@@ -495,10 +610,9 @@ float3 AcCloudEvaluateShadow(
 
 		float ShadowMacro = 0.0f;
 		float LocalTopScale = 0.5f;
-		float CirrusMask = 0.0f;
 		float StormCell = 0.0f;
-		AcCloudSampleMacro(ProjectedXY, MacroTravelUV, MacroScaleCm,
-			Coverage, CloudType, 0.0f, WindDirXY, ShadowMacro, LocalTopScale, CirrusMask, StormCell);
+		AcCloudSampleLowerMacro(ProjectedXY, MacroTravelUV, MacroScaleCm,
+			Coverage, CloudType, ShadowMacro, LocalTopScale, StormCell);
 
 		float EffectiveFrac = lerp(LocalTopScale, 1.0f, saturate(Type * 0.55f + Anvil * 0.5f));
 		float LowerNormH = SlabFrac / max(EffectiveFrac, 0.15f);
@@ -540,8 +654,6 @@ float3 AcCloudEvaluateShadow(
 
 	// Crisp penumbra curve: thin translucent cloud wisps stay fully sunlit; solid cumulus billows
 	// drop swiftly into deep shade so rolling cloud edges read clearly across terrain and water.
-	float PenumbraLow = lerp(0.26f, 0.18f, Type);
-	float PenumbraHigh = lerp(0.76f, 0.96f, Type);
 	float CrispShade = smoothstep(PenumbraLow, PenumbraHigh, OpticalDepth);
 	float CoreBoost = lerp(1.0f, 1.12f, PeakStorm);
 	float Atten = saturate(CrispShade * CoreBoost * ShadowStrength);

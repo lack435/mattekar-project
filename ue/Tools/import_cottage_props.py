@@ -72,7 +72,7 @@ def promote(candidate, path):
     return save(unreal.AcHoltburgPreviewLibrary.promote_holtburg_material(candidate, path))
 
 
-def mesh(data, mat, path, levels=None):
+def mesh(data, mat, path, levels=None, **lod_kwargs):
     # Fully load an existing package before replacing its object. A later load
     # during save must not restore the old mesh over this build's LOD settings.
     # Winter snow is meshed only over meshes that keep CPU access (winter_roof_snow_material.py).
@@ -84,19 +84,19 @@ def mesh(data, mat, path, levels=None):
         [unreal.Vector2D(*v) for v in data['uvs']], mat, path, vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
     if not asset: raise RuntimeError('Mesh build failed: ' + path)
     asset.set_editor_property('allow_cpu_access', readable)
-    counts = set_reduced_lods(asset, levels or ((1., 1.), (.55, .22), (.25, .075)))
+    counts = set_reduced_lods(asset, levels or ((1., 1.), (.55, .22), (.25, .075)), **lod_kwargs)
     save(asset)
     print('COTTAGE_SAVED_MESH', path, counts)
     return asset
 
 
-def set_reduced_lods(asset, levels):
+def set_reduced_lods(asset, levels, **lod_kwargs):
     # Section-preserving: UE's reducer alone can delete a small section (#4519: the banner
     # frame's iron pins at LOD2), and a saved mesh's LODs must keep LOD0's sections (#3419).
     # A level is raised only when its requested fraction drops one.
     path = asset.get_path_name()
-    section_preserving_lods.build(asset, levels)
-    counts = [asset.get_num_triangles(i) for i in range(len(levels))]
+    section_preserving_lods.build(asset, levels, **lod_kwargs)
+    counts = [asset.get_num_triangles(i) for i in range(asset.get_num_lods())]
     if any(n <= 0 for n in counts) or any(b > a for a,b in zip(counts, counts[1:])):
         raise RuntimeError('Invalid LOD counts: ' + path + str(counts))
     return counts

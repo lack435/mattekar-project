@@ -37,10 +37,11 @@ public partial class MainWindow
                 Dispatcher.InvokeAsync(() => OnDownloadProgress(done, total, label));
             installer.Note += line => Dispatcher.InvokeAsync(() => note(line));
 
+            string cacheDirectory = PlayerLayout.CacheDirectory(root);
             foreach (WorldComponentCandidate candidate in offer.Candidates)
             {
-                await StageCatalogWorldAsync(installer, offer.BaseUri, tools, game, null, candidate.Input,
-                    candidate.Entries, candidate.SourceIdentity, note, ct);
+                await StageCatalogWorldAsync(installer, offer.BaseUri, tools, game, null, cacheDirectory,
+                    isRepair: false, candidate.Input, candidate.Entries, candidate.SourceIdentity, note, ct);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)

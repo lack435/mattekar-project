@@ -11,6 +11,7 @@ struct FAcLobbyState;
 /** The character last played with the server and account chosen on the server list, ready to stand there. */
 struct FAcLastPlayedLook
 {
+	FString AccountScope;
 	uint32 CharacterId = 0;
 	uint32 Heritage = 0;
 	FAcCharacterLook Look;

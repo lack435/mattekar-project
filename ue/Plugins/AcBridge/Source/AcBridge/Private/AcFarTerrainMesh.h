@@ -3,6 +3,7 @@
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
 #include "Math/Color.h"
+#include "Math/IntPoint.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Templates/Function.h"
@@ -89,6 +90,18 @@ namespace AcFarTerrainMesh
 		/** UV3 carries texel-centered tile UV for the 65x65 24 m NormalCanopy / AlbedoFeature maps (#8816). */
 		TArray<FVector2D> TileUV;
 		TArray<int32> Triangles;
+
+		void Reset()
+		{
+			Positions.Reset();
+			Normals.Reset();
+			Colors.Reset();
+			SpringMeadow.Reset();
+			AutumnMeadow.Reset();
+			WaterMask.Reset();
+			TileUV.Reset();
+			Triangles.Reset();
+		}
 	};
 
 	/** Per-tile procedural distant forest ridge silhouette cross-cards (#8998), positioned relative to the
@@ -106,6 +119,17 @@ namespace AcFarTerrainMesh
 		/** UV2 = (CardHeightCm, 0) for smooth distance-based WPO emergence past the streamed window. */
 		TArray<FVector2D> CardHeight;
 		TArray<int32> Triangles;
+
+		void Reset()
+		{
+			Positions.Reset();
+			Normals.Reset();
+			Colors.Reset();
+			CardUV.Reset();
+			CardMeta.Reset();
+			CardHeight.Reset();
+			Triangles.Reset();
+		}
 	};
 
 	/** A tile's grid vertices, which no choice of drawn blocks changes. The tiles beside the streamed window redraw
@@ -116,18 +140,45 @@ namespace AcFarTerrainMesh
 		FTileMesh Grid;
 		/** Which grid points have terrain, with a one-point border. */
 		TArray<bool> Valid;
+
+		void Reset()
+		{
+			Grid.Reset();
+			Valid.Reset();
+		}
 	};
 
 	/** A tile's forest cards block by block. A block's cards depend on the drawn blocks around it only, so a redraw
 	 *  makes again just those near a block that changed (#9385). */
 	struct FForestCardBlocks
 	{
+		FIntPoint GridTile{INT32_MIN, INT32_MIN};
 		TArray<float> Heights;
 		TArray<uint16> Words;
 		TArray<uint8> Valid;
 		TArray<FForestCardsMesh> Blocks;
 		/** The drawn blocks around each block its cards were made for. */
 		TArray<uint16> Neighbours;
+
+		void Invalidate()
+		{
+			GridTile = FIntPoint(INT32_MIN, INT32_MIN);
+		}
+	};
+
+	/** Bounded GameThread scratch reused across UAcFarTerrainDomain::BuildPendingTiles and freed once PendingTiles empties. */
+	struct FBuildScratch
+	{
+		TArray<float> GroundHeights;
+		TArray<uint8> GroundTypes;
+		TArray<float> MapHeights;
+		TArray<uint16> MapWords;
+		TArray<uint8> MapValid;
+		FTileGround NonNearGround;
+		FTileMesh Mesh;
+		FTileMaps Maps;
+		FForestCardBlocks NonNearCardsBlocks;
+		FForestCardsMesh Cards;
 	};
 
 	/** The tile holding a landblock coordinate. */
@@ -163,6 +214,8 @@ namespace AcFarTerrainMesh
 	/** BuildTile in two steps: the grid, then the triangles and skirts of the drawn blocks. */
 	void BuildTileGround(int32 TileX, int32 TileY, FVertexSampler Sample, FCoverAffinity CoverAffinity,
 		FSpringArid SpringArid, FWinterShelter WinterShelter, FTileGround& Out);
+	void BuildTileGround(int32 TileX, int32 TileY, FVertexSampler Sample, FCoverAffinity CoverAffinity,
+		FSpringArid SpringArid, FWinterShelter WinterShelter, FTileGround& Out, FBuildScratch& Scratch);
 	void BuildTileFaces(int32 TileX, int32 TileY, uint64 Drawn, const FBlockRect& Window, const FTileGround& Ground,
 		FTileMesh& Out);
 	/** The same with no arid or sheltered ground. */
@@ -171,6 +224,7 @@ namespace AcFarTerrainMesh
 
 	/** Bake the tile's 65x65 24 m Normal/Canopy/Cavity and Albedo/Road/Water maps from full terrain words (#8816). */
 	void BuildTileMaps(int32 TileX, int32 TileY, FVertexWordSampler SampleWord, FTileMaps& OutMaps);
+	void BuildTileMaps(int32 TileX, int32 TileY, FVertexWordSampler SampleWord, FTileMaps& OutMaps, FBuildScratch& Scratch);
 
 	/** Build procedural distant forest ridge silhouette cross-cards on wooded drawn blocks of a tile (#8998). */
 	void BuildForestCards(int32 TileX, int32 TileY, uint64 Drawn, FVertexWordSampler SampleWord,

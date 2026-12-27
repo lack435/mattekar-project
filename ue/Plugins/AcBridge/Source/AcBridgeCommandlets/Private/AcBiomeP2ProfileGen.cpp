@@ -396,7 +396,10 @@ namespace AcBiomeP2AssetGenPrivate
 			TEXT("species/sandstone-shard"),
 			TEXT("species/snow-grass-tip"),
 			TEXT("species/short-grass"),
-			TEXT("species/terrain-outcrop-a9b4"),
+			TEXT("species/terrain-outcrop-primary"),
+			TEXT("species/terrain-outcrop-flank-a"),
+			TEXT("species/terrain-outcrop-flank-b"),
+			TEXT("species/terrain-outcrop-step"),
 			TEXT("species/wet-litter"),
 		};
 		Profile->MicroMesh = MicroMesh;
@@ -429,7 +432,7 @@ namespace AcBiomeP2AssetGenPrivate
 				Binding.Material = Mesh->GetMaterial(0);
 				return;
 			}
-			Binding.Material = FString(SpeciesKey) == TEXT("species/terrain-outcrop-a9b4")
+			Binding.Material = FString(SpeciesKey).StartsWith(TEXT("species/terrain-outcrop-"))
 				? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Mattekar/Rendition/Biome/P2/M_BiomeStone.M_BiomeStone")) : Material;
 		};
 		for (const FString& SpeciesKey : Profile->MicroSpeciesKeys)
@@ -441,9 +444,24 @@ namespace AcBiomeP2AssetGenPrivate
 			else if (SpeciesKey == TEXT("species/desert-story-scatter")) { SpeciesMesh = DesertStoryMesh; }
 			else if (SpeciesKey == TEXT("species/grass-blade-b")) { SpeciesMesh = MicroVariantMesh; }
 			else if (SpeciesKey == TEXT("species/short-grass")) { SpeciesMesh = ShortGrassMesh; }
-			else if (SpeciesKey == TEXT("species/terrain-outcrop-a9b4"))
+			else if (SpeciesKey == TEXT("species/terrain-outcrop-primary"))
 			{
-				SpeciesMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcrop_A9B4.SM_TerrainOutcrop_A9B4"));
+				SpeciesMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropPrimary.SM_TerrainOutcropPrimary"));
+				if (!SpeciesMesh) { return nullptr; }
+			}
+			else if (SpeciesKey == TEXT("species/terrain-outcrop-flank-a"))
+			{
+				SpeciesMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropFlankA.SM_TerrainOutcropFlankA"));
+				if (!SpeciesMesh) { return nullptr; }
+			}
+			else if (SpeciesKey == TEXT("species/terrain-outcrop-flank-b"))
+			{
+				SpeciesMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropFlankB.SM_TerrainOutcropFlankB"));
+				if (!SpeciesMesh) { return nullptr; }
+			}
+			else if (SpeciesKey == TEXT("species/terrain-outcrop-step"))
+			{
+				SpeciesMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropStep.SM_TerrainOutcropStep"));
 				if (!SpeciesMesh) { return nullptr; }
 			}
 			AddBinding(*SpeciesKey, false, SpeciesMesh);

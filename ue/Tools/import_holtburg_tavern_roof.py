@@ -10,6 +10,7 @@ import holtburg_tavern_exterior_geometry
 from preview_holtburg_tavern_patch import material
 from authored_roof_weather import OAK
 from holtburg_texture_settings import configure as configure_texture
+import section_preserving_lods
 
 ROOT = '/Game/Mattekar/Rendition/Holtburg/Tavern'
 MAX_ROOF_TRIANGLES = 15000
@@ -51,21 +52,10 @@ def build():
         [unreal.Vector2D(*uv) for uv in data['uvs']],saved,ROOT+'/SM_Roof', vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
     if not mesh:
         raise RuntimeError('Roof mesh import failed')
-    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    options = unreal.StaticMeshReductionOptions()
-    options.auto_compute_lod_screen_size = False
-    settings = []
-    for fraction, screen in ((1.0,1.0),(.5,.45),(.2,.20),(.08,.08)):
-        setting = unreal.StaticMeshReductionSettings()
-        setting.percent_triangles = fraction
-        setting.screen_size = screen
-        settings.append(setting)
-    options.reduction_settings = settings
-    if editor.set_lods(mesh,options) < 0 or mesh.get_num_lods() != 4:
-        raise RuntimeError('Roof LOD generation failed')
+    section_preserving_lods.build(mesh, ((1.0,1.0),(.5,.45),(.2,.20),(.08,.08)), preserve_surfaces=True)
     if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
         raise RuntimeError('Roof save failed')
-    print('TAVERN_ROOF_SAVED',triangles,'LOD0 triangles; one material section; four LODs')
+    print('TAVERN_ROOF_SAVED',triangles,'LOD0 triangles; one material section;',mesh.get_num_lods(),'LODs')
     build_fascia(source)
 
 
@@ -94,18 +84,7 @@ def build_fascia(source):
         [unreal.Vector2D(*uv) for uv in data['uvs']],saved,ROOT+'/SM_EaveFascia', vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
     if not mesh:
         raise RuntimeError('Fascia mesh creation failed')
-    options = unreal.StaticMeshReductionOptions()
-    options.auto_compute_lod_screen_size = False
-    settings = []
-    for fraction, screen in ((1.0,1.0),(.5,.15),(.25,.05)):
-        setting = unreal.StaticMeshReductionSettings()
-        setting.percent_triangles = fraction
-        setting.screen_size = screen
-        settings.append(setting)
-    options.reduction_settings = settings
-    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    if editor.set_lods(mesh,options) < 0 or mesh.get_num_lods() != 3:
-        raise RuntimeError('Fascia LOD generation failed')
+    section_preserving_lods.build(mesh, ((1.0,1.0),(.5,.15),(.25,.05)), preserve_surfaces=True)
     if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
         raise RuntimeError('Fascia mesh save failed')
     print('TAVERN_FASCIA_SAVED',len(data['triangles'])//3,'triangles; one batch')

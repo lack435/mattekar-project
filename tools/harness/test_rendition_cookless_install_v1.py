@@ -173,14 +173,18 @@ class CooklessInstallV1Tests(unittest.TestCase):
                 self.assertEqual(build.call_count, 2)
                 self.assertEqual(activate.call_count, 4)
 
-                # Local content is the same, but its record must name the new Base.
+                # Local content is the same, and Base moved: reuse the cached catalog/envelope
+                # without rebuilding, while rebinding the new InstallRecord to other_base.
                 self.assertEqual(install("version4", other_base), repaired)
-                self.assertEqual(build.call_count, 3)
+                self.assertEqual(build.call_count, 2)
+                _pointer, v4_record = cookless_install_v1.activation.inspect_active(
+                    repo / "version4" / "Mattekar" / "Rendition" / "Local")
+                self.assertEqual(v4_record.value["built_against_base_content_id"], other_base)
 
                 (cache / "local-work" / "local-candidate-v1.json").write_bytes(b"{")
                 self.assertEqual(install("version5", other_base), repaired)
                 self.assertEqual(install("version6", other_base), repaired)
-                self.assertEqual(build.call_count, 4)
+                self.assertEqual(build.call_count, 3)
 
     def test_ensure_ordinary_subdirectory_must_remain_inside_root(self):
         with tempfile.TemporaryDirectory() as temporary:

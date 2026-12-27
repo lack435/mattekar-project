@@ -151,8 +151,9 @@ private:
 	/** Switch the M_AcSunRays pass on or off (its blend weight); off costs nothing. */
 	void SetSunRaysEnabled(bool bEnabled);
 	void RestoreSunBaseline();
-	/** Set both atmosphere lights' cloud-scattered light multiplier (the clouds' only light). */
-	void ApplyCloudLuminanceScale(float Scale);
+	/** Set both atmosphere lights' cloud-scattered light multiplier (the clouds' only light).
+	 *  Zeroes the second moon's scale when inactive so CLOUD_SAMPLE_SECOND_LIGHT cannot stay armed (#9944). */
+	void ApplyCloudLuminanceScale(float Scale, bool bSecondMoonActive);
 	void UpdateSkyRigCVars(float Dt);
 	/** Player-centered dungeon fill light (#7753): active in dungeons whenever
 	 *  ac.DungeonViewerLightIntensity > 0 (Moody defaults to 100 / 13 m / 2.4; Bright widens and

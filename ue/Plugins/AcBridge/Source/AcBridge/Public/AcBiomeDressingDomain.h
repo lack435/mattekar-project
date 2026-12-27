@@ -104,6 +104,8 @@ public:
 	void OnWorldPresentationHibernated() override;
 	/** Cancels pending async asset handles and block plans before PIE FlushAsyncLoading (#7359). */
 	void CancelPendingLoadsForTeardown();
+	/** Destroys any committed blocks outside the current wanted set that were held behind portal cover (#9947). */
+	void FlushDepartedBlocks();
 
 	/** Game-thread legacy/provider commit seam. Standalone ACBD objects cannot bypass paired validation. */
 	bool CommitPreparedArtifact(
@@ -309,6 +311,7 @@ private:
 		TArray<uint8> FlowerTerrain;
 		FLinearColor FlowerAridity = FLinearColor::Transparent;
 		TArray<uint8> RegionalGrassExclusion;
+		TArray<uint8> RegionalMountainGroundMask;
 		/** Town wear (ACBW), Remastered only; null leaves every placement unworn. */
 		TSharedPtr<const FAcTownWearArtifact> TownWear;
 		struct FSpecies
@@ -412,6 +415,10 @@ private:
 	 *  the placement's scale and field scale -- leaves the rendered ground for a building floor. */
 	static void ApplyGroundCutout(const FBlockPlanInput& Input,
 		TArray<FAcBiomeDressingPlacement>& Placements, TArray<FAcBiomeDressingPlacement>& CompactPlacements);
+	/** Drops hillside outcrops on regional BarrenMountains ground and adjusts grass around surviving
+	 *  outcrop faces/shelves (#9829). */
+	static void ApplyHillsideOutcrops(const FBlockPlanInput& Input, int32 HillsideOutcropKit,
+		TArray<FAcBiomeDressingPlacement>& Placements, TArray<FAcBiomeDressingPlacement>& CompactPlacements);
 	/** Classifies the rows and keeps the quality tier's share. Returns false when the quality is
 	 *  Off: the plan is then valid and empty. */
 	static bool SelectBlockPlacements(const FBlockPlanInput& Input,
@@ -425,6 +432,9 @@ private:
 	static bool GroupCompactPlacements(const FBlockPlanInput& Input,
 		TArray<FAcBiomeDressingPlacement>& CompactPlacements, TArray<FGroupPlan>& OutGroups,
 		FString& OutError);
+#if WITH_DEV_AUTOMATION_TESTS
+	static void ResetUnresolvedSpeciesWarningsForTesting();
+#endif
 	static void SortGroupPlans(const FBlockPlanInput& Input, TArray<FGroupPlan>& OutGroups);
 	static void SplitFlowerSlots(const FBlockPlanInput& Input, TArray<FGroupPlan>& Groups, int32 Limit);
 	void UpdateFlowers(uint32 Landblock, FCommittedBlock& Block);

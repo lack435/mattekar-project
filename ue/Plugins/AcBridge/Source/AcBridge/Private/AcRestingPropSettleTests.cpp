@@ -58,6 +58,31 @@ static UStaticMeshComponent* SpawnSettleTestMesh(UWorld& World, UStaticMesh& Mes
 	return Component;
 }
 
+static AActor* SpawnBenchOverRidge(UWorld& World, UStaticMesh& Ground, UStaticMesh& SeatMesh, UStaticMesh& FootMesh)
+{
+	// A ridge between the feet rises above their native bases, but
+	// clears the seat even after the feet have reached the ground.
+	const FVector Origin(1700, 0, 0);
+	SpawnSettleTestMesh(World, Ground, Origin)->GetOwner()->Tags.Add(TEXT("AcTerrainSurface"));
+	UStaticMeshComponent* Ridge = SpawnSettleTestMesh(World, FootMesh, Origin);
+	Ridge->GetOwner()->Tags.Add(TEXT("AcTerrainSurface"));
+	Ridge->SetWorldScale3D(FVector(4, 4, 4));
+	UStaticMeshComponent* Seat = SpawnSettleTestMesh(World, SeatMesh, Origin + FVector(0, 0, 75));
+	AActor* Bench = Seat->GetOwner();
+	for (double Offset : {-42.0, 42.0})
+	{
+		UStaticMeshComponent* Foot = NewObject<UStaticMeshComponent>(Bench);
+		Foot->SetMobility(EComponentMobility::Static);
+		Foot->SetupAttachment(Seat);
+		Foot->SetRelativeLocation(FVector(Offset, 0, -50));
+		Foot->SetRelativeScale3D(FVector(1, 1, 5));
+		Foot->SetStaticMesh(&FootMesh);
+		AcUtil::EnableCameraCollision(Foot);
+		Foot->RegisterComponent();
+	}
+	return Bench;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRestingPropSettleTest,
 	"Mattekar.Rendering.Presentation.RestingPropSettle",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -384,9 +409,9 @@ bool FAcRestingPropSettleTest::RunTest(const FString& Parameters)
 		Ground->GetOwner()->Tags.Add(TEXT("AcTerrainSurface"));
 		UStaticMeshComponent* Gear = SpawnSettleTestMesh(*World, *GearMesh, FVector(420, 0, 2));
 		UStaticMeshComponent* SetGear = SpawnSettleTestMesh(*World, *GearMesh, FVector(580, 0, -3));
-		UAcRestingPropSettleComponent::AttachOutdoor(*Gear->GetOwner());
-		UAcRestingPropSettleComponent::AttachOutdoor(*SetGear->GetOwner());
-		UAcRestingPropSettleComponent::AttachOutdoor(*Ground->GetOwner());
+		UAcRestingPropSettleComponent::AttachOutdoor(*Gear->GetOwner(), 0);
+		UAcRestingPropSettleComponent::AttachOutdoor(*SetGear->GetOwner(), 0);
+		UAcRestingPropSettleComponent::AttachOutdoor(*Ground->GetOwner(), 0);
 		const UAcRestingPropSettleComponent* GearSettle = Gear->GetOwner()->FindComponentByClass<UAcRestingPropSettleComponent>();
 		const UAcRestingPropSettleComponent* SetGearSettle = SetGear->GetOwner()->FindComponentByClass<UAcRestingPropSettleComponent>();
 		TestNull(TEXT("The ground is no resting prop"), Ground->GetOwner()->FindComponentByClass<UAcRestingPropSettleComponent>());
@@ -400,6 +425,57 @@ bool FAcRestingPropSettleTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	// Outdoor identity, not the size alone, admits the cauldron. Its ladle
+	// and any attached effect travel with it. A load above it vetoes the drop.
+	if (GroundMesh && TableMesh && CupMesh)
+	{
+		UStaticMeshComponent* Floor = SpawnSettleTestMesh(*World, *GroundMesh, FVector(1200, 0, 0));
+		Floor->GetOwner()->Tags.Add(TEXT("AcTerrainSurface"));
+		UStaticMeshComponent* Pot = SpawnSettleTestMesh(*World, *TableMesh, FVector(1200, 0, 28.3));
+		AActor* Owner = Pot->GetOwner();
+		UAcRestingPropSettleComponent::AttachOutdoor(*Owner, 0x0200011F);
+		TestNull(TEXT("Table with the same bounds stays put"), Owner->FindComponentByClass<UAcRestingPropSettleComponent>());
+		UAcRestingPropSettleComponent::AttachOutdoor(*Owner, 0x01000687);
+		TestNull(TEXT("Brazier with separate smoke stays put"), Owner->FindComponentByClass<UAcRestingPropSettleComponent>());
+		UAcRestingPropSettleComponent::AttachOutdoor(*Owner, 0x02000A3F);
+		if (UAcRestingPropSettleComponent* Large = Owner->FindComponentByClass<UAcRestingPropSettleComponent>())
+		{
+			TestNearlyEqual(TEXT("Camp pot gap"), Large->MeasureLargeGapCm().Get(-1.0), 28.3, 0.05);
+			TestNull(TEXT("Free pot"), Large->LargeSkipReason);
+			USceneComponent* PotEffect = NewObject<USceneComponent>(Owner);
+			PotEffect->SetupAttachment(Pot);
+			PotEffect->SetRelativeLocation(FVector(0, 0, 80));
+			PotEffect->RegisterComponent();
+			Large->Apply(-28.3);
+			TestNearlyEqual(TEXT("Attached effect follows pot"), PotEffect->GetComponentLocation().Z, 80.0, 0.05);
+			Large->Apply(0.0);
+			TestNearlyEqual(TEXT("Original position restored"), Pot->GetComponentLocation().Z, 28.3, 0.05);
+			SpawnSettleTestMesh(*World, *CupMesh, FVector(1233, 31, 104));
+			Large->MeasureLargeGapCm();
+			TestNotNull(TEXT("Off-center load protects its support"), Large->LargeSkipReason);
+			// Moving the support down takes the gap past the cap but within report range.
+			Floor->SetMobility(EComponentMobility::Movable);
+			Floor->SetWorldLocation(FVector(1200, 0, -24.7));
+			TestNearlyEqual(TEXT("Wide gap remains measurable"), Large->MeasureLargeGapCm().Get(-1.0), 53.0, 0.05);
+			TestTrue(TEXT("A 53 cm gap is report-only"), Large->LargeSkipReason &&
+				FString(Large->LargeSkipReason) == TEXT("past limit"));
+		}
+		else
+		{
+			AddError(TEXT("Outdoor camp pot did not attach"));
+		}
+	}
+	if (GroundMesh && TableMesh && CupMesh)
+	{
+		AActor* Bench = SpawnBenchOverRidge(*World, *GroundMesh, *TableMesh, *CupMesh);
+		UAcRestingPropSettleComponent::AttachOutdoor(*Bench, 0x02000120);
+		UAcRestingPropSettleComponent* Settle = Bench->FindComponentByClass<UAcRestingPropSettleComponent>();
+		if (TestNotNull(TEXT("Bench over a ridge"), Settle))
+		{
+			TestNearlyEqual(TEXT("Feet straddle the ridge"), Settle->MeasureLargeGapCm().Get(-1.0), 25.0, 0.05);
+			TestNull(TEXT("No contact in open space"), Settle->LargeSkipReason);
+		}
+	}
 	World->DestroyWorld(false);
 	return !HasAnyErrors();
 }

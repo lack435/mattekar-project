@@ -4,6 +4,7 @@
 #include "AcCharacterScenePipelines.h"
 #include "AcCharacterScenePlaces.h"
 #include "AcCharacterSceneSpots.h"
+#include "AcCharacterSceneWorldLights.h"
 #include "AcCore/AcDatRegionLighting.h"
 #include "AcFrameContext.h"
 #include "AcHeldView.h"
@@ -12,13 +13,6 @@
 #include "AcPresentationFrame.h"
 #include "Util/AcConsoleVariableOverride.h"
 #include "Util/AcPlacePipelines.h"
-
-/** Ultra's lamp shadows, whatever the tier: hard ones band a wall seen this still and this close. */
-inline const TCHAR* const SceneLampShadows[][2] = {
-	{TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"), TEXT("7")},
-	{TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayLocal"), TEXT("8")},
-	{TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"), TEXT("0")},
-};
 
 /** Where a scene stands on its way to the view. */
 enum class ESceneStep : uint8
@@ -80,7 +74,8 @@ struct FAcCharacterSceneState : IAcPresentationFrameProvider
 	FAcOtherPipelinesHold OtherPipelines;
 	FAcHeldView HeldView;
 	FAcHoldAssetPacer AssetPacer;
-	FAcConsoleVariableOverride LampShadows[UE_ARRAY_COUNT(SceneLampShadows)];
+	FAcCharacterSceneWorldLights WorldLights;
+	FAcCharacterSceneLampShadows LampShadows;
 	/** Spots framed from the console (TrySpot). */
 	TArray<TUniquePtr<FAcCharacterSceneSpot>> Tried;
 	TUniquePtr<AcBridgeFrame> Frame;

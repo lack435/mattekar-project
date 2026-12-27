@@ -95,6 +95,7 @@ void UAcPreWorldDomain::Deinitialize()
 	NativeCreation.Reset();
 	NativeCreationRequestId = 0;
 	NativeDeletionRequestId = 0;
+	bAwaitingInitialLookSelection = false;
 	bCreationDraftAppliedThisTick = false;
 	bCancelCreationQueued = false;
 	QueuedCreationAction = EAcPreWorldQueuedCreationAction::None;
@@ -541,6 +542,7 @@ bool UAcPreWorldDomain::RequestSelect(uint32 Gid)
 		{
 			return false;
 		}
+		bAwaitingInitialLookSelection = false;
 		ApplyNativeRoster(*Update, Gid);
 		return true;
 	}

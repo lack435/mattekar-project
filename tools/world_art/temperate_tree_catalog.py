@@ -778,7 +778,8 @@ def build_specs():
                     2 if asset == 'academy-upright-broadleaf-tree' else
                     4 if asset in ('temperate-world-fern', 'temperate-giant-fern') else
                     3 if asset in ('temperate-shrub-stones', 'temperate-fern-stones') else
-                    2 if asset in ('temperate-low-bush', 'temperate-green-birch',
+                    2 if asset in ('darkmoss-crescent', 'darkmoss-cushion', 'darkmoss-lobe',
+                                   'temperate-low-bush', 'temperate-green-birch',
                                    'temperate-autumn-birch', 'temperate-small-twin-broadleaf') else 1)
         extra = _tree_specs(SOURCE.with_name('TemperateCorner'), asset, mesh, setup,
                             f'mattekar-{asset}-v{revision}', revision, bundle_slug)

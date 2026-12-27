@@ -117,7 +117,7 @@ class CompositionKitTests(unittest.TestCase):
     def test_the_tables_grow_by_append_and_the_recipe_binds_the_composition_rules(self):
         self.assertEqual([kit.key for kit in dressing.KITS[16:20]], list(self.COMPOSITION_KITS))
         forest = [key for key in corner_accents.SPECIES if key != "species/herb-yarrow"]
-        self.assertEqual([row.key for row in dressing.SPECIES[57:]], forest)
+        self.assertEqual([row.key for row in dressing.SPECIES[57 : 57 + len(forest)]], forest)
         for index, key in enumerate(corner_accents.SPECIES):
             alignment = dressing.ALIGN_UPRIGHT if corner_accents.upright(index) else dressing.ALIGN_SURFACE
             self.assertEqual(dressing.SPECIES[dressing.SPECIES_INDEX[key]].alignment, alignment, key)

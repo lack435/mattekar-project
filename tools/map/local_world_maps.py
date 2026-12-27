@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.map import map_pack  # noqa: E402
 from tools.rendition import active_record_v1, activation_v1, dat_snapshot_v1, dat_source_v1  # noqa: E402
 from tools.rendition import cookless_content_pack_v1 as cookless  # noqa: E402
+from tools.rendition import step_equivalence_v1 as step_equivalence  # noqa: E402
 from tools.rendition import strict_json  # noqa: E402
 
 PACK = "mattekar.acmap"
@@ -92,8 +93,10 @@ def _current_map_ready(root: Path, content_id: str, generator: str, hashes: dict
 
 def _footprints(source: dict, work: Path) -> None:
     dat = Path(source["dat"])
+    args = tuple(str(work) if token == "{work}" else token
+                 for token in step_equivalence.VIRTUAL_FOOTPRINTS_ARGS)
     with dat_snapshot_v1.readable_dats(dat, cookless.REQUIRED_DATS, work) as readable:
-        result = subprocess.run(cookless._datpipe(readable, ("export-building-footprints", "--out", str(work))),
+        result = subprocess.run(cookless._datpipe(readable, args),
                                 capture_output=True, text=True, errors="replace", timeout=60)
         if result.returncode:
             detail = (result.stderr.strip() or result.stdout.strip())[-2048:]
@@ -216,18 +219,30 @@ def prepare_local_maps(game: Path, cache: Path) -> None:
         print(f"[local map] warning: {error}", flush=True)
         return
 
-    generator = None
+    map_pack_digest = None
+    raw_datpipe_fp = None
+    equivalence_table = None
     for source in slots:
         started = time.monotonic()
         try:
             key = dat_source_v1.require_slot_key(source["key"])
-            if key.rsplit("-", 1)[0] == RETAIL_ITERATIONS:
+            iterations, dat_content = key.rsplit("-", 1)
+            if iterations == RETAIL_ITERATIONS:
                 continue
             cookless.configure_dat_overlay(None, server=Path(source["overlay"]) if source["overlay"] else None)
             cookless._require_unchanged_dat_source(source["dat"], source, exported=False)
-            if generator is None:
-                generator = (f"{map_pack.GENERATOR_VERSION}:"
-                             f"{_digest(Path(map_pack.__file__))}:{cookless._datpipe_binary_fingerprint()}")
+            if map_pack_digest is None:
+                map_pack_digest = _digest(Path(map_pack.__file__))
+                raw_datpipe_fp = cookless._datpipe_binary_fingerprint()
+                equivalence_table = step_equivalence.load_for_published_datpipe(cookless.DATPIPE_PUBLISHED)
+            footprints_cmd_sha = step_equivalence.virtual_command_sha256(
+                step_equivalence.VIRTUAL_FOOTPRINTS_COMMAND, overlay=bool(source.get("overlay")))
+            footprints_fp = (
+                step_equivalence.resolve_virtual_step(
+                    equivalence_table, dat_content, step_equivalence.BUILDING_FOOTPRINTS_STEP,
+                    command_sha256=footprints_cmd_sha)
+                or cookless.export_datpipe_fingerprint(raw_datpipe_fp, dat_content))
+            generator = f"{map_pack.GENERATOR_VERSION}:{map_pack_digest}:{footprints_fp}"
             slot = activation_v1.resolve_local_root(local / key)
             result = _prepare_map(game, cache / "local-world-maps", slot, source, generator)
             print(f"[local map] {source['dat']}: {result} ({time.monotonic() - started:.1f}s)", flush=True)

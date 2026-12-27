@@ -164,15 +164,68 @@ void UAcCharacterSceneFigure::SetHidden(const FAcCharacterSceneBody& Body, bool 
 	}
 }
 
-void UAcCharacterSceneFigure::Present(const FAcCharacterSceneBody& Body)
+void UAcCharacterSceneFigure::Present(const FAcCharacterSceneBody& Body) const
 {
-	UAcCharacterSceneLights::Receive(*Body.Actor);
+	UAcCharacterSceneLights::Receive(*Body.Actor, bCustomDepth);
 	for (AActor* Held : Body.Held)
 	{
 		if (Held)
 		{
-			UAcCharacterSceneLights::Receive(*Held);
+			UAcCharacterSceneLights::Receive(*Held, bCustomDepth);
 		}
+	}
+}
+
+void UAcCharacterSceneFigure::SetCustomDepth(bool bNeeded)
+{
+	if (bCustomDepth == bNeeded)
+	{
+		return;
+	}
+	bCustomDepth = bNeeded;
+	const auto ApplyBody = [bNeeded](const FAcCharacterSceneBody& Body)
+	{
+		if (Body.Actor)
+		{
+			UAcCharacterSceneLights::SetCustomDepth(*Body.Actor, bNeeded);
+		}
+		for (AActor* Held : Body.Held)
+		{
+			if (Held)
+			{
+				UAcCharacterSceneLights::SetCustomDepth(*Held, bNeeded);
+			}
+		}
+	};
+	ApplyBody(Shown);
+	ApplyBody(Next);
+	for (const FAcCharacterSceneReadyBody& Item : Ready)
+	{
+		ApplyBody(Item.Body);
+	}
+}
+
+void UAcCharacterSceneFigure::AppendActors(TArray<const AActor*>& OutActors) const
+{
+	const auto AddBody = [&OutActors](const FAcCharacterSceneBody& Body)
+	{
+		if (Body.Actor)
+		{
+			OutActors.Add(Body.Actor);
+		}
+		for (const AActor* Held : Body.Held)
+		{
+			if (Held)
+			{
+				OutActors.Add(Held);
+			}
+		}
+	};
+	AddBody(Shown);
+	AddBody(Next);
+	for (const FAcCharacterSceneReadyBody& Item : Ready)
+	{
+		AddBody(Item.Body);
 	}
 }
 
@@ -219,6 +272,7 @@ void UAcCharacterSceneFigure::Clear()
 	Kept.Empty();
 	ShownLook.Reset();
 	bChanging = bNextWhole = bTurnBack = bRestoring = false;
+	bCustomDepth = true;
 	YawDegrees = 0.0f;
 }
 

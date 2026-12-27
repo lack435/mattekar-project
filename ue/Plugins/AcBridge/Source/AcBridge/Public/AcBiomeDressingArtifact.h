@@ -65,8 +65,9 @@ namespace AcBiomePlacementContract
 			(!bRemastered || bFine || bTown);
 	}
 
-    /** Mirror of tools/biome/holtburg_scope.py: the Holtburg outcrop and its seam grass are the
-     *  one town-clearance prop left; the town planting schemas 4-9 retired (ADR 0049). */
+    /** Legacy read-only compatibility for pre-#9829 Local ACBD artifacts still on disk until
+     *  Setup regenerates them; no producer emits FineTownClearance anymore, and SelectBlockPlacements
+     *  ignores any legacy rows carrying it. */
     inline bool TownScopeValid(uint32 Flags, uint32 SchemaRevision, uint32 Landblock,
         const FString& Species)
     {

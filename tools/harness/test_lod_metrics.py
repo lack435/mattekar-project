@@ -152,5 +152,95 @@ class ChainTests(unittest.TestCase):
         self.assertGreater(near['changed_px'], far['changed_px'])
 
 
+class AttributeDriftTests(unittest.TestCase):
+    @staticmethod
+    def _quad(size=100.0):
+        return np.array([[(0.0, 0.0, 0.0), (size, 0.0, 0.0), (size, size, 0.0)],
+                         [(0.0, 0.0, 0.0), (size, size, 0.0), (0.0, size, 0.0)]], dtype=np.float64)
+
+    @staticmethod
+    def _quad_uv(u0=0.0, u1=1.0, v0=0.0, v1=1.0):
+        return np.array([[(u0, v0), (u1, v0), (u1, v1)],
+                         [(u0, v0), (u1, v1), (u0, v1)]], dtype=np.float64)
+
+    @staticmethod
+    def _quad_normals(n=(0.0, 0.0, 1.0)):
+        return np.broadcast_to(np.array(n, dtype=np.float64), (2, 3, 3)).copy()
+
+    def test_matching_uvs_and_normals_have_zero_drift(self):
+        quad = self._quad()
+        uvs = self._quad_uv()
+        norms = self._quad_normals()
+        drift = metrics.attribute_drift(quad, quad, uvs, uvs, norms, norms, samples=200)
+        self.assertAlmostEqual(drift['uv_move_cm'], 0.0, places=5)
+        self.assertAlmostEqual(drift['normal_deg'], 0.0, places=5)
+
+    def test_stretched_uvs_report_world_shift_and_pixels_even_with_zero_geometry_move(self):
+        # Identical 100 cm square, but coarse stretches UVs across 2x width (like the windmill roof).
+        quad = self._quad(100.0)
+        fine_uv = self._quad_uv(0.0, 2.0, 0.0, 1.0)
+        coarse_uv = self._quad_uv(0.0, 1.0, 0.0, 1.0)
+        norms = self._quad_normals()
+        report = metrics.analyse_chain([quad, quad], [1.0, .25], samples=300,
+                                       uvs=[fine_uv, coarse_uv], normals=[norms, norms])
+        swap = report['swaps'][0]
+        self.assertEqual(swap['move_px'], 0.0)
+        # Wrapped mod 1 across 2 tiles -> 0.5 tile max shift (25 cm), p95 ~ 23-24 cm (> 10 px).
+        self.assertGreater(swap['uv_move_cm'], 20.0)
+        self.assertGreater(swap['uv_px'], 10.0)
+        self.assertAlmostEqual(swap['normal_deg'], 0.0, places=3)
+
+    def test_tiling_whole_repeat_shift_is_ignored(self):
+        quad = self._quad(100.0)
+        fine_uv = self._quad_uv(0.0, 3.0, 0.0, 1.0)
+        coarse_uv = self._quad_uv(1.0, 4.0, 0.0, 1.0)  # shifted by exactly +1 repeat
+        drift = metrics.attribute_drift(quad, quad, fine_uv, coarse_uv, samples=200)
+        self.assertAlmostEqual(drift['uv_move_cm'], 0.0, places=5)
+
+    def test_slight_offset_across_uv_seam_does_not_jump_islands(self):
+        # Two adjacent quads on separate UV islands, with 0.3 cm coarse offset across the seam.
+        left = np.array([[(0.0, 0.0, 0.0), (50.0, 0.0, 0.0), (50.0, 100.0, 0.0)],
+                         [(0.0, 0.0, 0.0), (50.0, 100.0, 0.0), (0.0, 100.0, 0.0)]], dtype=np.float64)
+        right = left + np.array([50.0, 0.0, 0.0])
+        fine = np.concatenate([left, right])
+        coarse = fine.copy()
+        coarse[:2, :, 0] -= 0.3
+        coarse[2:, :, 0] -= 0.3
+        uvs = np.concatenate([self._quad_uv(0.0, 0.4), self._quad_uv(0.6, 1.0)])
+        drift = metrics.attribute_drift(fine, coarse, uvs, uvs, samples=300)
+        self.assertLess(drift['uv_move_cm'], 1.0)
+
+    def test_tilted_normal_reports_exact_angle(self):
+        quad = self._quad(100.0)
+        fine_n = self._quad_normals((0.0, 0.0, 1.0))
+        coarse_n = self._quad_normals((0.0, 0.5, 0.8660254037844386))  # 30 deg tilt
+        drift = metrics.attribute_drift(quad, quad, fine_normals=fine_n, coarse_normals=coarse_n, samples=200)
+        self.assertIsNone(drift['uv_move_cm'])
+        self.assertAlmostEqual(drift['normal_deg'], 30.0, delta=.1)
+
+    def test_clean_uv_seam_does_not_false_trigger(self):
+        # Two adjacent quads along x=50 with a UV seam (u jumps 1->0) identical in both levels.
+        left = np.array([[(0.0, 0.0, 0.0), (50.0, 0.0, 0.0), (50.0, 100.0, 0.0)],
+                         [(0.0, 0.0, 0.0), (50.0, 100.0, 0.0), (0.0, 100.0, 0.0)]], dtype=np.float64)
+        right = left + np.array([50.0, 0.0, 0.0])
+        tris = np.concatenate([left, right])
+        uvs = np.concatenate([self._quad_uv(0.0, 1.0), self._quad_uv(0.0, 1.0)])
+        drift = metrics.attribute_drift(tris, tris, uvs, uvs, samples=300)
+        self.assertAlmostEqual(drift['uv_move_cm'], 0.0, places=5)
+
+    def test_constant_uvs_report_zero_drift(self):
+        quad = self._quad(100.0)
+        zeros = np.zeros((2, 3, 2), dtype=np.float64)
+        drift = metrics.attribute_drift(quad, quad, zeros, zeros, samples=100)
+        self.assertEqual(drift['uv_move_cm'], 0.0)
+
+    def test_degenerate_fine_uvs_with_changed_coarse_uvs_are_unmeasurable(self):
+        quad = self._quad(100.0)
+        zeros = np.zeros((2, 3, 2), dtype=np.float64)
+        shifted = np.full((2, 3, 2), 0.5, dtype=np.float64)
+        drift = metrics.attribute_drift(quad, quad, zeros, shifted, samples=100)
+        self.assertIsNone(drift['uv_move_cm'])
+
+
 if __name__ == '__main__':
     unittest.main()

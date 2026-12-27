@@ -12,6 +12,12 @@ internal static partial class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--render-item4")
+        {
+            await RenderItem4ScreensAsync(args[1]);
+            Console.WriteLine($"rendered Item 4 screens (100% and 200%) to {args[1]}");
+            return 0;
+        }
         if (args.Length == 5
             && System.IO.Path.GetFileName(args[0]) == "certify-map-publication")
         {
@@ -168,6 +174,9 @@ internal static partial class Program
             ("release path rule matches the publisher", ReleasePathRuleMatchesPublisher),
             ("channel install downloads verifies and resumes", ChannelInstallDownloadsVerifiesAndResumes),
             ("support logs stay inside the selected install and filter secrets", SupportBundleUsesSelectedInstall),
+            ("setup run log timestamps lines, rotates previous run, and times stages", SetupRunLogTimestampsRotatesAndTimesStagesAsync),
+            ("parallel folder budget scales for small and large machines", ParallelFolderBudgetScalesForSmallAndLargeMachines),
+            ("map terrain identity cache reuses verified terrain and bypasses repair", MapTerrainIdentityCacheReusesVerifiedTerrainAndBypassesRepairAsync),
             ("failed export detail is the last setup log line", ProcessorFailureEndsWithExportDetail),
             ("setup waits for the incomplete DAT decision", ProcessorWaitsForIncompleteDatDecision),
             ("world set activation reuses verified files", WorldSetActivationReusesVerifiedFiles),
@@ -263,6 +272,7 @@ internal static partial class Program
             ("map staging recovers from denied directories", MapStagingRecoversFromDeniedDirectoriesAsync),
             ("setup auxiliary caches recover from denied ACLs", SetupAuxiliaryCachesRecoverFromDeniedAclsAsync),
             ("setup finishes with denied wizard cache files", SetupFinishesWithDeniedWizardCacheAsync),
+            ("parallel folders buffer readable logs and preserve previous on failure", ParallelFoldersBufferReadableLogsAndPreservePreviousOnFailureAsync),
             ("front door placement survives denied leftovers", FrontDoorPlacementSurvivesDeniedLeftovers),
             ("setup lock recovers from a denied leftover", SetupLockRecoversFromDeniedLeftover),
             ("mods list survives an unreadable folder", ModsListSurvivesUnreadableFolder),
@@ -274,6 +284,11 @@ internal static partial class Program
             ("setup says at once when a game is open", SetupSaysWhenAGameIsOpenAsync),
             ("setup gives up on a game that never finishes closing", SetupGivesUpOnAGameThatStaysAsync),
             ("cancel works while setup waits for a game", CancelWorksWhileWaitingForAGameAsync),
+            ("bandwidth throttle paces and backs off without delaying traffic", BandwidthThrottlePacesAndBacksOffAsync),
+            ("background root isolation and low-priority budget", BackgroundRootIsolationAndBudget),
+            ("prepared update verifies integrity and fails closed", PreparedUpdateVerifiesIntegrityAndFailsClosed),
+            ("updates page and background notice lay out and honor setting", UpdatesPageAndNoticeLayoutAndOfflineSafety),
+            ("offline next launch preserves prepared update receipt", OfflineLaunchPreservesPreparedUpdateAsync),
         ];
 
         int failures = 0;

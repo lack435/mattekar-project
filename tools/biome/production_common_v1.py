@@ -28,7 +28,6 @@ from tools.biome import snow_corner_v1 as snow_corner
 from tools.biome import volcanic_corner_v1 as volcanic_corner
 from tools.biome import volcanic_wall_v1 as volcanic_wall
 from tools.biome import holtburg_grass_study as holtburg
-from tools.biome import holtburg_outcrops
 
 
 SCHEMA = "mattekar.biome-production-report.v1"

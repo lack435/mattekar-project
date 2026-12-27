@@ -13,6 +13,7 @@
 
 class AActor;
 class UAcWorldStreamer;
+struct FAcControlReadScratch;
 namespace AcRoadPaving { struct FLayout; struct FBlockInputs; }
 
 /** Owns copied paving jobs, bounded layout/input caches and resident prototypes.
@@ -66,6 +67,10 @@ private:
 	TObjectPtr<class UMaterialInterface> RoadPavingMaterial = nullptr;
 	/** Prototypes stream in asynchronously on the first in-world tick; paving waits for them. */
 	TSharedPtr<struct FStreamableHandle> RoadPavingLoadHandle;
+	/** Bounded GameThread scratch for ReadControlPlanes during PrepareRoadPaving; freed when settled. */
+	TSharedPtr<FAcControlReadScratch> ControlReadScratch;
+	TArray<uint8> ControlIdxScratch;
+	void TrimReadScratch();
 	bool bSettled = false;
 	bool bRoadPavingAssetsRequested = false;
 	bool bRoadPavingAssetsResolved = false;

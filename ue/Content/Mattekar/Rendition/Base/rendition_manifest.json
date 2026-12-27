@@ -1,10 +1,10 @@
 {
-  "base_content_id": "fe02648dd55c84398cf58e579b15fcb4f45a01b1b005e0ac0e4227e85cced3fa",
+  "base_content_id": "b08dc713f363b0a7c8b6ed000d139c50486e3c45a15221448b8df23b65c3153d",
   "base_pack_id": "mattekar-p2-base",
   "catalog": {
-    "bytes": 7583868,
+    "bytes": 7585474,
     "name": "rendition_catalog.bin",
-    "sha256": "4406e87f35598dc58ca727451e372ce66e5d17cfe143335e7d074fa3103ba6ab"
+    "sha256": "2a4b422d4ba048f8c42a640a1b6857d770e75fe88f1b8fe15ea9e479f0a087f9"
   },
   "containers": [
     {
@@ -29,13 +29,13 @@
   "envelope": {
     "bytes": 1026,
     "name": "rendition_pack.json",
-    "sha256": "7040255aa25eb716643f2aca422c4101c70a3ce9ca49426e6737bcece58f55bc"
+    "sha256": "56af316489ca27117dde64970f198cfb1c4165a510e62f9249861ef697becaa0"
   },
   "loose": [
     {
-      "bytes": 130054,
+      "bytes": 130792,
       "name": "rendition_authority.json",
-      "sha256": "5c5e62790d9899c213ce7f1e9338f1d82bd7e65f05e07d3d9773945ad6a5adee"
+      "sha256": "bcccc70bcf7c9124a1dcc562a23c96368ad7521edb2564f22917ff2c72067cd6"
     },
     {
       "bytes": 1248,
@@ -43,6 +43,6 @@
       "sha256": "a2fff33a98ec4952e83f5c7920e6fc572de4ec82d81e64b2b279f48bdfe984f4"
     }
   ],
-  "manifest_checksum": "b786de63d0bb1c752348e88c63322c409641058c60ac0f840a6399a9731dacd2",
+  "manifest_checksum": "06251d1d30a5ee56ceb08cf277f025782e16b6fc53cc4808bfcde2c1c468967f",
   "schema": "mattekar.rendition-manifest.v1"
 }

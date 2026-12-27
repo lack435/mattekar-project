@@ -11,6 +11,7 @@
 #include "AcCharacterScenePipelines.h"
 #include "AcCharacterScenePlaces.h"
 #include "AcCharacterSceneSpots.h"
+#include "AcCharacterSceneWorldLights.h"
 #include "AcCharacterScreenPresence.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcFarTerrainDomain.h"
@@ -23,6 +24,10 @@
 #include "AcUploadedMeshComponent.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Containers/Set.h"
 #include "Engine/World.h"
@@ -884,6 +889,198 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 		TestFalse(TEXT("empty plan cancels pending load"), Grounds.Loading.IsValid());
 		TestFalse(TEXT("empty plan removes unrequested ground from Asked"), Grounds.Asked.Contains(GroundPath));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneWorldLightsAndCustomDepthTest,
+	"Mattekar.UI.PreWorld.CharacterScene.WorldLightsAndCustomDepth",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterSceneWorldLightsAndCustomDepthTest::RunTest(const FString&)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	// A5: Receive and SetCustomDepth update bRenderCustomDepth cleanly.
+	AActor* FigureActor = World->SpawnActor<AActor>();
+	UStaticMeshComponent* FigureMesh = NewObject<UStaticMeshComponent>(FigureActor);
+	FigureActor->SetRootComponent(FigureMesh);
+	FigureMesh->RegisterComponent();
+	UAcCharacterSceneLights::Receive(*FigureActor, true);
+	TestTrue(TEXT("figure writes custom depth while veil is up"), FigureMesh->bRenderCustomDepth);
+	UAcCharacterSceneLights::SetCustomDepth(*FigureActor, false);
+	TestFalse(TEXT("figure clears custom depth once veil is gone"), FigureMesh->bRenderCustomDepth);
+	UAcCharacterSceneLights::SetCustomDepth(*FigureActor, true);
+	TestTrue(TEXT("figure re-enables custom depth when veil returns"), FigureMesh->bRenderCustomDepth);
+
+	// A3: Frustum culling and clean restoration of world local lights.
+	ACameraActor* Camera = World->SpawnActor<ACameraActor>();
+	Camera->SetActorLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+	Camera->GetCameraComponent()->SetFieldOfView(40.0f);
+
+	const auto SpawnPoint = [World](const FVector& Location, float Radius, bool bShadow, bool bPreHidden = false)
+	{
+		AActor* Owner = World->SpawnActor<AActor>();
+		UPointLightComponent* Light = NewObject<UPointLightComponent>(Owner);
+		Owner->SetRootComponent(Light);
+		Light->SetMobility(EComponentMobility::Movable);
+		Light->SetAttenuationRadius(Radius);
+		Light->SetCastShadows(bShadow);
+		Light->SetHiddenInGame(bPreHidden);
+		Light->SetWorldLocation(Location);
+		Light->RegisterComponent();
+		return Light;
+	};
+
+	UPointLightComponent* Ahead = SpawnPoint(FVector(1500.0, 0.0, 0.0), 800.0f, true);
+	UPointLightComponent* Behind = SpawnPoint(FVector(-1500.0, 0.0, 0.0), 800.0f, true);
+	UPointLightComponent* FarSide = SpawnPoint(FVector(1500.0, 4000.0, 0.0), 500.0f, true);
+	UPointLightComponent* TouchingEdge = SpawnPoint(FVector(1500.0, 900.0, 0.0), 800.0f, true);
+	UPointLightComponent* UnshadowedBehind = SpawnPoint(FVector(-1500.0, 0.0, 0.0), 800.0f, false);
+	UPointLightComponent* AlreadyHidden = SpawnPoint(FVector(-2000.0, 0.0, 0.0), 500.0f, true, /*bPreHidden=*/true);
+	UPointLightComponent* RigOwned = SpawnPoint(FVector(-1500.0, 0.0, 0.0), 800.0f, true);
+
+	FAcCharacterSceneWorldLights Culler;
+	TArray<const AActor*> Ignored = {FigureActor};
+	Culler.Update(*World, *Camera, RigOwned->GetOwner(), Ignored, 1.0, /*bForce=*/true);
+
+	TestFalse(TEXT("light ahead stays visible"), Ahead->bHiddenInGame);
+	TestTrue(TEXT("light behind camera is suppressed"), Behind->bHiddenInGame);
+	TestTrue(TEXT("light outside side frustum beyond radius is suppressed"), FarSide->bHiddenInGame);
+	TestFalse(TEXT("light whose sphere overlaps frustum stays visible"), TouchingEdge->bHiddenInGame);
+	TestFalse(TEXT("unshadowed light is never suppressed"), UnshadowedBehind->bHiddenInGame);
+	TestTrue(TEXT("pre-hidden light stays hidden"), AlreadyHidden->bHiddenInGame);
+	TestFalse(TEXT("rig-owned light is never suppressed"), RigOwned->bHiddenInGame);
+	TestEqual(TEXT("exactly two shadowed world lights were suppressed"), Culler.GetSuppressedCount(), 2);
+
+	// Turning the camera around restores the previously behind light and suppresses the one now behind.
+	Camera->SetActorLocationAndRotation(FVector::ZeroVector, FRotator(0.0, 180.0, 0.0));
+	Culler.Update(*World, *Camera, RigOwned->GetOwner(), Ignored, 1.1, /*bForce=*/false);
+	TestFalse(TEXT("turning toward Behind restores it"), Behind->bHiddenInGame);
+	TestTrue(TEXT("Ahead is now behind and suppressed"), Ahead->bHiddenInGame);
+	TestFalse(TEXT("unshadowed light remains untouched after camera turn"), UnshadowedBehind->bHiddenInGame);
+
+	// A suppressed light that stops casting shadows is released immediately.
+	Ahead->SetCastShadows(false);
+	Culler.Update(*World, *Camera, RigOwned->GetOwner(), Ignored, 2.0, /*bForce=*/true);
+	TestFalse(TEXT("suppressed light released when CastShadows turns off"), Ahead->bHiddenInGame);
+	Ahead->SetCastShadows(true);
+
+	// Restore brings back every suppressed light while leaving pre-hidden lights untouched.
+	Culler.Restore();
+	TestFalse(TEXT("Restore unhides Ahead"), Ahead->bHiddenInGame);
+	TestFalse(TEXT("Restore unhides Behind"), Behind->bHiddenInGame);
+	TestFalse(TEXT("Restore unhides FarSide"), FarSide->bHiddenInGame);
+	TestTrue(TEXT("Restore preserves pre-hidden light"), AlreadyHidden->bHiddenInGame);
+	TestEqual(TEXT("Restore empties suppressed set"), Culler.GetSuppressedCount(), 0);
+
+	// A3 doorway / occlusion geometry: build an opaque room with an open doorway facing the camera.
+	// A lamp tucked behind the front wall beside the doorway illuminates the visible interior back wall and MUST stay.
+	// A lamp inside a completely sealed opaque box with no opening is suppressed.
+	if (UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	{
+		Camera->SetActorLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+		Camera->GetCameraComponent()->SetFieldOfView(40.0f);
+		const auto SpawnSlab = [World, CubeMesh](const FVector& Location, const FVector& Scale, bool bVisible = true)
+		{
+			AActor* WallActor = World->SpawnActor<AActor>();
+			UStaticMeshComponent* Wall = NewObject<UStaticMeshComponent>(WallActor);
+			WallActor->SetRootComponent(Wall);
+			Wall->SetStaticMesh(CubeMesh);
+			Wall->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+			Wall->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Wall->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
+			Wall->SetVisibility(bVisible);
+			Wall->SetWorldLocation(Location);
+			Wall->SetWorldScale3D(Scale);
+			Wall->RegisterComponent();
+			return Wall;
+		};
+
+		// Distant room at X = 5000..5600: front wall has a 200 cm doorway centered at Y = 0, Z = 0,
+		// left/right front pillars block direct sight to a side lamp at (5200, -350, 0) while the back wall at X = 5600
+		// is visible straight through the doorway and within the side lamp's 800 cm reach.
+		SpawnSlab(FVector(5000.0, -500.0, 0.0), FVector(0.5, 8.0, 6.0));
+		SpawnSlab(FVector(5000.0, 500.0, 0.0), FVector(0.5, 8.0, 6.0));
+		SpawnSlab(FVector(5600.0, 0.0, 0.0), FVector(0.5, 18.0, 6.0));
+		SpawnSlab(FVector(5300.0, 0.0, 325.0), FVector(6.5, 18.0, 0.5));
+		SpawnSlab(FVector(5300.0, 0.0, -325.0), FVector(6.5, 18.0, 0.5));
+		UPointLightComponent* DoorwaySideLamp = SpawnPoint(FVector(5200.0, -350.0, 0.0), 800.0f, true);
+
+		// Completely sealed opaque box at X = 3000, Y = 400 (all 6 faces closed around the lamp).
+		SpawnSlab(FVector(2800.0, 400.0, 0.0), FVector(0.5, 5.0, 5.0));
+		SpawnSlab(FVector(3200.0, 400.0, 0.0), FVector(0.5, 5.0, 5.0));
+		SpawnSlab(FVector(3000.0, 150.0, 0.0), FVector(4.5, 0.5, 5.0));
+		SpawnSlab(FVector(3000.0, 650.0, 0.0), FVector(4.5, 0.5, 5.0));
+		SpawnSlab(FVector(3000.0, 400.0, 250.0), FVector(4.5, 5.5, 0.5));
+		SpawnSlab(FVector(3000.0, 400.0, -250.0), FVector(4.5, 5.5, 0.5));
+		UPointLightComponent* SealedRoomLamp = SpawnPoint(FVector(3000.0, 400.0, 0.0), 600.0f, true);
+
+		// Hidden proxy wall (not rendered) in front of a lamp must never suppress it.
+		SpawnSlab(FVector(2000.0, -400.0, 0.0), FVector(0.5, 6.0, 6.0), /*bVisible=*/false);
+		UPointLightComponent* BehindHiddenProxy = SpawnPoint(FVector(2300.0, -400.0, 0.0), 200.0f, true);
+
+		Culler.Update(*World, *Camera, RigOwned->GetOwner(), Ignored, 3.0, /*bForce=*/true);
+		TestFalse(TEXT("lamp tucked beside doorway lighting visible interior wall stays visible"),
+			DoorwaySideLamp->bHiddenInGame);
+		TestTrue(TEXT("lamp inside completely sealed opaque box is suppressed"),
+			SealedRoomLamp->bHiddenInGame);
+		TestFalse(TEXT("invisible proxy mesh never suppresses a lamp behind it"),
+			BehindHiddenProxy->bHiddenInGame);
+
+		// Stationary light whose attenuation radius grows into the frustum is re-evaluated on periodic rescan.
+		FarSide->SetAttenuationRadius(5000.0f);
+		Culler.Update(*World, *Camera, RigOwned->GetOwner(), Ignored, 4.0, /*bForce=*/false);
+		TestFalse(TEXT("radius expansion invalidates cached suppression without camera motion"),
+			FarSide->bHiddenInGame);
+
+		// Stationary spotlight behind the front doorway pillar: suppressed while aimed away from the visible back wall,
+		// then restored on periodic rescan once rotated toward the visible wall (without moving the camera).
+		AActor* SpotOwner = World->SpawnActor<AActor>();
+		USpotLightComponent* DoorwaySpot = NewObject<USpotLightComponent>(SpotOwner);
+		SpotOwner->SetRootComponent(DoorwaySpot);
+		DoorwaySpot->SetMobility(EComponentMobility::Movable);
+		DoorwaySpot->SetAttenuationRadius(900.0f);
+		DoorwaySpot->SetOuterConeAngle(30.0f);
+		DoorwaySpot->SetCastShadows(true);
+		DoorwaySpot->SetWorldLocationAndRotation(FVector(5200.0, -350.0, 0.0), FRotator(0.0, -135.0, 0.0));
+		DoorwaySpot->RegisterComponent();
+		Culler.Update(*World, *Camera, RigOwned->GetOwner(), Ignored, 5.0, /*bForce=*/false);
+		TestTrue(TEXT("spotlight aimed away into sealed corner is suppressed"), DoorwaySpot->bHiddenInGame);
+		DoorwaySpot->SetWorldRotation(FRotator(0.0, 45.0, 0.0));
+		Culler.Update(*World, *Camera, RigOwned->GetOwner(), Ignored, 6.0, /*bForce=*/false);
+		TestFalse(TEXT("rotating spotlight toward visible doorway wall restores it without camera motion"),
+			DoorwaySpot->bHiddenInGame);
+
+		// Disabling ac.CharacterScene.CullWorldLights restores suppressed lights via SyncEnabled even when Update skips.
+		if (IConsoleVariable* CullVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.CharacterScene.CullWorldLights")))
+		{
+			const int32 SavedCull = CullVar->GetInt();
+			ON_SCOPE_EXIT { CullVar->Set(SavedCull, ECVF_SetByCode); };
+			TestTrue(TEXT("sealed room lamp is suppressed before CVar disable"), SealedRoomLamp->bHiddenInGame);
+			CullVar->Set(0, ECVF_SetByCode);
+			Culler.SyncEnabled();
+			TestFalse(TEXT("SyncEnabled restores suppressed lamp when culling CVar is disabled"),
+				SealedRoomLamp->bHiddenInGame);
+			TestEqual(TEXT("SyncEnabled empties suppressed set"), Culler.GetSuppressedCount(), 0);
+		}
+		Culler.Restore();
+	}
+
+	// A2: Tier-aware lamp shadow sample counts preserve 4 samples/ray while scaling rays by ShadowQuality.
+	const TCHAR* Rays = nullptr;
+	const TCHAR* Samples = nullptr;
+	const TCHAR* Bias = nullptr;
+	FAcCharacterSceneLampShadows::ResolveForTier(3, Rays, Samples, Bias);
+	TestEqual(TEXT("Ultra rays"), FString(Rays), FString(TEXT("8")));
+	TestEqual(TEXT("Ultra samples"), FString(Samples), FString(TEXT("4")));
+	TestEqual(TEXT("Ultra lod bias"), FString(Bias), FString(TEXT("0")));
+	FAcCharacterSceneLampShadows::ResolveForTier(2, Rays, Samples, Bias);
+	TestEqual(TEXT("High rays"), FString(Rays), FString(TEXT("6")));
+	TestEqual(TEXT("High samples"), FString(Samples), FString(TEXT("4")));
+	FAcCharacterSceneLampShadows::ResolveForTier(1, Rays, Samples, Bias);
+	TestEqual(TEXT("Medium rays"), FString(Rays), FString(TEXT("4")));
+	TestEqual(TEXT("Medium samples"), FString(Samples), FString(TEXT("4")));
 	return true;
 }
 

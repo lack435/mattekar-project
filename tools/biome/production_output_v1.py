@@ -42,8 +42,8 @@ def _build_recipe_config(terrain_control):
     recipe_config = {
         # 2: Holtburg's ground cover moved to the world tiers and its region file (ADR 0049).
         "holtburg_composition_revision": 2,
-        # 3: Hand-placed volcanic rock formations retired (#9829); world volcanic kits stay procedural.
-        "corner_props_revision": 3,
+        # 4: Hand-placed Holtburg outcrop retired (#9829); hillside ledges are procedural ACBK.
+        "corner_props_revision": 4,
         "volcanic_wall_revision": volcanic_wall.REVISION,
         "volcanic_wall_import_scale": volcanic_wall.IMPORT_SCALE,
         "candidate_order": "landblock-zone-layer-species-placement-key",
@@ -124,7 +124,7 @@ def _validate_species_bindings(profiles, acbd):
     restored_species = profile_species - set(omitted)
     remastered_variant_species = {
         *snow_corner.SPECIES, *volcanic_corner.SPECIES, *volcanic_wall.SPECIES,
-        *holtburg.SPECIES, *holtburg.GRASSES, *holtburg.AUTHORED_SPECIES, *holtburg_outcrops.SPECIES}
+        *holtburg.SPECIES, *holtburg.GRASSES, *holtburg.AUTHORED_SPECIES}
     emitted_species = profile_species | remastered_variant_species
     seen_species: set[str] = set()
     for row in species_rows:

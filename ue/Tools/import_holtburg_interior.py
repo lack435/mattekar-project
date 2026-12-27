@@ -11,6 +11,7 @@ from preview_holtburg_rug import rug_material, PLACEMENTS
 from preview_holtburg_door_corner_pier import LOW, SIZE, OWNERS
 from import_holtburg_tavern_presentation import transform
 from import_holtburg_wall_decor import relative, save
+import section_preserving_lods
 
 ROOT = '/Game/Mattekar/Rendition/Holtburg/Tavern/Interior'
 TAVERN = '/Game/Mattekar/Rendition/Holtburg/Tavern/'
@@ -43,17 +44,7 @@ def mesh(name, data, material):
         body = result.get_editor_property('body_setup')
         body.set_editor_property('collision_trace_flag', unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
         body.set_editor_property('double_sided_geometry', True)
-    options = unreal.StaticMeshReductionOptions()
-    options.auto_compute_lod_screen_size = False
-    levels = []
-    for fraction, screen in ((1., 1.), (.35, .2), (.08, .06)):
-        level = unreal.StaticMeshReductionSettings()
-        level.percent_triangles = fraction
-        level.screen_size = screen
-        levels.append(level)
-    options.reduction_settings = levels
-    if unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_lods(result, options) < 0:
-        raise RuntimeError('Interior LOD generation failed: ' + name)
+    section_preserving_lods.build(result, ((1., 1.), (.35, .2), (.08, .06)), preserve_surfaces=True)
     return save(result)
 
 

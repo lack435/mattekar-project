@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from public_closure import is_public_package
 from import_sho_smith import chain_matches, distant_bake, expected_chain, payload, ROOT, SOURCE
 from manifest_io import write_json_atomic
+from sho_validator_policy import pixel_budget_for
 
 
 def validate():
@@ -47,7 +48,7 @@ def validate():
                 stats = unreal.MaterialEditingLibrary.get_statistics(asset)
                 cost = dict(pixel=stats.num_pixel_shader_instructions, vertex=stats.num_vertex_shader_instructions,
                             samplers=stats.num_samplers)
-                if not 0 < cost['pixel'] <= 1600 or not 0 < cost['samplers'] <= 16:
+                if not 0 < cost['pixel'] <= pixel_budget_for(path, 1600) or not 0 < cost['samplers'] <= 16:
                     raise RuntimeError('Sho material budget exceeded: ' + str((path, cost)))
                 expected = unreal.BlendMode.BLEND_MASKED if asset.get_name().startswith('M_door_') else unreal.BlendMode.BLEND_OPAQUE
                 if asset.get_editor_property('blend_mode') != expected:

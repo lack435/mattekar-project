@@ -639,7 +639,7 @@ bool UAcAuthoredPropComponent::PrepareAssets()
 	{
 		const auto Role = AcAuthoredProp::Role(Identity);
 		TArray<FSoftObjectPath> Paths;
-		for (const FString& Part : AcAuthoredPropCatalog::PropParts(Role, RoomShell.Get(), *Source))
+		for (const FString& Part : AcAuthoredPropCatalog::PropParts(Identity, RoomShell.Get(), *Source))
 		{
 			Paths.Add(AcTownDecorationAssets::ObjectPath(ChestFinish.IsNone() ? AcAuthoredPropCatalog::PropAsset(Role, Part) :
 				AcChestFinish::MeshPath(ChestFinish, Role == AcAuthoredProp::ERole::ChestLid)));
@@ -874,7 +874,7 @@ bool UAcAuthoredPropComponent::LoadParts()
 		if (!Material) { return false; }
 		ChestSlots.Emplace(Slot.Key, Material);
 	}
-	const auto Names = AcAuthoredPropCatalog::PropParts(Role, RoomShell.Get(), *Source);
+	const auto Names = AcAuthoredPropCatalog::PropParts(Identity, RoomShell.Get(), *Source);
 	// Keep the entire native loop if even one panel cannot follow its own bone.
 	if (AcAuthoredProp::IsAnimatedSilk(Role))
 	{

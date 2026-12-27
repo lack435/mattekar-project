@@ -168,14 +168,16 @@ def save_terrain_materials(turf=None):
     save(master)
     black = u.load_asset("/Engine/EngineResources/Black")
     for quality in ("Off","Low","High","Ultra"):
-        for family in ("Common","NoVolcanic","Volcanic"):
+        for family in ("Common","Tundra","NoVolcanic","Volcanic"):
             suffix=family+"_"+quality
-            parent_suffix=quality if family=="Volcanic" else suffix
+            parent_suffix=quality if family=="Volcanic" else ("Common_"+quality if family=="Tundra" else suffix)
             parent=u.load_asset("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/MI_AcSurfaceTerrain_"+parent_suffix)
             variant=asset(SHARED,"MI_BarrenMountains_"+suffix,source=parent)
             EDIT.set_material_instance_parent(variant,master)
-            if family == "NoVolcanic":
+            if family in ("Tundra","NoVolcanic"):
+                EDIT.set_material_instance_static_switch_parameter_value(variant,"VolcanicLayerEnabled",False)
                 EDIT.set_material_instance_static_switch_parameter_value(variant,"TundraCompositionEnabled",True)
+                EDIT.set_material_instance_static_switch_parameter_value(variant,"ObsidianLayerEnabled",family=="NoVolcanic")
                 EDIT.set_material_instance_texture_parameter_value(variant,"TundraContactMask",black)
                 EDIT.set_material_instance_texture_parameter_value(variant,"SlatePaintMask",black)
                 EDIT.set_material_instance_vector_parameter_value(variant,"TundraAtlasBounds",u.LinearColor(0,0,1,1))

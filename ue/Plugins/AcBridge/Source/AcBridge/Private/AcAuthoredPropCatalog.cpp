@@ -451,9 +451,10 @@ uint32 FarmedPineVariation(const UMeshComponent& Source)
 	return GetTypeHash(FIntVector(Absolute.GridSnap(1.0))) % 6;
 }
 
-TArray<FString> PropParts(AcAuthoredProp::ERole Role, const UMeshComponent* RoomShell, const UMeshComponent& Source)
+TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, const UMeshComponent& Source)
 {
 	using AcAuthoredProp::ERole;
+	const ERole Role = AcAuthoredProp::Role(Identity);
 	if (const TCHAR* SinglePart = SingleBakedPropPart(Role))
 	{
 		return {SinglePart};
@@ -585,8 +586,21 @@ TArray<FString> PropParts(AcAuthoredProp::ERole Role, const UMeshComponent* Room
 	case ERole::PavilionBasket: return {TEXT("pavilion_basket")};
 	// Furniture from the Meshy batch (batch-03-furniture), one baked part each; the tables' tops stay at retail's.
 	case ERole::Chair: return {TEXT("chair")};
-	// The procedural bookcase until its books are remade (#4174): the Meshy case's books did not lift it.
-	case ERole::Bookcase: return {TEXT("oak__0"), TEXT("shelf-pages__0"), TEXT("shelf-leather__0"), TEXT("shelf-leather__1"), TEXT("shelf-leather__2"), TEXT("shelf-leather__3"), TEXT("shelf-leather__4"), TEXT("shelf-leather__5"), TEXT("shelf-leather__6"), TEXT("shelf-leather__7"), TEXT("shelf-leather__8"), TEXT("shelf-leather__9")};
+	// Keep the old contents for the toppled and leaning twins. All share the upright resting frame.
+	case ERole::Bookcase:
+		if (Identity == 0x02000183 || Identity == 0x010007B1)
+		{
+			// Advance by one per case width. Stagger successive two-high stacks so a
+			// third tier does not repeat the first. Both passes need absolute positions
+			// because the world origin can shift while the meshes load.
+			const FVector Position = Source.GetComponentLocation() + FVector(Source.GetWorld()->OriginLocation);
+			const int32 Column = FMath::RoundToInt(Position.X / 164.) + FMath::RoundToInt(Position.Y / 164.);
+			const int32 Row = FMath::RoundToInt(Position.Z / 200.);
+			static constexpr int32 RowOffsets[] = {0, 2, 1, 3};
+			const FString Prefix = FString::Printf(TEXT("Handmade_%d_"), (Column + RowOffsets[Row & 3]) & 3);
+			return {Prefix + TEXT("Frame"), Prefix + TEXT("0"), Prefix + TEXT("1"), Prefix + TEXT("2"), Prefix + TEXT("3")};
+		}
+		return {TEXT("oak__0"), TEXT("shelf-pages__0"), TEXT("shelf-leather__0"), TEXT("shelf-leather__1"), TEXT("shelf-leather__2"), TEXT("shelf-leather__3"), TEXT("shelf-leather__4"), TEXT("shelf-leather__5"), TEXT("shelf-leather__6"), TEXT("shelf-leather__7"), TEXT("shelf-leather__8"), TEXT("shelf-leather__9")};
 	case ERole::RoundTable: return {TEXT("round_table")};
 	case ERole::RectangularTable: return {TEXT("rectangular_table")};
 	case ERole::LargeTable: return {TEXT("large_table")};
@@ -815,6 +829,10 @@ TArray<FString> PropParts(AcAuthoredProp::ERole Role, const UMeshComponent* Room
 
 FString PropAsset(AcAuthoredProp::ERole Role, const FString& Part)
 {
+	if (Role == AcAuthoredProp::ERole::Bookcase && Part.StartsWith(TEXT("Handmade_")))
+	{
+		return TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SM_") + Part;
+	}
 	if (Role == AcAuthoredProp::ERole::MenhirStump)
 	{
 		return TEXT("/Game/Mattekar/Rendition/WorldArt/DarkCrags/cleft-menhir/StaticMeshes/cleft-menhir");

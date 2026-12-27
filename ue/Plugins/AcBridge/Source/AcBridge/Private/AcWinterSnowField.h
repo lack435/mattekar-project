@@ -11,6 +11,8 @@ namespace AcWinterSnow
 	inline constexpr float ThinTopCm = 30.0f;
 	// The height field's cell over something that small.
 	inline constexpr float FineCellCm = 2.5f;
+	// Minimum vertical step between two disconnected snow regions to split them as separate roof tiers (#9918).
+	inline constexpr float TierStepMinCm = 35.0f;
 	inline constexpr float NoSurface = -1.0e30f;
 
 	// The placement's top-down height field. Top is the highest surface over each cell centre.
@@ -24,6 +26,7 @@ namespace AcWinterSnow
 		TConstArrayView<AcWinterRoofSnowMesh::FDripSite> DripSites;
 		FVector2f Origin{ForceInit};
 		TArray<float> Top;
+		TArray<float> Lips; // adjacent crests on the same surface, before smoothing
 		TArray<uint8> Takes;
 		TArray<float> StoneSlope; // normal Z of the stone face on top, 0 where the top is anything else
 		TArray<int32> Surface; // connected surface label, INDEX_NONE where nothing lies
@@ -106,4 +109,45 @@ namespace AcWinterSnow
 	 */
 	void SplitRailedFloors(const FSnowField& Field, const FSnowSurfaceCells& Surface, int32 Label,
 		const AcWinterRoofSnowMesh::FSettings& Settings, TArray<FSnowSurfaceCells>& OutFloors, FSnowSurfaceCells& OutRest);
+
+	/**
+	 * Compact snow-cell membership mask for one surface, used to detect bare strips and vertical steps
+	 * between adjacent marching-squares nodes so coarse slabs never drape a curtain across upright gables (#9918).
+	 */
+	struct FSnowSurfaceMask
+	{
+		int32 MinX = 0;
+		int32 MinY = 0;
+		int32 Width = 0;
+		int32 Height = 0;
+		TArray<uint8> Cells;
+
+		void Build(const FSnowField& Field, const FSnowSurfaceCells& Surface);
+		bool Contains(int32 X, int32 Y) const
+		{
+			return X >= MinX && X < MinX + Width && Y >= MinY && Y < MinY + Height &&
+				Cells[(Y - MinY) * Width + (X - MinX)] != 0;
+		}
+		int32 EdgeReach(const FSnowField& Field, int32 FromX, int32 FromY, int32 ToX, int32 ToY, int32 Step,
+			float FromZ, float ToZ, bool& bOutConnected) const;
+		/**
+		 * If the 2*Box square around (NodeCX, NodeCY) holds two or more disconnected snow components
+		 * (across a bare strip or a > StepMax cliff), fills OutCells with only the winning component and
+		 * returns true. Returns false when all cells in the box belong to one connected component.
+		 */
+		bool FindMainComponent(const FSnowField& Field, int32 NodeCX, int32 NodeCY, int32 Box,
+			TArray<int32, TInlineAllocator<64>>& OutCells) const;
+	};
+
+	/**
+	 * A node's average can cut across a ridge or a hip, even on the close grid over thatch or shingles.
+	 * Raise the nodes round each cell that would show until the skin between them clears it, ignoring nodes on a
+	 * different roof tier (#9918).
+	 */
+	void LiftOverRidges(const FSnowField& Field, const FSnowSurfaceCells& Surface, int32 Step, const FIntRect& Nodes,
+		const TArray<float>& Coverage, float Iso, bool bFineRoof, TFunctionRef<float(int32)> GetHeight,
+		TFunctionRef<void(int32, float)> Raise);
+
+	/** Partition a quad's 4 inside corners into connected components along the 4 edge-connectivity flags. */
+	void PartitionQuadCorners(const bool (&bIn)[4], const bool (&bEdgeConnected)[4], int32 (&OutComponent)[4]);
 }

@@ -7,6 +7,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from holtburg_tavern_source import validate as tavern_source
 from holtburg_town_remaster_source import validate as town_source
+import section_preserving_lods
 
 ROOT = '/Game/Mattekar/Rendition/Holtburg'
 MESH = ROOT + '/Town/Remaster/SM_SmithExterior'
@@ -36,14 +37,7 @@ def build():
     if not mesh:
         raise RuntimeError('Cannot create smith framing')
     mesh.set_editor_property('generate_mesh_distance_field', True)
-    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    options = unreal.StaticMeshReductionOptions()
-    options.auto_compute_lod_screen_size = False
-    options.reduction_settings = [
-        unreal.StaticMeshReductionSettings(percent_triangles=p, screen_size=s)
-        for p, s in ((1, 1), (.5, .24), (.2, .08))]
-    if editor.set_lods(mesh, options) < 0 or mesh.get_num_lods() != 3:
-        raise RuntimeError('Smith framing LOD generation failed')
+    section_preserving_lods.build(mesh, ((1, 1), (.5, .24), (.2, .08)), preserve_surfaces=True)
     if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
         raise RuntimeError('Cannot save smith framing')
     part = matches[0]

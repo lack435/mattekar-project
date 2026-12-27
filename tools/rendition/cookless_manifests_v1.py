@@ -210,6 +210,54 @@ def stage_particle_playback_manifests(source_dir, loose_root, allow_staged_fallb
     return tuple(target for _, target in validated)
 
 
+_HEX_DIGITS = set("0123456789abcdefABCDEF")
+
+
+def _shape_key_nonzero(key: str) -> bool:
+    """Whether the runtime loader would parse this shape key to a non-zero id (and thus keep the shape).
+
+    Mirrors LoadEnvCellShapeSlots: strip an optional "0x", then a lenient Strtoui64(key, 16) over the
+    leading hex-digit run. A key that parses to 0 (e.g. "0x00000000", or a non-hex string) is skipped.
+    """
+    body = key[2:] if key[:2].lower() == "0x" else key
+    run = ""
+    for char in body:
+        if char in _HEX_DIGITS:
+            run += char
+        else:
+            break
+    return bool(run) and int(run, 16) != 0
+
+
+def stage_envcell_slot_map(content_acassets: Path) -> Path:
+    """Validate the exported envcell surface slot map before Local-set assembly.
+
+    export-envcells writes envcell_shapes.json to the loose-root ROOT and the cookless runtime resolves
+    that exact Local artifact. Without a usable map, EnvCellShapeSlots is empty and ApplyEnvCellSurfaces early-returns,
+    and every interior keeps its mesh's baked canonical tileset (wrong for variant cells like dungeons).
+    A whole-world export always has interior shapes, so an unparseable or empty map means a broken export
+    -- fail closed rather than ship a silently unretextured world. Called for BOTH the full-export and
+    --skip-export paths (a pre-fix loose tree has the map at the root but not yet under manifests).
+    Raises FileNotFoundError if the map is absent, ValueError if it is malformed or empty. Returns the
+    validated Local source path.
+    """
+    source = content_acassets / "envcell_shapes.json"
+    if not source.is_file():
+        raise FileNotFoundError(f"envcell slot map missing: {source} (run the cookless export first)")
+    try:
+        data = json.loads(source.read_text())
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"envcell slot map is not valid JSON: {source}: {exc}") from exc
+    shapes = data.get("shapes") if isinstance(data, dict) else None
+    if not isinstance(shapes, dict) or not shapes:
+        raise ValueError(f"envcell slot map has no shapes (broken export?): {source}")
+    if not any(_shape_key_nonzero(key) and isinstance(slots, dict) and slots
+               for key, slots in shapes.items()):
+        raise ValueError(
+            f"envcell slot map has no usable shape (non-zero key with slots; broken export?): {source}")
+    return source
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True,

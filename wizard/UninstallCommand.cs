@@ -66,6 +66,8 @@ public static class UninstallCommand
 
     private static async Task<int> RunAsync(StartOptions options, string root, Action<string> log)
     {
+        // Stop any background update for this install before checking locks.
+        BackgroundEnvironment.SignalHardStop(root);
         // Nothing of this process may hold the install open, its working directory included.
         Environment.CurrentDirectory = Path.GetTempPath();
         UninstallEntry entry = UninstallEntry.ForThisUser();

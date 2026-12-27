@@ -8,6 +8,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterScreens.h"
 #include "AcLobbyLink.h"
+#include "AcLobbyNativeStatus.h"
 #include "AcLobbyScreen.h"
 #include "AcLocalSettingsScope.h"
 #include "AcNativeConsoleCommands.h"
@@ -278,9 +279,27 @@ bool UAcLobbyDomain::IsBusy() const
 
 void UAcLobbyDomain::SetStatus(const FText& Text, EAcUiTone Tone)
 {
-	StatusText = Text;
+	SetStatus(FAcLobbyStatusMessage::MakePlain(Text), Tone);
+}
+
+void UAcLobbyDomain::SetStatus(const FAcLobbyStatusMessage& Message, EAcUiTone Tone)
+{
+	StatusMessage = Message;
+	StatusText = Message.ToFlatText();
 	StatusTone = Tone;
 	PrepareDatDirectory.Reset();
+}
+
+FString UAcLobbyDomain::FindStatusServerId(const FString& FallbackServerId) const
+{
+	if (!LoginServerHost.IsEmpty() && LoginServerPort > 0)
+	{
+		if (const FAcLobbyServer* Server = State.FindServerAt(LoginServerHost, LoginServerPort))
+		{
+			return Server->Id;
+		}
+	}
+	return FallbackServerId;
 }
 
 void UAcLobbyDomain::LoseHost(const FText& Text)
@@ -582,7 +601,7 @@ FString UAcLobbyDomain::SaveServer(const FAcLobbyServer& Server, FText& OutError
 	}
 	if (!Clean.DatFolderId.IsEmpty() && AcResolveNativeDatDirectory(Clean.DatFolderId).IsEmpty())
 	{
-		OutError = DescribeLoginDatProblem(FString());
+		OutError = DescribeLoginDatProblem(FString()).ToFlatText();
 		return FString();
 	}
 	const FAcLobbyState Before = State;
@@ -890,23 +909,9 @@ FString UAcLobbyDomain::ResolveLoginDatFolder(const FString& Host, uint16 Port) 
 	return Server ? Server->DatFolderId : FString();
 }
 
-FText UAcLobbyDomain::DescribeLoginDatProblem(const FString& Directory)
+FAcLobbyStatusMessage UAcLobbyDomain::DescribeLoginDatProblem(const FString& Directory)
 {
-	if (Directory.IsEmpty())
-	{
-		return NSLOCTEXT("MattekarLobby", "DatAssignmentMissing",
-			"The game's data folder for this server is unavailable. Choose a folder on My servers or add it in Mattekar Setup.");
-	}
-	const TArray<FString> Missing = AcFindMissingNativeDats(Directory);
-	if (Missing.IsEmpty())
-	{
-		return FText::GetEmpty();
-	}
-	FString DisplayDirectory = Directory;
-	FPaths::MakePlatformFilename(DisplayDirectory);
-	return FText::Format(NSLOCTEXT("MattekarLobby", "NativeMissingDats",
-		"Missing game data in {0}\n{1}\nChoose another folder or repair the folder in Mattekar Setup."),
-		FText::FromString(DisplayDirectory), FText::FromString(FString::Join(Missing, TEXT(", "))));
+	return AcLobbyNativeStatus::DescribeDatProblem(Directory);
 }
 
 FString UAcLobbyDomain::AddDirectoryServer(int32 DirectoryIndex)
@@ -1044,12 +1049,12 @@ bool UAcLobbyDomain::RequestPlayInternal(const FString& ServerId, const FString&
 	if (bHasDatAssignment)
 	{
 		Request.DatDirectory = DatDirectory;
-		FText DatProblem = DescribeLoginDatProblem(Request.DatDirectory);
+		FAcLobbyStatusMessage DatProblem = DescribeLoginDatProblem(Request.DatDirectory);
 		FString ContentError;
 		if (DatProblem.IsEmpty() && Subsystem && !Subsystem->SelectSessionContent(
 			Request.DatDirectory, false, ContentError))
 		{
-			DatProblem = FText::FromString(ContentError);
+			DatProblem = FAcLobbyStatusMessage::MakePlain(FText::FromString(ContentError));
 		}
 		if (!DatProblem.IsEmpty())
 		{

@@ -234,7 +234,9 @@ float UAcLightingController::UpdateDayNightSkyLevel(float DayBlend, float NightB
 	const float RawCloudScale = CVarNightCloudLuminanceScale.GetValueOnGameThread();
 	const float NightCloudDial = AcLightingMath::NightCloudScale(NightBlend,
 		FMath::IsFinite(RawCloudScale) ? RawCloudScale : 1.0f);
-	ApplyCloudLuminanceScale(AcLightingMath::CloudLightCompensation(LegacySkyFactor, SkyFactor) * NightCloudDial);
+	const bool bSecondMoonActive = !bIndoors && SecondMoonSlot.Scale > KINDA_SMALL_NUMBER;
+	ApplyCloudLuminanceScale(AcLightingMath::CloudLightCompensation(LegacySkyFactor, SkyFactor) * NightCloudDial,
+		bSecondMoonActive);
 	// The weather-free counterpart, restored by OnBridgeLost with the weather-free sky factor.
 	LastDayNightCloudScale = AcLightingMath::CloudLightCompensation(
 		AcLightingMath::SkyFactor(DayBlend, NightFloor), AcLightingMath::SkyFactor(SkyDayBlend, NightFloor)) *
@@ -271,22 +273,25 @@ float UAcLightingController::UpdateDayNightSkyLevel(float DayBlend, float NightB
 	return SkyFactor;
 }
 
-void UAcLightingController::ApplyCloudLuminanceScale(float Scale)
+void UAcLightingController::ApplyCloudLuminanceScale(float Scale, bool bSecondMoonActive)
 {
-	const FLinearColor CloudLuminance(Scale, Scale, Scale, 1.0f);
-	for (ADirectionalLight* SkyLight : { AtmosphereSun.Get(), SecondMoonAtmosphereSun.Get() })
+	const FLinearColor PrimaryLuminance(Scale, Scale, Scale, 1.0f);
+	const FLinearColor SecondLuminance = bSecondMoonActive ? PrimaryLuminance : FLinearColor::Black;
+	const auto ApplyScale = [](ADirectionalLight* SkyLight, const FLinearColor& TargetLuminance)
 	{
 		if (SkyLight)
 		{
 			// GetComponent() is editor-only (WITH_EDITORONLY_DATA); every build has GetLightComponent().
 			UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(SkyLight->GetLightComponent());
-			if (Light && !Light->CloudScatteredLuminanceScale.Equals(CloudLuminance, 0.001f))
+			if (Light && !Light->CloudScatteredLuminanceScale.Equals(TargetLuminance, 0.001f))
 			{
-				Light->CloudScatteredLuminanceScale = CloudLuminance;
+				Light->CloudScatteredLuminanceScale = TargetLuminance;
 				Light->MarkRenderStateDirty();
 			}
 		}
-	}
+	};
+	ApplyScale(AtmosphereSun.Get(), PrimaryLuminance);
+	ApplyScale(SecondMoonAtmosphereSun.Get(), SecondLuminance);
 }
 
 void UAcLightingController::RestoreSunBaseline()
@@ -314,7 +319,7 @@ void UAcLightingController::RestoreSunBaseline()
 					LastDayNightSkyFactor);
 			}
 		}
-		ApplyCloudLuminanceScale(LastDayNightCloudScale);
+		ApplyCloudLuminanceScale(LastDayNightCloudScale, false);
 	}
 	if (CloudShadowMID)
 	{
@@ -424,4 +429,7 @@ void UAcLightingController::UpdateCloudShadows(const FVector& GeomToLight, float
 	CloudShadowMID->SetScalarParameterValue(TEXT("CloudShadowThicknessCm"), ShadowThicknessCm);
 	CloudShadowMID->SetScalarParameterValue(TEXT("ShadowStrength"), Strength);
 	CloudShadowMID->SetScalarParameterValue(TEXT("ShadowMinTransmittance"), MinTransmittance);
+	CloudShadowMID->SetScalarParameterValue(TEXT("CloudShadowFadeCm"), FadeCm);
+	CloudShadowMID->SetScalarParameterValue(TEXT("CloudFastPath"),
+		UAcWeatherDomain::IsCloudFastPathEnabled() ? 1.0f : 0.0f);
 }

@@ -32,6 +32,7 @@
 #include "Kit/AcUiTabStrip.h"
 #include "Kit/AcUiTextField.h"
 #include "MattekarSettingsSubsystem.h"
+#include "Misc/Paths.h"
 
 static FAcUiListColumn AcLobbyColumn(float FixedWidth, float FillWeight = 1.0f,
 	EHorizontalAlignment Align = HAlign_Left, EAcUiCellKind Kind = EAcUiCellKind::Text)
@@ -757,6 +758,11 @@ void UAcLobbyScreen::RefreshStatus()
 	{
 		return;
 	}
+	if (Stage)
+	{
+		PresentStageStatus();
+		return;
+	}
 	AcLobbyShow(PrepareDatFolderButton, Domain->CanPrepareDatFolder());
 	FString Shown = Domain->GetStatusText().ToString();
 	if (Domain->IsBusy() && !Shown.IsEmpty())
@@ -802,7 +808,8 @@ void UAcLobbyScreen::LoadServerForm(const FString& ServerId)
 	const FName DataFolderKey = AcLobbyDataFolderKey(Server ? Server->DatFolderId : FString());
 	TArray<FAcUiDropdownOption> DataFolders;
 	DataFolders.Add({AcLobbyDataFolderKey({}), NSLOCTEXT("MattekarLobby", "DefaultDataFolder", "Use Default Folder")});
-	for (const FAcNativeDatFolder& Folder : AcConfiguredDatFolders())
+	const TArray<FAcNativeDatFolder> ConfiguredFolders = AcConfiguredDatFolders();
+	for (const FAcNativeDatFolder& Folder : ConfiguredFolders)
 	{
 		if (!Folder.Name.IsEmpty())
 		{
@@ -813,9 +820,56 @@ void UAcLobbyScreen::LoadServerForm(const FString& ServerId)
 	{
 		DataFolders.Add({DataFolderKey, NSLOCTEXT("MattekarLobby", "UnavailableDataFolder", "Unavailable Folder")});
 	}
-	ServerDataFolderRow->SetVisibility(DataFolders.Num() > 1 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	ServerDataFolderRow->SetVisibility(DataFolders.Num() > 1 || bForceShowDataFolder
+		? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	ServerDataFolder->SetOptions(DataFolders);
 	ServerDataFolder->SetSelectedKey(DataFolderKey);
+	if (ServerDataFolderCurrent)
+	{
+		const FString ResolvedDir = AcResolveNativeDatDirectory(Server ? Server->DatFolderId : FString());
+		FString CurrentName;
+		if (!ResolvedDir.IsEmpty())
+		{
+			for (const FAcNativeDatFolder& Folder : ConfiguredFolders)
+			{
+				if (FPaths::IsSamePath(Folder.Directory, ResolvedDir) && !Folder.Name.IsEmpty())
+				{
+					CurrentName = Folder.Name;
+					break;
+				}
+			}
+			if (CurrentName.IsEmpty())
+			{
+				FString Trimmed = ResolvedDir;
+				FPaths::RemoveDuplicateSlashes(Trimmed);
+				while (Trimmed.EndsWith(TEXT("/")) || Trimmed.EndsWith(TEXT("\\")))
+				{
+					Trimmed.LeftChopInline(1, EAllowShrinking::No);
+				}
+				CurrentName = FPaths::GetCleanFilename(Trimmed);
+			}
+		}
+		if (!CurrentName.IsEmpty())
+		{
+			ServerDataFolderCurrent->SetText(DataFolders.Num() <= 1
+				? FText::Format(NSLOCTEXT("MattekarLobby", "ServerDataFolderCurrentOne",
+					"Current folder: {0}. Add another folder in Mattekar Setup."), FText::FromString(CurrentName))
+				: FText::Format(NSLOCTEXT("MattekarLobby", "ServerDataFolderCurrent",
+					"Current folder: {0}"), FText::FromString(CurrentName)));
+			ServerDataFolderCurrent->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else if (DataFolders.Num() <= 1)
+		{
+			ServerDataFolderCurrent->SetText(NSLOCTEXT("MattekarLobby", "ServerDataFolderAddInSetup",
+				"Add a game data folder in Mattekar Setup."));
+			ServerDataFolderCurrent->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			ServerDataFolderCurrent->SetText(FText::GetEmpty());
+			ServerDataFolderCurrent->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
 	ServerDescriptionField->SetText(Server ? FText::FromString(Server->Description) : FText::GetEmpty());
 	AcLobbySetNote(ServerFormNote, FText::GetEmpty(), EAcUiTone::Muted);
 	if (ServerRemovePrompt)
@@ -1080,7 +1134,15 @@ bool UAcLobbyScreen::DismissForEscape()
 	}
 	if (Page != EAcLobbyPage::Play)
 	{
+		bForceShowDataFolder = false;
 		ShowPage(EAcLobbyPage::Play);
+		FocusPage();
+		return true;
+	}
+	if (Stage && bServerSaidExpanded)
+	{
+		bServerSaidExpanded = false;
+		PresentStageStatus();
 		FocusPage();
 		return true;
 	}
@@ -1197,12 +1259,14 @@ void UAcLobbyScreen::HandleBrowseDiscord()
 
 void UAcLobbyScreen::HandleServersRowClicked(UAcUiListRow& Row, const FAcUiPayload& Payload)
 {
+	bForceShowDataFolder = false;
 	LoadServerForm(Payload.Text);
 	RefreshServers();
 }
 
 void UAcLobbyScreen::HandleNewServer()
 {
+	bForceShowDataFolder = false;
 	LoadServerForm(FString());
 	RefreshServers();
 	FocusControl(ServerNameField);

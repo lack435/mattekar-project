@@ -97,6 +97,12 @@ VOLCANIC_RELIEF_ASSETS = tuple(('volcanic-fracture-'+name.lower(), 'VolcanicFrac
     for name in ('Shelf','Crown','Ribbon','Split','Flakes'))
 VOLCANIC_WALL_ASSETS = tuple(('volcanic-wall-'+name.lower(), 'VolcanicWall'+name)
     for name in ('Shelf','Crown','Ribbon','Split'))
+HILLSIDE_OUTCROP_ASSETS = (
+    ("terrain-outcrop-primary", "TerrainOutcropPrimary"),
+    ("terrain-outcrop-flank-a", "TerrainOutcropFlankA"),
+    ("terrain-outcrop-flank-b", "TerrainOutcropFlankB"),
+    ("terrain-outcrop-step", "TerrainOutcropStep"),
+)
 
 
 def _key(slug: str) -> catalog.AssetKey:
@@ -427,7 +433,7 @@ def _remastered_base_rows() -> tuple[catalog.RecordSpec, ...]:
             "biome-dressing-remastered-profile", TARGET_KEY,
             catalog.Rendition.REMASTERED, REMASTERED_BUNDLE_KEY,
             "BiomeRemasteredProfileV1", "/Script/AcBridge.AcBiomeProfileAsset",
-            REMASTERED_PROFILE_PATH, REMASTERED_RECIPE_ID, 17,
+            REMASTERED_PROFILE_PATH, REMASTERED_RECIPE_ID, 18,
         ),
         _record(
             "biome-dressing-remastered-micro-mesh", _key("biome-remastered-micro-mesh"),
@@ -547,7 +553,7 @@ def _remastered_bundle(
         )),
         compatibility=(remastered_compatibility,),
         recipe_id=REMASTERED_RECIPE_ID,
-        recipe_revision=19,
+        recipe_revision=20,
     )
 
 
@@ -559,12 +565,16 @@ def build_specs() -> tuple[tuple[catalog.RecordSpec, ...], tuple[catalog.BundleS
 
     remastered_rows = (
         _remastered_cover_rows() + _remastered_herb_forest_rows() + _remastered_base_rows())
-    remastered_rows += (_record(
-        "biome-dressing-remastered-terrain-outcrop-a9b4", _key("biome-remastered-terrain-outcrop-a9b4"),
-        catalog.Rendition.REMASTERED, REMASTERED_BUNDLE_KEY, "BiomeTerrainOutcropA9B4MeshV1",
-        "/Script/Engine.StaticMesh",
-        "/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcrop_A9B4.SM_TerrainOutcrop_A9B4",
-        REMASTERED_RECIPE_ID, 1),)
+    remastered_rows += tuple(
+        _record(
+            f"biome-dressing-remastered-{slug}", _key(f"biome-remastered-{slug}"),
+            catalog.Rendition.REMASTERED, REMASTERED_BUNDLE_KEY, f"Biome{name}MeshV1",
+            "/Script/Engine.StaticMesh",
+            f"/Game/Mattekar/Rendition/Biome/P2/SM_{name}.SM_{name}",
+            REMASTERED_RECIPE_ID, 1,
+        )
+        for slug, name in HILLSIDE_OUTCROP_ASSETS
+    )
     remastered_bundle = _remastered_bundle(remastered_rows, classic_requested)
     records = classic_records + remastered_rows
     return records, (classic_bundle, remastered_bundle)

@@ -23,6 +23,8 @@ public:
 
 	/** Once a frame, after the camera is placed. Feet: where the figure stands. Amount: 1 hides the place, 0 nothing. */
 	void Update(ACameraActor& Camera, const FVector& Feet, float Amount);
+	/** True while the veil card is actively hiding part or all of the place. */
+	bool IsVisible() const;
 	/** The scene has ended: nothing is hidden any more. */
 	static void Clear();
 	/** How much of the place shows: 1 outside a scene. For what draws after the card or would show the place through

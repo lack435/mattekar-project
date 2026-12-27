@@ -139,6 +139,7 @@ void UAcObjectMirror::Initialize(UAcBridgeSubsystem& Owner)
 
 void UAcObjectMirror::Deinitialize()
 {
+	DeferredDespawnObjectIds.Reset();
 	FinalizeActorRetires(0, true);
 	TeleportGate = nullptr;
 	Assets = nullptr;
@@ -276,6 +277,7 @@ void UAcObjectMirror::OnBridgeLost()
 	}
 	LandblocksWithPendingObjects.Reset(); // no objects mirrored -> nothing pending (portal readiness, P2c)
 	LandblocksWithPendingCharacterPresentation.Reset();
+	DeferredDespawnObjectIds.Reset();
 	InventoryGiveTargets.Reset();
 	LooseWorldObjects.Reset();
 	PresentationTransformOverrides.Reset();
@@ -822,6 +824,7 @@ void UAcObjectMirror::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// destination's objects are all on screen (see AreObjectsInLandblockRealized).
 	TSet<uint32> PendingLandblocks;
 
+	const bool bStartingCoveringHold = TeleportGate && TeleportGate->WillBeginCoveringHoldThisTick(Ctx);
 	const double LoopStart = bDomainProfile ? FPlatformTime::Seconds() : 0.0;
 	FObjectTickPass Pass{
 		.Ctx = Ctx,
@@ -841,6 +844,7 @@ void UAcObjectMirror::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		.bModernStickyEase = bModernStickyEase,
 		.MirrorBudgetSec = MirrorBudgetSec,
 		.MirrorBudgetStart = MirrorBudgetStart,
+		.bDeferNewSpawns = bStartingCoveringHold,
 		.Seen = Seen,
 		.GiveTargets = GiveTargets,
 		.LooseObjects = LooseObjects,
@@ -904,7 +908,9 @@ void UAcObjectMirror::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// Despawn mirrored actors whose objects are no longer present.
 	{
 		AcDomainProfile::FScopedMs Scope(bDomainProfile, MsDespawn);
-		DespawnUnseenMirroredActors(Seen, WeatherStreamer, Presentation.SourceFrameIndex);
+		const bool bCovered = bStartingCoveringHold || (TeleportGate && TeleportGate->HidesWorld());
+		DespawnUnseenMirroredActors(Seen, WeatherStreamer, Presentation.SourceFrameIndex, bCovered,
+			bStartingCoveringHold, TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0);
 	}
 	if (AcMotionCapture::IsDebugDrawing() && Ctx.World)
 	{
@@ -975,7 +981,7 @@ void UAcObjectMirror::UpdateDyingCreatureActors(const FAcCoherentPresentationFra
 }
 
 void UAcObjectMirror::DespawnUnseenMirroredActors(const TSet<uint32>& Seen, UAcWorldStreamer* WeatherStreamer,
-	uint64 SourceFrameIndex)
+	uint64 SourceFrameIndex, bool bCovered, bool bStartingCoveringHold, double HoldBudgetScale)
 {
 	TArray<uint32> DespawnObjectIds;
 	for (const TPair<uint32, TWeakObjectPtr<AActor>>& Pair : Actors)
@@ -985,11 +991,57 @@ void UAcObjectMirror::DespawnUnseenMirroredActors(const TSet<uint32>& Seen, UAcW
 			DespawnObjectIds.Add(Pair.Key);
 		}
 	}
-	for (const uint32 ObjectId : DespawnObjectIds)
+	DeferredDespawnObjectIds.Reset();
+	DeferredDespawnSourceFrameIndex = SourceFrameIndex;
+	if (DespawnObjectIds.IsEmpty())
 	{
+		return;
+	}
+	// On Tick 0 of a covering teleport hold, defer unseen actor despawns until the portal tunnel covers the view (#9947).
+	// If cover does not engage, TeleportGate::ClearDeparturesOnceVisible flushes DeferredDespawnObjectIds before rendering.
+	if (bStartingCoveringHold)
+	{
+		DeferredDespawnObjectIds = MoveTemp(DespawnObjectIds);
+		return;
+	}
+	const double Deadline = bCovered
+		? FPlatformTime::Seconds() + AcHoldPacing::ScaleSeconds(0.004, HoldBudgetScale)
+		: 0.0;
+	int32 Retired = 0;
+	for (int32 Index = 0; Index < DespawnObjectIds.Num(); ++Index)
+	{
+		if (bCovered && AcWorldStreamerPrivate::ShouldYieldIncrementalBuild(
+			Deadline, FPlatformTime::Seconds(), Retired))
+		{
+			DeferredDespawnObjectIds.Reserve(DespawnObjectIds.Num() - Index);
+			for (int32 Rest = Index; Rest < DespawnObjectIds.Num(); ++Rest)
+			{
+				DeferredDespawnObjectIds.Add(DespawnObjectIds[Rest]);
+			}
+			break;
+		}
+		const uint32 ObjectId = DespawnObjectIds[Index];
 		ForgetRemoteDrawing(ObjectId);
 		if (WeatherStreamer) { WeatherStreamer->ReleaseSurfaceWeatherInstance(ObjectId); }
 		BeginActorRetire(ObjectId, SourceFrameIndex);
+		++Retired;
+	}
+}
+
+void UAcObjectMirror::FlushDeferredDespawns()
+{
+	if (DeferredDespawnObjectIds.IsEmpty())
+	{
+		return;
+	}
+	UAcWorldStreamer* WeatherStreamer = Subsystem ? Subsystem->GetDomain<UAcWorldStreamer>() : nullptr;
+	TArray<uint32> Pending = MoveTemp(DeferredDespawnObjectIds);
+	DeferredDespawnObjectIds.Reset();
+	for (const uint32 ObjectId : Pending)
+	{
+		ForgetRemoteDrawing(ObjectId);
+		if (WeatherStreamer) { WeatherStreamer->ReleaseSurfaceWeatherInstance(ObjectId); }
+		BeginActorRetire(ObjectId, DeferredDespawnSourceFrameIndex);
 	}
 }
 

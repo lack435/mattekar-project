@@ -111,6 +111,14 @@ namespace AcSceneryAmbientAudit
 		return Slots.IsEmpty() || Slots.ContainsByPredicate([](const FSlot& Slot) { return !Slot.bUnlit; });
 	}
 
+	// The source and its fitted replacement form the room's flight, including
+	// the short extension where two placements overlap.
+	static bool IsNativeStair(const FEntry& Entry)
+	{
+		return Entry.DungeonPlacement == EDungeonPlacement::Static && Entry.SourceModel == 0x020003C4 &&
+			(Entry.Kind == EKind::Static || Entry.Kind == EKind::Piece);
+	}
+
 	TArray<FString> Classify(const FEntry& Entry)
 	{
 		TArray<FString> Flags;
@@ -130,6 +138,7 @@ namespace AcSceneryAmbientAudit
 			}
 			if (bMayBeStructure && Entry.DungeonPlacement != EDungeonPlacement::None)
 			{
+				if (IsNativeStair(Entry)) { return Receiver == EReceiver::Native; }
 				const EReceiver Expected = Entry.DungeonPlacement == EDungeonPlacement::Architecture
 					? EReceiver::Architecture : AcWallArtAmbient::IndoorReceiver(Entry.SourceModel);
 				return Receiver == Expected;
@@ -494,6 +503,10 @@ static void RunSceneryAmbientAudit(const TArray<FString>& Arguments, UWorld* Wor
 			Json->SetStringField(TEXT("receiver"), AcSceneryAmbientAudit::ReceiverName(Entry.ChannelMask));
 			Json->SetBoolField(TEXT("visible"), Entry.bVisible);
 			if (Entry.bSeasonRelit) { Json->SetStringField(TEXT("note"), TEXT("winter_snow_roof: native on purpose (#7986)")); }
+			else if (AcSceneryAmbientAudit::IsNativeStair(Entry))
+			{
+				Json->SetStringField(TEXT("note"), TEXT("stone stairs: room architecture on native ambient (#9902)"));
+			}
 			else if (Entry.bOutdoorBanner && AcDungeonAmbientChannels::ReceiverFor(Entry.ChannelMask) == AcDungeonAmbientChannels::EReceiver::Native)
 			{
 				Json->SetStringField(TEXT("note"), TEXT("outdoor_banner: ac.OutdoorBannerAmbientScale of the native share, kept by its material"));

@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcPreWorldScreenTestFixture.h"
+#include "AcCharacterScreenStyle.h"
 #include "AcShellGamepadTestLayer.h"
 #include "AcUiKitConformance.h"
 #include "AcUiPresentation.h"
@@ -480,6 +481,101 @@ bool FAcPreWorldSceneLayoutCheckTest::RunTest(const FString&)
 	Check(TEXT("select"));
 	Click(*Screen, TEXT("PreWorldDelete"));
 	Check(TEXT("the delete prompt"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldSceneLayoutSeasonsNoticeTest,
+	"Mattekar.UI.PreWorld.SceneLayout.SeasonsNoticeStability",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldSceneLayoutSeasonsNoticeTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldSceneLayoutTests;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted checks are skipped"));
+		return true;
+	}
+	ExpectNoPlayerFocus(*this);
+	const FScreensOn On;
+	FAcConsoleVariableOverride SeasonsAvailable;
+	FAcConsoleVariableOverride SeasonsNotice;
+	SeasonsAvailable.Apply(TEXT("ac.Seasons.Available"), TEXT("1"));
+	SeasonsNotice.Apply(TEXT("ac.Seasons.Notice"), TEXT("1"));
+	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
+	ON_SCOPE_EXIT
+	{
+		AcUiPresentation::SetTextScaleOverride(PriorTextScale);
+		SeasonsNotice.Restore();
+		SeasonsAvailable.Restore();
+	};
+	struct FCase
+	{
+		const TCHAR* Name;
+		FIntPoint Pixels;
+		float Scale;
+		float TextScale;
+	};
+	const FCase Cases[] = {
+		{TEXT("3840x2160 scale 2"), FIntPoint(3840, 2160), 2.0f, 1.0f},
+		{TEXT("3840x2160 scale 1"), FIntPoint(3840, 2160), 1.0f, 1.0f},
+		{TEXT("1920x1080"), FIntPoint(1920, 1080), 1.0f, 1.0f},
+		{TEXT("1920x1080 largest text"), FIntPoint(1920, 1080), 1.0f, 1.5f},
+		{TEXT("1280x720"), FIntPoint(1280, 720), 1.0f, 1.0f},
+	};
+	for (const FCase& Case : Cases)
+	{
+		AcUiPresentation::SetTextScaleOverride(Case.TextScale);
+		FHudLayoutTestViewport Viewport;
+		UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+		if (!Screen)
+		{
+			return false;
+		}
+		ON_SCOPE_EXIT { Screen->RemoveFromParent(); };
+		UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+		PublishMany(*Domain->GetModel(), 3);
+		Screen->SetPreWorldDomain(Domain);
+		FFramePainter Painter(Case.Pixels);
+		Painter.Scale = Case.Scale;
+		TArray<FColor> Frame;
+		const auto Settle = [&]()
+		{
+			for (int32 Pass = 0; Pass < 4; ++Pass)
+			{
+				Painter.Paint(Viewport, Frame);
+				FAcPreWorldScreenTestAccess::Tick(*Screen);
+			}
+			Painter.Paint(Viewport, Frame);
+		};
+		Settle();
+		const FString Prefix = FString(Case.Name) + TEXT(": ");
+		const FSlateRect Notice = RectOf(*Screen, TEXT("PreWorldSeasonsNotice"));
+		const FSlateRect NameUp = RectOf(*Screen, TEXT("PreWorldSelectName"));
+		const FSlateRect EnterUp = RectOf(*Screen, TEXT("PreWorldEnter"));
+		const FSlateRect View(0.0f, 0.0f, Case.Pixels.X + 0.5f, Case.Pixels.Y + 0.5f);
+		TestTrue(Prefix + TEXT("seasons notice is shown"), IsShown(*Screen, TEXT("PreWorldSeasonsNotice")));
+		TestTrue(Prefix + TEXT("seasons notice fits within view"),
+			Notice.GetSize().X > 1.0f && FSlateRect::IsRectangleContained(View, Notice));
+		TestTrue(Prefix + TEXT("seasons notice stays within tip width"),
+			Notice.GetSize().X <= (AcCharacterScreenStyle::TipWidth + 2.0f) * Case.Scale);
+		TestFalse(Prefix + TEXT("seasons notice is clear of Enter World"),
+			FSlateRect::DoRectanglesIntersect(Notice, EnterUp));
+
+		Click(*Screen, TEXT("PreWorldSeasonsNoticeDismiss"));
+		Settle();
+		TestFalse(Prefix + TEXT("Got It dismisses seasons notice"), IsShown(*Screen, TEXT("PreWorldSeasonsNotice")));
+		const FSlateRect NameDown = RectOf(*Screen, TEXT("PreWorldSelectName"));
+		const FSlateRect EnterDown = RectOf(*Screen, TEXT("PreWorldEnter"));
+		TestEqual(Prefix + TEXT("character name X stays put when notice is dismissed"),
+			NameUp.GetCenter().X, NameDown.GetCenter().X, 1.0f);
+		TestEqual(Prefix + TEXT("character name Y stays put when notice is dismissed"),
+			NameUp.GetCenter().Y, NameDown.GetCenter().Y, 1.0f);
+		TestEqual(Prefix + TEXT("Enter World X stays put when notice is dismissed"),
+			EnterUp.GetCenter().X, EnterDown.GetCenter().X, 1.0f);
+		TestEqual(Prefix + TEXT("Enter World Y stays put when notice is dismissed"),
+			EnterUp.GetCenter().Y, EnterDown.GetCenter().Y, 1.0f);
+	}
 	return true;
 }
 

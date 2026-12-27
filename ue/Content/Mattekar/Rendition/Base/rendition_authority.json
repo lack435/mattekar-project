@@ -6991,7 +6991,7 @@
       "rendition": 2,
       "target_key": {
         "identity": {
-          "project_slug": "biome-remastered-terrain-outcrop-a9b4"
+          "project_slug": "biome-remastered-terrain-outcrop-step"
         },
         "kind": 10,
         "namespace": 5
@@ -7207,6 +7207,42 @@
       "rendition": 2,
       "target_key": {
         "identity": {
+          "project_slug": "biome-remastered-terrain-outcrop-flank-a"
+        },
+        "kind": 10,
+        "namespace": 5
+      }
+    },
+    {
+      "family": 6,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "project_slug": "biome-remastered-terrain-outcrop-flank-b"
+        },
+        "kind": 10,
+        "namespace": 5
+      }
+    },
+    {
+      "family": 6,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "project_slug": "biome-remastered-terrain-outcrop-primary"
+        },
+        "kind": 10,
+        "namespace": 5
+      }
+    },
+    {
+      "family": 6,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
           "project_slug": "biome-remastered-volcanic-fracture-crown"
         },
         "kind": 10,
@@ -7406,7 +7442,7 @@
       }
     }
   ],
-  "policy_checksum": "4c6763cc1c1491e77e0e05ca84644ef3df581287c7523f4bef9954273440b674",
+  "policy_checksum": "f494f3bb2f0f5f07b30d132041f58e9dea01379ee84a8ac980a6aa71e617c23e",
   "schema": "mattekar.rendition-authority.v1",
   "scope_defaults": [
     {

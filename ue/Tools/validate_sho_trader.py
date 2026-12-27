@@ -9,6 +9,7 @@ from public_closure import is_public_package
 from import_sho_trader import payload,SOURCE,ROOT
 from import_sho_smith import chain_matches, expected_chain
 from manifest_io import write_json_atomic
+from sho_validator_policy import pixel_budget_for
 
 
 def validate():
@@ -40,7 +41,7 @@ def validate():
             if isinstance(asset,unreal.Material) and asset.get_name()!='M_hidden':
                 stats=unreal.MaterialEditingLibrary.get_statistics(asset)
                 cost=dict(pixel=stats.num_pixel_shader_instructions,vertex=stats.num_vertex_shader_instructions,samplers=stats.num_samplers)
-                if not 0<cost['pixel']<=1600 or not 0<=cost['samplers']<=8:raise RuntimeError('Trader shader budget: '+str((path,cost)))
+                if not 0<cost['pixel']<=pixel_budget_for(path,1600) or not 0<=cost['samplers']<=8:raise RuntimeError('Trader shader budget: '+str((path,cost)))
                 if asset.get_editor_property('blend_mode')!=unreal.BlendMode.BLEND_OPAQUE:raise RuntimeError('Trader material must be opaque: '+path)
                 materials[path]=cost
             elif '/SurfaceTiers/' in path:tiers.append(path)

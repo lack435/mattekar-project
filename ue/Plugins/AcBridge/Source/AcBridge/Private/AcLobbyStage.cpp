@@ -63,7 +63,7 @@ static UWidget* AcLobbyStageEmblem(UWidgetTree& Tree, const TCHAR* Name, float S
 	UImage* Emblem = Tree.ConstructWidget<UImage>(UImage::StaticClass(), Name);
 	Emblem->SetBrush(Brush);
 	Emblem->SetVisibility(ESlateVisibility::HitTestInvisible);
-	return AcCharacterScreenStyle::ShadeBehind(Tree, *Emblem, Shade);
+	return AcCharacterScreenStyle::ShadeBehind(Tree, *Emblem, Shade, EAcCharacterScreenEdge::Halo);
 }
 
 void UAcLobbyStage::Build(UWidgetTree& InTree, UOverlay& Frame)
@@ -111,9 +111,9 @@ void UAcLobbyStage::Build(UWidgetTree& InTree, UOverlay& Frame)
 		EmblemSlot->SetHorizontalAlignment(HAlign_Center);
 		EmblemSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
 	}
-	// A place behind it may be bright just there (SetPlaceShare).
-	static constexpr float TitleShade = 0.42f;
-	UWidget* Shaded = AcCharacterScreenStyle::ShadeBehind(InTree, *TitleColumn, TitleShade);
+	// A place behind it may be bright just there (SetPlaceShare). Elliptical Halo eases smoothly with no box edge.
+	static constexpr float TitleShade = 0.46f;
+	UWidget* Shaded = AcCharacterScreenStyle::ShadeBehind(InTree, *TitleColumn, TitleShade, EAcCharacterScreenEdge::Halo);
 	CastChecked<UOverlaySlot>(TitleColumn->Slot)->SetHorizontalAlignment(HAlign_Fill);
 	TitleBack = CastChecked<UOverlay>(Shaded)->GetChildAt(0);
 	TitleBack->SetRenderOpacity(0.0f);
@@ -193,31 +193,35 @@ void UAcLobbyStage::PaintCorner()
 	CornerKicker->SetFont(Font);
 }
 
-void UAcLobbyStage::PlaceLine(UVerticalBox& Column, UTextBlock& InServer, UTextBlock& InStatus)
+void UAcLobbyStage::PlaceLine(UVerticalBox& Column, UTextBlock& InServer, UWidget& InStatusBlock, UTextBlock& InStatusHeadline)
 {
 	ServerLine = &InServer;
-	StatusLine = &InStatus;
+	StatusBlock = &InStatusBlock;
+	StatusLine = &InStatusHeadline;
 	UOverlay* Place = Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("LobbyStageLine"));
-	Place->SetVisibility(ESlateVisibility::HitTestInvisible);
-	for (UTextBlock* Text : {&InServer, &InStatus})
-	{
-		Text->SetJustification(ETextJustify::Center);
-		Text->SetVisibility(ESlateVisibility::HitTestInvisible);
-		AcCharacterScreenStyle::ShadeOverScene(*Text);
-		AcLobbyStageAdd(*Place, *Text, HAlign_Fill, VAlign_Center);
-	}
+	Place->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	InServer.SetJustification(ETextJustify::Center);
+	InServer.SetVisibility(ESlateVisibility::HitTestInvisible);
+	AcCharacterScreenStyle::ShadeOverScene(InServer);
+	AcLobbyStageAdd(*Place, InServer, HAlign_Fill, VAlign_Center);
+	AcLobbyStageAdd(*Place, InStatusBlock, HAlign_Fill, VAlign_Center);
 	Column.AddChildToVerticalBox(Place)->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f));
 }
 
-void UAcLobbyStage::PresentStatus(const FText& InStatus, bool bInQuiet)
+void UAcLobbyStage::PresentStatus(const FAcLobbyStatusMessage& InStatus, bool bInQuiet)
 {
-	if (!InStatus.EqualTo(Status))
+	if (InStatus != Status)
 	{
 		Status = InStatus;
 		StatusAge = 0.0f;
-		PagesStatus->SetText(Status);
+		PagesStatus->SetText(Status.ToFlatText());
 	}
 	bStatusQuiet = bInQuiet;
+}
+
+float UAcLobbyStage::GetStatusOpacity() const
+{
+	return StatusBlock ? StatusBlock->GetRenderOpacity() : 0.0f;
 }
 
 void UAcLobbyStage::SetGround(float Opacity)
@@ -273,6 +277,7 @@ void UAcLobbyStage::Fit(const FVector2D& ViewSize)
 void UAcLobbyStage::PlaceParts(const FVector2D& ViewSize)
 {
 	using namespace AcCharacterScreenStyle;
+	FittedView = ViewSize;
 	const FVector2D Utilities(UtilityColumn->GetDesiredSize());
 	const FColumns Columns = FindColumns(ViewSize, Utilities);
 	const float Edge = Columns.Edge;
@@ -309,27 +314,54 @@ void UAcLobbyStage::PlaceParts(const FVector2D& ViewSize)
 	const float Bottom = Columns.bLifted ? Edge + static_cast<float>(Utilities.Y) + GroupGap : Edge;
 	Place(*UtilityColumn, FMargin(Edge, 0.0f, 0.0f, Edge));
 	Place(*BuildStamp->GetParent(), FMargin(0.0f, 0.0f, Edge, Edge * 0.35f));
+	CentreWidth = Columns.CentreWidth;
+	StatusScrollMaxHeight = FMath::Clamp(Height * 0.22f, 110.0f, 220.0f);
 	CentreBox->SetWidthOverride(Columns.CentreWidth);
 	const auto Around = [Centre, Width](float Wide, float Top, float Foot)
 	{
 		return FMargin(Centre - Wide * 0.5f, Top, Width - Centre - Wide * 0.5f, Foot);
 	};
 	Place(*CentreFit, Around(Columns.CentreWidth, UnderTabs, Bottom));
+	const float CurrentCentreH = static_cast<float>(CentreBox->GetDesiredSize().Y);
+	const float StatusExtra = StatusBlock && ServerLine && StatusBlock->GetVisibility() != ESlateVisibility::Collapsed
+		? FMath::Max(0.0f, static_cast<float>(StatusBlock->GetDesiredSize().Y - ServerLine->GetDesiredSize().Y))
+		: 0.0f;
+	const float CurrentFoot = FMath::Min(CurrentCentreH + Bottom, Height - UnderTabs);
+	const float RestingFoot = FMath::Min(FMath::Max(0.0f, CurrentCentreH - StatusExtra) + Bottom, Height - UnderTabs);
 	if (bPlayShown)
 	{
-		// Another page keeps it, so the figure behind it stays where it is.
-		FootCover = FMath::Min(static_cast<float>(CentreBox->GetDesiredSize().Y) + Bottom, Height - UnderTabs) / Height;
+		// Another page keeps it, so the figure behind it stays where it is; a status message uses the gap first.
+		FootCover = RestingFoot / Height;
 	}
 
 	const float TitleWide = FMath::Min(TitleWidest, 2.0f * FMath::Min(Centre, ListLeft - Centre) - Edge);
 	TitleWidth->SetWidthOverride(TitleWide);
-	Place(*Title, Around(TitleWide, UnderTabs, FootCover * Height + GroupGap));
+	// Let status messages use the empty gap under the tagline first; lift the logo only once that gap is used up (#9910).
+	const float RestBottom = RestingFoot + GroupGap;
+	const float NeededBottom = CurrentFoot + GroupGap;
+	const float TitleH = static_cast<float>(TitleWidth->GetDesiredSize().Y);
+	const float ShiftBottom = 2.0f * NeededBottom - FMath::Max(0.0f, Height - UnderTabs - TitleH);
+	const float TitleFoot = FMath::Max(RestBottom, FMath::Min(NeededBottom, ShiftBottom));
+	Place(*Title, Around(TitleWide, UnderTabs, TitleFoot));
 
 	const float PagesWide = FMath::Min(1320.0f, Width - Edge * 2.0f);
 	PagesBox->SetWidthOverride(PagesWide);
 	Place(*PagesBox, FMargin(FMath::Clamp(Centre - PagesWide * 0.5f, Edge, Width - Edge - PagesWide), UnderTabs, 0.0f,
 		Edge + static_cast<float>(Utilities.Y) + GroupGap));
 	Place(*PagesStatus, FMargin(Edge + static_cast<float>(Utilities.X) + 20.0f, 0.0f, Edge, Edge + 8.0f));
+}
+
+float UAcLobbyStage::GetHeadCover() const
+{
+	/** Same headroom rule as UAcCharacterSelectStage::GetHeadCover so the camera matches across screens (#9909). */
+	static constexpr float HighHair = 0.08f;
+	if (FittedView.Y <= 1.0)
+	{
+		return 0.0f;
+	}
+	const float Head = AcCharacterScreenStyle::HeadClear + static_cast<float>((TabsSlot->GetDesiredSize().Y +
+		CastChecked<UOverlaySlot>(TabsSlot->Slot)->GetPadding().Top) / FittedView.Y);
+	return FMath::Max(0.0f, Head - HighHair * FMath::Max(0.0f, 1.0f - FootCover - Head));
 }
 
 void UAcLobbyStage::Tick(float DeltaSeconds)
@@ -355,12 +387,12 @@ void UAcLobbyStage::Tick(float DeltaSeconds)
 	StatusAge += DeltaSeconds;
 	const bool bStatus = !Status.IsEmpty() && !(bStatusQuiet && StatusAge > QuietStatusSeconds);
 	Follow(StatusLight, bStatus, bStatus ? ChangeFadeSeconds : InterfaceFadeSeconds);
-	if (StatusLine)
+	if (StatusBlock)
 	{
-		// Gone, it takes no room; there, a long one has all the lines it needs.
-		StatusLine->SetVisibility(StatusLight > 0.0f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		// Gone, it takes no room; there, interactive buttons and scrolling remain reachable.
+		StatusBlock->SetVisibility(StatusLight > 0.0f ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 		// One goes before the other comes: they stand in the same place.
-		StatusLine->SetRenderOpacity(FMath::Max(0.0f, StatusLight * 2.0f - 1.0f));
+		StatusBlock->SetRenderOpacity(FMath::Max(0.0f, StatusLight * 2.0f - 1.0f));
 		ServerLine->SetRenderOpacity(FMath::Max(0.0f, 1.0f - StatusLight * 2.0f));
 	}
 	PagesStatus->SetVisibility(!bPlayShown && StatusLight > 0.0f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

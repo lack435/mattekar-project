@@ -40,6 +40,7 @@
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "Misc/ScopeExit.h"
 #include "HAL/PlatformTime.h"
 #include "CoreGlobals.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -261,8 +262,10 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	State().HoldBudgetScale = Ctx.bCharacterScene ? AcHoldPacing::GetSceneBudgetScale(Ctx.bStreamsCovered)
 		: TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0;
 	// A loading hold destroys what was retired first, behind its cover; play does it in RunDeferrableWork.
+	State().bTickStartingCoveringHold = TeleportGate && TeleportGate->WillBeginCoveringHoldThisTick(Ctx);
+	ON_SCOPE_EXIT { State().bTickStartingCoveringHold = false; };
 	const bool bHolding = TeleportGate && TeleportGate->IsHolding();
-	if (bHolding) { DrainRetirement(Tick.bProfile); }
+	if (bHolding && !State().bTickStartingCoveringHold) { DrainRetirement(Tick.bProfile); }
 	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_WeatherRoots); SurfaceWeather->RebuildSurfaceWeatherSourceRootsIfDirty(); }
 	Tick.EndStage(EStg::Retirement);
 	// Maintain existing terrain DF/cards, interior overrides and animation during
@@ -276,7 +279,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	if (!Presentation.bCoherent)
 	{
 		// These actors are already hidden and no longer active owners, so they go without a coherent frame too.
-		if (!bHolding) { DrainRetirement(Tick.bProfile); }
+		if (!bHolding && !State().bTickStartingCoveringHold) { DrainRetirement(Tick.bProfile); }
 		return;
 	}
 	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_DatOverlay); RefreshWorldDatOverlay(); }
@@ -350,7 +353,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		: AcHoldPacing::ScaleSeconds(FMath::Max(0.0f, EffectiveBudgetMs) / 1000.0, State().HoldBudgetScale);
 	FStreamSpawnBudget SpawnBudget(BudgetSec, Tick.bPortalBulk, State().NextTravelSpawnSystem, FPlatformTime::Seconds());
 	Tick.SpawnBudget = &SpawnBudget;
-	if (Ctx.bStreamRests || FAcAheadAllowance::IsSpent()) { SpawnBudget.Rest(); }
+	if (Ctx.bStreamRests || FAcAheadAllowance::IsSpent() || State().bTickStartingCoveringHold) { SpawnBudget.Rest(); }
 	// Once the destination is ready its closing animation plays, and the rest of the window fills in at the layers' own slices.
 	if (Tick.bPrioritizePortalRelease) { SpawnBudget.Share(LastPortalUse); }
 
@@ -388,8 +391,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		}
 		return;
 	}
-	Assets->BeginStreamedSetupMeshResidencyFrame();
-	Assets->BeginContextualMeshResidencyFrame();
+	if (!State().bTickStartingCoveringHold) { Assets->BeginStreamedSetupMeshResidencyFrame(); Assets->BeginContextualMeshResidencyFrame(); }
 	Tick.EndStage(EStg::Setup);
 
 	// Mirror the four streaming systems, in the fixed order the shared spawn budget rotates through:
@@ -398,7 +400,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	TickTerrainSystem(Tick);
 	TickSceneSystem(Tick);
 	TickScenerySystem(Tick);
-	TickEnvCellSystem(Tick);
+	if (!State().bTickStartingCoveringHold) { TickEnvCellSystem(Tick); } else { State().bEnvCellRetirementComplete = false; }
 	// Generated Holtburg building details attach after scene retirement, so a finished detail
 	// for a shell that left the window this tick is dropped rather than built and then hidden.
 	FAcStreamSplit FinishSplit(Tick.bProfile);
@@ -408,12 +410,12 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	ReleaseUnusedTownDecorationSets(FPlatformTime::Seconds());
 	FinishSplit.Mark(TEXT("town sets"));
 
-	const bool bRetainStreamedTouch = KeepStreamedWindowResident(Tick);
-	FinishSplit.Mark(TEXT("touch"));
-	Assets->EndStreamedSetupMeshResidencyFrame(bRetainStreamedTouch);
-	FinishSplit.Mark(TEXT("setup residency"));
-	Assets->EndContextualMeshResidencyFrame();
-	FinishSplit.Mark(TEXT("contextual residency"));
+	if (!State().bTickStartingCoveringHold)
+	{
+		const bool bRetainStreamedTouch = KeepStreamedWindowResident(Tick); FinishSplit.Mark(TEXT("touch"));
+		Assets->EndStreamedSetupMeshResidencyFrame(bRetainStreamedTouch); FinishSplit.Mark(TEXT("setup residency"));
+		Assets->EndContextualMeshResidencyFrame(); FinishSplit.Mark(TEXT("contextual residency"));
+	}
 	RunDeferrableWork(Tick, bHolding || Tick.bPortalBulk);
 	FinishSplit.Mark(TEXT("deferrable"));
 
@@ -539,6 +541,7 @@ void UAcWorldStreamer::TickTerrainSystem(FAcWorldStreamerTickState& Tick)
 		int32 Made = 0;
 		auto TrySpawnTerrain = [&](uint32 Word)
 		{
+			if (State().DepartingLandblocks.Contains(Word)) { RetireWaitingDepartures(); }
 			bool bDefinitiveAssetFailure = false;
 			if (AActor* Terrain = SpawnTerrain(Word, &bDefinitiveAssetFailure, Tick.bHavePlayerLandblock ? static_cast<int32>(Tick.PlayerLandblock) : -1))
 			{
@@ -607,7 +610,7 @@ void UAcWorldStreamer::TickTerrainSystem(FAcWorldStreamerTickState& Tick)
 				{
 					State().QueuedTerrainDistanceFieldBytes += GetTerrainDistanceFieldBulkBytes(*Actor);
 				}
-				RetireDepartedActor(*Actor);
+				RetireDepartedActor(*Actor, It.Key());
 			}
 			State().TerrainContextualMeshGenerations.Remove(It.Key());
 			State().TerrainStreamGenerations.Remove(It.Key());
@@ -682,6 +685,7 @@ void UAcWorldStreamer::TickSceneSystem(FAcWorldStreamerTickState& Tick)
 			!State().SceneActors.Contains(Tick.PlayerLandblock) &&
 			Tick.SpawnBudget->CanAdvance(PROF_SCENE, SceneDeadline, Made, FPlatformTime::Seconds()))
 		{
+			if (State().DepartingLandblocks.Contains(Tick.PlayerLandblock)) { RetireWaitingDepartures(); }
 			AdvanceSceneObjects(Tick.PlayerLandblock, SceneDeadline);
 			++Made;
 			Tick.SpawnBudget->RecordAdvance(PROF_SCENE);
@@ -690,6 +694,7 @@ void UAcWorldStreamer::TickSceneSystem(FAcWorldStreamerTickState& Tick)
 		{
 			if (Word == Tick.PlayerLandblock || State().SceneActors.Contains(Word)) { continue; }
 			if (!Tick.SpawnBudget->CanAdvance(PROF_SCENE, SceneDeadline, Made, FPlatformTime::Seconds())) { break; }
+			if (State().DepartingLandblocks.Contains(Word)) { RetireWaitingDepartures(); }
 			AdvanceSceneObjects(Word, SceneDeadline);
 			++Made;
 			Tick.SpawnBudget->RecordAdvance(PROF_SCENE);
@@ -705,10 +710,7 @@ void UAcWorldStreamer::TickSceneSystem(FAcWorldStreamerTickState& Tick)
 		{
 			for (TWeakObjectPtr<AActor>& Weak : It.Value())
 			{
-				if (AActor* Actor = Weak.Get())
-				{
-					RetireDepartedActor(*Actor);
-				}
+				if (AActor* Actor = Weak.Get()) { RetireDepartedActor(*Actor, It.Key()); }
 			}
 			if (State().SceneObjectsBin.IsBacked())
 			{
@@ -818,7 +820,7 @@ void UAcWorldStreamer::TickScenerySystem(FAcWorldStreamerTickState& Tick)
 	// Distant outdoor blocks cannot affect the player's camera during the short
 	// retirement tail. Entering an interior must still remove nearby exterior
 	// scenery immediately, even though its desired set is empty.
-	State().bSceneryRetirementComplete = RetireSceneryOutside(Tick.DesiredScenery,
+	State().bSceneryRetirementComplete = !State().bTickStartingCoveringHold && RetireSceneryOutside(Tick.DesiredScenery,
 		Tick.bIndoors && Tick.bHavePlayerLandblock ? Tick.PlayerLandblock : 0);
 	TArray<uint32> PendingSceneryCancels;
 	for (const TPair<uint32, FAcPendingSceneryBuild>& Pair : State().PendingSceneryBuilds)

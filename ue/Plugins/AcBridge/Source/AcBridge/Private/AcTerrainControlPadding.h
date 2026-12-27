@@ -55,8 +55,37 @@ static float SeasonSeamExcludedType(uint8 Type)
 	return (AcSeasonIsWaterType(static_cast<float>(Type)) > 0.0f || Type == 2 || Type == 15 || Type == 27) ? 1.0f : 0.0f;
 }
 
+struct FAcTerrainControlPaddingScratch
+{
+	TArray<float> FloatA;
+	TArray<float> FloatB;
+	TArray<float> FloatC;
+	TArray<float> FilterRows;
+	TArray<uint8> RawAffinity;
+	TArray<uint8> RowMin;
+	TArray<uint8> RowMax;
+
+	void Empty()
+	{
+		FloatA.Empty();
+		FloatB.Empty();
+		FloatC.Empty();
+		FilterRows.Empty();
+		RawAffinity.Empty();
+		RowMin.Empty();
+		RowMax.Empty();
+	}
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return FloatA.GetAllocatedSize() + FloatB.GetAllocatedSize() + FloatC.GetAllocatedSize() +
+			FilterRows.GetAllocatedSize() + RawAffinity.GetAllocatedSize() +
+			RowMin.GetAllocatedSize() + RowMax.GetAllocatedSize();
+	}
+};
+
 // Separable Gaussian (normalized, SeasonSeamBlurSigma) over a Size x Size plane; taps past the border repeat it.
-static void BlurTerrainControlPlane(TArray<float>& Plane, int32 Size)
+static void BlurTerrainControlPlane(TArray<float>& Plane, int32 Size, TArray<float>& Rows)
 {
 	float Weights[SeasonSeamBlurRadius + 1];
 	float Sum = 0.0f;
@@ -70,8 +99,7 @@ static void BlurTerrainControlPlane(TArray<float>& Plane, int32 Size)
 		Weight /= Sum;
 	}
 	const int32 MaxCoord = Size - 1;
-	TArray<float> Rows;
-	Rows.SetNumUninitialized(Plane.Num());
+	Rows.SetNumUninitialized(Plane.Num(), EAllowShrinking::No);
 	for (int32 Y = 0; Y < Size; ++Y)
 	{
 		const int64 Row = static_cast<int64>(Y) * Size;
@@ -99,13 +127,19 @@ static void BlurTerrainControlPlane(TArray<float>& Plane, int32 Size)
 	}
 }
 
+static void BlurTerrainControlPlane(TArray<float>& Plane, int32 Size)
+{
+	TArray<float> Rows;
+	BlurTerrainControlPlane(Plane, Size, Rows);
+}
+
 // Separable square min (erosion) or max (dilation) of the given radius over a Size x Size plane.
-static void RankFilterTerrainControlPlane(TArray<float>& Plane, int32 Size, int32 Radius, bool bMax)
+static void RankFilterTerrainControlPlane(TArray<float>& Plane, int32 Size, int32 Radius, bool bMax,
+	TArray<float>& Rows)
 {
 	const int32 MaxCoord = Size - 1;
 	const auto Pick = [bMax](float A, float B) { return bMax ? FMath::Max(A, B) : FMath::Min(A, B); };
-	TArray<float> Rows;
-	Rows.SetNumUninitialized(Plane.Num());
+	Rows.SetNumUninitialized(Plane.Num(), EAllowShrinking::No);
 	for (int32 Y = 0; Y < Size; ++Y)
 	{
 		const int64 Row = static_cast<int64>(Y) * Size;
@@ -133,6 +167,12 @@ static void RankFilterTerrainControlPlane(TArray<float>& Plane, int32 Size, int3
 	}
 }
 
+static void RankFilterTerrainControlPlane(TArray<float>& Plane, int32 Size, int32 Radius, bool bMax)
+{
+	TArray<float> Rows;
+	RankFilterTerrainControlPlane(Plane, Size, Radius, bMax, Rows);
+}
+
 static uint8 QuantizeTerrainControl(float Value)
 {
 	return static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(FMath::Clamp(Value, 0.0f, 1.0f) * 255.0f), 0, 255));
@@ -148,7 +188,7 @@ static uint8 QuantizeTerrainControl(float Value)
 //   A = 255 where B varies within +/-3 texels (seam band needing the world-space meander),
 //       0 where B is constant across [x-3..x+3] x [y-3..y+3] (covering the +/-1.35 meander and its bilinear tap).
 static void BuildControlWeightRgbaPlane(const TArray<uint8>& PaddedIdx, const TArray<uint8>& PaddedWt,
-	int32 Size, int32 BytesPerTexel, TArray<uint8>& OutRgba)
+	int32 Size, int32 BytesPerTexel, TArray<uint8>& OutRgba, FAcTerrainControlPaddingScratch& Scratch)
 {
 	if (Size <= 0 || (BytesPerTexel != 2 && BytesPerTexel != 4))
 	{
@@ -163,10 +203,10 @@ static void BuildControlWeightRgbaPlane(const TArray<uint8>& PaddedIdx, const TA
 		return;
 	}
 
-	TArray<float> Cover;
-	TArray<float> Land;
-	Cover.SetNumUninitialized(TexelCount);
-	Land.SetNumUninitialized(TexelCount);
+	TArray<float>& Cover = Scratch.FloatA;
+	TArray<float>& Land = Scratch.FloatB;
+	Cover.SetNumUninitialized(TexelCount, EAllowShrinking::No);
+	Land.SetNumUninitialized(TexelCount, EAllowShrinking::No);
 	uint8 RawMin = 255;
 	uint8 RawMax = 0;
 	for (int64 Index = 0; Index < TexelCount; ++Index)
@@ -200,11 +240,13 @@ static void BuildControlWeightRgbaPlane(const TArray<uint8>& PaddedIdx, const TA
 	}
 
 	// The land-weighted average of the land's cover around each texel, scaled by the texel's own land share.
-	TArray<float> LandBlurred = Land;
-	BlurTerrainControlPlane(Cover, Size);
-	BlurTerrainControlPlane(LandBlurred, Size);
-	TArray<uint8> RawAffinity;
-	RawAffinity.SetNumUninitialized(TexelCount);
+	TArray<float>& LandBlurred = Scratch.FloatC;
+	LandBlurred.SetNumUninitialized(TexelCount, EAllowShrinking::No);
+	FMemory::Memcpy(LandBlurred.GetData(), Land.GetData(), static_cast<SIZE_T>(TexelCount) * sizeof(float));
+	BlurTerrainControlPlane(Cover, Size, Scratch.FilterRows);
+	BlurTerrainControlPlane(LandBlurred, Size, Scratch.FilterRows);
+	TArray<uint8>& RawAffinity = Scratch.RawAffinity;
+	RawAffinity.SetNumUninitialized(TexelCount, EAllowShrinking::No);
 	for (int64 Index = 0; Index < TexelCount; ++Index)
 	{
 		if (Land[Index] > 0.0f && LandBlurred[Index] > 1.0e-4f)
@@ -219,10 +261,10 @@ static void BuildControlWeightRgbaPlane(const TArray<uint8>& PaddedIdx, const TA
 	// +/-1.35-texel seam meander and its bilinear tap.
 	constexpr int32 SeamRadius = 3;
 	const int32 MaxCoord = Size - 1;
-	TArray<uint8> RowMin;
-	TArray<uint8> RowMax;
-	RowMin.SetNumUninitialized(TexelCount);
-	RowMax.SetNumUninitialized(TexelCount);
+	TArray<uint8>& RowMin = Scratch.RowMin;
+	TArray<uint8>& RowMax = Scratch.RowMax;
+	RowMin.SetNumUninitialized(TexelCount, EAllowShrinking::No);
+	RowMax.SetNumUninitialized(TexelCount, EAllowShrinking::No);
 	for (int32 Y = 0; Y < Size; ++Y)
 	{
 		const int64 RowOffset = static_cast<int64>(Y) * Size;
@@ -258,6 +300,13 @@ static void BuildControlWeightRgbaPlane(const TArray<uint8>& PaddedIdx, const TA
 	}
 }
 
+static void BuildControlWeightRgbaPlane(const TArray<uint8>& PaddedIdx, const TArray<uint8>& PaddedWt,
+	int32 Size, int32 BytesPerTexel, TArray<uint8>& OutRgba)
+{
+	FAcTerrainControlPaddingScratch Scratch;
+	BuildControlWeightRgbaPlane(PaddedIdx, PaddedWt, Size, BytesPerTexel, OutRgba, Scratch);
+}
+
 static void PackUniformControlWeightRgba(const uint8 Uniform[4], uint8 OutRgba[4])
 {
 	const float Affinity = AcSeasonTypeAffinity(
@@ -276,7 +325,7 @@ static void PackUniformControlWeightRgba(const uint8 Uniform[4], uint8 OutRgba[4
 //   A = #8579 plaza core: the plaza type's share, eroded to the paving well inside the plaza and blurred
 // The seasonal materials read B and A through a bilinear sampler.
 static void BuildControlIdxRgbaPlane(const TArray<uint8>& PaddedIdx, const TArray<uint8>& PaddedWt,
-	int32 Size, int32 BytesPerTexel, TArray<uint8>& OutRgba)
+	int32 Size, int32 BytesPerTexel, TArray<uint8>& OutRgba, FAcTerrainControlPaddingScratch& Scratch)
 {
 	if (Size <= 0 || (BytesPerTexel != 2 && BytesPerTexel != 4))
 	{
@@ -290,8 +339,8 @@ static void BuildControlIdxRgbaPlane(const TArray<uint8>& PaddedIdx, const TArra
 	{
 		return;
 	}
-	TArray<float> Reach;
-	Reach.SetNumUninitialized(TexelCount);
+	TArray<float>& Reach = Scratch.FloatA;
+	Reach.SetNumUninitialized(TexelCount, EAllowShrinking::No);
 	bool bAnyPlaza = false;
 	for (int64 Index = 0; Index < TexelCount; ++Index)
 	{
@@ -308,14 +357,23 @@ static void BuildControlIdxRgbaPlane(const TArray<uint8>& PaddedIdx, const TArra
 	{
 		return;
 	}
-	TArray<float> Core = Reach;
-	RankFilterTerrainControlPlane(Reach, Size, PlazaReachRadius, true);
-	BlurTerrainControlPlane(Reach, Size);
-	RankFilterTerrainControlPlane(Core, Size, PlazaCoreRadius, false);
-	BlurTerrainControlPlane(Core, Size);
+	TArray<float>& Core = Scratch.FloatB;
+	Core.SetNumUninitialized(TexelCount, EAllowShrinking::No);
+	FMemory::Memcpy(Core.GetData(), Reach.GetData(), static_cast<SIZE_T>(TexelCount) * sizeof(float));
+	RankFilterTerrainControlPlane(Reach, Size, PlazaReachRadius, true, Scratch.FilterRows);
+	BlurTerrainControlPlane(Reach, Size, Scratch.FilterRows);
+	RankFilterTerrainControlPlane(Core, Size, PlazaCoreRadius, false, Scratch.FilterRows);
+	BlurTerrainControlPlane(Core, Size, Scratch.FilterRows);
 	for (int64 Index = 0; Index < TexelCount; ++Index)
 	{
 		OutRgba[Index * 4 + 2] = QuantizeTerrainControl(Reach[Index]);
 		OutRgba[Index * 4 + 3] = QuantizeTerrainControl(Core[Index]);
 	}
+}
+
+static void BuildControlIdxRgbaPlane(const TArray<uint8>& PaddedIdx, const TArray<uint8>& PaddedWt,
+	int32 Size, int32 BytesPerTexel, TArray<uint8>& OutRgba)
+{
+	FAcTerrainControlPaddingScratch Scratch;
+	BuildControlIdxRgbaPlane(PaddedIdx, PaddedWt, Size, BytesPerTexel, OutRgba, Scratch);
 }

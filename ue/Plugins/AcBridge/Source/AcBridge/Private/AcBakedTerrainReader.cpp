@@ -185,6 +185,13 @@ void FAcBakedTerrainReader::LoadTerrainCutMask()
 
 bool FAcBakedTerrainReader::ReadControlPlanes(uint32 Word, TArray<uint8>& IdxPlane, TArray<uint8>& WtPlane)
 {
+	FAcControlReadScratch Scratch;
+	return ReadControlPlanes(Word, IdxPlane, WtPlane, Scratch);
+}
+
+bool FAcBakedTerrainReader::ReadControlPlanes(uint32 Word, TArray<uint8>& IdxPlane, TArray<uint8>& WtPlane,
+	FAcControlReadScratch& Scratch)
+{
 	const int64 Plane = static_cast<int64>(WorldControlRes) * WorldControlRes * WorldControlBytesPerTexel;
 	if (WorldControlRes <= 0 || !WorldControlFile)
 	{
@@ -193,12 +200,12 @@ bool FAcBakedTerrainReader::ReadControlPlanes(uint32 Word, TArray<uint8>& IdxPla
 	if (WorldControlV3.Num() > 0)
 	{
 		const FAcControlV3Entry* E = WorldControlV3.Find(Word);
-		if (E == nullptr) { return false; }
+		if (!E) { return false; }
 		if (E->Kind == 0)
 		{
 			// Uniform: expand the four constant bytes to full planes (v3 is always 2 B/texel RG).
-			IdxPlane.SetNumUninitialized(Plane);
-			WtPlane.SetNumUninitialized(Plane);
+			IdxPlane.SetNumUninitialized(Plane, EAllowShrinking::No);
+			WtPlane.SetNumUninitialized(Plane, EAllowShrinking::No);
 			for (int64 i = 0; i < Plane; i += 2)
 			{
 				IdxPlane[i] = E->Uniform[0]; IdxPlane[i + 1] = E->Uniform[1];
@@ -207,40 +214,41 @@ bool FAcBakedTerrainReader::ReadControlPlanes(uint32 Word, TArray<uint8>& IdxPla
 			return true;
 		}
 		if (E->Kind != 1 || E->CompLen == 0) { return false; }
-		TArray<uint8> Comp; Comp.SetNumUninitialized(E->CompLen);
-		TArray<uint8> Raw; Raw.SetNumUninitialized(Plane * 2);
+		Scratch.Comp.SetNumUninitialized(E->CompLen, EAllowShrinking::No);
+		Scratch.Raw.SetNumUninitialized(Plane * 2, EAllowShrinking::No);
 		bool bRead = false;
 		{
 			FScopeLock Lock(&ControlFileLock);
-			bRead = WorldControlFile->Seek(E->Offset) && WorldControlFile->Read(Comp.GetData(), Comp.Num());
+			bRead = WorldControlFile->Seek(E->Offset) && WorldControlFile->Read(Scratch.Comp.GetData(), Scratch.Comp.Num());
 		}
 		if (!bRead ||
-			!FCompression::UncompressMemory(NAME_Zlib, Raw.GetData(), Raw.Num(), Comp.GetData(), Comp.Num()))
+			!FCompression::UncompressMemory(NAME_Zlib, Scratch.Raw.GetData(), Scratch.Raw.Num(),
+				Scratch.Comp.GetData(), Scratch.Comp.Num()))
 		{
 			UE_LOG(LogAcWorldStream, Warning, TEXT("terrain_control.bin: v3 record 0x%04X read/inflate failed"), Word);
 			return false;
 		}
-		IdxPlane.SetNumUninitialized(Plane);
-		WtPlane.SetNumUninitialized(Plane);
-		FMemory::Memcpy(IdxPlane.GetData(), Raw.GetData(), Plane);
-		FMemory::Memcpy(WtPlane.GetData(), Raw.GetData() + Plane, Plane);
+		IdxPlane.SetNumUninitialized(Plane, EAllowShrinking::No);
+		WtPlane.SetNumUninitialized(Plane, EAllowShrinking::No);
+		FMemory::Memcpy(IdxPlane.GetData(), Scratch.Raw.GetData(), Plane);
+		FMemory::Memcpy(WtPlane.GetData(), Scratch.Raw.GetData() + Plane, Plane);
 		return true;
 	}
 	const int32* Index = WorldControlIndex.Find(Word);
-	if (Index == nullptr || WorldControlRecordSize <= 0) { return false; }
-	TArray<uint8> Rec; Rec.SetNumUninitialized(WorldControlRecordSize);
+	if (!Index || WorldControlRecordSize <= 0) { return false; }
+	Scratch.Raw.SetNumUninitialized(WorldControlRecordSize, EAllowShrinking::No);
 	{
 		FScopeLock Lock(&ControlFileLock);
 		if (!WorldControlFile->Seek(WorldControlDataStart + static_cast<int64>(*Index) * WorldControlRecordSize) ||
-			!WorldControlFile->Read(Rec.GetData(), WorldControlRecordSize))
+			!WorldControlFile->Read(Scratch.Raw.GetData(), WorldControlRecordSize))
 		{
 			return false;
 		}
 	}
-	IdxPlane.SetNumUninitialized(Plane);
-	WtPlane.SetNumUninitialized(Plane);
-	FMemory::Memcpy(IdxPlane.GetData(), Rec.GetData() + 2, Plane);
-	FMemory::Memcpy(WtPlane.GetData(), Rec.GetData() + 2 + Plane, Plane);
+	IdxPlane.SetNumUninitialized(Plane, EAllowShrinking::No);
+	WtPlane.SetNumUninitialized(Plane, EAllowShrinking::No);
+	FMemory::Memcpy(IdxPlane.GetData(), Scratch.Raw.GetData() + 2, Plane);
+	FMemory::Memcpy(WtPlane.GetData(), Scratch.Raw.GetData() + 2 + Plane, Plane);
 	return true;
 }
 

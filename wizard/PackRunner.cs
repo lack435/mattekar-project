@@ -8,7 +8,13 @@ namespace ACSetupWizard;
 /// <summary>One parsed [ACPACK] marker from the processor's stdout.</summary>
 public sealed record PackMark(int Phase, int Total, string Step, string Status, double Elapsed);
 
-public sealed record DatSlotRequest(bool MakeDefault, string? OverlayDirectory = null);
+public sealed record DatSlotRequest(
+    bool MakeDefault,
+    string? OverlayDirectory = null,
+    string? PreviousLocalRoot = null,
+    bool VerifyLocal = false,
+    int? ExportWorkers = null,
+    bool LowPriority = false);
 
 /// <summary>
 /// Drives the sole cookless content processor and surfaces its [ACPACK] phase markers
@@ -140,6 +146,20 @@ public sealed class PackRunner
                 psi.ArgumentList.Add("--dat-overlay");
                 psi.ArgumentList.Add(cacheDir);
             }
+            if (slot.VerifyLocal)
+            {
+                psi.ArgumentList.Add("--verify-local");
+            }
+            else if (slot.PreviousLocalRoot is string previousLocal)
+            {
+                psi.ArgumentList.Add("--previous-local");
+                psi.ArgumentList.Add(previousLocal);
+            }
+            if (slot.ExportWorkers is int workers && workers >= 1)
+            {
+                psi.ArgumentList.Add("--export-workers");
+                psi.ArgumentList.Add(workers.ToString(CultureInfo.InvariantCulture));
+            }
         }
         // The embeddable CPython reads no environment settings, but a developer's py launcher
         // would; unbuffered keeps the markers live either way.
@@ -231,6 +251,10 @@ public sealed class PackRunner
         };
 
         process.Start();
+        if (slot?.LowPriority == true)
+        {
+            BackgroundEnvironment.SetChildLowPriority(process);
+        }
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
@@ -241,8 +265,10 @@ public sealed class PackRunner
         await exited.Task;
         try
         {
-            // The last lines are still in the pipes when the processor exits.
-            await Task.WhenAll(outputClosed.Task, errorClosed.Task).WaitAsync(OutputDrainBound);
+            // The last lines are still in the pipes when the processor exits; on cancellation
+            // (e.g. player launched Mattekar while preparing) don't wait 10s draining pipes.
+            TimeSpan drainBound = ct.IsCancellationRequested ? TimeSpan.FromMilliseconds(250) : OutputDrainBound;
+            await Task.WhenAll(outputClosed.Task, errorClosed.Task).WaitAsync(drainBound);
         }
         catch (TimeoutException)
         {

@@ -40,18 +40,34 @@ internal static class DatFolderSlots
     internal static string ScopedOverlay(string endpointDirectory, string baseKey) =>
         Path.Combine(endpointDirectory, "dat-sources", baseKey);
 
-    internal static string? PreparedBaseKey(string tools, string dat)
+    private static readonly byte[] OverlayHeader = "MKDO\x01\0\0\0"u8.ToArray();
+
+    internal static string? PreparedBaseKey(string tools, string dat) =>
+        PreparedSlotKey(tools, dat, overlay: null);
+
+    internal static string? PreparedSlotKey(string tools, string dat, string? overlay)
     {
         try
         {
             string path = SourceIndex(tools);
             if (new FileInfo(path).Length > 1024 * 1024)
                 return null;
+            string[] activeOverlayFiles = overlay is null ? [] : ActiveOverlayFiles(overlay);
+            bool expectOverlay = activeOverlayFiles.Length > 0;
             using JsonDocument index = JsonDocument.Parse(File.ReadAllBytes(path));
             foreach (JsonElement slot in index.RootElement.GetProperty("slots").EnumerateArray())
             {
-                if (slot.GetProperty("overlay").ValueKind != JsonValueKind.Null ||
-                    slot.GetProperty("dat").GetString() is not string slotDat || !SamePath(slotDat, dat) ||
+                bool hasSlotOverlay = slot.GetProperty("overlay").ValueKind != JsonValueKind.Null;
+                if (hasSlotOverlay != expectOverlay)
+                {
+                    continue;
+                }
+                if (expectOverlay && (slot.GetProperty("overlay").GetString() is not string slotOverlay
+                                      || !SamePath(slotOverlay, overlay!)))
+                {
+                    continue;
+                }
+                if (slot.GetProperty("dat").GetString() is not string slotDat || !SamePath(slotDat, dat) ||
                     slot.GetProperty("key").GetString() is not string key)
                 {
                     continue;
@@ -59,7 +75,8 @@ internal static class DatFolderSlots
                 int digest = key.LastIndexOf('-');
                 if (digest > 0 && WorldSetManifest.IsSourceIdentity(key[..digest])
                     && key.Length - digest == 65 && key[(digest + 1)..].All(Uri.IsHexDigit)
-                    && SourceStampsMatch(dat, slot.GetProperty("dat_files")))
+                    && SourceStampsMatch(dat, slot.GetProperty("dat_files"))
+                    && (!expectOverlay || OverlayStampsMatch(overlay!, activeOverlayFiles, slot.GetProperty("overlay_files"))))
                 {
                     return key;
                 }
@@ -71,6 +88,58 @@ internal static class DatFolderSlots
             return null;
         }
         return null;
+    }
+
+    private static string[] ActiveOverlayFiles(string overlayDirectory)
+    {
+        List<string> active = [];
+        foreach (string name in SourceFiles)
+        {
+            string ovlName = Path.ChangeExtension(name, ".ovl");
+            string path = Path.Combine(overlayDirectory, ovlName);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+            using FileStream stream = File.OpenRead(path);
+            byte[] prefix = new byte[OverlayHeader.Length + 1];
+            int read = stream.Read(prefix, 0, prefix.Length);
+            if (read > 0 && !(read == OverlayHeader.Length && prefix.AsSpan(0, read).SequenceEqual(OverlayHeader)))
+            {
+                active.Add(ovlName);
+            }
+        }
+        return active.ToArray();
+    }
+
+    private static bool OverlayStampsMatch(string overlayDirectory, string[] activeFiles, JsonElement stamps)
+    {
+        if (stamps.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+        int recordedCount = 0;
+        foreach (JsonProperty _ in stamps.EnumerateObject())
+        {
+            recordedCount++;
+        }
+        if (recordedCount != activeFiles.Length)
+        {
+            return false;
+        }
+        foreach (string name in activeFiles)
+        {
+            FileInfo file = new(Path.Combine(overlayDirectory, name));
+            if (!file.Exists
+                || !stamps.TryGetProperty(name, out JsonElement stamp)
+                || file.Length != stamp.GetProperty("bytes").GetInt64()
+                || !decimal.TryParse(stamp.GetProperty("mtime_ns").GetString(), out decimal written)
+                || written != ((decimal)file.LastWriteTimeUtc.Ticks - DateTime.UnixEpoch.Ticks) * 100)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static bool SourceStampsMatch(string dat, JsonElement stamps)

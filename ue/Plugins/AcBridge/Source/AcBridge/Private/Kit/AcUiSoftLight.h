@@ -5,18 +5,26 @@
 class FSlateWindowElementList;
 struct FGeometry;
 
-/** A soft-edged light or shade drawn without a texture (#9476): a stack of rounded boxes, each a little larger and faint. */
+/** A soft-edged light or shade (#9476, #9908): continuous analytical falloff with static screen-space dither. */
 namespace AcUiSoftLight
 {
+	/** Preloads /Game/Mattekar/UI/M_UiSoftLight so the first frame painted has no hitch or delay. */
+	void WarmMaterial();
 	/**
 	 * Paints Color over Geometry's box, whole (Color's alpha) in its middle and gone Inset in from its edges plus Outset
 	 * past them. Returns the last layer drawn on.
 	 */
 	int32 Paint(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
 		const FLinearColor& Color, float Outset, float Inset);
-	/** The same for a wide pool of shade: it eases in as well as out, in steps too fine to see. */
+	/** The same for a wide pool of shade: it eases in as well as out (quintic smoothstep). */
 	int32 PaintPool(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
 		const FLinearColor& Color, float Outset, float Inset);
+	/** Elliptical halo behind a logo or emblem: zero box edges, easing smoothly from InnerRatio to outer ellipse. */
+	int32 PaintHalo(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
+		const FLinearColor& Color, float OutsetX, float OutsetY, float InnerRatio = 0.24f);
+	/** Smooth vertical edge scrim (smoothstep from top or bottom edge to transparent), dithered against 8-bit banding. */
+	int32 PaintEdge(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& Geometry,
+		const FLinearColor& Color, bool bFromTop);
 
 	/** How a primary action that is lit from within looks now (UAcUiButton::SetLuminous); each 0 to 1. */
 	struct FPlateLight

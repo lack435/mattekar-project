@@ -892,20 +892,49 @@ bool FAcWinterRoofFarMeshTest::RunTest(const FString&)
 	FProcMeshSection Section;
 	AcWinterRoofSnowMesh::FStats FineStats;
 	AcWinterRoofSnowMesh::FStats FarStats;
-	// The ridge falls anywhere between the coarse grid's nodes.
+	// The ridge can fall between nodes on either grid. Check the actual triangles on both sides of the swap.
+	Fine.bBuilding = true;
+	Far.bBuilding = true;
 	for (const float Ridge : {0.0f, 9.0f, 17.0f, 26.0f})
 	{
 		TArray<AcWinterRoofSnowMesh::FTriangle> Gable;
 		AddRoofSnowQuad(Gable, {-600, -400, 300}, {600, -400, 300}, {600, Ridge, 700}, {-600, Ridge, 700});
 		AddRoofSnowQuad(Gable, {-600, Ridge, 700}, {600, Ridge, 700}, {600, 400, 300}, {-600, 400, 300});
-		AcWinterRoofSnowMesh::Build(Gable, Fine, Section, &FineStats);
-		AcWinterRoofSnowMesh::Build(Gable, Far, Section, &FarStats);
+		const auto CheckRidge = [&](const AcWinterRoofSnowMesh::FSettings& Settings, AcWinterRoofSnowMesh::FStats& OutStats)
+		{
+			AcWinterRoofSnowMesh::Build(Gable, Settings, Section, &OutStats);
+			double Lowest = MAX_flt;
+			for (double X = -500.0; X <= 500.0; X += 23.0)
+			{
+				Lowest = FMath::Min(Lowest, RoofSnowSkinZ(Section, X, Ridge) - 700.0);
+			}
+			TestTrue(FString::Printf(TEXT("grid %d clears ridge %.0f by %.1f cm"), Settings.Coarseness, Ridge, Lowest), Lowest > 0.0);
+		};
+		CheckRidge(Fine, FineStats);
+		CheckRidge(Far, FarStats);
 		TestTrue(FString::Printf(TEXT("the far mesh costs under half: %d of %d"), FarStats.Triangles, FineStats.Triangles),
 			FarStats.Triangles > 0 && 2 * FarStats.Triangles < FineStats.Triangles);
-		double Lowest = MAX_flt;
-		for (double X = -500.0; X <= 500.0; X += 23.0) { Lowest = FMath::Min(Lowest, RoofSnowSkinZ(Section, X, Ridge) - 700.0); }
-		TestTrue(FString::Printf(TEXT("and the ridge at %.0f stays under it: %.1f cm"), Ridge, Lowest), Lowest > 0.0);
 	}
+	// A replacement vent curb stands at Y = 17 on the pitch (Z = 312.3 to 327 cm).
+	// Like F38, the shell available to the snow builder omits the raised trim.
+	AcWinterRoofSnowMesh::FSettings Shell = Fine;
+	Shell.bShellOnly = true;
+	Shell.MeshStep = 10;
+	Shell.ThicknessCm = 14.0f;
+	Shell.WindScour = 0.0f;
+	Shell.Variation = 0.0f;
+	Shell.MaxBuildupCm = 0.0f;
+	TArray<AcWinterRoofSnowMesh::FTriangle> Slope;
+	AddRoofSnowQuad(Slope, {-400, -315, 89}, {400, -315, 89}, {400, 0, 325}, {-400, 0, 325});
+	AddRoofSnowQuad(Slope, {-400, 0, 325}, {400, 0, 325}, {400, 315, 89}, {-400, 315, 89});
+	AcWinterRoofSnowMesh::Build(Slope, Shell, Section);
+	for (int32 X = -80; X <= 80; X += 20)
+	{
+		const double Skin = RoofSnowSkinZ(Section, X, 17);
+		TestTrue(FString::Printf(TEXT("snow meets the curb below its rim at X = %d (skin %.2f cm)"), X, Skin),
+			Skin > 312.3 && Skin < 327.0);
+	}
+
 	// A narrow beam at a slant to the grid.
 	TArray<AcWinterRoofSnowMesh::FTriangle> Beam;
 	const FVector3f Along = FVector3f(400.0f, 230.0f, 0.0f);
@@ -955,6 +984,146 @@ bool FAcWinterRoofDetailTest::RunTest(const FString&)
 	TestEqual(TEXT("it does not flicker at the limit"), DrawnAt(55.0), 4000);
 	TestEqual(TEXT("and is coarse again well past it"), DrawnAt(61.0), 1500);
 	TestEqual(TEXT("which frees the budget"), Snow->ResidentTriangles, 1500);
+	return true;
+}
+
+// #9918: a hip-and-gable roof whose upper gable and lower hip connect around the side eaves carries one
+// surface label on both heights, separated at the front gable by a bare strip narrower than the coarse step.
+// Neither coarseness may drape a vertical snow curtain across that upright gable, while a normal continuous
+// roof keeps its full coverage.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterRoofSteppedGableTest, "Mattekar.Seasons.WinterRoofSnow.SteppedGable",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWinterRoofSteppedGableTest::RunTest(const FString&)
+{
+	const auto CountSteepCurtains = [](const FProcMeshSection& Section, double& OutMaxZSpan)
+	{
+		int32 SteepCount = 0;
+		OutMaxZSpan = 0.0;
+		for (int32 Index = 0; Index + 2 < Section.ProcIndexBuffer.Num(); Index += 3)
+		{
+			const FProcMeshVertex& VA = Section.ProcVertexBuffer[Section.ProcIndexBuffer[Index]];
+			const FProcMeshVertex& VB = Section.ProcVertexBuffer[Section.ProcIndexBuffer[Index + 1]];
+			const FProcMeshVertex& VC = Section.ProcVertexBuffer[Section.ProcIndexBuffer[Index + 2]];
+			const FVector& A = VA.Position;
+			const FVector& B = VB.Position;
+			const FVector& C = VC.Position;
+			const double ZSpan = FMath::Max3(A.Z, B.Z, C.Z) - FMath::Min3(A.Z, B.Z, C.Z);
+			const FVector Normal = FVector::CrossProduct(B - A, C - A).GetSafeNormal();
+			const bool bCorniceOnly = VA.Color.G != 0 && VB.Color.G != 0 && VC.Color.G != 0;
+			// BareSlope = 0.42 holds snow up to 65.2 deg; a vertical gable curtain is steeper than 69.5 deg (|nz| < 0.35).
+			// A swept-eave cornice roll itself can span ~95 cm vertically; reject any non-cornice steep face > 80 cm
+			// or any cornice stretched > 120 cm down a wall (the gable drop here is 260 cm).
+			if (FMath::Abs(Normal.Z) < 0.35 && ((ZSpan > 80.0 && !bCorniceOnly) || ZSpan > 120.0))
+			{
+				++SteepCount;
+				OutMaxZSpan = FMath::Max(OutMaxZSpan, ZSpan);
+			}
+		}
+		return SteepCount;
+	};
+
+	// Sweep four gable offsets so both grid phases (node on the bare strip vs bare strip between coarse nodes) run.
+	for (const float Shift : {0.0f, 5.0f, 10.0f, 20.0f})
+	{
+		TArray<AcWinterRoofSnowMesh::FTriangle> Irimoya;
+		const float GableY = Shift;
+		// Lower front hip roof (Y in [GableY, GableY + 400], Z slopes from 500 down to 300).
+		AddRoofSnowQuad(Irimoya, {-600, GableY, 500}, {600, GableY, 500}, {600, GableY + 400, 300}, {-600, GableY + 400, 300});
+		// Side skirts connecting Y in [-400, GableY] outside X=+-300 so both tiers share one Field.Surface.
+		AddRoofSnowQuad(Irimoya, {-600, -400, 300}, {-300, -400, 500}, {-300, GableY, 500}, {-600, GableY, 300});
+		AddRoofSnowQuad(Irimoya, {300, -400, 500}, {600, -400, 300}, {600, GableY, 300}, {300, GableY, 500});
+		// Upper gable roof behind a 30 cm bare strip (wider than the 20 cm near step, narrower than the 40 cm coarse step).
+		AddRoofSnowQuad(Irimoya, {-300, -400, 500}, {0, -400, 760}, {0, GableY - 30, 760}, {-300, GableY - 30, 500});
+		AddRoofSnowQuad(Irimoya, {0, -400, 760}, {300, -400, 500}, {300, GableY - 30, 500}, {0, GableY - 30, 760});
+		AddRoofSnowQuad(Irimoya, {-300, GableY - 30, 760}, {300, GableY - 30, 760}, {300, GableY, 760}, {-300, GableY, 760}, false);
+
+		for (const int32 Coarseness : {1, 2})
+		{
+			AcWinterRoofSnowMesh::FSettings Settings;
+			Settings.MeshStep = 4;
+			Settings.Coarseness = Coarseness;
+			Settings.bSweptEaves = true;
+			FProcMeshSection Section;
+			AcWinterRoofSnowMesh::FStats Stats;
+			TestTrue(FString::Printf(TEXT("irimoya builds at shift %.0f coarseness %d"), Shift, Coarseness),
+				AcWinterRoofSnowMesh::Build(Irimoya, Settings, Section, &Stats));
+			double MaxCurtainZ = 0.0;
+			const int32 Curtains = CountSteepCurtains(Section, MaxCurtainZ);
+			TestEqual(FString::Printf(TEXT("no steep curtain at shift %.0f coarseness %d (max %.1f cm)"),
+				Shift, Coarseness, MaxCurtainZ), Curtains, 0);
+			TestTrue(FString::Printf(TEXT("upper gable roof stays covered at shift %.0f coarseness %d"), Shift, Coarseness),
+				RoofSnowSkinZ(Section, 0.0, -200.0) > 760.0);
+			TestTrue(FString::Printf(TEXT("lower front hip stays covered at shift %.0f coarseness %d"), Shift, Coarseness),
+				RoofSnowSkinZ(Section, 0.0, GableY + 150.0) > 420.0);
+			// Under the ridge (|X| < 40, where upper roof is 725..760 and lower hip is 500), no slab vertex may hang mid-wall.
+			int32 MidWallVertices = 0;
+			for (const FProcMeshVertex& Vertex : Section.ProcVertexBuffer)
+			{
+				if (FMath::Abs(Vertex.Position.X) < 40.0 && Vertex.Position.Y >= GableY - 25.0 &&
+					Vertex.Position.Y <= GableY + 5.0 && Vertex.Position.Z > 540.0 && Vertex.Position.Z < 700.0)
+				{
+					++MidWallVertices;
+				}
+			}
+			TestEqual(FString::Printf(TEXT("no snow hanging on the upright gable face at shift %.0f coarseness %d"),
+				Shift, Coarseness), MidWallVertices, 0);
+		}
+	}
+
+	// Two directly adjoining tiers (110 cm cliff <= MaxBoxRiseCm, no bare strip, connected around the sides so
+	// they share one Field.Surface) fill every cell of a coarse node box straddling the step; FindMainComponent
+	// must still run so no coarse node averages both tiers halfway down the cliff (~575 cm).
+	for (const float Shift : {0.0f, 5.0f, 10.0f, 20.0f})
+	{
+		TArray<AcWinterRoofSnowMesh::FTriangle> Adjoining;
+		const float StepY = Shift;
+		AddRoofSnowQuad(Adjoining, {-600, StepY, 500}, {600, StepY, 500}, {600, StepY + 400, 500}, {-600, StepY + 400, 500});
+		AddRoofSnowQuad(Adjoining, {-300, -400, 610}, {300, -400, 610}, {300, StepY, 610}, {-300, StepY, 610});
+		AddRoofSnowQuad(Adjoining, {-600, -400, 610}, {-300, -400, 610}, {-300, StepY, 500}, {-600, StepY, 500});
+		AddRoofSnowQuad(Adjoining, {300, -400, 610}, {600, -400, 610}, {600, StepY, 500}, {300, StepY, 500});
+		AcWinterRoofSnowMesh::FSettings Settings;
+		Settings.MeshStep = 4;
+		Settings.Coarseness = 2;
+		Settings.MaxBuildupCm = 0.0f;
+		Settings.Variation = 0.0f;
+		FProcMeshSection Section;
+		TestTrue(FString::Printf(TEXT("adjoining tiers build at shift %.0f"), Shift),
+			AcWinterRoofSnowMesh::Build(Adjoining, Settings, Section));
+		int32 MidCliffVertices = 0;
+		for (const FProcMeshVertex& Vertex : Section.ProcVertexBuffer)
+		{
+			if (FMath::Abs(Vertex.Position.X) < 180.0 && FMath::Abs(Vertex.Position.Y - StepY) <= 25.0 &&
+				Vertex.Color.G == 0 && Vertex.Position.Z > 555.0 && Vertex.Position.Z < 595.0)
+			{
+				++MidCliffVertices;
+			}
+		}
+		TestEqual(FString::Printf(TEXT("fully occupied box across adjoining 110 cm cliff keeps tier height at shift %.0f"),
+			Shift), MidCliffVertices, 0);
+	}
+
+	// A normal continuous gable roof keeps its full coverage at both coarseness levels.
+	TArray<AcWinterRoofSnowMesh::FTriangle> Continuous;
+	AddRoofSnowQuad(Continuous, {-600, -400, 300}, {600, -400, 300}, {600, 0, 560}, {-600, 0, 560});
+	AddRoofSnowQuad(Continuous, {-600, 0, 560}, {600, 0, 560}, {600, 400, 300}, {-600, 400, 300});
+	for (const int32 Coarseness : {1, 2})
+	{
+		AcWinterRoofSnowMesh::FSettings Settings;
+		Settings.MeshStep = 4;
+		Settings.Coarseness = Coarseness;
+		FProcMeshSection Section;
+		TestTrue(FString::Printf(TEXT("continuous roof builds at coarseness %d"), Coarseness),
+			AcWinterRoofSnowMesh::Build(Continuous, Settings, Section));
+		int32 Covered = 0;
+		for (int32 Sample = 0; Sample < 9; ++Sample)
+		{
+			const double Y = -320.0 + Sample * 80.0;
+			const double RoofZ = 560.0 - 260.0 * FMath::Abs(Y) / 400.0;
+			Covered += RoofSnowSkinZ(Section, 0.0, Y) > RoofZ ? 1 : 0;
+		}
+		TestEqual(FString::Printf(TEXT("continuous roof stays covered at coarseness %d"), Coarseness), Covered, 9);
+	}
 	return true;
 }
 

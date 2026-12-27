@@ -113,6 +113,36 @@ int wmain() {
     assert(ParseChecksEnabled("{}"));
     assert(ParseChecksEnabled("not json"));
 
+    // update.json: absent background_updates defaults on for test and off for beta/stable;
+    // an explicit choice always wins on every channel.
+    assert(ParseBackgroundUpdatesEnabled("{\"channel\": \"test\"}"));
+    assert(!ParseBackgroundUpdatesEnabled("{\"channel\": \"beta\"}"));
+    assert(!ParseBackgroundUpdatesEnabled("{\"channel\": \"stable\"}"));
+    assert(ParseBackgroundUpdatesEnabled("{\"channel\": \"beta\", \"background_updates\": true}"));
+    assert(!ParseBackgroundUpdatesEnabled("{\"channel\": \"test\", \"background_updates\": false}"));
+    assert(!ParseBackgroundUpdatesEnabled("{\n  \"channel\": \"test\",\n  \"background_updates\":false\n}"));
+    assert(ParseBackgroundUpdatesEnabled("{}", "test"));
+    assert(!ParseBackgroundUpdatesEnabled("{}", "beta"));
+    assert(!ParseBackgroundUpdatesEnabled("{\"checks\": true}"));
+
+    // Per-root stop event naming: ASCII case- and trailing-slash-insensitive, locale-independent
+    // on Unicode paths (exact match with BackgroundEnvironment.RootEventSuffix in C#).
+    assert(RootEventSuffix(L"C:\\Users\\p\\AppData\\Local\\Mattekar-test\\") ==
+           RootEventSuffix(L"c:/users/p/appdata/local/mattekar-test"));
+    assert(RootEventSuffix(L"C:\\Users\\p\\AppData\\Local\\Mattekar-test") !=
+           RootEventSuffix(L"C:\\Users\\p\\AppData\\Local\\Mattekar-beta"));
+    assert(RootEventSuffix(L"C:\\Users\\J\u00f6hn\\Caf\u00e9\\Mattekar-test\\") == L"648d49b1a02ea6f3");
+    assert(RootEventSuffix(L"c:/users/J\u00f6hn/Caf\u00e9/mattekar-test") == L"648d49b1a02ea6f3");
+    assert(PrepareStopEventName(L"C:\\M").rfind(L"Local\\MattekarBgPrepareStop-", 0) == 0);
+    assert(RootEventSuffix(L"C:\\M").size() == 16);
+
+    const std::wstring bgCmd = BackgroundUpdateCommandLine(
+        L"C:\\M\\versions\\2026.09.26.1\\setup\\MattekarSetup.exe", L"C:\\M", 4242);
+    assert((Tokens(bgCmd) ==
+            std::vector<std::wstring>{L"C:\\M\\versions\\2026.09.26.1\\setup\\MattekarSetup.exe",
+                                      L"--background-update", L"--root", L"C:\\M",
+                                      L"--watch-pid", L"4242"}));
+
     // The updater gets the root and nothing of the launcher's (the login stays with the host).
     const std::wstring updater =
         SetupCommandLine(L"C:\\Users\\p q\\Mattekar\\versions\\2026.09.26.1\\setup\\MattekarSetup.exe",

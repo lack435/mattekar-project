@@ -170,16 +170,9 @@ def _dress_block(context: _DressingContext, word: int) -> _BlockDressing:
                         placement_key, contracts._quality_rank(placement_key), response,
                         flags,
                     ])
-        # ADR 0049 P4 + #9829: Remastered ground cover and volcanic rock formations are
-        # procedural world tiers; only Holtburg's outcrop remains in Local ACBD for now.
-        if word == holtburg_outcrops.WORD and terrain_control is not None:
-            mask = (fine_scenery_masks_by_side or {}).get(128, {}).get(word)
-            if mask is None:
-                _fail(f"Holtburg outcrop in 0x{word:04X} requires the 128x128 scenery mask")
-            prop_rows = holtburg_outcrops.build_rows(
-                source, cell_states, terrain_control, mask, key_indices)
-            candidate_count += len(prop_rows)
-            block_placements.extend(prop_rows)
+        # ADR 0049 P4 + #9829: Remastered ground cover, volcanic rock formations and
+        # temperate hillside outcrops are procedural world tiers; no hand-placed outcrop
+        # rows remain in Local ACBD.
         block_placements.sort(
             key=lambda row: contracts._placement_sort_key(row, key_bytes)
         )
@@ -212,7 +205,7 @@ def build_dressing_for_centers(
     keys = {
         "profile/unknown", "profile/settlement",
         *snow_corner.SPECIES, *holtburg.SPECIES, *holtburg.GRASSES, *holtburg.AUTHORED_SPECIES,
-        *holtburg_outcrops.SPECIES, *volcanic_corner.SPECIES, *volcanic_wall.SPECIES,
+        *volcanic_corner.SPECIES, *volcanic_wall.SPECIES,
     }
     for key, row in profiles.items():
         keys.update((key, row["micro_species"], row["meso_species"]))

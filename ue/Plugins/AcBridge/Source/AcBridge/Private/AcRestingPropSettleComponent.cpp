@@ -2,12 +2,15 @@
 
 #include "AcAuthoredPropComponent.h"
 #include "AcBridgeLog.h"
+#include "AcBridgeSubsystem.h"
 #include "AcDefaultAnimatedSceneryComponent.h"
 #include "AcWallMountClearanceComponent.h"
+#include "AcWorldStreamer.h"
 #include "AcWorldTeardownHelpers.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/HitResult.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -18,19 +21,39 @@
 #include "Util/AcMeshGeometry.h"
 
 static TAutoConsoleVariable<bool> CVarPropSettleEnable(TEXT("ac.PropSettle.Enable"), true,
-	TEXT("#3966: present a small resting prop on the drawn surface under it, outside Classic."));
+	TEXT("Present resting props on the drawn surface under them, outside Classic."));
 // Retail floats tavern goods about 10 cm over their table or shelf (the pies over the shelf in 0x7ACA0110 by
 // 9.5, #4328; the steins on its tables by 9.8, which the authored-prop settle reaches with 12).
 static TAutoConsoleVariable<float> CVarPropSettleMaxDropCm(TEXT("ac.PropSettle.MaxDropCm"), 12.0f,
-	TEXT("#3966: the widest gap under a prop that is closed by lowering it; a wider one is reported."));
+	TEXT("Small props only. Close gaps up to this depth in cm."));
 static TAutoConsoleVariable<float> CVarPropSettleMaxRaiseCm(TEXT("ac.PropSettle.MaxRaiseCm"), 5.0f,
 	TEXT("#3966: the farthest a surface may stand proud of a prop's base and still lift it; deeper is reported."));
 static TAutoConsoleVariable<float> CVarPropSettleMaxSizeCm(TEXT("ac.PropSettle.MaxSizeCm"), 50.0f,
-	TEXT("#3966: a static is a resting prop when its bounds are no larger than this along every axis."));
+	TEXT("Size limit in cm for ordinary small props. Reviewed large outdoor models have separate limits."));
 
 /** How far below a prop's base a surface still counts as the one it was meant to rest on; a gap past the
  *  drop limit but within this is reported, and nothing within it (a hanging lamp) is left silently. */
 static constexpr double ReportDepthCm = 30.0;
+static constexpr double LargeReportDepthCm = 60.0;
+static constexpr double LargeMaxDropCm = 45.0;
+
+// Reviewed outdoor placements with a verified gap (#9849). A bench or barrel
+// can carry a separate prop, so eligibility alone never authorizes a drop.
+static bool IsLargeRestingModel(uint32 ModelId)
+{
+	switch (ModelId)
+	{
+	case 0x02000A3F: case 0x02000ADB: case 0x02000ADC: case 0x02000ADE: // Stew pots with integral ladles
+	case 0x01000E5F: case 0x02000120: // Loaded wheelbarrow and bench
+	case 0x020000A5: case 0x02000295: // Barrel and floor flask
+	case 0x0200035E: case 0x0200036E: // Amphora and woven vessel
+	case 0x0200040F: // Haystack
+	case 0x020003CC: case 0x020003CD: // Loose remains
+		return true;
+	default:
+		return false;
+	}
+}
 /** A gap this small is already resting: no move. */
 static constexpr double RestingToleranceCm = 0.2;
 /** Another resting prop only counts as a support underneath this one when its native drawn base sits
@@ -98,12 +121,15 @@ void UAcRestingPropSettleComponent::AttachCell(const AActor& Shell, TConstArrayV
 	}
 }
 
-void UAcRestingPropSettleComponent::AttachOutdoor(AActor& Actor)
+void UAcRestingPropSettleComponent::AttachOutdoor(AActor& Actor, uint32 ModelId, uint32 LandblockWord)
 {
-	AttachIfResting(Actor);
+	if (UAcRestingPropSettleComponent* Settle = AttachIfResting(Actor, ModelId))
+	{
+		Settle->Landblock = LandblockWord;
+	}
 }
 
-UAcRestingPropSettleComponent* UAcRestingPropSettleComponent::AttachIfResting(AActor& Actor)
+UAcRestingPropSettleComponent* UAcRestingPropSettleComponent::AttachIfResting(AActor& Actor, uint32 OutdoorModelId)
 {
 	UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Actor.GetRootComponent());
 	// A hanging is the wall clearance's; animated scenery moves its own presentation.
@@ -114,12 +140,40 @@ UAcRestingPropSettleComponent* UAcRestingPropSettleComponent::AttachIfResting(AA
 		return nullptr;
 	}
 	const FVector Size = Mesh->GetStaticMesh()->GetBoundingBox().GetSize() * Mesh->GetComponentScale().GetAbs();
-	if (Size.GetMax() > CVarPropSettleMaxSizeCm.GetValueOnGameThread() || Size.GetMin() <= 0.0)
+	const bool bLarge = Size.GetMax() > CVarPropSettleMaxSizeCm.GetValueOnGameThread();
+	if ((bLarge && !IsLargeRestingModel(OutdoorModelId)) || Size.GetMin() <= 0.0)
 	{
 		return nullptr;
 	}
+	// Skip buried bases before registering a tick. Use the same triangle as
+	// the renderer since a bilinear height can suggest a gap on a steep bank.
+	if (bLarge && Actor.GetWorld())
+	{
+		const UWorld* World = Actor.GetWorld();
+		const UAcBridgeSubsystem* Bridge = World->GetSubsystem<UAcBridgeSubsystem>();
+		const UAcWorldStreamer* Streamer = Bridge ? Bridge->GetDomain<UAcWorldStreamer>() : nullptr;
+		const FBox Native = AcUtil::DrawnGeometryBox(*Mesh);
+		const FVector Absolute = Native.GetCenter() + FVector(World->OriginLocation);
+		float Height = 0.0f;
+		if (Streamer && Streamer->GetTerrainHeightAtAcCm(Absolute.X, -Absolute.Y, Height) &&
+			Native.Min.Z + World->OriginLocation.Z <= Height + RestingToleranceCm)
+		{
+			// Only reject an actual intersection. A ridge under the middle
+			// of a bench can be above its feet but below its seat.
+			FHitResult Bottom;
+			const FVector Center = Native.GetCenter();
+			if (Mesh->IsVisible() && Mesh->LineTraceComponent(Bottom,
+				FVector(Center.X, Center.Y, Native.Min.Z - 1.0), FVector(Center.X, Center.Y, Native.Max.Z + 1.0),
+				FCollisionQueryParams(SCENE_QUERY_STAT(AcLargePropCenter), true)) &&
+				Bottom.ImpactPoint.Z + World->OriginLocation.Z <= Height + RestingToleranceCm)
+			{
+				return nullptr;
+			}
+		}
+	}
 	UAcRestingPropSettleComponent* Settle = NewObject<UAcRestingPropSettleComponent>(&Actor);
 	Settle->NativeLocation = Mesh->GetComponentLocation();
+	Settle->LargeModelId = bLarge ? OutdoorModelId : 0;
 	Actor.AddInstanceComponent(Settle);
 	Settle->RegisterComponent();
 	return Settle;
@@ -146,7 +200,23 @@ void UAcRestingPropSettleComponent::NotifySurfaceChanged(const UPrimitiveCompone
 			continue;
 		}
 		const UStaticMeshComponent* Mesh = It->GetMesh();
-		if (!Mesh || Mesh == &Surface || !Reach.Intersect(Mesh->Bounds.GetBox()))
+		if (!Mesh || Mesh == &Surface)
+		{
+			continue;
+		}
+		if (It->LargeModelId)
+		{
+			// A newly drawn neighbor can bear on the top too. Test the native position
+			// as well as the settled one. It may have to return there.
+			FBox Region = Mesh->Bounds.GetBox();
+			Region.Max.Z += ReportDepthCm - It->AppliedLiftCm;
+			Region.Min.Z -= LargeReportDepthCm;
+			if (!Region.Intersect(Surface.Bounds.GetBox()))
+			{
+				continue;
+			}
+		}
+		else if (!Reach.Intersect(Mesh->Bounds.GetBox()))
 		{
 			continue;
 		}
@@ -285,6 +355,190 @@ TOptional<double> UAcRestingPropSettleComponent::GetNativeBaseZ() const
 	return ComputeNativeDrawnBounds(NativeBox) ? TOptional<double>(NativeBox.Min.Z) : TOptional<double>();
 }
 
+TOptional<double> UAcRestingPropSettleComponent::MeasureLargeGapCm()
+{
+	const UWorld* World = GetWorld();
+	const UStaticMeshComponent* Mesh = GetMesh();
+	TArray<UStaticMeshComponent*, TInlineAllocator<4>> Drawn;
+	FBox Box(ForceInit);
+	LargeSkipReason = TEXT("no support");
+	if (!World || !Mesh || !ComputeNativeDrawnBounds(Box, &Drawn))
+	{
+		return {};
+	}
+
+	// Use an upright box aligned with the drawing. A world-axis box catches
+	// the torch beside the brown stew pot in 1DB6. Work from the native pose.
+	const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(Mesh->GetComponentRotation().Yaw));
+	const FTransform Frame(Rotation, NativeLocation);
+	const FTransform Current(Rotation, Mesh->GetComponentLocation());
+	FBox Local(ForceInit);
+	for (const UStaticMeshComponent* Part : Drawn)
+	{
+		Local += AcUtil::Lod0GeometryBox(*Part->GetStaticMesh()).TransformBy(
+			Part->GetComponentTransform().GetRelativeTransform(Current));
+	}
+	const UAcBridgeSubsystem* Bridge = World->GetSubsystem<UAcBridgeSubsystem>();
+	const UAcWorldStreamer* Streamer = Bridge ? Bridge->GetDomain<UAcWorldStreamer>() : nullptr;
+	// The platform at 21B1 can stream after its pots.
+	if (Streamer && !Streamer->IsLandblockSceneBuilt(Landblock))
+	{
+		LargeSkipReason = TEXT("streaming");
+		SettleUntilSeconds = World->GetTimeSeconds() + SettleSeconds;
+		return {};
+	}
+	const FVector Origin(World->OriginLocation);
+	TOptional<double> Gap;
+	// Keep an actual low point in each part of the footprint. On a bench
+	// the center may see the seat or open air, while the feet stand either
+	// side of a ridge. Never project the feet's height into that space.
+	// Rank vertices along the ground normal. Even on a flat-bottomed
+	// foot the uphill edge can touch before the downhill one. This plane
+	// only selects samples. Check the actual terrain under each below.
+	const FVector Center = Box.GetCenter();
+	const FHitResult Surface = TraceSurfaceTop(*World, *GetOwner(), Box.Min.Z,
+		FVector(Center.X, Center.Y, Box.Max.Z + LargeReportDepthCm),
+		FVector(Center.X, Center.Y, Box.Min.Z - LargeReportDepthCm));
+	const FVector Up = Surface.bBlockingHit && Surface.ImpactNormal.Z > 0.0
+		? Rotation.UnrotateVector(Surface.ImpactNormal) : FVector::UpVector;
+	TOptional<FVector> Bases[RayGrid][RayGrid];
+	const FVector Size = Local.GetSize().ComponentMax(FVector(0.01));
+	bool bTraceBases = false;
+	for (const UStaticMeshComponent* Part : Drawn)
+	{
+		const FStaticMeshRenderData* Data = Part->GetStaticMesh()->GetRenderData();
+		if (!Data || Data->LODResources.IsEmpty())
+		{
+			return {};
+		}
+		const FPositionVertexBuffer& Positions = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+		if (!Positions.GetAllowCPUAccess() || !Positions.GetVertexData())
+		{
+			bTraceBases = true;
+			break;
+		}
+		const FTransform Relative = Part->GetComponentTransform().GetRelativeTransform(Current);
+		for (uint32 Index = 0; Index < Positions.GetNumVertices(); ++Index)
+		{
+			const FVector Vertex = Relative.TransformPosition(FVector(Positions.VertexPosition(Index)));
+			const FVector Cell = (Vertex - Local.Min) / Size * RayGrid;
+			const int32 Row = FMath::Clamp(int32(Cell.Y), 0, RayGrid - 1);
+			const int32 Column = FMath::Clamp(int32(Cell.X), 0, RayGrid - 1);
+			TOptional<FVector>& Base = Bases[Row][Column];
+			if (!Base.IsSet() || FVector::DotProduct(Vertex - Base.GetValue(), Up) < 0.0)
+			{
+				Base = Vertex;
+			}
+		}
+	}
+	FCollisionQueryParams BaseQuery(SCENE_QUERY_STAT(AcLargePropBase), true);
+	for (int32 Row = 0; Row < RayGrid; ++Row)
+	{
+		for (int32 Column = 0; Column < RayGrid; ++Column)
+		{
+			const FVector Sample = Frame.TransformPosition(FVector(
+				PropSettleGridCoordinate(Local.Min.X, Local.Max.X, Column),
+				PropSettleGridCoordinate(Local.Min.Y, Local.Max.Y, Row), Local.Min.Z));
+			float WaterHeight = 0.0f;
+			const FVector Edge = Frame.TransformPosition(FVector(
+				FMath::Lerp(Local.Min.X, Local.Max.X, Column * 0.5),
+				FMath::Lerp(Local.Min.Y, Local.Max.Y, Row * 0.5), Local.Min.Z));
+			if (Streamer && Streamer->GetWaterSurfaceHeightAtAcCm(Edge.X + Origin.X, -Edge.Y - Origin.Y, WaterHeight))
+			{
+				LargeSkipReason = TEXT("water");
+				return {};
+			}
+			TOptional<FVector> Base;
+			if (bTraceBases)
+			{
+				// Cooked meshes can discard CPU vertices. Use the same complex
+				// underside traces as the small props, ignoring empty columns.
+				const FVector Lift(0, 0, AppliedLiftCm);
+				const FVector Below(Sample.X, Sample.Y, Box.Min.Z - 1.0);
+				const FVector Above(Sample.X, Sample.Y, Box.Max.Z + 1.0);
+				for (UStaticMeshComponent* Part : Drawn)
+				{
+					FHitResult Underside;
+					if (Part->LineTraceComponent(Underside, Below + Lift, Above + Lift, BaseQuery) &&
+						(!Base.IsSet() || Underside.ImpactPoint.Z - AppliedLiftCm < Base->Z))
+					{
+						Base = Underside.ImpactPoint - Lift;
+					}
+				}
+			}
+			else if (Bases[Row][Column].IsSet())
+			{
+				Base = Frame.TransformPosition(Bases[Row][Column].GetValue());
+			}
+			if (!Base.IsSet())
+			{
+				continue;
+			}
+			const FVector Point = Base.GetValue();
+			// On a steep bank a thin prop's top may itself be below terrain
+			// at the uphill edge. A downward ray there would miss the bank.
+			float GroundHeight = 0.0f;
+			if (Streamer && Streamer->GetTerrainHeightAtAcCm(Point.X + Origin.X, -Point.Y - Origin.Y, GroundHeight) &&
+				GroundHeight >= Point.Z + Origin.Z - RestingToleranceCm)
+			{
+				LargeSkipReason = TEXT("bank contact");
+				return 0.0;
+			}
+			const FHitResult Hit = TraceSurfaceTop(*World, *GetOwner(), Box.Min.Z,
+				FVector(Point.X, Point.Y, Box.Max.Z), Point - FVector(0, 0, LargeReportDepthCm));
+			if (!Hit.bBlockingHit)
+			{
+				continue;
+			}
+			const double Distance = Point.Z - Hit.ImpactPoint.Z;
+			if (Distance <= RestingToleranceCm)
+			{
+				LargeSkipReason = TEXT("touching");
+				return 0.0;
+			}
+			Gap = FMath::Min(Gap.Get(UE_BIG_NUMBER), Distance);
+		}
+	}
+	if (!Gap.IsSet() || Gap.GetValue() > LargeMaxDropCm)
+	{
+		LargeSkipReason = Gap.IsSet() ? TEXT("past limit") : TEXT("no support");
+		return Gap;
+	}
+
+	// Separate body contact from cargo. In 99E6 a roof tie passes above
+	// the pot. It is part of the shelter, not a prop resting on the rim.
+	Local.Min.Z -= Gap.GetValue() - RestingToleranceCm;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(AcLargePropContact), true, GetOwner());
+	TArray<FOverlapResult> Overlaps;
+	for (bool bAbove : {false, true})
+	{
+		if (bAbove)
+		{
+			Local.Min.Z = Local.Max.Z;
+			Local.Max.Z += CVarPropSettleMaxDropCm.GetValueOnGameThread();
+		}
+		World->OverlapMultiByChannel(Overlaps, Frame.TransformPosition(Local.GetCenter()), Rotation, ECC_Camera,
+			FCollisionShape::MakeBox(Local.GetExtent()), Query);
+		for (const FOverlapResult& Overlap : Overlaps)
+		{
+			const UPrimitiveComponent* Part = Overlap.GetComponent();
+			const AActor* Other = Part ? Part->GetOwner() : nullptr;
+			if (!Other || Other->IsHidden() || Other->ActorHasTag(TerrainSurfaceTag) ||
+				((!Part->IsVisible() || Part->bHiddenInGame) && !AcUtil::IsHiddenCameraBody(*Part)))
+			{
+				continue;
+			}
+			if (!bAbove || Part->Bounds.GetBox().Min.Z >= Box.Max.Z - RestingToleranceCm)
+			{
+				LargeSkipReason = bAbove ? TEXT("loaded") : TEXT("held");
+				return Gap;
+			}
+		}
+	}
+	LargeSkipReason = nullptr;
+	return Gap;
+}
+
 TOptional<double> UAcRestingPropSettleComponent::MeasureGapCm() const
 {
 	const UWorld* World = GetWorld();
@@ -406,9 +660,12 @@ void UAcRestingPropSettleComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	const double Now = World->GetTimeSeconds();
 	if (!bObserved || WorldArt != ObservedWorldArt)
 	{
-		SettleUntilSeconds = Now + (bObserved ? SettleSeconds : FirstSettleSeconds);
+		// Large props explicitly wait for their landblock, so they only
+		// need the usual retry window after its scene is built.
+		SettleUntilSeconds = Now + (bObserved || LargeModelId ? SettleSeconds : FirstSettleSeconds);
 		bObserved = true;
 		ObservedWorldArt = WorldArt;
+		NextMeasureSeconds = 0.0;
 	}
 	if (Now > SettleUntilSeconds)
 	{
@@ -418,7 +675,19 @@ void UAcRestingPropSettleComponent::TickComponent(float DeltaTime, ELevelTick Ti
 		(GetOwner() && UAcAuthoredPropComponent::HasSettledSupport(*GetOwner())))
 	{
 		LastGapCm.Reset();
+		LargeSkipReason = TEXT("disabled or separately supported");
 		Apply(0.0);
+		return;
+	}
+	if (LargeModelId)
+	{
+		if (Now < NextMeasureSeconds)
+		{
+			return;
+		}
+		NextMeasureSeconds = Now + 1.0;
+		LastGapCm = MeasureLargeGapCm();
+		Apply(LargeSkipReason ? 0.0 : -LastGapCm.GetValue());
 		return;
 	}
 	LastGapCm = MeasureGapCm();
@@ -493,11 +762,18 @@ struct FAcRestingPropSettleReport
 			}
 			++Watched;
 			const double Gap = Settle.LastGapCm.Get(0.0);
-			const bool bOverLimit = Gap > MaxDrop || -Gap > MaxRaise;
+			const bool bOverLimit = Settle.LargeModelId ? Gap > LargeMaxDropCm : Gap > MaxDrop || -Gap > MaxRaise;
 			Lowered += Settle.AppliedLiftCm < 0.0 ? 1 : 0;
 			Raised += Settle.AppliedLiftCm > 0.0 ? 1 : 0;
 			OverLimit += bOverLimit ? 1 : 0;
-			if (Settle.AppliedLiftCm != 0.0 || bOverLimit)
+			if (Settle.LargeModelId)
+			{
+				const FVector Absolute = Settle.NativeLocation + FVector(World->OriginLocation);
+				UE_LOG(LogAcWorldStream, Display, TEXT("[prop-settle] large 0x%08X at %.1f %.1f %.1f cm: gap %.2f cm, moved %+.2f cm (%s)"),
+					Settle.LargeModelId, Absolute.X, -Absolute.Y, Absolute.Z, Gap, Settle.AppliedLiftCm,
+					Settle.LargeSkipReason ? Settle.LargeSkipReason : TEXT("settled"));
+			}
+			else if (Settle.AppliedLiftCm != 0.0 || bOverLimit)
 			{
 				UE_LOG(LogAcWorldStream, Display, TEXT("[prop-settle] %s at %s: gap %.1f cm, moved %+.1f cm%s"),
 					*Settle.DescribeSource(), *Settle.NativeLocation.ToCompactString(), Gap, Settle.AppliedLiftCm,
@@ -510,7 +786,7 @@ struct FAcRestingPropSettleReport
 };
 
 static FAutoConsoleCommandWithWorldAndArgs GAcPropSettleReport(TEXT("ac.PropSettle.Report"),
-	TEXT("#3966: list the props settled onto or lifted out of the surface under them, and any past the limits."),
+	TEXT("List small prop corrections and over-limit gaps, plus each watched large outdoor prop and its result."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
 	{
 		FAcRestingPropSettleReport::Run(World);

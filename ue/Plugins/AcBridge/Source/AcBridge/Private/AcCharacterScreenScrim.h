@@ -13,6 +13,8 @@ enum class EAcCharacterScreenEdge : uint8
 	Around,
 	/** The same, wider and softer, for a block of words. */
 	Pool,
+	/** Elliptical atmospheric halo behind a logo or emblem: no box edges or corners. */
+	Halo,
 	/** Not a shade: the dark stage itself, warm light on its floor, for a view with no scene to show. */
 	Stage,
 };

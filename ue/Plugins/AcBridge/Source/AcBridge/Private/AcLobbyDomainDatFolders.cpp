@@ -44,9 +44,12 @@ FString UAcLobbyDomain::FindInstalledSetup()
 void UAcLobbyDomain::OfferPrepareDatFolder(const FString& DatDirectory)
 {
 	// Only a stamp check the installed Setup ran gets here, so that Setup is there to prepare the folder.
-	SetStatus(NSLOCTEXT("MattekarLobby", "PrepareDatFolderOffer",
-		"This DAT folder has no prepared content. Choose Prepare now to have Mattekar Setup prepare it."),
-		EAcUiTone::Negative);
+	FAcLobbyStatusMessage Message;
+	Message.Headline = NSLOCTEXT("MattekarLobby", "PrepareDatFolderOfferHead", "This data folder isn't prepared");
+	Message.Detail = NSLOCTEXT("MattekarLobby", "PrepareDatFolderOfferDetail",
+		"Choose Prepare Now to prepare it in Mattekar Setup.");
+	Message.Action = EAcLobbyStatusAction::PrepareDataFolder;
+	SetStatus(Message, EAcUiTone::Negative);
 	PrepareDatDirectory = DatDirectory;
 }
 
@@ -71,9 +74,11 @@ bool UAcLobbyDomain::PrepareDatFolder()
 	if (!PrepareProcess.IsValid())
 	{
 		UE_LOG(LogAcUi, Warning, TEXT("Lobby: Mattekar Setup did not start to prepare %s"), *FolderDirectory);
-		SetStatus(NSLOCTEXT("MattekarLobby", "PrepareSetupFailed",
-			"Mattekar Setup did not start. Run Mattekar Setup, open Manage game data folders, select this folder "
-			"and choose Prepare now."), EAcUiTone::Negative);
+		FAcLobbyStatusMessage Message;
+		Message.Headline = NSLOCTEXT("MattekarLobby", "PrepareSetupFailedHead", "Mattekar Setup didn't start");
+		Message.Detail = NSLOCTEXT("MattekarLobby", "PrepareSetupFailedDetail",
+			"Run Mattekar Setup to prepare this game data folder.");
+		SetStatus(Message, EAcUiTone::Negative);
 		Broadcast();
 		return false;
 	}
@@ -109,9 +114,13 @@ void UAcLobbyDomain::FinishPrepareDatFolder(const FString& DatDirectory, bool bP
 	}
 	else
 	{
-		SetStatus(NSLOCTEXT("MattekarLobby", "PrepareDatFolderUnfinished",
-			"Mattekar Setup did not finish preparing this DAT folder. Choose Prepare now to try again."),
-			EAcUiTone::Negative);
+		FAcLobbyStatusMessage Message;
+		Message.Headline = NSLOCTEXT("MattekarLobby", "PrepareDatFolderUnfinishedHead",
+			"Mattekar Setup didn't finish preparing this folder");
+		Message.Detail = NSLOCTEXT("MattekarLobby", "PrepareDatFolderUnfinishedDetail",
+			"Choose Prepare Now to try again.");
+		Message.Action = EAcLobbyStatusAction::PrepareDataFolder;
+		SetStatus(Message, EAcUiTone::Negative);
 		PrepareDatDirectory = DatDirectory;
 	}
 	Broadcast();

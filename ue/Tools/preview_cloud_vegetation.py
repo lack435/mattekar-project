@@ -50,8 +50,19 @@ def spring_turn_code(record):
     angle = record['max_angle_radians']
     force_scale = record.get('force_scale_cm',35.0)
     # A strand hangs below its pivot, so the turn that leans a stem downwind would swing it upwind.
-    axis = 'D.y,-D.x' if record.get('hanging') else '-D.y,D.x'
-    return ('float A=length(Force.xy); float2 D=Force.xy/max(A,0.0001); '
+    axis = 'D.y,-D.x' if record.get('hanging') or record.get('bend_profile')=='fronds' else '-D.y,D.x'
+    # Amplify excursions around the average wind push, keeping the same
+    # angular ceiling. Taper the subtracted lean with the force so the
+    # distance fade and reduced motion still come to rest at zero.
+    push = 'float2 P=Force.xy; '
+    if record.get('bend_profile')=='fronds':
+        push = ('float Gale=smoothstep(.2,1,length(Wind.xy)); '
+                'float2 P=Force.xy+1.18*Gale*(Force.xy-21.0*Wind.xy*saturate(length(Force.xy)/13.0)); ')
+    elif 'spring_hz' in record and record.get('contact_mode')=='stem':
+        push = ('float Speed=length(Wind.xy); '
+                'float Mid=smoothstep(.15,.50,Speed)*(1-smoothstep(.50,.9,Speed)); '
+                'float2 P=Force.xy+.40*Mid*(Force.xy-16.0*Wind.xy*saturate(length(Force.xy)/5.0)); ')
+    return (push+'float A=length(P); float2 D=P/max(A,0.0001); '
         'return float4('+axis+',0,'+str(angle)+'*tanh(A/'+str(force_scale)+')*saturate(Mask));')
 
 
@@ -83,10 +94,48 @@ def motion_parameters(record):
     # wetland trees, these plants take the whole push. Bodies bend them in body_bend_turn: read per
     # vertex here, a body's push would kink a stem taller than it.
     whole = record.get('whole_push',False)
+    pins = world_art_pins('CloudLeaf')
+    if 'spring_hz' in record:
+        pins['SpringHz'] = record['spring_hz']
     return dict(Archetype=1,CalmBreeze=0,Rooted=1,
         RootHeightCm=1 if whole else max(1,record['source_bounds_m'][1][2]*100),
         MaximumOffsetCm=30,ContactResponse=-1 if whole or record.get('contact_mode')=='ground' else 1,
-        **world_art_pins('CloudLeaf'))
+        **pins)
+
+
+def plant_response(candidate,record,node,position,pivot,color):
+    """Keep the spring shared. Local masks protect the parts attached to wood or soil."""
+    def parameter(name):
+        value = node(unreal.MaterialExpressionCollectionParameter)
+        value.set_editor_property('collection',unreal.load_asset(WEATHER))
+        value.set_editor_property('parameter_name',name)
+        return value
+
+    # The garden atlas packs four strips. The last carries the soil under grain
+    # and sunflowers, or the terminal twigs of the bare tree (V runs tip to base).
+    profile = record.get('bend_profile')
+    masks = {
+        'stalk':'UV.x < .75 ? Load : 0',
+        'twigs':'UV.x > .75 ? smoothstep(.06,1,1-UV.y) : 0',
+        'fronds':'UV.x > .25 ? smoothstep(95,560,length(R.xy)) : 0',
+        'crown':'Load*smoothstep(.20,.82,Load)',
+        # Limit low leaves by clearance. Rosettes have one shared pivot, so never press them.
+        'rosette':'min(Load,1.9*max(0,R.z)/max(1,length(R)))',
+    }
+    weight = masks.get(profile,'Load')
+    mask = custom(candidate,'Flexible part of the plant',
+        'float3 R=Position-Pivot; return (1-saturate(Reduced))*('+weight+');',
+        [('Load',color,'A'),('UV',node(unreal.MaterialExpressionTextureCoordinate),''),
+         ('Position',position,''),('Pivot',pivot,''),('Reduced',parameter('BiomeReducedMotion'),'')],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    # Sample a little farther down the travelling front near the tips. At 12 m/s
+    # the extra metre delays their response by 83 ms. Across a crown each branch
+    # samples its own part of the same gust. Contact still uses the true root.
+    wind = parameter('BiomeWind')
+    sample = custom(candidate,'Travelling gust at the plant',
+        'float2 R=Position.xy-Pivot.xy; return Pivot+float3(.32*R+Wind.xy*100*Flex,0);',
+        [('Position',position,''),('Pivot',pivot,''),('Wind',wind,''),('Flex',mask,'')])
+    return sample,(mask,''),wind
 
 
 def ground_contact_turn(candidate,record,position,pivot_world,color,instance_world):
@@ -124,7 +173,7 @@ def ground_contact_turn(candidate,record,position,pivot_world,color,instance_wor
         unreal.CustomMaterialOutputType.CMOT_FLOAT4)
 
 
-def body_bend_turn(candidate,record,wind_turn,position,pivot_world,color):
+def body_bend_turn(candidate,record,wind_turn,position,pivot_world,mask):
     """Lean a whole stem or hanging strand from the bodies walking through it.
 
     Reads the footprints that part the grass (MF_AcBiomeMotion's character presses) once at the
@@ -179,7 +228,7 @@ Lean*=Most/max(length(Lean),Most);
 float3 Total=Wind.xyz*Wind.w*(1.0-length(Lean))+float3('''+axis+''',0.0)*Angle;
 float Size=length(Total);
 return float4(Total/max(Size,0.0001),Size);'''
-    bindings = [('Wind',wind_turn,''),('Position',position,''),('Pivot',pivot_world,''),('Mask',color,'A'),
+    bindings = [('Wind',wind_turn,''),('Position',position,''),('Pivot',pivot_world,''),('Mask',*mask),
                 ('Bounds',parameter('BiomeRestBounds'),'')]
     for index in range(REST_SLOTS):
         bindings.extend([(f'Rest{index}',parameter(f'BiomeRest{index}'),''),
@@ -307,6 +356,9 @@ float AO=1.0, Metallic=0.0;
         quiet(uv2,'coordinate_index',2)
         pivot = custom(candidate,'Authored leaf root in centimetres',
             'return float3(XY.xy,ZA.x)*100.0;',[('XY',uv1,''),('ZA',uv2,'')])
+        if record.get('bend_profile')=='fronds':
+            # The hanging blades spring from the neck of the palm.
+            pivot = custom(candidate,'Palm neck','return Root+float3(0,0,670);',[('Root',pivot,'')])
         pivot_world = instance_world(pivot)
         motion = node(unreal.MaterialExpressionMaterialFunctionCall)
         motion.set_material_function(unreal.load_asset('/Game/Mattekar/RuntimeContent/MF_AcBiomeMotion'))
@@ -315,15 +367,21 @@ float AO=1.0, Metallic=0.0;
             constant = node(unreal.MaterialExpressionConstant)
             quiet(constant,'r',value)
             link(constant,motion,name)
-        link(pivot_world,motion,'WindSamplePosition')
         color = node(unreal.MaterialExpressionVertexColor)
+        position = node(unreal.MaterialExpressionWorldPosition)
+        sample,mask = pivot_world,(color,'A')
+        wind_pins = []
+        if 'spring_hz' in record:
+            sample,mask,wind = plant_response(candidate,record,node,position,pivot_world,color)
+            if record.get('bend_profile')=='fronds' or record.get('contact_mode')=='stem':
+                wind_pins.append(('Wind',wind,''))
+        link(sample,motion,'WindSamplePosition')
         turn = custom(candidate,'Leaf spring axis and bounded angle',
             spring_turn_code(record),
-            [('Force',motion,'WorldPositionOffset'),('Mask',color,'A')],
+            [('Force',motion,'WorldPositionOffset'),('Mask',*mask)]+wind_pins,
             unreal.CustomMaterialOutputType.CMOT_FLOAT4)
-        position = node(unreal.MaterialExpressionWorldPosition)
         if record.get('contact_mode') in ('stem','strand'):
-            turn = body_bend_turn(candidate,record,turn,position,pivot_world,color)
+            turn = body_bend_turn(candidate,record,turn,position,pivot_world,mask)
         offset_code = 'float3 R=Position-Pivot; '
         offset_bindings = [('Turn',turn,''),('Position',position,''),('Pivot',pivot_world,'')]
         if grounded:

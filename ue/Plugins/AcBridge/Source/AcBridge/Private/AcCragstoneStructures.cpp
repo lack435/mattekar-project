@@ -1,4 +1,5 @@
 #include "AcCragstoneStructures.h"
+#include "AcDungeonAmbientChannels.h"
 #include "AcCoastalFortress.h"
 #include "AcSanctuarySteppedFortress.h"
 #include "AcSanctuaryCrownedShrine.h"
@@ -118,7 +119,7 @@ bool AcCragstoneStructures::IsExterior(uint32 Identity)
 
 bool AcCragstoneStructures::HasWeather(uint32 Identity)
 {
-	return IsExterior(Identity) || Identity == 0x020003E5 || Identity == 0x010010CE ||
+	return IsExterior(Identity) || Identity == 0x020003C4 || Identity == 0x020003E5 || Identity == 0x010010CE ||
 		Identity == 0x020003B4 || Identity == 0x020003B5 || Identity == 0x01000B53 ||
 		(FamilyFor(Identity) == EFamily::Shelter && (Identity >> 24) == 0x02);
 }
@@ -167,6 +168,10 @@ TArray<FSoftObjectPath> AcCragstoneStructures::AssetPaths(EFamily Family)
 	if (Family == EFamily::Hilltop)
 	{
 		Result.Add(AcTownDecorationAssets::ObjectPath(FString(CragstoneRoot) + MuralHallPath));
+		for (const TCHAR* Part : {TEXT("SM_Full"), TEXT("SM_End"), TEXT("M_Quarry")})
+		{
+			Result.Add(AcTownDecorationAssets::ObjectPath(FString(CragstoneRoot) + TEXT("FittedStairs/") + Part));
+		}
 	}
 	if (Family == EFamily::Hilltop || Family == EFamily::Shelter)
 	{
@@ -268,6 +273,32 @@ TArray<UStaticMeshComponent*> AcCragstoneStructures::Attach(UMeshComponent& Sour
 	TArray<UStaticMeshComponent*> Result;
 	const EFamily Family = FamilyFor(Identity);
 	if (Family == EFamily::None || !Source.GetOwner() || Source.ComponentHasTag(TEXT("CragstoneAuthoredBound"))) { return Result; }
+	if (SourceIdentity == 0x020003C4 && Source.ComponentHasTag(TEXT("FittedStair")))
+	{
+		const FString Folder = FString(CragstoneRoot) + TEXT("FittedStairs/");
+		const bool bEnd = Source.ComponentHasTag(TEXT("FittedStairEnd"));
+		UStaticMesh* Mesh = AcTownDecorationAssets::Resolve<UStaticMesh>(Folder + (bEnd ? TEXT("SM_End") : TEXT("SM_Full")));
+		UMaterialInterface* Finish = AcTownDecorationAssets::Resolve<UMaterialInterface>(Folder + TEXT("M_Quarry"));
+		if (Mesh && Finish)
+		{
+			if (UStaticMeshComponent* Step = UAcHoltburgPresentationComponent::AddMesh(Source, Source, Mesh,
+				EAcPresentationLighting::RetainSource, NAME_None, FTransform::Identity, Finish))
+			{
+				// Dungeon stairs keep the native room receiver. Surface buildings
+				// and outdoor flights already take the architecture share in AddMesh.
+				if (AcDungeonAmbientChannels::IsInDungeonCell(Source))
+				{
+					Step->SetLightingChannels(Source.LightingChannels.bChannel0,
+						Source.LightingChannels.bChannel1, Source.LightingChannels.bChannel2);
+				}
+				Step->ComponentTags.Add(TEXT("CragstoneAuthored"));
+				UAcHoltburgPresentationComponent::ReplaceSource(Source, nullptr, EAcPresentationLighting::RetainSource);
+				Source.ComponentTags.Add(TEXT("CragstoneAuthoredBound"));
+				Result.Add(Step);
+				return Result;
+			}
+		}
+	}
 	if (Family == EFamily::LeaningTower && !IsExterior(Identity))
 	{
 		// Room shape reuse with another finish keeps its native presentation.

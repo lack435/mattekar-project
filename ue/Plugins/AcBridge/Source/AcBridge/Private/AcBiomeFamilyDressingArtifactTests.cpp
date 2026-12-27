@@ -125,8 +125,8 @@ bool FAcBiomeFamilyDressingRuntimeTest::RunTest(const FString&)
 		AddError(Error);
 		return false;
 	}
-	TestEqual(TEXT("kits decoded"), Artifact->GetKits().Num(), 21);
-	TestEqual(TEXT("species decoded"), Artifact->GetSpecies().Num(), 66);
+	TestEqual(TEXT("kits decoded"), Artifact->GetKits().Num(), 22);
+	TestEqual(TEXT("species decoded"), Artifact->GetSpecies().Num(), 71);
 	TestEqual(TEXT("first kit"), Artifact->GetKits()[0].Key, FString(TEXT("kit/temperate-fine-base")));
 	TestEqual(TEXT("first kit family"), Artifact->GetKits()[0].Family, FString(TEXT("family/temperate")));
 	TestEqual(TEXT("pebble is surface-following"), Artifact->GetSpecies()[4].Alignment,

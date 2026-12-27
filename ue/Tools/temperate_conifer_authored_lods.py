@@ -5,6 +5,40 @@ from pathlib import Path
 import unreal
 
 
+# Measured original cone diameter at grade (extrapolated from the straight sides)
+# and depth in cm. Setup aliases share the same mesh. No original geometry is needed.
+_FIR = (307.4, 382.5)
+_TIERED = (231.0, 174.3)
+_BIRCH = (100.6, 110.0)
+ROOT_PROFILES = {
+    # The bent pair have separate, round root toes outside the trunk.
+    'temperate-bent-evergreen-tree': (326.7, 387.4, True),
+    'temperate-small-bent-evergreen-tree': (245.1, 290.5, True),
+    'temperate-perky-green-fir': _FIR,
+    'temperate-perky-blue-fir': _FIR,
+    'temperate-weathered-ochre-fir': _FIR,
+    'temperate-perky-tall-fir': _FIR,
+    'temperate-perky-giant-fir': _FIR,
+    'temperate-hanging-great-fir': (537.9, 669.3),
+    'temperate-perky-tiered-fir': _TIERED,
+    'snow-laden-tiered-fir': _TIERED,
+    'snow-laden-blue-fir': _FIR,
+    'snow-laden-green-fir': _FIR,
+    'temperate-forked-weeping-tree': (315.0, 484.1),
+    'temperate-swamp-large-green-tree': (372.9, 391.8),
+    'temperate-swamp-yellow-tree': (297.1, 233.6),
+    'temperate-green-birch': _BIRCH,
+    'temperate-autumn-birch': _BIRCH,
+}
+
+
+def taper_roots(mesh):
+    """Apply after assembly so the trunk, root toes and every lower LOD use the same cone."""
+    profile = ROOT_PROFILES.get(mesh.get_name())
+    if profile and not unreal.AcBuriedTree.taper_roots(mesh, *profile):
+        raise RuntimeError('Invalid buried root profile for ' + mesh.get_path_name())
+
+
 def _bind_materials(lod,mesh):
     if len(lod.get_editor_property('static_materials')) != len(mesh.get_editor_property('static_materials')):
         raise RuntimeError('Authored LOD material slots differ from LOD0')
@@ -77,6 +111,7 @@ def install(mesh):
             build.generate_lightmap_u_vs = False
             editor.set_lod_build_settings(mesh, level, build)
         assert 0 < mesh.get_num_vertices(level) < mesh.get_num_vertices(level-1)
+    taper_roots(mesh)
     assert editor.set_lod_screen_sizes(mesh, [s.screen_size for s in settings])
     import dungeon_lod
     if dungeon_lod.kit_of(mesh) in dungeon_lod.budget.KIT_FLOORS:

@@ -377,4 +377,92 @@ bool FAcFarTerrainMeshTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFarTerrainScratchReuseTest,
+	"Mattekar.Streaming.FarTerrain.ScratchReuse",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFarTerrainScratchReuseTest::RunTest(const FString&)
+{
+	using namespace AcFarTerrainMesh;
+	const auto SampleHills = [](uint32 Word, int32 VertexX, int32 VertexY, float& OutHeightCm, uint16& OutWord)
+	{
+		const float GridX = static_cast<float>(((Word >> 8) & 0xFF) * 8 + VertexX);
+		const float GridY = static_cast<float>((Word & 0xFF) * 8 + VertexY);
+		OutHeightCm = 4500.0f + FMath::Sin(GridX * 0.18f) * 1200.0f + FMath::Cos(GridY * 0.18f) * 900.0f;
+		OutWord = static_cast<uint16>((1u << 2) | (11u << 11));
+		return true;
+	};
+	const auto SampleHillTypes = [&SampleHills](uint32 Word, int32 VertexX, int32 VertexY, float& OutHeightCm, uint8& OutType)
+	{
+		uint16 TerrainWord = 0;
+		const bool bFound = SampleHills(Word, VertexX, VertexY, OutHeightCm, TerrainWord);
+		OutType = static_cast<uint8>((TerrainWord >> 2) & 0x1f);
+		return bFound;
+	};
+	const auto NoCover = [](uint8) { return 0.0f; };
+	const auto Zero = [](double, double) { return 0.0f; };
+	const FBlockRect Window = FBlockRect::Around(100, 100, 2);
+	const FBlockRect Far = FBlockRect::Around(100, 100, 12);
+
+	FBuildScratch SharedScratch;
+	bool bSameAcrossTiles = true;
+	for (const FIntPoint TileCoord : {FIntPoint(12, 12), FIntPoint(13, 12), FIntPoint(12, 13)})
+	{
+		const uint64 Drawn = DrawnBlocks(TileCoord.X, TileCoord.Y, Window, Far);
+		BuildTileGround(TileCoord.X, TileCoord.Y, SampleHillTypes, NoCover, Zero, Zero, SharedScratch.NonNearGround, SharedScratch);
+		BuildTileFaces(TileCoord.X, TileCoord.Y, Drawn, Window, SharedScratch.NonNearGround, SharedScratch.Mesh);
+		FTileMesh FreshTile;
+		BuildTile(TileCoord.X, TileCoord.Y, Drawn, Window, SampleHillTypes, NoCover, FreshTile);
+		bSameAcrossTiles &= SharedScratch.Mesh.Positions == FreshTile.Positions &&
+			SharedScratch.Mesh.Normals == FreshTile.Normals &&
+			SharedScratch.Mesh.Colors == FreshTile.Colors &&
+			SharedScratch.Mesh.SpringMeadow == FreshTile.SpringMeadow &&
+			SharedScratch.Mesh.AutumnMeadow == FreshTile.AutumnMeadow &&
+			SharedScratch.Mesh.WaterMask == FreshTile.WaterMask &&
+			SharedScratch.Mesh.TileUV == FreshTile.TileUV &&
+			SharedScratch.Mesh.Triangles == FreshTile.Triangles;
+
+		BuildTileMaps(TileCoord.X, TileCoord.Y, SampleHills, SharedScratch.Maps, SharedScratch);
+		FTileMaps FreshMaps;
+		BuildTileMaps(TileCoord.X, TileCoord.Y, SampleHills, FreshMaps);
+		bSameAcrossTiles &= SharedScratch.Maps.NormalCanopyPixels == FreshMaps.NormalCanopyPixels &&
+			SharedScratch.Maps.AlbedoFeaturePixels == FreshMaps.AlbedoFeaturePixels;
+
+		BuildForestCards(TileCoord.X, TileCoord.Y, Drawn, SampleHills, NoCover, Zero, Zero,
+			SharedScratch.NonNearCardsBlocks, SharedScratch.Cards);
+		FForestCardsMesh FreshCards;
+		BuildForestCards(TileCoord.X, TileCoord.Y, Drawn, SampleHills, NoCover, Zero, Zero, FreshCards);
+		bSameAcrossTiles &= SharedScratch.Cards.Positions == FreshCards.Positions &&
+			SharedScratch.Cards.Normals == FreshCards.Normals &&
+			SharedScratch.Cards.Colors == FreshCards.Colors &&
+			SharedScratch.Cards.CardUV == FreshCards.CardUV &&
+			SharedScratch.Cards.CardMeta == FreshCards.CardMeta &&
+			SharedScratch.Cards.CardHeight == FreshCards.CardHeight &&
+			SharedScratch.Cards.Triangles == FreshCards.Triangles;
+	}
+	TestTrue(TEXT("reused far-terrain scratch matches fresh builds across distinct tiles"), bSameAcrossTiles);
+
+	// Invalidating cached non-near forest card blocks forces a full rebuild for the same tile after a terrain revision.
+	const FIntPoint SameTile(12, 13);
+	const uint64 SameDrawn = DrawnBlocks(SameTile.X, SameTile.Y, Window, Far);
+	const TArray<FVector> OldCardPositions = SharedScratch.Cards.Positions;
+	const auto SampleRaisedHills = [&SampleHills](uint32 Word, int32 VertexX, int32 VertexY, float& OutHeightCm, uint16& OutWord)
+	{
+		const bool bFound = SampleHills(Word, VertexX, VertexY, OutHeightCm, OutWord);
+		OutHeightCm += 500.0f;
+		return bFound;
+	};
+	SharedScratch.NonNearCardsBlocks.Invalidate();
+	BuildForestCards(SameTile.X, SameTile.Y, SameDrawn, SampleRaisedHills, NoCover, Zero, Zero,
+		SharedScratch.NonNearCardsBlocks, SharedScratch.Cards);
+	FForestCardsMesh FreshRaisedCards;
+	BuildForestCards(SameTile.X, SameTile.Y, SameDrawn, SampleRaisedHills, NoCover, Zero, Zero, FreshRaisedCards);
+	TestTrue(TEXT("invalidating forest card scratch rebuilds same tile for a new terrain revision"),
+		!SharedScratch.Cards.Positions.IsEmpty() &&
+		SharedScratch.Cards.Positions != OldCardPositions &&
+		SharedScratch.Cards.Positions == FreshRaisedCards.Positions &&
+		SharedScratch.Cards.Triangles == FreshRaisedCards.Triangles);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -91,6 +91,8 @@ public:
 	/** #9476: the player last used the pointer, not a key or the pad. */
 	bool IsPointerLeading() const { return bPointerLeads; }
 	void RestoreFocusAfterModal();
+	/** Clear remembered roster focus so the current model selection takes focus and scrolls into view (#9909). */
+	void ResetRosterFocusToSelection();
 	virtual bool DismissForEscape() override;
 	virtual bool LeavesStartToSystemMenu() const override;
 

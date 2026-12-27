@@ -56,7 +56,7 @@ def build():
             mesh = import_base(name,SOURCE,ROOT)
             for i,slot in enumerate(mesh.static_materials):
                 mesh.set_material(i,materials[str(slot.material_slot_name).removeprefix('SHO_')])
-            section_preserving_lods.build(mesh,[(1.,1.),(.50,.55),(.22,.24),(.08,.09)])
+            section_preserving_lods.build(mesh,[(1.,1.),(.50,.55),(.22,.24),(.08,.09)],preserve_surfaces=True)
             save(mesh)
     finally:
         unreal.SystemLibrary.execute_console_command(None,flag+' '+str(previous))

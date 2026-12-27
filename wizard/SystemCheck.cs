@@ -102,6 +102,10 @@ internal static class SystemCheck
         {
             shortfalls.Add(new("DirectX 12", "the driver could not start DirectX 12",
                 $"DirectX 12 feature level {FeatureLevelText(GpuRequirements.MinFeatureLevel)}", DriverMayFix: true));
+            if (DriverShortfall(caps) is Shortfall driverOnNoDevice)
+            {
+                shortfalls.Add(driverOnNoDevice);
+            }
             return new(GpuVerdict.Fails, shortfalls, unconfirmed);
         }
         if (caps.FeatureLevel < GpuRequirements.MinFeatureLevel)
@@ -147,33 +151,58 @@ internal static class SystemCheck
             shortfalls.Add(new("Resource binding tier", caps.ResourceBindingTier.ToString(),
                 $"{GpuRequirements.MinResourceBindingTier} or higher"));
         }
+        if (DriverShortfall(caps) is Shortfall driver)
+        {
+            shortfalls.Add(driver);
+        }
         GpuVerdict verdict = shortfalls.Count > 0 ? GpuVerdict.Fails
             : unconfirmed.Count > 0 ? GpuVerdict.Unconfirmed : GpuVerdict.Meets;
         return new(verdict, shortfalls, unconfirmed);
     }
 
-    /// <summary>The adapter to report: the first that meets, else the first unconfirmed, else the closest.</summary>
-    public static int ChooseAdapter(IReadOnlyList<GpuEvaluation> evaluations)
+    /// <summary>The adapter to report: best verdict (including driver floor), then closest to meeting,
+    /// preferring more dedicated memory and preserving enumeration order on ties.</summary>
+    public static int ChooseAdapter(IReadOnlyList<GpuCaps> adapters, IReadOnlyList<GpuEvaluation> evaluations)
     {
-        foreach (GpuVerdict wanted in new[] { GpuVerdict.Meets, GpuVerdict.Unconfirmed })
+        if (adapters.Count != evaluations.Count)
         {
-            for (int index = 0; index < evaluations.Count; index++)
+            throw new ArgumentException("Adapter and evaluation counts must match.", nameof(evaluations));
+        }
+        int best = -1;
+        for (int index = 0; index < adapters.Count; index++)
+        {
+            if (best < 0 || IsBetterAdapter(adapters[index], evaluations[index], adapters[best], evaluations[best]))
             {
-                if (evaluations[index].Verdict == wanted)
-                {
-                    return index;
-                }
+                best = index;
             }
         }
-        int closest = -1;
-        for (int index = 0; index < evaluations.Count; index++)
+        return best;
+    }
+
+    private static bool IsBetterAdapter(GpuCaps candidate, GpuEvaluation candidateEval, GpuCaps current, GpuEvaluation currentEval)
+    {
+        if (candidateEval.Verdict != currentEval.Verdict)
         {
-            if (closest < 0 || evaluations[index].Shortfalls.Count < evaluations[closest].Shortfalls.Count)
+            return candidateEval.Verdict < currentEval.Verdict;
+        }
+        if (candidateEval.Verdict == GpuVerdict.Fails)
+        {
+            bool candidateDriverFixable = candidateEval.Shortfalls.All(shortfall => shortfall.DriverMayFix);
+            bool currentDriverFixable = currentEval.Shortfalls.All(shortfall => shortfall.DriverMayFix);
+            if (candidateDriverFixable != currentDriverFixable)
             {
-                closest = index;
+                return candidateDriverFixable;
+            }
+            if (candidate.DeviceCreated != current.DeviceCreated)
+            {
+                return candidate.DeviceCreated;
+            }
+            if (candidateEval.Shortfalls.Count != currentEval.Shortfalls.Count)
+            {
+                return candidateEval.Shortfalls.Count < currentEval.Shortfalls.Count;
             }
         }
-        return closest;
+        return candidate.DedicatedMemory > current.DedicatedMemory;
     }
 
     public static string DriverText(uint vendorId, ulong version)
@@ -245,7 +274,7 @@ internal static class SystemCheck
         else
         {
             List<GpuEvaluation> evaluations = facts.Adapters.Select(Evaluate).ToList();
-            int chosen = ChooseAdapter(evaluations);
+            int chosen = ChooseAdapter(facts.Adapters, evaluations);
             if (chosen < 0)
             {
                 problems.Add(new("Graphics card", "none that runs DirectX 12", "a DirectX 12 graphics card", DriverMayFix: true));
@@ -262,10 +291,6 @@ internal static class SystemCheck
                           + $"64-bit atomics {(card.TypedAtomic64 ? "yes" : "no")}, binding tier {card.ResourceBindingTier}");
                 problems.AddRange(evaluation.Shortfalls);
                 notChecked.AddRange(evaluation.Unconfirmed);
-                if (DriverShortfall(card) is Shortfall driver)
-                {
-                    problems.Add(driver);
-                }
                 if (problems.Count > 0)
                 {
                     action = problems.All(problem => problem.DriverMayFix)
@@ -437,15 +462,22 @@ internal static class SystemCheck
 /// wrapper ships with setup). The layouts are d3d12.h and dxgi.h's.</summary>
 internal static unsafe class D3D12Probe
 {
-    private static readonly Guid FactoryId = new("770aae78-f26f-4dba-a829-253c83d1b387");   // IDXGIFactory1
-    private static readonly Guid DeviceId = new("189819f1-1db6-4b57-be54-1821339b85f7");    // ID3D12Device
+    private static readonly Guid FactoryId = new("770aae78-f26f-4dba-a829-253c83d1b387");    // IDXGIFactory1
+    private static readonly Guid Factory6Id = new("c1b6694f-ff09-44a9-b03c-77900a0a1d17");   // IDXGIFactory6
+    private static readonly Guid Adapter1Id = new("29038f61-3839-4626-91fd-086879011a05");   // IDXGIAdapter1
+    private static readonly Guid DeviceId = new("189819f1-1db6-4b57-be54-1821339b85f7");     // ID3D12Device
     private static readonly Guid DxgiDeviceId = new("54ec77fa-1377-44e6-8c32-88fd5f44c84c"); // IDXGIDevice
 
+    private const int SlotQueryInterface = 0;
     private const int SlotRelease = 2;
-    private const int SlotEnumAdapters1 = 12;          // IDXGIFactory1
-    private const int SlotCheckInterfaceSupport = 9;   // IDXGIAdapter
-    private const int SlotGetDesc1 = 10;               // IDXGIAdapter1
-    private const int SlotCheckFeatureSupport = 13;    // ID3D12Device
+    private const int SlotEnumAdapters1 = 12;              // IDXGIFactory1
+    private const int SlotEnumAdapterByGpuPreference = 29; // IDXGIFactory6
+    private const int SlotCheckInterfaceSupport = 9;       // IDXGIAdapter
+    private const int SlotGetDesc1 = 10;                   // IDXGIAdapter1
+    private const int SlotCheckFeatureSupport = 13;        // ID3D12Device
+
+    private const uint GpuPreferenceHighPerformance = 2;   // DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE
+    private const int DxgiErrorNotFound = unchecked((int)0x887A0002);
 
     private const int FeatureOptions = 0;
     private const int FeatureFeatureLevels = 2;
@@ -491,12 +523,42 @@ internal static unsafe class D3D12Probe
         }
         try
         {
-            var enumAdapters = (delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(factory, SlotEnumAdapters1);
+            if (!TryEnumerateByPreference(factory, adapters))
+            {
+                EnumerateAdapters1(factory, adapters);
+            }
+        }
+        finally
+        {
+            Release(factory);
+        }
+        return adapters;
+    }
+
+    private static bool TryEnumerateByPreference(IntPtr factory, List<GpuCaps> adapters)
+    {
+        Guid factory6Id = Factory6Id;
+        IntPtr factory6 = IntPtr.Zero;
+        if (((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Slot(factory, SlotQueryInterface))(
+            factory, &factory6Id, &factory6) < 0 || factory6 == IntPtr.Zero)
+        {
+            return false;
+        }
+        try
+        {
+            var enumByPreference = (delegate* unmanaged[Stdcall]<IntPtr, uint, uint, Guid*, IntPtr*, int>)
+                Slot(factory6, SlotEnumAdapterByGpuPreference);
+            Guid adapter1Id = Adapter1Id;
             for (uint index = 0; ; index++)
             {
-                IntPtr adapter;
-                if (enumAdapters(factory, index, &adapter) < 0)
+                IntPtr adapter = IntPtr.Zero;
+                int hr = enumByPreference(factory6, index, GpuPreferenceHighPerformance, &adapter1Id, &adapter);
+                if (hr < 0)
                 {
+                    if (index == 0 && hr != DxgiErrorNotFound)
+                    {
+                        return false;
+                    }
                     break;
                 }
                 try
@@ -511,12 +573,36 @@ internal static unsafe class D3D12Probe
                     Release(adapter);
                 }
             }
+            return true;
         }
         finally
         {
-            Release(factory);
+            Release(factory6);
         }
-        return adapters;
+    }
+
+    private static void EnumerateAdapters1(IntPtr factory, List<GpuCaps> adapters)
+    {
+        var enumAdapters = (delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(factory, SlotEnumAdapters1);
+        for (uint index = 0; ; index++)
+        {
+            IntPtr adapter = IntPtr.Zero;
+            if (enumAdapters(factory, index, &adapter) < 0)
+            {
+                break;
+            }
+            try
+            {
+                if (Describe(adapter) is GpuCaps caps)
+                {
+                    adapters.Add(caps);
+                }
+            }
+            finally
+            {
+                Release(adapter);
+            }
+        }
     }
 
     private static GpuCaps? Describe(IntPtr adapter)

@@ -126,7 +126,9 @@ bool FAcSandEntrancePresentationTest::RunTest(const FString&)
 			TestTrue(TEXT("Dressing remains collision-free"), Piece->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
 		}
 		TestEqual(TEXT("Batched dressing"), AddedCount, Identity == AcSandEntrance::ExteriorId ? 3 : 0);
-		TestTrue(TEXT("Bounded near and far geometry"), NearTriangles < 60000 && FarTriangles < 6000);
+		// Near stays bounded, and far geometry still drops by over 70% even with full-shape 32-tri pebbles (#9951).
+		TestTrue(TEXT("Bounded near and far geometry"),
+			NearTriangles < 60000 && FarTriangles < 10000 && (NearTriangles == 0 || FarTriangles * 3 < NearTriangles));
 		TestTrue(TEXT("Native mesh and collision remain authoritative"), Source->GetStaticMesh() == Native &&
 			Source->GetCollisionEnabled() == ECollisionEnabled::QueryOnly && Source->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block);
 		TestFalse(TEXT("Idempotent attachment"), AcSandEntrance::Attach(*Source, Identity, &Surfaces));

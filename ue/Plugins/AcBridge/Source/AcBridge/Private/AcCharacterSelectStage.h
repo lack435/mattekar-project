@@ -99,6 +99,8 @@ public:
 	float GetHeadCover() const;
 	/** How much of the view's height the name and Enter World take from the bottom, 0 to 1. */
 	float GetFootCover() const;
+	/** The select centre's own bottom cover before matching server select's standing height. */
+	float GetOwnFootCover() const;
 	/** The view has room for the tip. */
 	bool HasTipRoom() const { return bTipRoom; }
 	/** Portal space clearing over the scene: the most of the interface that may show, so it never leads the figure. */

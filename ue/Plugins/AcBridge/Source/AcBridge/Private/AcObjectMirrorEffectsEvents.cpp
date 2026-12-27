@@ -159,7 +159,7 @@ void UAcEffectsDomain::ConsumeScriptEvents(const FAcFrameContextV2& Ctx)
 				{
 					continue;
 				}
-				const FAcParticleVisual* Visual = Assets->ResolveParticleVisual(Spec.GfxId, Mesh);
+				const FAcParticleVisual* Visual = Assets->ResolveParticleVisual(Spec.GfxId, Mesh, 0, Spec.EmitterInfoId);
 				if (!Visual) { continue; }
 				// Persistent (unbounded) emitters run until a StopParticle event ends them (the
 				// recall dissolve's per-part particles): don't self-destruct, register by

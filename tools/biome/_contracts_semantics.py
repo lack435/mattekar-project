@@ -116,7 +116,11 @@ def _artifact_sections(blobs: Mapping[str, bytes]) -> dict[str, ParsedArtifact]:
     return {name: parse_artifact(blobs[name], name) for name in MAGICS}
 
 
-from tools.biome.holtburg_scope import town_scope_valid
+def _legacy_town_scope_valid(schema: int, landblock: int, species: bytes) -> bool:
+    """Read-only compatibility for pre-#9829 Local ACBD files on disk until Setup regenerates."""
+    return schema == 3 and landblock == 0xA9B4 and species in (
+        b"species/terrain-outcrop-a9b4", b"species/short-grass"
+    )
 
 
 def validate_semantics(
@@ -402,8 +406,8 @@ def validate_semantics(
         fine_town = bool(flags & PLACEMENT_FLAG_FINE_TOWN_CLEARANCE)
         if fine_town and (fine_static_clearance or not remastered_only
                           or placement[3] != Layer.MICRO
-                          or not town_scope_valid(placement[23], placement[2],
-                                                  acbd_keys[placement[10]])):
+                          or not _legacy_town_scope_valid(placement[23], placement[2],
+                                                          acbd_keys[placement[10]])):
             _fail("ACBD town clearance scope or schema is invalid")
         if remastered_only and not (fine_static_clearance or fine_town):
             _fail("ACBD Remastered-only placement lacks fine-static clearance")

@@ -11,6 +11,23 @@
 
 class UAcWorldStreamer;
 
+struct FAcControlReadScratch
+{
+	TArray<uint8> Comp;
+	TArray<uint8> Raw;
+
+	void Empty()
+	{
+		Comp.Empty();
+		Raw.Empty();
+	}
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return Comp.GetAllocatedSize() + Raw.GetAllocatedSize();
+	}
+};
+
 /** Game-thread byte readers and resident indices for the baked control, cut and coverage artifacts.
  * Render resources and terrain height data remain owned by the streamer. */
 class FAcBakedTerrainReader final
@@ -36,6 +53,8 @@ private:
 	void LoadCoverageWorld();
 	/** Safe on any thread between loading the control blob and closing it (ControlFileLock). */
 	bool ReadControlPlanes(uint32 Word, TArray<uint8>& IdxPlane, TArray<uint8>& WtPlane);
+	bool ReadControlPlanes(uint32 Word, TArray<uint8>& IdxPlane, TArray<uint8>& WtPlane,
+		FAcControlReadScratch& Scratch);
 	bool ReadTerrainCutPlan(uint32 LandblockWord, TArray<float>& OutMetres);
 	bool ReadCoveragePlane(uint32 Word, TArray<uint8>& Plane);
 	void CloseRuntimeTerrainFiles();

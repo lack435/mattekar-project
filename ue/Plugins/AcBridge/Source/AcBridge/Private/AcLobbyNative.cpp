@@ -243,10 +243,12 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 {
 	FGenericCrashContext::SetGameData(TEXT("Mattekar.NativeSessionEnd"), FString());
 	const FString DatDirectory = AcResolveNativeDatDirectory(DatFolderId);
-	const FText DatProblem = DescribeLoginDatProblem(DatDirectory);
+	const FAcLobbyStatusMessage DatProblem = DescribeLoginDatProblem(DatDirectory);
 	if (!DatProblem.IsEmpty())
 	{
 		AcLobbyCredentials::Scrub(Password);
+		LoginServerHost = Host;
+		LoginServerPort = Port;
 		SetStatus(DatProblem, EAcUiTone::Negative);
 		Broadcast();
 		return false;
@@ -265,7 +267,8 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 		return false;
 	}
 	Native->AccountScope = AccountScope;
-	Native->LocalContentError.Reset();
+	Native->LocalContentStatus = {};
+	Native->LoggedServerEndText.Reset();
 	Native->CustomDatFolderName.Reset();
 	// By the folder the login resolved to, so a default that falls back to a custom (legacy) folder is named too.
 	for (const FAcNativeDatFolder& Folder : AcConfiguredDatFolders())
@@ -476,7 +479,8 @@ bool UAcLobbyDomain::SyncNativeSession()
 			{
 				ClassicGdlServers.Add(Address);
 				// Told once, never locked out: an old server could still run later data, and nothing it sends says so.
-				const FText DatProblem = ToldClassicDatServers.Contains(Address) ? FText::GetEmpty()
+				const FAcLobbyStatusMessage DatProblem = ToldClassicDatServers.Contains(Address)
+					? FAcLobbyStatusMessage()
 					: AcLobbyNativeStatus::DescribeClassicServerDats(
 						Native->Session->GetDatDirectory(), Native->CustomDatFolderName);
 				if (!DatProblem.IsEmpty())
@@ -484,7 +488,7 @@ bool UAcLobbyDomain::SyncNativeSession()
 					ToldClassicDatServers.Add(Address);
 					UE_LOG(LogAcUi, Warning, TEXT("Classic GDL server %s: the data files in %s are a later version's"),
 						*Address, *Native->Session->GetDatDirectory());
-					Native->LocalContentError = DatProblem.ToString();
+					Native->LocalContentStatus = DatProblem;
 					CloseNative();
 					SetStatus(DatProblem, EAcUiTone::Negative);
 					Broadcast();
@@ -496,11 +500,13 @@ bool UAcLobbyDomain::SyncNativeSession()
 				ClassicGdlServers.Remove(Address);
 			}
 			AcWorldSet::RefreshSource(Native->Session->GetDatDirectory());
+			FString ContentError;
 			if (Subsystem && !Subsystem->SelectSessionContent(
-				Native->Session->GetDatDirectory(), true, Native->LocalContentError))
+				Native->Session->GetDatDirectory(), true, ContentError))
 			{
+				Native->LocalContentStatus = FAcLobbyStatusMessage::MakePlain(FText::FromString(ContentError));
 				CloseNative();
-				SetStatus(FText::FromString(Native->LocalContentError), EAcUiTone::Negative);
+				SetStatus(Native->LocalContentStatus, EAcUiTone::Negative);
 				Broadcast();
 				return true;
 			}
@@ -543,11 +549,17 @@ bool UAcLobbyDomain::SyncNativeSession()
 	case EAcNativeSessionPhase::Closing:
 		Native->DecalHost.Release(FPlatformTime::Seconds());
 		Phase = EAcLobbyPhase::ClientEnding;
-		SetStatus(!Native->LocalContentError.IsEmpty() ? FText::FromString(Native->LocalContentError)
+		if (!Native->Update.ErrorText.IsEmpty() && Native->Update.ErrorText != Native->LoggedServerEndText)
+		{
+			Native->LoggedServerEndText = Native->Update.ErrorText;
+			UE_LOG(LogAcUi, Warning, TEXT("Native session server end: %s"), *Native->Update.ErrorText);
+		}
+		SetStatus(!Native->LocalContentStatus.IsEmpty() ? Native->LocalContentStatus
 			: Native->Update.ErrorText.IsEmpty()
-				? NSLOCTEXT("MattekarLobby", "NativeDisconnecting", "Closing the connection to the server...")
+				? FAcLobbyStatusMessage::MakePlain(
+					NSLOCTEXT("MattekarLobby", "NativeDisconnecting", "Closing the connection to the server..."))
 			: AcLobbyNativeStatus::DescribeServerEnd(Native->Update.ErrorText, Native->CustomDatFolderName),
-			Native->LocalContentError.IsEmpty() && Native->Update.ErrorText.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Negative);
+			Native->LocalContentStatus.IsEmpty() && Native->Update.ErrorText.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Negative);
 		break;
 	case EAcNativeSessionPhase::Closed:
 	case EAcNativeSessionPhase::Failed:
@@ -557,6 +569,11 @@ bool UAcLobbyDomain::SyncNativeSession()
 		{
 			RefreshFailedLoginServerStatus();
 		}
+		if (!Native->Update.ErrorText.IsEmpty() && Native->Update.ErrorText != Native->LoggedServerEndText)
+		{
+			Native->LoggedServerEndText = Native->Update.ErrorText;
+			UE_LOG(LogAcUi, Warning, TEXT("Native session server end: %s"), *Native->Update.ErrorText);
+		}
 		const FString EndState = FString::Printf(TEXT("logoff_confirmed=%u error=%u world_entries=%llu"),
 			Native->Update.bLogoffConfirmed ? 1u : 0u, static_cast<uint32>(Native->Update.Error),
 			Native->Update.WorldEntrySequence);
@@ -564,12 +581,15 @@ bool UAcLobbyDomain::SyncNativeSession()
 		UE_LOG(LogAcUi, Log, TEXT("Native session teardown begin: %s"), *EndState);
 		Native->LauncherCharacter.Reset();
 		Native->DecalHost.Release(FPlatformTime::Seconds());
-		SetStatus(!Native->LocalContentError.IsEmpty() ? FText::FromString(Native->LocalContentError)
+		SetStatus(!Native->LocalContentStatus.IsEmpty() ? Native->LocalContentStatus
 			: !Native->Update.ErrorText.IsEmpty()
 				? AcLobbyNativeStatus::DescribeServerEnd(Native->Update.ErrorText, Native->CustomDatFolderName)
 			: bFailed ? DescribeNativeFailure()
-			: (Native->Update.bLogoffConfirmed ? NSLOCTEXT("MattekarLobby", "NativeLoggedOut", "Logged out.")
-				: FText::GetEmpty()), bFailed || !Native->LocalContentError.IsEmpty() ? EAcUiTone::Negative : EAcUiTone::Muted);
+			: (Native->Update.bLogoffConfirmed
+				? FAcLobbyStatusMessage::MakePlain(NSLOCTEXT("MattekarLobby", "NativeLoggedOut", "Logged out."))
+				: FAcLobbyStatusMessage()),
+			bFailed || !Native->LocalContentStatus.IsEmpty() || !Native->Update.ErrorText.IsEmpty()
+				? EAcUiTone::Negative : EAcUiTone::Muted);
 		Native->Session.Reset();
 		AcLocalSettingsScope::SetAccountScope(Native->PreviousAccountScope);
 		Phase = EAcLobbyPhase::Idle;

@@ -45,6 +45,16 @@
 #include "AcPreWorldScreenInternal.h"
 #include "AcCharacterSelectStage.h"
 
+void UAcPreWorldScreen::ResetRosterFocusToSelection()
+{
+	RosterFocusGid = 0;
+	if (SelectStage && HasFocusedDescendants())
+	{
+		FocusSelectedRow();
+	}
+	Refresh();
+}
+
 void UAcPreWorldScreen::Refresh()
 {
 	// What the screen shows may change: its next paint lays it out again (#2475 S3).

@@ -823,6 +823,146 @@ def _deny_writes_windows(path: Path) -> None:
         local_free(descriptor)
 
 
+class _AclSizeInformation(ctypes.Structure):
+    _fields_ = [("ace_count", ctypes.c_uint32), ("acl_bytes_in_use", ctypes.c_uint32),
+                ("acl_bytes_free", ctypes.c_uint32)]
+
+
+class _AceHeader(ctypes.Structure):
+    _fields_ = [("ace_type", ctypes.c_ubyte), ("ace_flags", ctypes.c_ubyte),
+                ("ace_size", ctypes.c_uint16)]
+
+
+class _AccessDeniedAce(ctypes.Structure):
+    _fields_ = [("header", _AceHeader), ("mask", ctypes.c_uint32), ("sid_start", ctypes.c_uint32)]
+
+
+_WIN_SEAL_API = None
+
+
+def _windows_seal_api():
+    global _WIN_SEAL_API
+    if _WIN_SEAL_API is not None:
+        return _WIN_SEAL_API
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    local_free = ctypes.WinDLL("kernel32").LocalFree
+    local_free.argtypes = [ctypes.c_void_p]
+    local_free.restype = ctypes.c_void_p
+    create_sid = advapi32.CreateWellKnownSid
+    create_sid.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_uint32)]
+    create_sid.restype = ctypes.c_int
+    get_security = advapi32.GetNamedSecurityInfoW
+    get_security.argtypes = [ctypes.c_wchar_p, ctypes.c_int, ctypes.c_uint32, ctypes.c_void_p,
+                             ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p,
+                             ctypes.POINTER(ctypes.c_void_p)]
+    get_security.restype = ctypes.c_uint32
+    get_acl_info = advapi32.GetAclInformation
+    get_acl_info.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int]
+    get_acl_info.restype = ctypes.c_int
+    get_ace = advapi32.GetAce
+    get_ace.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
+    get_ace.restype = ctypes.c_int
+    equal_sid = advapi32.EqualSid
+    equal_sid.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    equal_sid.restype = ctypes.c_int
+    everyone = ctypes.create_string_buffer(68)  # SECURITY_MAX_SID_SIZE
+    size = ctypes.c_uint32(len(everyone))
+    if not create_sid(1, None, everyone, ctypes.byref(size)):  # WinWorldSid
+        raise ctypes.WinError(ctypes.get_last_error())
+    _WIN_SEAL_API = (get_security, get_acl_info, get_ace, equal_sid, local_free, everyone)
+    return _WIN_SEAL_API
+
+
+def is_sealed(path: Path) -> bool:
+    """True only when ``path`` is positively confirmed sealed against in-place writes.
+
+    On Windows, verifies an active (non-inherit-only) Everyone ACCESS_DENIED ACE covering
+    FILE_WRITE_DATA | FILE_APPEND_DATA on the file's DACL. On POSIX, verifies no write mode bits
+    are set on a non-symlink file. Fails closed (False) on any error or unsupported filesystem."""
+    try:
+        if os.name != "nt":
+            metadata = path.lstat()
+            if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+                return False
+            return (stat.S_IMODE(metadata.st_mode) & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)) == 0
+        if _is_reparse(path):
+            return False
+        get_security, get_acl_info, get_ace, equal_sid, local_free, everyone = _windows_seal_api()
+        dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p()
+        # SE_FILE_OBJECT = 1, DACL_SECURITY_INFORMATION = 4
+        if get_security(str(_extended(path)), 1, 4, None, None, ctypes.byref(dacl), None,
+                        ctypes.byref(descriptor)):
+            return False
+        try:
+            if not dacl:
+                return False
+            info = _AclSizeInformation()
+            if not get_acl_info(dacl, ctypes.byref(info), ctypes.sizeof(info), 2):  # AclSizeInformation
+                return False
+            for index in range(info.ace_count):
+                ace_ptr = ctypes.c_void_p()
+                if not get_ace(dacl, index, ctypes.byref(ace_ptr)):
+                    continue
+                header = _AceHeader.from_address(ace_ptr.value)
+                # ACCESS_DENIED_ACE_TYPE = 1, INHERIT_ONLY_ACE = 0x08
+                if header.ace_type != 1 or (header.ace_flags & 0x08):
+                    continue
+                ace = _AccessDeniedAce.from_address(ace_ptr.value)
+                sid_addr = ace_ptr.value + _AccessDeniedAce.sid_start.offset
+                # FILE_WRITE_DATA (0x2) | FILE_APPEND_DATA (0x4)
+                if (ace.mask & 0x6) == 0x6 and equal_sid(ctypes.c_void_p(sid_addr), everyone):
+                    return True
+            return False
+        finally:
+            if descriptor:
+                local_free(descriptor)
+    except OSError:
+        return False
+
+
+def seal_loose_source(path: Path) -> bool:
+    """Flush and seal a loose cache source file before hashing; return whether it is confirmed sealed."""
+    if is_sealed(path):
+        return True
+    try:
+        with contextlib.suppress(PermissionError):
+            _flush_file(path, retry=False)
+        _seal(path)
+    except OSError:
+        return False
+    return is_sealed(path)
+
+
+def load_trusted_sealed_loose(previous_local_root: Path,
+                              source_key: str | None = None) -> dict[str, tuple[int, bytes, int, int]]:
+    """Return ``relative_name -> (bytes, sha256, st_dev, st_ino)`` for loose files in a previously
+    activated Local set that are confirmed sealed and match their committed install record.
+
+    Fail-closed: returns an empty dict if the previous Local root is absent, unverified, or unreadable."""
+    try:
+        target = previous_local_root / source_key if source_key is not None else previous_local_root
+        root = resolve_local_root(target, create=False)
+        active_path = root / ACTIVE_NAME
+        if not active_path.is_file() or _is_reparse(active_path):
+            return {}
+        pointer, record = _load_pointer(root, active_path, validate_artifacts=False)
+        if record.state != install_record.InstallState.COMPLETE or record.containers:
+            return {}
+        set_root = _safe_existing(root, pointer.value["set_relative_path"])
+        trusted: dict[str, tuple[int, bytes, int, int]] = {}
+        for entry in record.loose:
+            staged = set_root.joinpath(*entry.relative_name.split("/"))
+            if _is_reparse(staged) or not staged.is_file():
+                continue
+            status = staged.stat()
+            if status.st_size == entry.bytes and is_sealed(staged):
+                trusted[entry.relative_name] = (entry.bytes, entry.sha256, status.st_dev, status.st_ino)
+        return trusted
+    except (OSError, ValueError, ActivationError):
+        return {}
+
+
 def _seal(path: Path) -> None:
     """Refuse every later in-place write to ``path``'s file, through any of its names.
 
@@ -911,12 +1051,14 @@ def _link_sealed(source: Path, destination: Path) -> bool:
 
     Returns False with nothing staged when this volume cannot link or seal it (the source is
     on another volume, or the file system has no hard links or ACLs); the caller copies
-    instead. A file an earlier activation sealed was flushed then and can no longer be opened
-    for writing, so only an unsealed one -- possibly just written by an exporter -- is flushed."""
+    instead. A file an earlier activation sealed was flushed then and already carries its seal
+    DACL across all hard links, so only an unsealed one is flushed and sealed."""
     try:
         os.link(source, destination)
     except OSError:
         return False
+    if is_sealed(destination):
+        return True
     try:
         # A sealed link refuses the open for good: no transient retry (it would only add delay).
         with contextlib.suppress(PermissionError):
@@ -966,11 +1108,46 @@ def _validate_bootstrap_record(set_root: Path, pointer: active_record.ActivePack
         _raise("content set bootstrap receipt differs from the activation identity")
 
 
+def _verified_skip_hash_names(staging: Path, record: install_record.InstallRecord,
+                              linked: frozenset[str],
+                              trusted_sealed: dict[str, tuple[int, bytes, int, int]] | None,
+                              ) -> frozenset[str]:
+    """Loose artifact names whose staged file is confirmed to be the exact sealed file already
+    validated post-seal (same volume/inode, same byte length, not a reparse point, still sealed)."""
+    if not trusted_sealed or not linked:
+        return frozenset()
+    skip: set[str] = set()
+    for entry in record.loose:
+        name = entry.relative_name
+        if name not in linked:
+            continue
+        trusted = trusted_sealed.get(name)
+        if trusted is None:
+            continue
+        expected_bytes, expected_sha256, expected_dev, expected_ino = trusted
+        if entry.bytes != expected_bytes or entry.sha256 != expected_sha256:
+            continue
+        staged = staging.joinpath(*name.split("/"))
+        try:
+            if _is_reparse(staged) or not staged.is_file():
+                continue
+            status = staged.stat()
+            if (status.st_size == expected_bytes
+                    and status.st_dev == expected_dev
+                    and status.st_ino == expected_ino
+                    and is_sealed(staged)):
+                skip.add(name)
+        except OSError:
+            continue
+    return frozenset(skip)
+
+
 def activate(local_root: Path, complete_record: install_record.InstallRecord,
              sources: dict[str, Path], *,
              before_pointer_commit: Callable[[], None] | None = None,
              rebind_base_content_id: str | None = None,
-             hardlink_loose: bool = False) -> ActivationResult:
+             hardlink_loose: bool = False,
+             trusted_sealed: dict[str, tuple[int, bytes, int, int]] | None = None) -> ActivationResult:
     """Activate ``complete_record`` (assembled in ``sources``) under the exclusive install lock.
 
     Under that lock it first removes whatever an interrupted activation left in ``Staging/``.
@@ -1077,8 +1254,12 @@ def activate(local_root: Path, complete_record: install_record.InstallRecord,
             incomplete = complete_record.with_state(install_record.InstallState.INCOMPLETE)
             _publish_bytes(staging / install_record.RECORD_NAME, incomplete.canonical_json())
             # The one post-seal validation of the staged set's bytes (ADR 0028 section 9).
+            # Files already confirmed sealed and identical in file identity to a prior post-seal
+            # validation (same inode, same size, seal intact) skip redundant re-hashing.
+            skip_hash = _verified_skip_hash_names(staging, incomplete, linked, trusted_sealed)
             try:
-                artifact.validate_artifact_files(staging, incomplete.artifact_table())
+                artifact.validate_artifact_files(staging, incomplete.artifact_table(),
+                                                 skip_hash_names=skip_hash)
             except artifact.ArtifactError as exc:
                 raise CandidateMismatch(f"staged artifact differs from install record: {exc}") from exc
             incomplete.bind(

@@ -88,6 +88,8 @@ public partial class MainWindow
         }
         try
         {
+            PreparedUpdate.Clear(Root);
+            BackgroundEnvironment.SignalHardStop(Root);
             using FileStream rootLock = PlayerLayout.Lock(Root);
             var settings = ReadDatSettings();
             if (settings.DatFolders is not { } folders || !folders.Any(folder => folder.Id == selected.Id))
@@ -104,6 +106,8 @@ public partial class MainWindow
                 ? folders.Where(folder => folder.Id != selected.Id).ToArray()
                 : folders.Select(folder => folder.Id == selected.Id ? folder with { Name = name } : folder).ToArray();
             PlayerLayout.WriteUpdateSettings(Root, settings with { DatFolders = updated });
+            PreparedUpdate.Clear(Root);
+            BackgroundEnvironment.SignalHardStop(Root);
             ShowDatFolders(remove ? "Folder removed. Any server using it needs another folder." : "Folder renamed.",
                 remove ? null : selected.Id);
         }
@@ -135,6 +139,8 @@ public partial class MainWindow
         string intro = RunIntro.Text;
         try
         {
+            PreparedUpdate.Clear(Root);
+            BackgroundEnvironment.SignalHardStop(Root);
             using FileStream rootLock = PlayerLayout.Lock(Root);
             OpenRunLog(Root);
             RunHeading.Text = "Preparing game data";
@@ -551,16 +557,23 @@ public partial class MainWindow
     }
 
     private async Task<int> PrepareDefaultDatSlotAsync(string tools, string cache,
-        string dat, string? installedDat, CancellationToken ct, string? passLabel = null, bool includesMap = false)
+        string dat, string? installedDat, CancellationToken ct, string? passLabel = null,
+        bool includesMap = false, SetupStageTimer? stages = null,
+        string? previousLocal = null, bool verifyLocal = false, int? exportWorkers = null,
+        bool lowPriority = false)
     {
         string? legacy = DatFolderSlots.LegacyOverlay(cache, dat, installedDat);
         if (legacy is not null)
         {
-            int legacyCode = await RunContentPassAsync(tools, cache, dat, ct, new(true, legacy),
-                "Migrating previous server data");
+            int legacyCode = await TimeOptionalAsync(stages, "migrate legacy server overlay",
+                () => RunContentPassAsync(tools, cache, dat, ct,
+                    new(true, legacy, previousLocal, verifyLocal, exportWorkers, lowPriority),
+                    "Migrating previous server data"), Log);
             if (legacyCode != 0) return legacyCode;
         }
-        int code = await RunContentPassAsync(tools, cache, dat, ct, new(true), passLabel, includesMap);
+        int code = await TimeOptionalAsync(stages, "default DAT folder",
+            () => RunContentPassAsync(tools, cache, dat, ct,
+                new(true, null, previousLocal, verifyLocal, exportWorkers, lowPriority), passLabel, includesMap), Log);
         if (code != 0 || _runner.SourceSlotKey is not string key)
         {
             return code == 0 ? 1 : code;

@@ -1,4 +1,4 @@
-"""Bake the mineral cones and the amber spring's two native particle finishes."""
+"""Bake the mineral cones and the mist and rising threads for each spring."""
 from pathlib import Path
 import sys
 
@@ -64,8 +64,8 @@ def stone(asset, *, green_spring=False):
         kit.prop(blend, '', prop)
 
 
-def vapor(asset, high):
-    kit.plume(high, (.73, .52, .26), acid=True, material=asset)
+def vapor(asset, kind, high):
+    kit.mineral_plume(kind, high, asset)
     material_weather_intent.exempt(asset, 'particle')
 
 
@@ -97,10 +97,17 @@ def build_cones():
     build_green()
 
 
+def build_vapor(kind):
+    require_no_play_session('Importing mineral spring vapour')
+    geyser.validated_digest()
+    material(VAPOR_FOLDER, f'M_{kind}GeyserMist', lambda asset: vapor(asset, kind, False))
+    material(VAPOR_FOLDER, f'M_{kind}GeyserPlume', lambda asset: vapor(asset, kind, True))
+
+
 def build():
     build_cones()
-    material(VAPOR_FOLDER, 'M_AmberGeyserMist', lambda asset: vapor(asset, False))
-    material(VAPOR_FOLDER, 'M_AmberGeyserPlume', lambda asset: vapor(asset, True))
+    for kind in kit.MINERAL_COLOURS:
+        build_vapor(kind)
 
 
 if __name__ == '__main__':

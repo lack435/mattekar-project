@@ -116,9 +116,9 @@ class InPlaceTests(unittest.TestCase):
                        "phase=3/3 step=place status=ok"):
             self.assertIn(marker, output)
         # No Base is published: the release's Base is activated as installed; the scoped Base it
-        # is checked against lives in the cache.
+        # is checked against lives in the slot's own cache folder so parallel slots never race.
         prepare.assert_called_once_with(pack.REPO, self.game / "Mattekar" / "Content",
-                                        self.cache / "scoped-base",
+                                        self.source_cache / "scoped-base",
                                         cache_root=self.source_cache,
                                         source_record={"key": self.SOURCE_KEY, "dat": str(self.root / "dat"),
                                                        "overlay": None, "dat_files": {}, "overlay_files": {}},

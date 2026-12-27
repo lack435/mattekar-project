@@ -119,6 +119,7 @@ BUNDLED_TOOL_PACKAGE_FILES = (
     os.path.join("rendition", "process_speed.py"),
     os.path.join("rendition", "production_pack_v1.py"),
     os.path.join("rendition", "representation_plan_v1.py"),
+    os.path.join("rendition", "step_equivalence_v1.py"),
     os.path.join("rendition", "strict_json.py"),
     os.path.join("rendition", "tier_files_v1.py"),
     os.path.join("rendition", "cursor_route_install_v1.py"),
@@ -156,9 +157,9 @@ BUNDLED_REPO_DATA_FILES = (
     os.path.join("tests", "biome", "p0", "contracts_v1", "dynamic_bounds.acbo"),
     os.path.join("tests", "biome", "p0", "contracts_v1", "semantic_clearance_registry.acbr"),
     os.path.join("tests", "presentation", "p0", "references", "water-beach-fort-reference.json"),
-    # The biome producer fits the promoted volcanic relief kit to the player's terrain during
-    # install (volcanic_wall_v1, volcanic_corner_v1, holtburg_outcrops), reading these meshes
-    # from their source-art path. They are the only files the bundle may carry under ue/.
+    # The biome producer fits the promoted volcanic relief kit and hillside outcrops to the
+    # player's terrain during install (volcanic_wall_v1, volcanic_corner_v1, hillside_outcrop_mesh_v1),
+    # reading these meshes from their source-art path. They are the only files the bundle may carry under ue/.
     *(os.path.join("ue", "SourceArt", "Mattekar", "Rendition", "Biome", "R3",
                    "VolcanicFractureRelief", f"volcanic-fracture-{name}.mesh.json")
       for name in ("crown", "flakes", "ribbon", "shelf", "split")),
@@ -810,7 +811,8 @@ def source_record(commit: str, rehearsal: bool = False) -> str:
 
 
 def build(out: str | None = None, python_version: str = DEFAULT_PYTHON_VERSION,
-          python_cache: str | None = None, rehearsal: bool = False, unsigned: bool = False) -> str:
+          python_cache: str | None = None, rehearsal: bool = False, unsigned: bool = False,
+          step_equivalence: str | None = None) -> str:
     """Assemble the player bundle. `rehearsal` measures a commit that has no published
     source snapshot yet: it skips the public-repository proof and marks the bundle so
     player_release.py refuses to publish it anywhere but a local folder. `unsigned` skips
@@ -893,9 +895,12 @@ def build(out: str | None = None, python_version: str = DEFAULT_PYTHON_VERSION,
     # The player's export cache keys on datpipe's source, not on the published bytes, which a
     # .NET patch on this machine changes throughout (cookless_content_pack_v1).
     from tools.rendition import cookless_export_cache_v1 as export_cache
+    from tools.rendition import step_equivalence_v1 as step_equiv
+    datpipe_source_fp = export_cache.datpipe_source_fingerprint(Path(repo) / "datpipe")
     with open(os.path.join(out, "datpipe", export_cache.DATPIPE_SOURCE_FINGERPRINT_NAME), "w",
               encoding="ascii", newline="\n") as stream:
-        stream.write(export_cache.datpipe_source_fingerprint(Path(repo) / "datpipe") + "\n")
+        stream.write(datpipe_source_fp + "\n")
+    _stage_step_equivalence(repo, out, datpipe_source_fp, step_equivalence, step_equiv)
     shutil.copy2(os.path.join(repo, "datpipe", "README.md"), os.path.join(out, "datpipe", "README.md"))
     with open(os.path.join(out, SOURCE_RECORD), "w", encoding="ascii") as stream:
         stream.write(source_record(mattekar_source, rehearsal))
@@ -930,6 +935,26 @@ def build(out: str | None = None, python_version: str = DEFAULT_PYTHON_VERSION,
     return out
 
 
+def _stage_step_equivalence(repo: str, out: str, datpipe_source_fp: str,
+                            explicit_path: str | None, step_equiv) -> None:
+    """Copy a verified per-step datpipe equivalence table into ``out/datpipe/`` when available."""
+    if explicit_path is not None:
+        source = Path(explicit_path)
+        table = step_equiv.load_table(source, expected_source_fingerprint=datpipe_source_fp)
+        if table is None:
+            p.die(f"product: step-equivalence table {source} is invalid or does not match datpipe "
+                  f"source fingerprint {datpipe_source_fp}")
+        shutil.copy2(source, os.path.join(out, "datpipe", step_equiv.STEP_EQUIVALENCE_NAME))
+        p.log(f"product: bundled step-equivalence table ({len(table['dat_sets'])} DAT set(s))")
+        return
+    default_source = Path(repo) / step_equiv.REPO_STEP_EQUIVALENCE_PATH
+    if default_source.is_file():
+        table = step_equiv.load_table(default_source, expected_source_fingerprint=datpipe_source_fp)
+        if table is not None:
+            shutil.copy2(default_source, os.path.join(out, "datpipe", step_equiv.STEP_EQUIVALENCE_NAME))
+            p.log(f"product: bundled step-equivalence table ({len(table['dat_sets'])} DAT set(s))")
+
+
 def _sign_binaries(out: str, unsigned: bool) -> None:
     """Authenticode-sign the bundle's own binaries (tools/release_codesign.py, #8405). It fails
     the build when it cannot sign: only an explicit --unsigned skips it."""
@@ -958,6 +983,8 @@ def main() -> None:
                              "login); the bundle cannot then be published to the release host")
     parser.add_argument("--python-version", default=None)
     parser.add_argument("--python-cache", default=None)
+    parser.add_argument("--step-equivalence", default=None,
+                        help="path to a datpipe.step-equivalence.v1.json from compare_datpipe_outputs.py")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rehearsal", action="store_true",
                       help="measure an unpublished commit: skip the public source "
@@ -986,12 +1013,14 @@ def _build_requested_bundle(parser: argparse.ArgumentParser, args: argparse.Name
         import release_reuse
         from player_release_format import ReleaseError
         try:
-            release_reuse.build(args.from_rehearsal, Path(args.out or os.path.join(p.DIST, "product-bundle")))
+            release_reuse.build(
+                args.from_rehearsal, Path(args.out or os.path.join(p.DIST, "product-bundle")),
+                step_equivalence=args.step_equivalence)
         except (ReleaseError, OSError, ValueError, subprocess.CalledProcessError) as exc:
             p.die(f"cannot reuse the rehearsal: {exc}")
     else:
         build(args.out, args.python_version or DEFAULT_PYTHON_VERSION, args.python_cache, args.rehearsal,
-              args.unsigned)
+              args.unsigned, args.step_equivalence)
 
 
 if __name__ == "__main__":

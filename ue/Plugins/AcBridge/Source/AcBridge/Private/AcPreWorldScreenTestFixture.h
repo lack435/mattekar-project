@@ -7,6 +7,7 @@
 #include "AcPreWorldModel.h"
 #include "AcPreWorldScreen.h"
 #include "AcAppearanceEditor.h"
+#include "AcCharacterSelectStage.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -44,6 +45,18 @@ struct FAcPreWorldScreenTestAccess
 	static void Tick(UAcPreWorldScreen& Screen) { Screen.NativeTick(Screen.GetCachedGeometry(), 1.0f / 60.0f); }
 	/** What a model change runs. */
 	static void Refresh(UAcPreWorldScreen& Screen) { Screen.Refresh(); }
+	static float SelectFigureFraction(const UAcPreWorldScreen& Screen)
+	{
+		return Screen.SelectStage ? Screen.SelectStage->GetFigureFraction() : 0.0f;
+	}
+	static float SelectHeadCover(const UAcPreWorldScreen& Screen)
+	{
+		return Screen.SelectStage ? Screen.SelectStage->GetHeadCover() : 0.0f;
+	}
+	static float SelectFootCover(const UAcPreWorldScreen& Screen)
+	{
+		return Screen.SelectStage ? Screen.SelectStage->GetFootCover() : 0.0f;
+	}
 	/** The rows the creator's panels show of these. */
 	static TArray<FAcPreWorldCreationChoiceRow> ShortenCreateRows(const TArray<FAcPreWorldCreationChoiceRow>& Rows, uint32 Heritage)
 	{

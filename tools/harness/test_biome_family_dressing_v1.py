@@ -966,8 +966,10 @@ class VolcanicStreamTests(unittest.TestCase):
                          ["kit/temperate-meadow", "kit/temperate-meadow-accent", "kit/temperate-lawn"])
         self.assertEqual([s.key for s in dressing.SPECIES[50:57]],
                          [*dressing.MEADOW_TUFT_SPECIES, *dressing.MEADOW_ACCENT_SPECIES])
-        # The composition kits and the forest species follow (test_biome_ground_cover_compositions_v1).
-        self.assertEqual((len(dressing.SPECIES), len(dressing.KITS)), (66, 21))
+        # The composition kits, forest species, and hillside outcrop kit follow.
+        self.assertEqual((len(dressing.SPECIES), len(dressing.KITS)), (71, 22))
+        self.assertEqual(dressing.KITS[21].key, "kit/temperate-hillside-outcrop")
+        self.assertEqual([s.key for s in dressing.SPECIES[66:71]], list(dressing.temperate_outcrop.SPECIES))
         self.assertEqual(dressing.KIT_VOLCANIC_WALL.recipe_revision, wall.REVISION)
         self.assertEqual(dressing.KIT_VOLCANIC_RELIEF.recipe_revision, corner.REVISION)
 

@@ -12,16 +12,19 @@ from material_graph_edit import placement_draw
 ROOT = '/Game/Mattekar/Rendition/WorldArt/PierTimber'
 # The town oak the railing posts and the plank docks wear, so a pier reads as one piece of work.
 OAK = '/Game/Mattekar/Rendition/Holtburg/Tavern/T_Board_wall_'
+IRON = '/Game/Mattekar/Rendition/WorldArt/ForgedGrates/T_'
 
 
 def material(source):
     def bind(node, bindings):
         result = unreal.load_asset(ROOT+'/M_PierTimber')
-        for binding, channel, sampler in (('OakBase', 'base', 'COLOR'), ('OakNormal', 'normal', 'LINEAR_COLOR'),
-                                          ('OakOrm', 'orm', 'LINEAR_COLOR')):
-            texture = unreal.load_asset(OAK+channel)
+        for binding, path, sampler in (
+                ('OakBase', OAK+'base', 'COLOR'), ('OakNormal', OAK+'normal', 'LINEAR_COLOR'),
+                ('OakOrm', OAK+'orm', 'LINEAR_COLOR'), ('Hammer', IRON+'Hammer', 'LINEAR_COLOR'),
+                ('Forge', IRON+'Forge', 'LINEAR_COLOR')):
+            texture = unreal.load_asset(path)
             if not texture:
-                raise RuntimeError('Missing shared oak '+channel)
+                raise RuntimeError('Missing shared timber texture '+path)
             sample = node(unreal.MaterialExpressionTextureObject)
             art.quiet(sample, 'texture', texture)
             art.quiet(sample, 'sampler_type', getattr(unreal.MaterialSamplerType, 'SAMPLERTYPE_'+sampler))

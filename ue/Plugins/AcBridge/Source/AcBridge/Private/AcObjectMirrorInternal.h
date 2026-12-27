@@ -49,6 +49,8 @@ struct UAcObjectMirror::FObjectTickPass
 	bool bModernStickyEase = false;
 	double MirrorBudgetSec = 0.0;
 	double MirrorBudgetStart = 0.0;
+	/** Tick 0 of a covering teleport hold: defer new destination actor spawns until cover is up (#9947). */
+	bool bDeferNewSpawns = false;
 	TSet<uint32>& Seen;
 	TSet<uint32>& GiveTargets;
 	TSet<uint32>& LooseObjects;

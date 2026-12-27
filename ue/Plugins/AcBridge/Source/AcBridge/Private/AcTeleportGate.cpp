@@ -174,6 +174,7 @@ void UAcTeleportGate::Deinitialize()
 	AcDistanceFieldRebuild::Shutdown(); // a rebuild still waiting is for this world
 	bWorldWasHidden = false;
 	AssetPacer.Reset();
+	CachedTickTeleport.Reset();
 	Subsystem = nullptr;
 	Streamer = nullptr;
 	FarTerrain = nullptr;
@@ -195,6 +196,8 @@ void UAcTeleportGate::ResetState()
 	DestLandblock = 0;
 	DestCellId = 0;
 	bDestIndoors = false;
+	CoveringHoldTicks = 0;
+	InvalidateTickTeleportCache();
 	bSeqInit = false;
 	LastHibernatedAckCellId = 0;
 	bHaveLastLandblock = false;
@@ -397,7 +400,12 @@ void UAcTeleportGate::StopPacingAssets()
 
 void UAcTeleportGate::ClearDeparturesOnceVisible()
 {
-	if (Streamer && (!HidesWorld() || IsOpeningOntoRoster()) && !HidesWorldLeft()) { Streamer->RetireWaitingDepartures(); }
+	if ((!HidesWorld() || IsOpeningOntoRoster()) && !HidesWorldLeft())
+	{
+		if (Streamer) { Streamer->RetireWaitingDepartures(); }
+		if (BiomeDressing) { BiomeDressing->FlushDepartedBlocks(); }
+		if (Mirror) { Mirror->FlushDeferredDespawns(); }
+	}
 }
 
 void UAcTeleportGate::FinishGroundOnceVisible(UWorld& World)
@@ -415,16 +423,138 @@ void UAcTeleportGate::RebuildDistanceFieldOnceVisible()
 	bWorldWasHidden = bHidden;
 }
 
+FAcTeleportHoldStartEvaluation UAcTeleportGate::EvaluateHoldStart(const FAcFrameContextV2& Ctx, bool bHaveT,
+	const FAcTeleportState& T, double NowSeconds) const
+{
+	FAcTeleportHoldStartEvaluation Eval;
+	if (Ctx.World == nullptr || Subsystem == nullptr || CVarPortalDebugHold.GetValueOnGameThread() != 0 ||
+		Subsystem->IsWorldPresentationHibernated())
+	{
+		return Eval;
+	}
+	Eval.bValid = true;
+	Eval.bHaveTeleport = bHaveT;
+	if (!bHaveT)
+	{
+		return Eval;
+	}
+	const bool bOutOfWorldEntry = Ctx.bInWorld && bObservedOutOfWorld;
+	Eval.bWorldEntry = T.NativeEpoch
+		? (Ctx.bInWorld && T.NativeEpoch != LastNativeWorldEntryEpoch)
+		: bOutOfWorldEntry;
+	const uint32 EffectiveLastSeq = bSeqInit
+		? LastTeleportSeq
+		: (T.NativeEpoch && T.bActive ? T.TeleportSeq - 1u : T.TeleportSeq);
+	Eval.bNewActive = T.bActive && (T.TeleportSeq != EffectiveLastSeq);
+	Eval.bClientWarpStarted = bWarpStateInit && !bClientWarpValid && T.bClientWarpValid;
+	if (Ctx.bInWorld && Ctx.PresentationFrame().bHavePlayerLandblock && bHaveLastLandblock &&
+		Ctx.PresentationFrame().PlayerLandblock != LastLandblock)
+	{
+		const int32 Dx = int32((Ctx.PresentationFrame().PlayerLandblock >> 8) & 0xFF) - int32((LastLandblock >> 8) & 0xFF);
+		const int32 Dy = int32(Ctx.PresentationFrame().PlayerLandblock & 0xFF) - int32(LastLandblock & 0xFF);
+		Eval.bJump = FMath::Abs(Dx) > 1 || FMath::Abs(Dy) > 1;
+	}
+	Eval.bWorldExitWarp = Ctx.bInWorld && !bHolding && !Eval.bWorldEntry
+		&& !T.bActive && (Eval.bClientWarpStarted || T.bNativeLogoffRequested);
+	Eval.bWillBeginHold = T.NativeEpoch
+		? (Eval.bNewActive || Eval.bWorldEntry || Eval.bWorldExitWarp)
+		: ((!bHolding || bRevealing || bInboundExitPlaying || bVisualCompleteAwaitingRelease)
+			&& (Eval.bJump || Eval.bNewActive || Eval.bWorldEntry || Eval.bWorldExitWarp));
+	Eval.bWillBeFastHold = bFastRequestPending && !Eval.bWorldEntry && !Eval.bWorldExitWarp
+		&& (NowSeconds - FastRequestSeconds <= kFastHoldRequestSeconds);
+	// World exit plays the live outbound warp before portal space covers it; fast holds can release on Tick 0.
+	Eval.bWillCoverWorld = Eval.bWillBeginHold && !Eval.bWorldExitWarp && !Eval.bWillBeFastHold;
+	return Eval;
+}
+
+struct FAcCachedTickTeleport
+{
+	uint64 FrameCounter = MAX_uint64;
+	const UWorld* World = nullptr;
+	bool bValid = false;
+	bool bHaveTeleport = false;
+	FAcTeleportState State{};
+	double EvalNow = 0.0;
+	FAcTeleportHoldStartEvaluation Evaluation{};
+};
+
+void UAcTeleportGate::InvalidateTickTeleportCache() const
+{
+	if (CachedTickTeleport)
+	{
+		CachedTickTeleport->bValid = false;
+	}
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void UAcTeleportGate::SeedTickTeleportCacheForTest(const UWorld* World, bool bHaveTeleport,
+	const FAcTeleportState& State, double EvalNow, const FAcTeleportHoldStartEvaluation& Eval) const
+{
+	if (!CachedTickTeleport)
+	{
+		CachedTickTeleport = MakeShared<FAcCachedTickTeleport>();
+	}
+	CachedTickTeleport->FrameCounter = GFrameCounter;
+	CachedTickTeleport->World = World;
+	CachedTickTeleport->bHaveTeleport = bHaveTeleport;
+	CachedTickTeleport->State = State;
+	CachedTickTeleport->EvalNow = EvalNow;
+	CachedTickTeleport->Evaluation = Eval;
+	CachedTickTeleport->bValid = true;
+}
+#endif
+
+const FAcCachedTickTeleport& UAcTeleportGate::GetOrEvaluateTickTeleport(const FAcFrameContextV2& Ctx) const
+{
+	if (!CachedTickTeleport)
+	{
+		CachedTickTeleport = MakeShared<FAcCachedTickTeleport>();
+	}
+	if (CachedTickTeleport->bValid && CachedTickTeleport->FrameCounter == GFrameCounter &&
+		CachedTickTeleport->World == Ctx.World)
+	{
+		return *CachedTickTeleport;
+	}
+	CachedTickTeleport->FrameCounter = GFrameCounter;
+	CachedTickTeleport->World = Ctx.World;
+	CachedTickTeleport->State = FAcTeleportState{};
+	CachedTickTeleport->EvalNow = FPlatformTime::Seconds();
+	FAcBridgeReader* Reader = Subsystem ? Subsystem->GetReader() : nullptr;
+	CachedTickTeleport->bHaveTeleport = Reader != nullptr && Reader->ReadTeleport(CachedTickTeleport->State);
+	CachedTickTeleport->Evaluation = EvaluateHoldStart(
+		Ctx, CachedTickTeleport->bHaveTeleport, CachedTickTeleport->State, CachedTickTeleport->EvalNow);
+	CachedTickTeleport->bValid = true;
+	return *CachedTickTeleport;
+}
+
+FAcTeleportHoldStartEvaluation UAcTeleportGate::EvaluateHoldStart(const FAcFrameContextV2& Ctx) const
+{
+	if (Ctx.World == nullptr || Subsystem == nullptr || CVarPortalDebugHold.GetValueOnGameThread() != 0 ||
+		Subsystem->IsWorldPresentationHibernated())
+	{
+		return FAcTeleportHoldStartEvaluation{};
+	}
+	return GetOrEvaluateTickTeleport(Ctx).Evaluation;
+}
+
 void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
 	UWorld* World = Ctx.World;
 	if (World == nullptr || Subsystem == nullptr)
 	{
 		StopPacingAssets();
+		InvalidateTickTeleportCache();
 		return;
 	}
 	TickHudShare(Ctx.bInWorld, Dt);
-	ON_SCOPE_EXIT { ClearDeparturesOnceVisible(); FinishGroundOnceVisible(*World); RebuildDistanceFieldOnceVisible(); };
+	ON_SCOPE_EXIT
+	{
+		ClearDeparturesOnceVisible();
+		FinishGroundOnceVisible(*World);
+		RebuildDistanceFieldOnceVisible();
+		CoveringHoldTicks = HidesWorld() ? CoveringHoldTicks + 1u : 0u;
+		InvalidateTickTeleportCache();
+	};
 	// The world's assets load through this slice, not the engine's own: it spreads their uploads, over a hold's
 	// frames (#9364), where it also grows with a Frame Rate Limit's (#4480), and over those of play.
 	const bool bPlaying = Ctx.bInWorld && !Ctx.bCharacterScene && FAcHoldAssetPacer::PacesPlay();
@@ -440,9 +570,11 @@ void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		return;
 	}
 
-	FAcBridgeReader* Reader = Subsystem->GetReader();
-	FAcTeleportState T;
-	const bool bHaveT = Reader != nullptr && Reader->ReadTeleport(T);
+	const FAcCachedTickTeleport& TickTeleport = GetOrEvaluateTickTeleport(Ctx);
+	const FAcTeleportState T = TickTeleport.State;
+	const bool bHaveT = TickTeleport.bHaveTeleport;
+	const double EvalNow = TickTeleport.EvalNow;
+	const FAcTeleportHoldStartEvaluation HoldEval = TickTeleport.Evaluation;
 	bool bClientWarpStarted = false;
 	// Mirror acclient's live exit arc BEFORE the lapped-read bail: it drives the warp every frame, and a
 	// lapped tick must leave the LAST good value in place rather than reset it. Dropping to 0 for one frame
@@ -452,7 +584,7 @@ void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		MirrorClientWarp(T, bClientWarpStarted);
 	}
 	TrackWorldExit(Ctx, T);
-	PublishFastPortal(bHaveT, T, FPlatformTime::Seconds());
+	PublishFastPortal(bHaveT, T, EvalNow);
 
 	if (Subsystem->IsWorldPresentationHibernated())
 	{
@@ -477,17 +609,9 @@ void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		LastTeleportSeq = T.NativeEpoch && T.bActive ? T.TeleportSeq - 1u : T.TeleportSeq;
 		bSeqInit = true;
 	}
-	// Native publishes a new epoch with the first world frame of each character entry.
-	// Start the visual hold on that frame, including after a return to the same roster.
-	if (T.NativeEpoch)
-	{
-		bWorldEntry = Ctx.bInWorld && T.NativeEpoch != LastNativeWorldEntryEpoch;
-	}
-
 	bool bJump = false;
 	TrackPlayerLandblock(Ctx, bJump);
 
-	const bool bNewActive = T.bActive && (T.TeleportSeq != LastTeleportSeq);
 	if (Ctx.bInWorld && bHolding && bWorldExitHold && T.bActive)
 	{
 		// A real bridge hold supersedes the tentative idle-warp/logout classification. Keep the existing
@@ -499,22 +623,12 @@ void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		bSawActive = true;
 		UE_LOG(LogAcTeleport, Log, TEXT("[teleport] bridge hold superseded tentative world-exit hold"));
 	}
-	// Logout enters CreatureMode/portal space without a PlayerTeleport message and without a load-complete
-	// ACK to gate. The bridge still publishes acclient's live FOV-warp rising edge while idle; use that
-	// edge as the outbound transition signal. First-read initialization above prevents a UE attach in the
-	// middle of an existing arc from manufacturing a transition.
-	// CreatureMode can remain set after login, including during a later logout. It is not
-	// a reliable direction discriminator. A fresh idle arc outside an inbound hold is outbound.
-	const bool bWorldExitWarp = Ctx.bInWorld && !bHolding && !bWorldEntry
-		&& !T.bActive && (bClientWarpStarted || T.bNativeLogoffRequested);
 
-	// A new teleport begins (or re-arms) a hold. Either exit phase is interruptible: a rapid
-	// re-teleport cancels it and starts a fresh transition (the capture is reused if still spawned).
-	if (T.NativeEpoch ? (bNewActive || bWorldEntry || bWorldExitWarp) :
-		((!bHolding || bRevealing || bInboundExitPlaying || bVisualCompleteAwaitingRelease)
-			&& (bJump || bNewActive || bWorldEntry || bWorldExitWarp)))
+	// A new teleport begins (or re-arms) a hold using the shared EvaluateHoldStart predicate (#9947).
+	if (HoldEval.bWillBeginHold)
 	{
-		BeginTransitionHold(World, Ctx, T, bJump, bNewActive, bWorldEntry, bWorldExitWarp, bClientWarpStarted);
+		BeginTransitionHold(World, Ctx, T, HoldEval.bJump, HoldEval.bNewActive, HoldEval.bWorldEntry,
+			HoldEval.bWorldExitWarp, HoldEval.bClientWarpStarted, HoldEval.bWillBeFastHold);
 	}
 
 	// Consume the active edge once we have seen it (so we don't re-trigger on the same hold).
@@ -666,7 +780,7 @@ void UAcTeleportGate::TrackPlayerLandblock(const FAcFrameContextV2& Ctx, bool& b
 }
 
 void UAcTeleportGate::BeginTransitionHold(UWorld* World, const FAcFrameContextV2& Ctx, const FAcTeleportState& T,
-	bool bJump, bool bNewActive, bool bWorldEntry, bool bWorldExitWarp, bool bClientWarpStarted)
+	bool bJump, bool bNewActive, bool bWorldEntry, bool bWorldExitWarp, bool bClientWarpStarted, bool bUseFastHold)
 {
 	if (bRevealing)
 	{
@@ -674,6 +788,7 @@ void UAcTeleportGate::BeginTransitionHold(UWorld* World, const FAcFrameContextV2
 		// hold re-drives it to 0 via UpdatePortal.)
 	}
 	bHolding = true;
+	CoveringHoldTicks = 0;
 	// A fast hold can lift in the tick that began it, before the end of the tick sees it.
 	bWorldWasHidden = true;
 	if (AssetPacer)
@@ -727,9 +842,9 @@ void UAcTeleportGate::BeginTransitionHold(UWorld* World, const FAcFrameContextV2
 	bSawClientExited = T.bClientExited;
 	HoldStartSeconds = FPlatformTime::Seconds();
 	ResetTunnelPerf(HoldStartSeconds);
-	// A fast request belongs to the next inbound teleport only; any hold takes it, so a stale one cannot linger.
-	bFastHold = bFastRequestPending && !bWorldEntry && !bWorldExitWarp
-		&& HoldStartSeconds - FastRequestSeconds <= kFastHoldRequestSeconds;
+	// A fast request belongs to the next inbound teleport only; use the cached tick-scoped decision so
+	// fast-hold expiry cannot diverge between pre-gate cover prediction and BeginTransitionHold (#9947).
+	bFastHold = bUseFastHold;
 	FastCell = bFastHold ? FastRequestCell : 0;
 	FastStartCell = bFastHold ? FastRequestStartCell : 0;
 	FastSinceSeconds = HoldStartSeconds;
@@ -1047,6 +1162,7 @@ void UAcTeleportGate::TickHoldRelease(UWorld* World, const FAcTeleportState& T, 
 
 void UAcTeleportGate::OnBridgeLost()
 {
+	InvalidateTickTeleportCache();
 	StopPacingAssets(); // out of the world this domain does not tick
 	const bool bStillConnected = (Subsystem && Subsystem->GetReader()
 		&& Subsystem->GetReader()->IsConnected()) || IsNativeReturningToRoster();

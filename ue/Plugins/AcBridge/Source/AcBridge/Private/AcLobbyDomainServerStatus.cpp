@@ -103,7 +103,7 @@ void UAcLobbyDomain::RefreshFailedLoginServerStatus()
 	}
 }
 
-FText UAcLobbyDomain::DescribeNativeFailure() const
+FAcLobbyStatusMessage UAcLobbyDomain::DescribeNativeFailure() const
 {
 	const EAcNativeSessionError Error = Native->Update.Error;
 	const FAcLobbyServer* Server = State.FindServerAt(LoginServerHost, LoginServerPort);

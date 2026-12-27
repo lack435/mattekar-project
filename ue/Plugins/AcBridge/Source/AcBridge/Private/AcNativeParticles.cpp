@@ -513,7 +513,8 @@ void UAcEffectsDomain::TickNativeParticles(const FAcFrameContextV2& Ctx, bool bV
 					if (!SelectedGfx) { continue; }
 					const EAcParticleFacingMode Facing = Level == INDEX_NONE ? Policy->FacingMode :
 						static_cast<EAcParticleFacingMode>(Policy->DegradeLevels[Level].FacingMode);
-					const FAcParticleVisual* Visual = Assets->ResolveNativeParticleVisual(State.base_gfx_id, bPending, SelectedGfx);
+					const FAcParticleVisual* Visual = Assets->ResolveNativeParticleVisual(
+						State.base_gfx_id, bPending, SelectedGfx, Emitter.Census.info_id);
 					if (!Visual)
 					{
 						if (bPending) { ++NativePendingRows; } else { ++NativeMissingRows; }

@@ -81,6 +81,8 @@ public:
 	bool IsStageInView() const;
 	/** Whether anyone was played with the account chosen on the server list; unset until that is known. */
 	TOptional<bool> FindLastPlayed() const;
+	/** The character the server list found for AccountScope, if still current; false otherwise. */
+	bool FindServerListLastPlayed(const FString& AccountScope, uint32& OutCharacterId, FString& OutName) const;
 	/** The place shown is whole and has come up. */
 	bool IsPlaceInView() const;
 	/** Where across the view the figure stands, 0 to 1: the middle of what the screen's panels leave free. */

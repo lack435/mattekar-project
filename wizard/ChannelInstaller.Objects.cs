@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -258,7 +259,13 @@ public sealed partial class ChannelInstaller
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
-            int read = await inner.ReadAsync(buffer, ct);
+            BandwidthThrottle? throttle = meter.Throttle;
+            Memory<byte> slice = throttle is not null && buffer.Length > BandwidthThrottle.ThrottledChunkBytes
+                ? buffer[..throttle.MaxReadSize(buffer.Length)]
+                : buffer;
+            long readStart = throttle is not null ? Stopwatch.GetTimestamp() : 0;
+            int read = await inner.ReadAsync(slice, ct);
+            double readSeconds = throttle is not null ? Stopwatch.GetElapsedTime(readStart).TotalSeconds : 0.0;
             Count += read;
             meter.Add(read);
             if (Count > limit)
@@ -266,6 +273,11 @@ public sealed partial class ChannelInstaller
                 throw new InvalidDataException("an object is larger than its release entry");
             }
             stall.CancelAfter(stallTimeout);
+            if (throttle is not null && read > 0)
+            {
+                await throttle.PaceAsync(read, ct, readSeconds);
+                stall.CancelAfter(stallTimeout);
+            }
             return read;
         }
 

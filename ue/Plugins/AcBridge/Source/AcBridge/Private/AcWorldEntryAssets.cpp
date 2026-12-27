@@ -10,6 +10,7 @@ TArray<FSoftObjectPath> AcWorldEntryAssets::Gather()
 	{
 		// First in the queue, for opening character creation while the rest loads (AcCharacterPreviewStage loads it there).
 		TEXT("/Game/Mattekar/UI/M_PreviewFigure.M_PreviewFigure"),
+		TEXT("/Game/Mattekar/UI/M_UiSoftLight.M_UiSoftLight"),
 		// UAcWeatherDomain: atmosphere, precipitation rig and horizon fill.
 		TEXT("/Game/Mattekar/Rendition/Sky/M_AcVolumetricCloud.M_AcVolumetricCloud"),
 		TEXT("/Game/Mattekar/Rendition/Sky/M_AcCloudShadows.M_AcCloudShadows"),

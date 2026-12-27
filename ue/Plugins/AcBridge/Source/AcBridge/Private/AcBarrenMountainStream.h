@@ -20,6 +20,8 @@ public:
 	bool Covers(uint32 Word) const { return Pages.Contains(Word); }
 	/** The ground Word is drawn with in place of Native; empty where this region leaves it as it is. */
 	FSoftObjectPath FindGround(uint32 Word, const FSoftObjectPath& Native, bool bUnderTundra) const;
+	/** Pure native-to-mountain variant mapping (Common under tundra uses Ob=0 Tundra; NoVolcanic keeps Ob=1). */
+	static FSoftObjectPath ResolveGroundVariant(const FSoftObjectPath& Native, bool bUnderTundra);
 	void Update(UAcRegionalScenerySubsystem& Owner, const TSet<uint32>& Resident);
 
 private:

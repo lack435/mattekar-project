@@ -4,6 +4,7 @@
 
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterScreenStyle.h"
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldScreenInternal.h"
@@ -34,13 +35,23 @@
 
 void UAcPreWorldScreen::BuildSeasonsNotice(UVerticalBox* ControlsColumn)
 {
+	const bool bScene = SelectStage != nullptr;
 	UTextBlock* Label = AcTextStyle::MakeText(WidgetTree, TEXT("PreWorldSeasonsNoticeLabel"),
 		NSLOCTEXT("MattekarPreWorld", "SeasonsNoticeLabel", "New"), AcTextStyle::EAcTextRole::Caption, 14);
 	AcTextStyle::RegisterTextColor(Label, AcTextStyle::EAcPaletteRole::Accent);
 	UTextBlock* Text = AcTextStyle::MakeText(WidgetTree, TEXT("PreWorldSeasonsNoticeText"),
 		NSLOCTEXT("MattekarPreWorld", "SeasonsNotice", "Seasons are here! Adjust them in options."),
-		AcTextStyle::EAcTextRole::Body, 18);
-	Text->SetAutoWrapText(true);
+		AcTextStyle::EAcTextRole::Body, bScene ? AcCharacterScreenStyle::CaptionSize + 1 : 18);
+	if (bScene)
+	{
+		static constexpr float SceneNoticePaddingX = 14.0f;
+		Text->SetAutoWrapText(false);
+		Text->SetWrapTextAt(AcCharacterScreenStyle::TipWidth - SceneNoticePaddingX * 2.0f);
+	}
+	else
+	{
+		Text->SetAutoWrapText(true);
+	}
 	AcPreWorldScreenPrivate::SetPreWorldAccessibleText(Text, Text->GetText());
 
 	SeasonsNoticeOptionsButton = AcPreWorldScreenPrivate::MakeShellButton(*WidgetTree,
@@ -56,32 +67,57 @@ void UAcPreWorldScreen::BuildSeasonsNotice(UVerticalBox* ControlsColumn)
 
 	UHorizontalBox* Buttons = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("PreWorldSeasonsNoticeButtons"));
-	Buttons->AddChildToHorizontalBox(SeasonsNoticeOptionsButton)->SetPadding(FMargin(0.0f, 0.0f, 6.0f, 0.0f));
+	UHorizontalBoxSlot* OptionsSlot = Buttons->AddChildToHorizontalBox(SeasonsNoticeOptionsButton);
+	OptionsSlot->SetPadding(FMargin(0.0f, 0.0f, 6.0f, 0.0f));
+	if (bScene)
+	{
+		OptionsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	}
 	Buttons->AddChildToHorizontalBox(SeasonsNoticeDismissButton);
 
-	// The label and the line beside the buttons: the card is one row, so the roster above keeps its height.
 	UVerticalBox* Words = WidgetTree->ConstructWidget<UVerticalBox>(
 		UVerticalBox::StaticClass(), TEXT("PreWorldSeasonsNoticeWords"));
 	Words->AddChildToVerticalBox(Label)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
 	Words->AddChildToVerticalBox(Text);
-	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(
-		UHorizontalBox::StaticClass(), TEXT("PreWorldSeasonsNoticeRow"));
-	UHorizontalBoxSlot* WordsSlot = Row->AddChildToHorizontalBox(Words);
-	WordsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	WordsSlot->SetVerticalAlignment(VAlign_Center);
-	WordsSlot->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
-	UHorizontalBoxSlot* ButtonsSlot = Row->AddChildToHorizontalBox(Buttons);
-	ButtonsSlot->SetVerticalAlignment(VAlign_Center);
 
-	UBorder* Panel = AcTextStyle::MakePanel(
-		WidgetTree, TEXT("PreWorldSeasonsNotice"), AcTextStyle::PanelRaised(), FMargin(16.0f, 10.0f));
-	Panel->SetContent(Row);
+	UBorder* Panel = nullptr;
+	if (bScene)
+	{
+		// On the character scene, keep the notice to the tip column's width with buttons under the text so showing or
+		// dismissing it never pushes the figure horizontally (#9909).
+		static constexpr float SceneNoticePaddingX = 14.0f;
+		Words->AddChildToVerticalBox(Buttons)->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
+		USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(
+			USizeBox::StaticClass(), TEXT("PreWorldSeasonsNoticeSize"));
+		Box->SetWidthOverride(AcCharacterScreenStyle::TipWidth - SceneNoticePaddingX * 2.0f);
+		Box->SetContent(Words);
+		Panel = AcCharacterScreenStyle::MakePanel(*WidgetTree, TEXT("PreWorldSeasonsNotice"));
+		Panel->SetPadding(FMargin(SceneNoticePaddingX, 10.0f));
+		Panel->SetContent(Box);
+	}
+	else
+	{
+		// The label and the line beside the buttons: the card is one row, so the roster above keeps its height.
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(
+			UHorizontalBox::StaticClass(), TEXT("PreWorldSeasonsNoticeRow"));
+		UHorizontalBoxSlot* WordsSlot = Row->AddChildToHorizontalBox(Words);
+		WordsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		WordsSlot->SetVerticalAlignment(VAlign_Center);
+		WordsSlot->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
+		UHorizontalBoxSlot* ButtonsSlot = Row->AddChildToHorizontalBox(Buttons);
+		ButtonsSlot->SetVerticalAlignment(VAlign_Center);
+		Panel = AcTextStyle::MakePanel(
+			WidgetTree, TEXT("PreWorldSeasonsNotice"), AcTextStyle::PanelRaised(), FMargin(16.0f, 10.0f));
+		Panel->SetContent(Row);
+	}
 	Panel->SetVisibility(ESlateVisibility::Collapsed);
 	SeasonsNotice = Panel;
 	UVerticalBoxSlot* NoticeSlot = ControlsColumn->AddChildToVerticalBox(Panel);
-	NoticeSlot->SetHorizontalAlignment(HAlign_Fill);
+	NoticeSlot->SetHorizontalAlignment(bScene ? HAlign_Left : HAlign_Fill);
 	// In by the buttons' focus edge, which is drawn outside them, as the Load Decal tick is.
-	NoticeSlot->SetPadding(FMargin(AcUiKitMetrics::ShellFocusOutset, 0.0f, AcUiKitMetrics::ShellFocusOutset, 10.0f));
+	NoticeSlot->SetPadding(bScene
+		? FMargin(0.0f, 0.0f, 0.0f, AcCharacterScreenStyle::GroupGap)
+		: FMargin(AcUiKitMetrics::ShellFocusOutset, 0.0f, AcUiKitMetrics::ShellFocusOutset, 10.0f));
 }
 
 UWidget* UAcPreWorldScreen::BuildEmblemWithHat(UImage& Emblem, float EmblemSize)

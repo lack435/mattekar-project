@@ -41,7 +41,7 @@ bool FAcGharundimSmithTest::RunTest(const FString& Parameters)
 		{
 			const FStaticMeshRenderData* Render = Mesh->GetRenderData();
 			if (!TestNotNull(TEXT("Saved render data"), Render)) { return false; }
-			TestTrue(TEXT("Three or four distance LODs"), Render->LODResources.Num() >= 3 && Render->LODResources.Num() <= 4);
+			TestTrue(TEXT("Two to four distance LODs"), Render->LODResources.Num() >= 2 && Render->LODResources.Num() <= 4);
 			for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials())
 			{
 				TestNotNull(TEXT("Saved finish dependency"), Slot.MaterialInterface.Get());

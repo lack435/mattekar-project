@@ -136,8 +136,33 @@ def _run(suite, name):
     return _Outcome(name, result, time.perf_counter() - started)
 
 
+def _detach_stdin():
+    """Point fd 0 (and on Windows STD_INPUT_HANDLE) at os.devnull so workers and their
+    subprocesses never inherit a caller's stdin pipe.
+
+    multiprocessing.util._close_stdin() replaces sys.stdin on a new fd without closing fd 0,
+    leaving subprocesses spawned without stdin=DEVNULL attached to the caller's pipe. On
+    Windows a pending read on an inherited anonymous pipe blocks later children in
+    GetFileType(STD_INPUT_HANDLE) at startup.
+    """
+    devnull = os.open(os.devnull, os.O_RDONLY)
+    if devnull != 0:
+        try:
+            os.dup2(devnull, 0)
+        finally:
+            os.close(devnull)
+    if os.name == "nt":
+        import msvcrt
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetStdHandle.restype = wintypes.BOOL
+        kernel32.SetStdHandle.argtypes = (wintypes.DWORD, wintypes.HANDLE)
+        kernel32.SetStdHandle(wintypes.DWORD(-10), msvcrt.get_osfhandle(0))
+
+
 def _init_worker(journal_directory):
     global _journal
+    _detach_stdin()
     _journal = Path(journal_directory) / str(os.getpid())
 
 
@@ -357,8 +382,8 @@ def _save_durations(path, durations, outcomes):
 def _git(top, *args):
     """git's stdout in top, or None when git is missing or top is no work tree."""
     try:
-        return subprocess.run(["git", "-C", str(top), *args], capture_output=True, check=True,
-                              timeout=60).stdout
+        return subprocess.run(["git", "-C", str(top), *args], stdin=subprocess.DEVNULL,
+                              capture_output=True, check=True, timeout=60).stdout
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -524,5 +549,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    _detach_stdin()
     _contain_workers()
     raise SystemExit(main())

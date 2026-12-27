@@ -3,18 +3,24 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcCharacterLooks.h"
+#include "AcCharacterSceneSpots.h"
 #include "AcLastPlayedLook.h"
 #include "AcLobbyDomain.h"
+#include "AcLobbyNativeStatus.h"
 #include "AcLobbyStage.h"
 #include "AcPreWorldScreenTestFixture.h"
+#include "AcShellGamepad.h"
+#include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "AcUiSlateTestHost.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiDropdown.h"
 #include "Kit/AcUiTabStrip.h"
 #include "Util/AcConsoleVariableOverride.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
@@ -76,6 +82,15 @@ struct FAcLobbySceneTestAccess
 	void SetPhase(EAcLobbyPhase Phase) { Lobby->Phase = Phase; Lobby->Broadcast(); }
 	void SetLogin(const FAcLobbyServer& Server) { Lobby->LoginServerHost = Server.Host; Lobby->LoginServerPort = Server.Port; }
 	void Say(const TCHAR* Text, EAcUiTone Tone) { Lobby->SetStatus(FText::FromString(Text), Tone); Screen->RefreshStatus(); }
+	void SayMessage(const FAcLobbyStatusMessage& Message, EAcUiTone Tone) { Lobby->SetStatus(Message, Tone); Screen->RefreshStatus(); }
+	void ClickStatusAction() { Screen->HandleStatusAction(); }
+	void ClickToggleServerSaid() { Screen->HandleToggleServerSaid(); }
+	bool IsStatusPanelStyle() const { return Screen->bStageStatusPanelStyle; }
+	bool IsServerSaidExpanded() const { return Screen->bServerSaidExpanded; }
+	UWidget* GetPlayButton() const { return Screen->PlayButton; }
+	UWidget* GetStatusActionButton() const { return Screen->StatusActionButton; }
+	UWidget* GetServerSaidToggleButton() const { return Screen->ServerSaidToggleButton; }
+	UWidget* GetServerDataFolder() const { return Screen->ServerDataFolder; }
 
 	bool HasStage() const { return Screen->Stage != nullptr; }
 	EAcLobbyPlayStep GetStep() const { return Screen->GetPlayStep(); }
@@ -98,9 +113,12 @@ struct FAcLobbySceneTestAccess
 	}
 	void Tick(float Seconds, const FVector2D& View = FVector2D(1920.0, 1080.0)) { Screen->TickScene(View, Seconds); }
 	float GetServerLight() const { return Screen->PlayEndpoint->GetRenderOpacity(); }
-	float GetStatusLight() const { return Screen->StatusText->GetRenderOpacity(); }
+	float GetStatusLight() const { return Screen->Stage ? Screen->Stage->GetStatusOpacity() : 0.0f; }
 	UWidget* GetTabStrip() const { return Screen->Tabs; }
 	void SetLook(EAcLobbyStageLook Look) { Screen->Stage->SetLook(Look); }
+	float GetFigureFraction() const { return Screen->Stage ? Screen->Stage->GetFigureFraction() : 0.0f; }
+	float GetHeadCover() const { return Screen->Stage ? Screen->Stage->GetHeadCover() : 0.0f; }
+	float GetFootCover() const { return Screen->Stage ? Screen->Stage->GetFootCover() : 0.0f; }
 	bool IsLeaving() const { return Screen->bLeavingOverScene; }
 	bool HasDomain() const { return Screen->Domain != nullptr; }
 
@@ -265,10 +283,11 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 	};
 	const FCase Cases[] = {
 		{TEXT("1920x1080"), FIntPoint(1920, 1080), 1.0f, 1.0f, true},
+		{TEXT("3840x2160 scale 2"), FIntPoint(3840, 2160), 2.0f, 1.0f, true},
 		{TEXT("3440x1440"), FIntPoint(3440, 1440), 1.333f, 1.0f, true},
 		{TEXT("1280x720"), FIntPoint(1280, 720), 1.0f, 1.0f, false},
 		{TEXT("1080p at UI Scale 1.5"), FIntPoint(1920, 1080), 1.5f, 1.0f, false},
-		{TEXT("1080p at Text Scale 1.5"), FIntPoint(1920, 1080), 1.0f, 1.5f, false},
+		{TEXT("1080p at Text Scale 1.5"), FIntPoint(1920, 1080), 1.0f, 1.5f, true},
 		{TEXT("1280x720, UI Scale 1.25, Text Scale 1.5"), FIntPoint(1280, 720), 1.25f, 1.5f, false},
 	};
 	for (const FCase& Case : Cases)
@@ -360,17 +379,35 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 		{
 			continue;
 		}
-		// Going on to character select, what both have stays where it is.
+		// Going on to character select, what both have stays where it is (with the Seasons notice up and dismissed).
+		FAcConsoleVariableOverride SeasonsAvailable;
+		FAcConsoleVariableOverride SeasonsNotice;
+		SeasonsAvailable.Apply(TEXT("ac.Seasons.Available"), TEXT("1"));
+		SeasonsNotice.Apply(TEXT("ac.Seasons.Notice"), TEXT("1"));
+		ON_SCOPE_EXIT
+		{
+			SeasonsNotice.Restore();
+			SeasonsAvailable.Restore();
+		};
 		FHudLayoutTestViewport SelectViewport;
 		UAcPreWorldScreen* Select = MakeScreen(*this, SelectViewport);
 		UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
 		PublishRoster(*Domain->GetModel());
 		Select->SetPreWorldDomain(Domain);
-		for (int32 Frame = 0; Frame < 4; ++Frame)
+		// Include the native lobby's Server List utility button so the bottom-left row matches a real lobby transition.
+		Find<UWidget>(*Select, TEXT("PreWorldServerList"))->SetVisibility(ESlateVisibility::Visible);
+		const auto SettleSelect = [&]()
 		{
+			for (int32 Frame = 0; Frame < 4; ++Frame)
+			{
+				Pixels.Reset();
+				Painter.Paint(SelectViewport, Pixels);
+				FAcPreWorldScreenTestAccess::Tick(*Select);
+			}
 			Pixels.Reset();
 			Painter.Paint(SelectViewport, Pixels);
-		}
+		};
+		SettleSelect();
 		const auto Same = [&](const TCHAR* What, const FSlateRect& Here, const TCHAR* There, bool bWhole)
 		{
 			const FSlateRect Then = FAcLobbySceneTestAccess::RectOf(Find<UWidget>(*Select, There));
@@ -378,9 +415,35 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 				FMath::IsNearlyEqual(Here.Left, Then.Left, 1.0f) && FMath::IsNearlyEqual(Here.Top, Then.Top, 1.0f) &&
 				FMath::IsNearlyEqual(Here.Right, Then.Right, 1.0f) && (!bWhole || FMath::IsNearlyEqual(Here.Bottom, Then.Bottom, 1.0f)));
 		};
+		const auto FootY = [](const FAcCharacterSceneView& View)
+		{
+			const double Under = FMath::Atan(View.Height / View.Distance) + FMath::DegreesToRadians(View.Pitch);
+			return 0.5 + 0.5 * FMath::Tan(Under) / AcCharacterSceneSpots::FindHalfHeight(View);
+		};
+		const auto CheckFeet = [&](const TCHAR* When)
+		{
+			TestEqual(FString::Printf(TEXT("%s (%s): figure X fraction matches"), Case.Name, When),
+				FAcPreWorldScreenTestAccess::SelectFigureFraction(*Select), On.GetFigureFraction(), 0.001f);
+			const FAcCharacterSceneView LobbyView = AcCharacterSceneSpots::FindView(
+				AcCharacterSceneSpots::Find(1), 1, 0.0, FVector2f(On.GetHeadCover(), On.GetFootCover()));
+			const FAcCharacterSceneView SelectView = AcCharacterSceneSpots::FindView(
+				AcCharacterSceneSpots::Find(1), 1, 0.0,
+				FVector2f(FAcPreWorldScreenTestAccess::SelectHeadCover(*Select),
+					FAcPreWorldScreenTestAccess::SelectFootCover(*Select)));
+			TestEqual(FString::Printf(TEXT("%s (%s): figure feet Y matches (lobby %.3f/%.3f, select %.3f/%.3f)"),
+				Case.Name, When, On.GetHeadCover(), On.GetFootCover(),
+				FAcPreWorldScreenTestAccess::SelectHeadCover(*Select),
+				FAcPreWorldScreenTestAccess::SelectFootCover(*Select)),
+				FootY(SelectView), FootY(LobbyView), 0.006);
+		};
 		Same(TEXT("Play, as Enter World,"), Play, TEXT("PreWorldEnter"), true);
 		Same(TEXT("the list's panel"), List, TEXT("PreWorldSelectList"), false);
 		Same(TEXT("Settings"), On.RectOf(TEXT("LobbySettings")), TEXT("PreWorldSettings"), true);
+		CheckFeet(TEXT("notice up"));
+		Click(*Select, TEXT("PreWorldSeasonsNoticeDismiss"));
+		SettleSelect();
+		Same(TEXT("Play, as Enter World, after dismiss"), Play, TEXT("PreWorldEnter"), true);
+		CheckFeet(TEXT("notice dismissed"));
 		Select->RemoveFromParent();
 	}
 	return true;
@@ -455,6 +518,220 @@ bool FAcLastPlayedLookFinderTest::RunTest(const FString&)
 	Dats = TEXT("no-such-folder");
 	Finder.Follow(State, FindDats, Now + 4.0);
 	TestEqual(TEXT("set up since: looked for again"), Answer(First + 2), First + 3);
+	return true;
+}
+
+// #9910: structured status on server select (short <= 2 lines centered, long/expanded on left-aligned scrolling panel,
+// Choose Data Folder opens My Servers focused on Game Data Folder, Escape returns focus to Play).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbySceneStatusMessagesTest, "Mattekar.UI.Lobby.Scene.StatusMessages",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcLobbySceneStatusMessagesTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldScreenTests;
+	ExpectNoPlayerFocus(*this);
+	FAcConsoleVariableOverride Switch;
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
+	const TOptional<bool> PriorContrast = AcUiPresentation::GetHighContrastOverride();
+	ON_SCOPE_EXIT
+	{
+		AcUiPresentation::SetTextScaleOverride(PriorTextScale);
+		AcUiPresentation::SetHighContrastOverride(PriorContrast);
+		Switch.Restore();
+	};
+
+	FHudLayoutTestViewport Viewport;
+	FAcLobbySceneTestAccess On(Viewport);
+	On.Screen->AddToViewport(0);
+	On.Screen->SetLobbyDomain(On.Lobby);
+	On.AddServers(1);
+	On.AddAccount(true);
+	On.SetLogin(On.Lobby->GetState().Servers[0]);
+
+	const auto Settle = [&On](const FVector2D& View = FVector2D(1920.0, 1080.0))
+	{
+		for (int32 Step = 0; Step < 8; ++Step)
+		{
+			On.Tick(0.1f, View);
+		}
+	};
+
+	// 1. Short 2-line error stays compact and centered without a panel.
+	On.SayMessage(AcLobbyNativeStatus::DescribeError(EAcNativeSessionError::ServerFull), EAcUiTone::Negative);
+	Settle();
+	TestFalse(TEXT("short 2-line error does not show a panel"), On.IsStatusPanelStyle());
+	TestEqual(TEXT("short error headline"), On.GetText(TEXT("LobbyStatus")), FString(TEXT("The server is full")));
+	TestEqual(TEXT("short error detail"), On.GetText(TEXT("LobbyStageStatusDetail")), FString(TEXT("Try again later.")));
+	TestFalse(TEXT("short error hides action button"), On.IsShown(TEXT("LobbyStageStatusAction")));
+	TestFalse(TEXT("short error hides server-said toggle"), On.IsShown(TEXT("LobbyStageServerSaidToggle")));
+
+	// 2. DAT mismatch offers Choose Data Folder + What the Server Said toggle; expanding opens panel with full text.
+	const FString Boot = TEXT("You have been booted from Asheron's Call because The location you are attempting to "
+		"enter is not present in your data files.");
+	On.SayMessage(AcLobbyNativeStatus::DescribeServerEnd(Boot, TEXT("DarkDestiny_dats_Release_1.3")), EAcUiTone::Negative);
+	Settle();
+	TestTrue(TEXT("DAT mismatch shows Choose Data Folder button"), On.IsShown(TEXT("LobbyStageStatusAction")));
+	TestTrue(TEXT("DAT mismatch shows What the Server Said toggle"), On.IsShown(TEXT("LobbyStageServerSaidToggle")));
+	TestFalse(TEXT("server words start collapsed"), On.IsShown(TEXT("LobbyStageStatusServerText")));
+	On.ClickToggleServerSaid();
+	Settle();
+	TestTrue(TEXT("toggling expands full server text verbatim"),
+		On.IsShown(TEXT("LobbyStageStatusServerText")) && On.GetText(TEXT("LobbyStageStatusServerText")) == Boot);
+	TestTrue(TEXT("expanded server text stands on a panel"), On.IsStatusPanelStyle());
+	TestTrue(TEXT("Escape collapses What the Server Said"), On.Screen->DismissForEscape());
+	TestFalse(TEXT("server words collapsed after Escape"), On.IsServerSaidExpanded());
+
+	// Clicking Choose Data Folder opens My Servers with Game Data Folder visible; Escape returns to Play.
+	On.ClickStatusAction();
+	Settle();
+	TestEqual(TEXT("Choose Data Folder opens My Servers"), On.Screen->GetPage(), EAcLobbyPage::Servers);
+	TestTrue(TEXT("Game Data Folder row is shown"), On.IsShown(TEXT("LobbyServerDataFolderRow")));
+	TestTrue(TEXT("Escape from My Servers returns to Play"), On.Screen->DismissForEscape());
+	Settle();
+	TestEqual(TEXT("back on Play page"), On.Screen->GetPage(), EAcLobbyPage::Play);
+
+	// 3. Long unknown server end stands on a left-aligned panel with ordinary-color body and never pushes PlayName up.
+	const FString LongBoot = TEXT("You have been booted from Asheron's Call for scheduled server maintenance. "
+		"Please download the latest server patch notes and wait while the database finishes saving every character, "
+		"allegiance house, and fellowship record. This maintenance window is expected to last about thirty minutes, "
+		"after which the server will reopen with updated quest rewards and balance fixes across Dereth. "
+		"Check the community Discord for live progress updates and full patch notes before logging back in.");
+	On.SayMessage(AcLobbyNativeStatus::DescribeServerEnd(LongBoot, FString()), EAcUiTone::Negative);
+	Settle();
+	TestTrue(TEXT("long server text stands on a panel"), On.IsStatusPanelStyle());
+	TestEqual(TEXT("long server text headline"), On.GetText(TEXT("LobbyStatus")), FString(TEXT("The server ended the session")));
+	TestEqual(TEXT("long server text shown whole"), On.GetText(TEXT("LobbyStageStatusDetail")), LongBoot);
+	TestFalse(TEXT("unknown server text is not duplicated behind toggle"), On.IsShown(TEXT("LobbyStageServerSaidToggle")));
+
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: painted status layout and focus checks are skipped"));
+		return true;
+	}
+
+	struct FRenderCase
+	{
+		const TCHAR* Name;
+		FIntPoint Pixels;
+		float Scale;
+		float TextScale;
+		bool bHighContrast;
+	};
+	const FRenderCase Cases[] = {
+		{TEXT("4K scale 2"), FIntPoint(3840, 2160), 2.0f, 1.0f, false},
+		{TEXT("1080p scale 1"), FIntPoint(1920, 1080), 1.0f, 1.0f, false},
+		{TEXT("1080p Text Scale 1.5"), FIntPoint(1920, 1080), 1.0f, 1.5f, false},
+		{TEXT("1080p High Contrast"), FIntPoint(1920, 1080), 1.0f, 1.0f, true},
+	};
+	for (const FRenderCase& Case : Cases)
+	{
+		AcUiPresentation::SetTextScaleOverride(Case.TextScale);
+		AcUiPresentation::SetHighContrastOverride(Case.bHighContrast);
+		FFramePainter Painter(Case.Pixels);
+		Painter.Scale = Case.Scale;
+		TArray<FColor> Pixels;
+		for (int32 Frame = 0; Frame < 4; ++Frame)
+		{
+			On.Tick(0.1f, FVector2D(Case.Pixels) / Case.Scale);
+			Pixels.Reset();
+			if (!TestTrue(FString::Printf(TEXT("%s: paint succeeded"), Case.Name), Painter.Paint(Viewport, Pixels)))
+			{
+				return false;
+			}
+		}
+		const FSlateRect View(-0.5f, -0.5f, Case.Pixels.X + 0.5f, Case.Pixels.Y + 0.5f);
+		const FSlateRect NameRect = On.RectOf(TEXT("LobbyPlayName"));
+		const FSlateRect PanelRect = On.RectOf(TEXT("LobbyStageStatusPanel"));
+		const FSlateRect TabsRect = On.RectOf(TEXT("LobbyTabs"));
+		TestTrue(FString::Printf(TEXT("%s: status panel fits in view"), Case.Name),
+			PanelRect.GetSize().Y > 1.0f && FSlateRect::IsRectangleContained(View, PanelRect));
+		TestTrue(FString::Printf(TEXT("%s: PlayName stays below tabs and does not climb into upper figure"), Case.Name),
+			NameRect.Top > TabsRect.Bottom && NameRect.Top > Case.Pixels.Y * 0.32f);
+	}
+
+	// Verify short and mismatch messages use the gap under the tagline without shifting the logo at 4K/1080p.
+	AcUiPresentation::SetTextScaleOverride(1.0f);
+	AcUiPresentation::SetHighContrastOverride(false);
+	On.SetLook(EAcLobbyStageLook::Place);
+	FFramePainter LogoPainter(FIntPoint(1920, 1080));
+	TArray<FColor> LogoPixels;
+	const auto MeasureTitleTop = [&](const FAcLobbyStatusMessage& Message)
+	{
+		On.SayMessage(Message, Message.IsEmpty() ? EAcUiTone::Muted : EAcUiTone::Negative);
+		for (int32 Frame = 0; Frame < 6; ++Frame)
+		{
+			On.Tick(0.1f, FVector2D(1920.0, 1080.0));
+			LogoPixels.Reset();
+			LogoPainter.Paint(Viewport, LogoPixels);
+		}
+		return On.RectOf(TEXT("LobbyStageTitleWidth")).Top;
+	};
+	const float RestLogoTop = MeasureTitleTop(FAcLobbyStatusMessage());
+	const float ShortLogoTop = MeasureTitleTop(AcLobbyNativeStatus::DescribeError(EAcNativeSessionError::ServerFull));
+	const float MismatchLogoTop = MeasureTitleTop(AcLobbyNativeStatus::DescribeServerEnd(Boot, TEXT("DarkDestiny_dats_Release_1.3")));
+	const float MismatchLogoBottom = On.RectOf(TEXT("LobbyStageTitleWidth")).Bottom;
+	const float MismatchNameTop = On.RectOf(TEXT("LobbyPlayName")).Top;
+	TestEqual(TEXT("short message uses the gap without moving the logo"), ShortLogoTop, RestLogoTop, 0.5f);
+	TestTrue(FString::Printf(TEXT("mismatch message uses the gap first (moved %.1f px)"), RestLogoTop - MismatchLogoTop),
+		MismatchLogoTop <= RestLogoTop + 0.5f && (RestLogoTop - MismatchLogoTop) < 25.0f);
+	TestTrue(TEXT("logo tagline stays clear above server name with mismatch message"),
+		MismatchLogoBottom <= MismatchNameTop);
+
+	// Verify keyboard/gamepad focus reaches status action button from Play and returns to Play.
+	AcUiPresentation::SetTextScaleOverride(1.0f);
+	AcUiPresentation::SetHighContrastOverride(false);
+	On.SayMessage(AcLobbyNativeStatus::DescribeServerEnd(Boot, TEXT("DarkDestiny_dats_Release_1.3")), EAcUiTone::Negative);
+	FFramePainter FocusPainter(FIntPoint(1920, 1080));
+	TArray<FColor> FocusPixels;
+	for (int32 Frame = 0; Frame < 4; ++Frame)
+	{
+		On.Tick(0.1f, FVector2D(1920.0, 1080.0));
+		FocusPixels.Reset();
+		FocusPainter.Paint(Viewport, FocusPixels);
+	}
+	const TSharedPtr<SWidget> Root = On.Screen->GetCachedWidget();
+	const TSharedPtr<SWidget> PlaySlate = On.GetPlayButton() ? On.GetPlayButton()->GetCachedWidget() : nullptr;
+	const TSharedPtr<SWidget> ActionSlate = On.GetStatusActionButton() ? On.GetStatusActionButton()->GetCachedWidget() : nullptr;
+	const TSharedPtr<SWidget> ToggleSlate = On.GetServerSaidToggleButton() ? On.GetServerSaidToggleButton()->GetCachedWidget() : nullptr;
+	if (TestTrue(TEXT("Play and status action Slate widgets exist"),
+		Root.IsValid() && PlaySlate.IsValid() && ActionSlate.IsValid() && ToggleSlate.IsValid()))
+	{
+		// Walk upward from Play using the production gamepad directional finder: must reach the status actions row.
+		TSharedPtr<SWidget> Cursor = PlaySlate;
+		TSharedPtr<SWidget> ReachedStatus;
+		for (int32 Step = 0; Step < 6 && Cursor; ++Step)
+		{
+			Cursor = AcShellGamepad::FindBeside(*Root, Cursor.ToSharedRef(), FIntPoint(0, -1));
+			if (Cursor && (AcShellGamepad::IsUnder(Cursor, *ActionSlate) || AcShellGamepad::IsUnder(Cursor, *ToggleSlate)))
+			{
+				ReachedStatus = Cursor;
+				break;
+			}
+		}
+		TestTrue(TEXT("gamepad Up from Play reaches a status action button"), ReachedStatus.IsValid());
+		if (ReachedStatus.IsValid())
+		{
+			const bool bLandedOnAction = AcShellGamepad::IsUnder(ReachedStatus, *ActionSlate);
+			const TSharedPtr<SWidget> Side = AcShellGamepad::FindBeside(*Root, ReachedStatus.ToSharedRef(),
+				FIntPoint(bLandedOnAction ? 1 : -1, 0));
+			TestTrue(TEXT("gamepad Left/Right moves between Choose Data Folder and What the Server Said"),
+				Side.IsValid() && AcShellGamepad::IsUnder(Side, bLandedOnAction ? *ToggleSlate : *ActionSlate));
+			// Walk downward from the status button: must return to Play.
+			Cursor = ReachedStatus;
+			bool bReturnedToPlay = false;
+			for (int32 Step = 0; Step < 6 && Cursor; ++Step)
+			{
+				Cursor = AcShellGamepad::FindBeside(*Root, Cursor.ToSharedRef(), FIntPoint(0, 1));
+				if (Cursor && AcShellGamepad::IsUnder(Cursor, *PlaySlate))
+				{
+					bReturnedToPlay = true;
+					break;
+				}
+			}
+			TestTrue(TEXT("gamepad Down from status button returns to Play"), bReturnedToPlay);
+		}
+	}
 	return true;
 }
 

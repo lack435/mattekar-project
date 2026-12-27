@@ -152,6 +152,7 @@ bool UAcBiomeDressingDomain::EnsureBlockPlanReady(uint32 Landblock)
 				return false;
 			}
 			Input.RegionalGrassExclusion = Regional->CopyGrassExclusion(Landblock);
+			Input.RegionalMountainGroundMask = Regional->CopyMountainGroundMask(Landblock);
 		}
 	}
 	for (const FAcBiomeSpeciesBinding& Binding : SpeciesBindings)

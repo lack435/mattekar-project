@@ -2,6 +2,7 @@
 
 #include "AcDomain.h"
 #include "AcLobbyDirectory.h"
+#include "AcLobbyStatus.h"
 #include "AcLobbyStore.h"
 #include "HAL/PlatformProcess.h"
 #include "Kit/AcUiKitTypes.h"
@@ -240,6 +241,8 @@ public:
 	/** Developer login using the existing ADR 0019 resolution (or an explicit profile label); with
 	 *  bEnterCharacter, the profile's character is entered from the first roster. */
 	bool PlayDeveloperProfile(const FString& RequestedProfile = FString(), bool bEnterCharacter = false);
+	/** Development: show a sample structured status on the live server select screen (ac.Lobby.SampleStatus). */
+	void SetStatusForDevPreview(const FAcLobbyStatusMessage& Message, EAcUiTone Tone) { SetStatus(Message, Tone); Broadcast(); }
 #endif
 	/** Lobby mode or the dev preview: the lobby's screen and state exist. */
 	bool IsActive() const { return Phase != EAcLobbyPhase::Inactive; }
@@ -249,7 +252,11 @@ public:
 	bool AllowsBridgeConnect() const;
 	/** The status line: the host's words (STATUS, FAILED, CLIENT_CLOSED) or the lobby's own. */
 	const FText& GetStatusText() const { return StatusText; }
+	/** Structured status for the new server select (#9910): headline, calm line, optional action and raw server text. */
+	const FAcLobbyStatusMessage& GetStatusMessage() const { return StatusMessage; }
 	EAcUiTone GetStatusTone() const { return StatusTone; }
+	/** Saved server id for the active status action (last attempted login, else FallbackServerId). */
+	FString FindStatusServerId(const FString& FallbackServerId) const;
 	/** A login is under way (the status line animates and Play is off). */
 	bool IsBusy() const;
 
@@ -404,7 +411,7 @@ private:
 	void UpdateScreenAndGameplayInput();
 	void TickServerStatus();
 	void RefreshFailedLoginServerStatus();
-	FText DescribeNativeFailure() const;
+	FAcLobbyStatusMessage DescribeNativeFailure() const;
 	/** A status check or an earlier login found this server to be a classic GDL one. */
 	bool IsKnownClassicGdl(const FString& Host, int32 Port) const;
 	void PrepareServerStatusPreview();
@@ -426,7 +433,7 @@ private:
 	bool StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
 		bool bOpenDecalEndpoint, const FString& DatFolderId, EAcLobbyEmulator Emulator);
 	FString ResolveLoginDatFolder(const FString& Host, uint16 Port) const;
-	static FText DescribeLoginDatProblem(const FString& Directory);
+	static FAcLobbyStatusMessage DescribeLoginDatProblem(const FString& Directory);
 	bool RequestPlayInternal(const FString& ServerId, const FString& AccountId, bool bRefreshDatStamps);
 	bool RefreshDatStamps(const FString& DatDirectory, const FString& ServerId, const FString& AccountId);
 	/** The installed release's Setup beside this version, or empty outside an installed release. */
@@ -451,6 +458,7 @@ private:
 	void HandleMessage(const FAcLobbyMessage& Message);
 	void TrackBridge();
 	void SetStatus(const FText& Text, EAcUiTone Tone);
+	void SetStatus(const FAcLobbyStatusMessage& Message, EAcUiTone Tone);
 	void LoseHost(const FText& Text);
 	bool ShouldShowScreen() const;
 	void EnsureScreen();
@@ -483,6 +491,7 @@ private:
 	TSet<FString> AccountsWithPassword;
 	TArray<FAcLobbyDirectoryEntry> Directory;
 	FText DirectoryStatus;
+	FAcLobbyStatusMessage StatusMessage;
 	FText StatusText;
 	EAcUiTone StatusTone = EAcUiTone::Muted;
 	EAcLobbyPhase Phase = EAcLobbyPhase::Inactive;

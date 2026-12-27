@@ -126,14 +126,13 @@ class BiomeProviderCatalogTests(unittest.TestCase):
     def test_base_catalog_has_classic_none_and_dedicated_remastered_authored_art(self):
         records, bundles = p2_catalog.build_specs()
         built = catalog.build_catalog(records, bundles)
-        self.assertEqual(77, built.record_count)
+        self.assertEqual(80, built.record_count)
         self.assertEqual(2, built.bundle_count)
         remastered = next(
             bundle for bundle in bundles
             if bundle.rendition == catalog.Rendition.REMASTERED)
-        self.assertEqual(76, len(remastered.members))
+        self.assertEqual(79, len(remastered.members))
         self.assertEqual({
-            "BiomeTerrainOutcropA9B4MeshV1",
             "BiomeRemasteredProfileV1", "BiomeMicroMeshV1", "BiomeVolcanicReliefMaterialV1",
             "BiomeMicroMaterialV1", "BiomeMesoMeshV1", "BiomeMesoMaterialV1",
             "BiomeDesertMicroMeshV1", "BiomeDesertMesoMeshV1",
@@ -154,7 +153,7 @@ class BiomeProviderCatalogTests(unittest.TestCase):
             "BiomeDesertWindGrassMeshV1", "BiomeDesertMineralFragmentsMeshV1",
             "BiomeDesertSpreadingGrassMeshV1", "BiomeDesertSeedheadGrassMeshV1", "BiomeHerbWormwoodMeshV1", "BiomeDesertPalmFrondLitterMeshV1", "BiomeDesertWeatheredSlabMeshV1", "BiomeDesertQuartzClusterMeshV1", "BiomeDesertDeadScrubMeshV1",
           } | {"Biome"+name+"MeshV1" for _,name in
-               (*p2_catalog.HOLTBURG_COVER_ASSETS,*p2_catalog.SNOW_CORNER_ASSETS,*p2_catalog.SNOW_FOLLOWON_ASSETS,*p2_catalog.VOLCANIC_RELIEF_ASSETS,*p2_catalog.VOLCANIC_WALL_ASSETS)}, {
+               (*p2_catalog.HOLTBURG_COVER_ASSETS,*p2_catalog.SNOW_CORNER_ASSETS,*p2_catalog.SNOW_FOLLOWON_ASSETS,*p2_catalog.VOLCANIC_RELIEF_ASSETS,*p2_catalog.VOLCANIC_WALL_ASSETS,*p2_catalog.HILLSIDE_OUTCROP_ASSETS)}, {
             record.provides_contract for record in records
             if record.bundle_key == remastered.key
         })
@@ -263,7 +262,8 @@ class BiomeProviderCatalogTests(unittest.TestCase):
         expected.update(production_v1.snow_corner.SPECIES)
         expected.update(production_v1.holtburg.SPECIES)
         expected.update(production_v1.holtburg.AUTHORED_SPECIES)
-        expected.update(production_v1.holtburg_outcrops.SPECIES)
+        from tools.biome import temperate_outcrop_v1
+        expected.update(temperate_outcrop_v1.SPECIES)
         expected.update(production_v1.volcanic_corner.SPECIES)
         expected.update(production_v1.volcanic_wall.SPECIES)
 

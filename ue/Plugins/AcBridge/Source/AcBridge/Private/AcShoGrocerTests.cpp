@@ -52,7 +52,7 @@ bool FAcShoGrocerTest::RunTest(const FString& Parameters)
 		}
 		if (const UStaticMesh* Mesh = Cast<UStaticMesh>(Asset))
 		{
-			TestTrue(TEXT("Three or four saved LODs, a room two or more (#5005)"), Mesh->GetNumLODs() >= (Mesh->GetName().StartsWith(TEXT("SM_room_")) ? 2 : 3) && Mesh->GetNumLODs() <= 4);
+			TestTrue(TEXT("Two to four saved LODs (#5005, #9871)"), Mesh->GetNumLODs() >= 2 && Mesh->GetNumLODs() <= 4);
 		}
 	}
 	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);

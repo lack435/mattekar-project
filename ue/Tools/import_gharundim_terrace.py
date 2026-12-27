@@ -54,7 +54,7 @@ def mesh(name, materials, distant_screen=None):
     # the exterior's LOD2 drew from .24 to .20 and held 13 MB (#4995).
     if distant_screen and narrow_band(levels[-1][1], distant_screen):
         levels = levels[:-1]
-    section_preserving_lods.build(asset, levels, weighted=True)
+    section_preserving_lods.build(asset, levels, weighted=True, preserve_surfaces=True)
     asset.set_editor_property('lod_for_collision', 0)  # A changed level count can leave the camera-body index on another level: save() sets the rule's (#4995).
     return save(asset)
 

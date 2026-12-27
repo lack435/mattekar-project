@@ -223,17 +223,40 @@ namespace AcFarTerrainMesh
 		return (I + 1) * BorderVerts + (J + 1);
 	}
 
+	template <typename ElementType>
+	static void CopyArrayInto(TArray<ElementType>& Destination, const TArray<ElementType>& Source, int32 MinCapacity)
+	{
+		Destination.Reset();
+		const int32 Needed = FMath::Max(MinCapacity, Source.Num());
+		if (Destination.Max() < Needed)
+		{
+			Destination.Reserve(Needed);
+		}
+		Destination.Append(Source);
+	}
+
 	void BuildTileGround(int32 TileX, int32 TileY, FVertexSampler Sample, FCoverAffinity CoverAffinity,
 		FSpringArid SpringArid, FWinterShelter WinterShelter, FTileGround& OutGround)
 	{
-		OutGround = FTileGround{};
+		FBuildScratch Scratch;
+		BuildTileGround(TileX, TileY, Sample, CoverAffinity, SpringArid, WinterShelter, OutGround, Scratch);
+	}
+
+	void BuildTileGround(int32 TileX, int32 TileY, FVertexSampler Sample, FCoverAffinity CoverAffinity,
+		FSpringArid SpringArid, FWinterShelter WinterShelter, FTileGround& OutGround, FBuildScratch& Scratch)
+	{
+		OutGround.Reset();
 		FTileMesh& Out = OutGround.Grid;
-		TArray<float> Heights;
-		TArray<uint8> Types;
+		TArray<float>& Heights = Scratch.GroundHeights;
+		TArray<uint8>& Types = Scratch.GroundTypes;
 		TArray<bool>& Valid = OutGround.Valid;
-		Heights.SetNumZeroed(BorderVerts * BorderVerts);
-		Types.SetNumZeroed(BorderVerts * BorderVerts);
-		Valid.SetNumZeroed(BorderVerts * BorderVerts);
+		constexpr int32 BorderCount = BorderVerts * BorderVerts;
+		Heights.SetNumUninitialized(BorderCount, EAllowShrinking::No);
+		Types.SetNumUninitialized(BorderCount, EAllowShrinking::No);
+		Valid.SetNumUninitialized(BorderCount, EAllowShrinking::No);
+		FMemory::Memzero(Heights.GetData(), BorderCount * sizeof(float));
+		FMemory::Memzero(Types.GetData(), BorderCount * sizeof(uint8));
+		FMemory::Memzero(Valid.GetData(), BorderCount * sizeof(bool));
 		const int32 GridOriginX = TileX * TileBlocks * SamplesPerBlock;
 		const int32 GridOriginY = TileY * TileBlocks * SamplesPerBlock;
 		for (int32 I = 0; I < BorderVerts; ++I)
@@ -307,7 +330,43 @@ namespace AcFarTerrainMesh
 	void BuildTileFaces(int32 TileX, int32 TileY, uint64 Drawn, const FBlockRect& Window, const FTileGround& Ground,
 		FTileMesh& Out)
 	{
-		Out = Ground.Grid;
+		int32 DrawnBlockCount = 0;
+		int32 SkirtEdgeCount = 0;
+		for (int32 LocalX = 0; LocalX < TileBlocks; ++LocalX)
+		{
+			for (int32 LocalY = 0; LocalY < TileBlocks; ++LocalY)
+			{
+				if ((Drawn & (1ull << (LocalX * TileBlocks + LocalY))) == 0)
+				{
+					continue;
+				}
+				++DrawnBlockCount;
+				const int32 X = TileX * TileBlocks + LocalX;
+				const int32 Y = TileY * TileBlocks + LocalY;
+				SkirtEdgeCount += (Window.Contains(X - 1, Y) ? 1 : 0) + (Window.Contains(X + 1, Y) ? 1 : 0) +
+					(Window.Contains(X, Y - 1) ? 1 : 0) + (Window.Contains(X, Y + 1) ? 1 : 0);
+			}
+		}
+		if (DrawnBlockCount == 0)
+		{
+			Out.Reset();
+			return;
+		}
+		const int32 ReservedVerts = Ground.Grid.Positions.Num() + SkirtEdgeCount * SamplesPerBlock * 2;
+		const int32 ReservedIndices = DrawnBlockCount * SamplesPerBlock * SamplesPerBlock * 6 +
+			SkirtEdgeCount * SamplesPerBlock * 12;
+		CopyArrayInto(Out.Positions, Ground.Grid.Positions, ReservedVerts);
+		CopyArrayInto(Out.Normals, Ground.Grid.Normals, ReservedVerts);
+		CopyArrayInto(Out.Colors, Ground.Grid.Colors, ReservedVerts);
+		CopyArrayInto(Out.SpringMeadow, Ground.Grid.SpringMeadow, ReservedVerts);
+		CopyArrayInto(Out.AutumnMeadow, Ground.Grid.AutumnMeadow, ReservedVerts);
+		CopyArrayInto(Out.WaterMask, Ground.Grid.WaterMask, ReservedVerts);
+		CopyArrayInto(Out.TileUV, Ground.Grid.TileUV, ReservedVerts);
+		Out.Triangles.Reset();
+		if (Out.Triangles.Max() < ReservedIndices)
+		{
+			Out.Triangles.Reserve(ReservedIndices);
+		}
 		const auto Vertex = [](int32 I, int32 J) { return I * TileVerts + J; };
 		// UE draws a triangle's front where (B - A) x (C - A), as FVector::CrossProduct computes it, points away
 		// from the viewer (its left-handed axes), so ground seen from above winds with that product pointing down.
@@ -411,20 +470,30 @@ namespace AcFarTerrainMesh
 		}
 		if (Out.Triangles.IsEmpty())
 		{
-			Out = FTileMesh{};
+			Out.Reset();
 		}
 	}
 
 	void BuildTileMaps(int32 TileX, int32 TileY, FVertexWordSampler SampleWord, FTileMaps& OutMaps)
 	{
+		FBuildScratch Scratch;
+		BuildTileMaps(TileX, TileY, SampleWord, OutMaps, Scratch);
+	}
+
+	void BuildTileMaps(int32 TileX, int32 TileY, FVertexWordSampler SampleWord, FTileMaps& OutMaps, FBuildScratch& Scratch)
+	{
 		constexpr int32 Pad = 4; // 4-cell (96 m) border so normals & cavity match identically across tile seams.
 		constexpr int32 GridDim = MapResolution + Pad * 2;
-		TArray<float> Heights;
-		TArray<uint16> Words;
-		TArray<uint8> Valid;
-		Heights.SetNumZeroed(GridDim * GridDim);
-		Words.SetNumZeroed(GridDim * GridDim);
-		Valid.SetNumZeroed(GridDim * GridDim);
+		constexpr int32 GridCount = GridDim * GridDim;
+		TArray<float>& Heights = Scratch.MapHeights;
+		TArray<uint16>& Words = Scratch.MapWords;
+		TArray<uint8>& Valid = Scratch.MapValid;
+		Heights.SetNumUninitialized(GridCount, EAllowShrinking::No);
+		Words.SetNumUninitialized(GridCount, EAllowShrinking::No);
+		Valid.SetNumUninitialized(GridCount, EAllowShrinking::No);
+		FMemory::Memzero(Heights.GetData(), GridCount * sizeof(float));
+		FMemory::Memzero(Words.GetData(), GridCount * sizeof(uint16));
+		FMemory::Memzero(Valid.GetData(), GridCount * sizeof(uint8));
 
 		const int32 FineOriginX = TileX * TileBlocks * 8;
 		const int32 FineOriginY = TileY * TileBlocks * 8;
@@ -445,8 +514,8 @@ namespace AcFarTerrainMesh
 			return Valid[Idx] ? Heights[Idx] : Fallback;
 		};
 
-		OutMaps.NormalCanopyPixels.SetNumUninitialized(MapResolution * MapResolution);
-		OutMaps.AlbedoFeaturePixels.SetNumUninitialized(MapResolution * MapResolution);
+		OutMaps.NormalCanopyPixels.SetNumUninitialized(MapResolution * MapResolution, EAllowShrinking::No);
+		OutMaps.AlbedoFeaturePixels.SetNumUninitialized(MapResolution * MapResolution, EAllowShrinking::No);
 
 		const FColor RoadTint(146, 134, 112, 255);
 		static constexpr int32 CavityOffsets[8][2] = {
@@ -875,16 +944,22 @@ namespace AcFarTerrainMesh
 		FCoverAffinity CoverAffinity, FSpringArid SpringArid, FWinterShelter WinterShelter,
 		FForestCardBlocks& InOutBlocks, FForestCardsMesh& Out)
 	{
-		Out = FForestCardsMesh{};
+		Out.Reset();
 		if (Drawn == 0)
 		{
 			return;
 		}
-		if (InOutBlocks.Blocks.IsEmpty())
+		const FIntPoint TileKey(TileX, TileY);
+		if (InOutBlocks.GridTile != TileKey || InOutBlocks.Blocks.IsEmpty())
 		{
-			InOutBlocks.Heights.SetNumZeroed(CardGridDim * CardGridDim);
-			InOutBlocks.Words.SetNumZeroed(CardGridDim * CardGridDim);
-			InOutBlocks.Valid.SetNumZeroed(CardGridDim * CardGridDim);
+			InOutBlocks.GridTile = TileKey;
+			constexpr int32 CardGridCount = CardGridDim * CardGridDim;
+			InOutBlocks.Heights.SetNumUninitialized(CardGridCount, EAllowShrinking::No);
+			InOutBlocks.Words.SetNumUninitialized(CardGridCount, EAllowShrinking::No);
+			InOutBlocks.Valid.SetNumUninitialized(CardGridCount, EAllowShrinking::No);
+			FMemory::Memzero(InOutBlocks.Heights.GetData(), CardGridCount * sizeof(float));
+			FMemory::Memzero(InOutBlocks.Words.GetData(), CardGridCount * sizeof(uint16));
+			FMemory::Memzero(InOutBlocks.Valid.GetData(), CardGridCount * sizeof(uint8));
 			const int32 FineOriginX = TileX * TileBlocks * 8;
 			const int32 FineOriginY = TileY * TileBlocks * 8;
 			for (int32 GridX = 0; GridX < CardGridDim; ++GridX)
@@ -898,7 +973,8 @@ namespace AcFarTerrainMesh
 				}
 			}
 			InOutBlocks.Blocks.SetNum(TileBlocks * TileBlocks);
-			InOutBlocks.Neighbours.SetNumZeroed(TileBlocks * TileBlocks);
+			InOutBlocks.Neighbours.SetNumUninitialized(TileBlocks * TileBlocks, EAllowShrinking::No);
+			FMemory::Memzero(InOutBlocks.Neighbours.GetData(), TileBlocks * TileBlocks * sizeof(uint16));
 		}
 		int32 Vertices = 0;
 		int32 Indices = 0;
@@ -916,7 +992,7 @@ namespace AcFarTerrainMesh
 				FForestCardsMesh& Cards = InOutBlocks.Blocks[Block];
 				if (InOutBlocks.Neighbours[Block] != Around)
 				{
-					Cards = FForestCardsMesh{};
+					Cards.Reset();
 					AppendBlockForestCards(TileX, TileY, Drawn, LocalX, LocalY, InOutBlocks, CoverAffinity, SpringArid,
 						WinterShelter, Cards);
 					InOutBlocks.Neighbours[Block] = Around;

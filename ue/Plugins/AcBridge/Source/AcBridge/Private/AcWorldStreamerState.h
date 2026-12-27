@@ -3,6 +3,7 @@
 #include "AcEnvCellPortals.h"
 #include "AcEnvCellRoomOverlap.h"
 #include "AcLandblockObjectCells.h"
+#include "AcRetailBuildingShells.h"
 #include "AcTownWearArtifact.h"
 #include "AcWeatherExemptionAudit.h"
 #include "AcWorldStreamer.h"
@@ -49,7 +50,7 @@ struct FAcWorldStreamerState
 	TMap<uint32, bool> TerrainRoadPresence;
 	/** Landblock word -> whether its ground can show the obsidian plains surface; recorded at terrain spawn. */
 	TMap<uint32, bool> TerrainObsidianPresence;
-	TMap<uint32, bool> SharedBuildingChecks;
+	AcRetailBuildingShells::FRecordChecks SharedBuildingChecks;
 	/** A floating tower left undressed until its landblock's rooms can be read (#9132). */
 	struct FWaitingTower
 	{
@@ -86,6 +87,10 @@ struct FAcWorldStreamerState
 	/** Actors that left the window behind a loading hold's cover, still registered: DrainRetirement retires them a slice
 	 *  at a time (#9462). No streaming key owns them, and the hold does not release while any is left. */
 	TArray<TWeakObjectPtr<AActor>> DepartingActors;
+	/** Landblocks that still have registered actors waiting in DepartingActors, so a rapid return flushes before respawn. */
+	TSet<uint32> DepartingLandblocks;
+	/** True only for the duration of TickDomain on Tick 0 when TeleportGate will begin a covering hold (#9947). */
+	bool bTickStartingCoveringHold = false;
 	/** Those are a whole world left behind, until the last is gone. */
 	bool bWholeWorldDeparts = false;
 	/** The frame the last one was added: a window leaving is a long frame already, so other slices wait it out. */

@@ -39,4 +39,20 @@ namespace AcRetailBuildingShells
 	 */
 	bool ShouldDress(bool bRetailWorld, uint32 RecordId, TFunctionRef<bool(TArray<uint8>&)> ReadRecord,
 		const TMap<uint32, FString>& Expected = RetailDigests());
+
+	/** A custom world's answers, each record read once (game thread). They hold for one DAT folder and one state of the
+	 *  server's patches, so another server's never carry over. */
+	class FRecordChecks final
+	{
+	public:
+		/** ShouldDress for the record in DatDirectory, patches included. No folder means not known yet: false, and asked again. */
+		bool CanDress(const FString& DatDirectory, uint32 RecordId, const TMap<uint32, FString>& Expected = RetailDigests());
+
+		void Reset();
+
+	private:
+		FString Directory;
+		uint64 PortalGeneration = 0;
+		TMap<uint32, bool> Known;
+	};
 }

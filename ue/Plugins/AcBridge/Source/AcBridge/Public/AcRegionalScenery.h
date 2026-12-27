@@ -35,6 +35,7 @@ public:
 	/** Adds the scenery groups of the cells Landblock leads to OutCount (#9563). */
 	void CountPlaced(uint32 Landblock, FAcPlacedContentCount& OutCount) const;
 	TArray<uint8> CopyGrassExclusion(uint32 Landblock) const;
+	TArray<uint8> CopyMountainGroundMask(uint32 Landblock) const;
 	bool IsPagePending(uint32 Landblock) const;
 	bool IsGroundBindingPending(uint32 Landblock) const;
 	bool DeferTerrainVisibilityIfPending(uint32 Landblock, AActor& TerrainActor);

@@ -18,6 +18,7 @@ import preview_holtburg_tavern_patch
 import authored_roof_weather as weather
 from material_weather_intent import exempt,exterior
 from precision_field import add_tile_anchored_position_cm
+import section_preserving_lods
 
 ROOT = '/Game/Mattekar/Rendition/Holtburg/Town/GeneralStore'
 TAVERN = '/Game/Mattekar/Rendition/Holtburg/Tavern'
@@ -187,14 +188,8 @@ def build(only=None):
         if not mesh:
             raise RuntimeError('Failed to build '+name)
         mesh.set_editor_property('generate_mesh_distance_field',True)
-        settings=unreal.StaticMeshReductionOptions()
-        settings.set_editor_property('auto_compute_lod_screen_size',False)
-        settings.set_editor_property('reduction_settings',[
-            unreal.StaticMeshReductionSettings(percent_triangles=p,screen_size=s)
-            for p,s in ((1,1),(.45,.24),(.16,.08))])
         if name!='basement_cap':
-            if mesh_tools.set_lods(mesh,settings)<0 or mesh.get_num_lods()!=3:
-                raise RuntimeError('LOD generation failed: '+name)
+            section_preserving_lods.build(mesh,((1,1),(.45,.24),(.16,.08)),preserve_surfaces=True)
         rendered=unreal.ProceduralMeshLibrary.get_section_from_static_mesh(mesh,0,0)
         if len(rendered[1])!=len(data['triangles']):
             raise RuntimeError('Imported geometry is stale or incomplete: '+name)

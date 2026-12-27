@@ -255,20 +255,20 @@
   "binaries": [
     {
       "path": "tools/tilth/tilth.exe",
-      "version": "v0.9.0-lack.16",
-      "upstream": "https://github.com/lack435/tilth/releases/tag/v0.9.0-lack.16",
+      "version": "v0.18.0-lack.3",
+      "upstream": "https://github.com/lack435/tilth/releases/tag/v0.18.0-lack.3",
       "asset": "tilth-x86_64-pc-windows-msvc.zip",
-      "sha256": "983f8716b379eb04572a5b149f222dd40113b00cf57411d5e28a6788db84df62",
-      "size": 37790720,
-      "notes": "Code-intelligence MCP server, built from the lack435 fork (C++ type support). Windows-only by design. Release archive: 5119181 bytes, SHA-256 d684d430ebfdcaa085ac3592a551d857894635fa8d0189190aea1d02d75d7630. See tools/tilth/README.md."
+      "sha256": "ea31a25d78387ed0c07216d5d0f76d8b92ca0005275d3ea096f310dd3b10e12b",
+      "size": 43722752,
+      "notes": "Code-intelligence MCP server, built from the lack435 fork (Unreal C++ support, Perforce diff, .p4ignore). Windows-only by design. Release archive: 7191632 bytes, SHA-256 b64131649a93575774db0bd989cdd4e71e1a25730b772c548a120185f3a668de. See tools/tilth/README.md."
     },
     {
       "path": "tools/cross-review/cross-review.exe",
-      "version": "v0.28.8",
-      "upstream": "https://github.com/lack435/simple-cross-model-review/releases/tag/v0.28.8",
+      "version": "v0.28.9",
+      "upstream": "https://github.com/lack435/simple-cross-model-review/releases/tag/v0.28.9",
       "asset": "cross-review.exe",
-      "sha256": "f272c6389d9fd726b58e5b4d8b9ceff67fb45eec87a2543f3e845adadf9de27a",
-      "size": 3294208,
+      "sha256": "ea53c8f72f9383c52244e8155df4efb708353ee8fe0e1da0f259e4a73c75ac96",
+      "size": 3300864,
       "notes": "Cross-model review MCP server. See tools/cross-review/README.md. On upgrade also refresh tools/cross-review/review-preamble.md and consult-preamble.md against src/prompt.rs DEFAULT_PREAMBLE / DEFAULT_CONSULT_PREAMBLE: they replace the built-ins and carry the repo Proportionality section."
     },
     {

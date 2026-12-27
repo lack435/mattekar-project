@@ -44,11 +44,12 @@ bool UAcWorldStreamer::HasWorldStanding() const
 void UAcWorldStreamer::DrainRetirement(bool bProfile)
 {
 	using namespace AcWorldStreamerPrivate;
-	// One shared slice, not one per streamed layer: 2 ms, and more for a whole world that nobody sees go.
+	// One shared slice, not one per streamed layer: 2 ms in play, 6 ms behind portal cover or whole-world teardown
+	// so old-town actors clear in 2-3 tunnel ticks instead of overlapping new-town allocations (#9947).
 	const double Start = FPlatformTime::Seconds();
-	const double Slice = State().bWholeWorldDeparts ? 0.006 : 0.002;
-	const double Deadline = Start + AcHoldPacing::ScaleSeconds(Slice, State().HoldBudgetScale);
 	const bool bCovered = IsWorldCovered();
+	const double Slice = (State().bWholeWorldDeparts || bCovered) ? 0.006 : 0.002;
+	const double Deadline = Start + AcHoldPacing::ScaleSeconds(Slice, State().HoldBudgetScale);
 	TArray<TWeakObjectPtr<AActor>>& Departing = State().DepartingActors;
 	if (!bCovered) { RetireWaitingDepartures(); }
 	for (int32 Unregistered = 0; !Departing.IsEmpty() &&
@@ -56,6 +57,7 @@ void UAcWorldStreamer::DrainRetirement(bool bProfile)
 	{
 		if (AActor* Actor = Departing.Pop(EAllowShrinking::No).Get()) { RetireActor(*Actor); }
 	}
+	if (Departing.IsEmpty()) { State().DepartingLandblocks.Reset(); }
 	const int32 Drained = DrainRetiredStreamActors(State().RetiredActors, Deadline);
 	State().bWholeWorldDeparts &= State().IsRetirementPending();
 	if (State().QueuedTerrainDistanceFieldBytes > 0 && !State().IsRetirementPending())
@@ -78,15 +80,17 @@ bool UAcWorldStreamer::IsUnderSceneCover() const
 
 bool UAcWorldStreamer::IsWorldCovered() const
 {
-	return (TeleportGate && (TeleportGate->HidesWorld() || TeleportGate->HidesWorldLeft())) || IsUnderSceneCover();
+	return (TeleportGate && (TeleportGate->HidesWorld() || TeleportGate->HidesWorldLeft()))
+		|| State().bTickStartingCoveringHold || IsUnderSceneCover();
 }
 
-void UAcWorldStreamer::RetireDepartedActor(AActor& Actor)
+void UAcWorldStreamer::RetireDepartedActor(AActor& Actor, uint32 LandblockWord)
 {
 	// A rig gives up its cache pin at once, for the next block to use, so it must unregister at once too.
 	if (IsWorldCovered() && !Actor.FindComponentByClass<USkeletalMeshComponent>())
 	{
 		State().DepartingActors.Add(&Actor);
+		if (LandblockWord != 0) { State().DepartingLandblocks.Add(LandblockWord); }
 		State().DepartingFrame = GFrameCounter;
 		return;
 	}
@@ -100,12 +104,14 @@ void UAcWorldStreamer::RetireWaitingDepartures()
 		if (AActor* Actor = Departed.Get()) { RetireActor(*Actor); }
 	}
 	State().DepartingActors.Reset();
+	State().DepartingLandblocks.Reset();
 }
 
 void UAcWorldStreamer::FlushRetirement()
 {
 	for (const TWeakObjectPtr<AActor>& Actor : State().DepartingActors) { State().RetiredActors.Enqueue(Actor); }
 	State().DepartingActors.Reset();
+	State().DepartingLandblocks.Reset();
 	AcWorldStreamerPrivate::DrainRetiredStreamActors(State().RetiredActors, 0.0);
 }
 
@@ -113,9 +119,17 @@ void UAcWorldStreamer::RunDeferrableWork(FAcWorldStreamerTickState& Tick, bool b
 {
 	const bool bDefer = AcWorldStreamerPrivate::ShouldDeferWork(Tick.SpawnBudget->IsBusy(), bHolding,
 		FPlatformTime::Seconds(), State().WorkDeferredSince);
+	const bool bStartingCover = State().bTickStartingCoveringHold;
 	// A hold has drained its slice at the start of the tick.
 	// Departed actors a hold left behind are still drawn, so they never wait.
-	if ((!bDefer || !State().DepartingActors.IsEmpty()) && !(TeleportGate && TeleportGate->IsHolding())) { DrainRetirement(Tick.bProfile); }
+	if ((!bDefer || !State().DepartingActors.IsEmpty()) && !(TeleportGate && TeleportGate->IsHolding()) && !bStartingCover)
+	{
+		DrainRetirement(Tick.bProfile);
+	}
+	if (bStartingCover || (TeleportGate && TeleportGate->GetCoveringHoldTickCount() == 1u))
+	{
+		return;
+	}
 	// Road paving follows the player inside the resident terrain and time-slices its own builds, so it runs in the
 	// streamer's steady state too (a stationary player still needs its in-flight blocks to finish) and outside the
 	// shared spawn budget. Paving nobody can see waits for the destruction as well, so that one tick does not do both.

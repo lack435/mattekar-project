@@ -18,6 +18,7 @@ class UPrimitiveComponent;
 class UTexture2D;
 class FAcFarTerrainPrefetch;
 struct FAcFarTileSources;
+namespace AcFarTerrainMesh { struct FBuildScratch; }
 
 /**
  * The far terrain (#4719, #8816): ground past the streamed window, so distant land stands on the horizon instead
@@ -57,6 +58,7 @@ public:
 private:
 	friend class FAcWorldStreamerHeldDepartureTest;
 	friend class FAcCharacterSceneOtherGroundTest;
+	friend class FAcTeleportHoldStartPredicateTest;
 	struct FTileRenderResources
 	{
 		TObjectPtr<UMaterialInstanceDynamic> Material = nullptr;
@@ -73,7 +75,11 @@ private:
 	/** Near a landblock edge, have the workers build the tiles that crossing it redraws, one request a tick (#9385). */
 	void PrepareCrossing(const FVector& PlayerAcLocalOrigin, const UAcRegionalScenerySubsystem* Regional);
 	/** Queue the tiles the player's block, residency, window or far radius now draw differently; drop those past the far edge. */
-	void Rebuild(int32 PlayerX, int32 PlayerY, int32 WindowRadius, int32 FarRadius, const UAcRegionalScenerySubsystem* Regional);
+	void Rebuild(int32 PlayerX, int32 PlayerY, int32 WindowRadius, int32 FarRadius,
+		const UAcRegionalScenerySubsystem* Regional, bool bDeferEvictions = false);
+	/** Drain tiles queued for eviction behind portal cover, or flush all immediately once visible (#9947). */
+	void DrainPendingEvictions(bool bCovered, bool bStartingCoveringHold, double HoldBudgetScale);
+	void FlushPendingEvictions();
 	/** Build queued tiles, nearest first, for up to TileBuildBudgetSeconds (at least one). */
 	void BuildPendingTiles(UWorld& World, double BudgetScale);
 	void SetVisible(bool bVisible);
@@ -123,6 +129,8 @@ private:
 	TMap<FIntPoint, TSharedPtr<FAcFarTileSources>> TileSources;
 	/** The tiles of the crossing ahead, and those still to ask the workers for. */
 	TSharedPtr<FAcFarTerrainPrefetch> Prefetch;
+	/** GameThread-only scratch reused while PendingTiles drains, then released to 0 bytes. */
+	TSharedPtr<AcFarTerrainMesh::FBuildScratch> BuildScratch;
 	TArray<TPair<FIntPoint, uint64>> PrefetchQueue;
 	/** The edges PrefetchQueue was filled for: -1, 0 or 1 along each axis. */
 	FIntPoint PrefetchSteps{0, 0};
@@ -147,6 +155,8 @@ private:
 	};
 	/** Tiles still to build, farthest first (built from the back); urgent window-seam tiles build first. */
 	TArray<FPendingTile> PendingTiles;
+	/** Departed tiles queued for component teardown behind portal cover (#9947). */
+	TArray<FIntPoint> PendingEvictions;
 	static constexpr double TileBuildBudgetSeconds = 0.003;
 	/** While prepared tiles are drawn: each costs a fraction of a whole build, so they still finish in fewer ticks. */
 	static constexpr double PreparedTileBudgetSeconds = 0.0015;
@@ -155,6 +165,12 @@ private:
 	int32 BuiltPlayerY = -1;
 	int32 BuiltWindowRadius = -1;
 	int32 BuiltFarRadius = -1;
+	/** Set when Rebuild is deferred on Tick 0..1 of a covering hold so FinishSeamTiles filters evictions before visibility (#9947). */
+	bool bRebuildDeferred = false;
+	int32 DeferredPlayerX = -1;
+	int32 DeferredPlayerY = -1;
+	int32 DeferredWindowRadius = -1;
+	int32 DeferredFarRadius = -1;
 	uint32 BuiltSceneRevision = 0;
 	uint64 BuiltResidencyRevision = 0;
 	uint64 BuiltGroundVisibilityRevision = 0;

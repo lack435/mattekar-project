@@ -749,6 +749,7 @@ void UAcWinterRoofSnow::Start(uint32 Key, FPlacement& Placement)
 	const bool bStoneSheds = Placement.bBuilding && !Placement.bBridge && Placement.DockDistanceM < 0.0f;
 	const UStaticMeshComponent* Original = Cast<UStaticMeshComponent>(Actor.GetRootComponent());
 	Placement.bDrewOriginal = Original && IsRoofSnowDrawnMesh(*Original);
+	bool bCapturedDetail = false;
 	for (const UStaticMeshComponent* Component : Components)
 	{
 		if (Component && IsRoofSnowDrawnMesh(*Component))
@@ -757,6 +758,7 @@ void UAcWinterRoofSnow::Start(uint32 Key, FPlacement& Placement)
 			if (CaptureRoofPart(*Component, Transform, false, bStoneSheds, Parts, InputTriangles))
 			{
 				Placement.CapturedComponents.Add(Component);
+				bCapturedDetail |= Component != Original;
 			}
 			else
 			{
@@ -802,6 +804,8 @@ void UAcWinterRoofSnow::Start(uint32 Key, FPlacement& Placement)
 	}
 	CaptureStandingBorders(Actor, Transform, Settings);
 	Settings.bFinishWearsSnow = bFinishWearsSnow;
+	Settings.bBuilding = Placement.bBuilding;
+	Settings.bShellOnly = Placement.bUsedShellFallback && !bCapturedDetail;
 	Settings.Affinity = Placement.Affinity;
 	Settings.DockDistanceM = Placement.DockDistanceM;
 	Settings.bBridge = Placement.bBridge;

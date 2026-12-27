@@ -15,6 +15,7 @@ static TOptional<FAcLastPlayedLook> FindLastPlayedLook(const FString& Scope, con
 		return {};
 	}
 	FAcLastPlayedLook Found;
+	Found.AccountScope = Scope;
 	Found.CharacterId = Last->Look.CharacterId;
 	Found.Heritage = static_cast<uint32>(FMath::Max(Last->Look.Heritage, 0));
 	Found.Look = *Last;

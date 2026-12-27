@@ -30,7 +30,7 @@ public partial class MainWindow : Window
     private const int DiskNeedIndex = 1;
 
     private const int WelcomeStep = 0, DatsStep = 1, RunStep = 2, DoneStep = 3, ModsStep = 4, DatFoldersStep = 5,
-        ClosingGameStep = 6;
+        ClosingGameStep = 6, UpdatesStep = 7;
 
     private readonly StartOptions _opts;
     private readonly string? _fixedRoot;
@@ -51,7 +51,7 @@ public partial class MainWindow : Window
     private int _step;
     private CancellationTokenSource? _cts;
     private bool _running;
-    private StreamWriter? _runLog;
+    private SetupRunLog? _runLog;
     private int _logLines;               // lines in LogBox since it was last cleared
     private DateTime _phaseStart;
     private PackMark? _current;
@@ -93,10 +93,11 @@ public partial class MainWindow : Window
         }
         InitializeComponent();
         _steps.AddRange(new[] { StepWelcome, StepDats, StepRun, StepDone, StepMods, StepDatFolders,
-                                StepClosingGame });
-        // An existing install's mods are one link away (ADR 0050).
+                                StepClosingGame, StepUpdates });
+        // An existing install's mods and update settings are one link away (ADR 0050 / #9913).
         WelcomeModsLink.Visibility = PlayerLayout.CurrentVersion(Root) is null ? Visibility.Collapsed : Visibility.Visible;
         WelcomeDatFoldersLink.Visibility = WelcomeModsLink.Visibility;
+        UpdateSettingsLink.Visibility = WelcomeModsLink.Visibility;
         DatBox.Text = opts.DatDir ?? DatDirectoryFor(Root);
         TypicalHint.Text = $"Install uses the game files in {DatBox.Text} and installs "
                          + $"Mattekar ({PlayerRelease.ChannelTitle(_startingChannel)}) in {Root}.";
@@ -254,7 +255,18 @@ public partial class MainWindow : Window
 
     private async Task<int> CheckUpdateAsync(string root, Action<string> note)
     {
-        using FileStream? held = PlayerLayout.TryLock(root, out string? lockRefusal);
+        // Stop any post-quit background preparation for this root immediately so launch never stalls.
+        BackgroundEnvironment.SignalPrepareStop(root);
+        FileStream? held = PlayerLayout.TryLock(root, out string? lockRefusal);
+        if (held is null && lockRefusal is null)
+        {
+            for (int wait = 0; wait < 20 && held is null && lockRefusal is null; wait++)
+            {
+                await Task.Delay(150);
+                held = PlayerLayout.TryLock(root, out lockRefusal);
+            }
+        }
+        using FileStream? ownedLock = held;
         if (held is null && lockRefusal is not null)
         {
             note($"cannot take the install lock: {lockRefusal}; playing the installed version");
@@ -298,6 +310,12 @@ public partial class MainWindow : Window
         note(result.Reason);
         if (result.Offer is not UpdateOffer offer)
         {
+            if (result.UpToDate)
+            {
+                PreparedUpdate.Clear(root);
+            }
+            // Note: when offline or the channel cannot be reached (UpToDate == false, Offer == null),
+            // keep any prepared-update.json intact so a later online launch can switch over (#9913).
             if (result.ComponentOffer is WorldComponentOffer components)
             {
                 await RunWorldComponentUpdateAsync(root, components, note);
@@ -325,6 +343,16 @@ public partial class MainWindow : Window
             await ReportAcceptedNotConfirmedAsync(accepted, offer.Current,
                                        $"the channel now offers {offer.Pointer.Version} instead.");
             return UpdateCheck.PlayCurrentExitCode;
+        }
+
+        // Fast automatic switch-over when this exact version was already downloaded and prepared
+        // in the background (all configured DAT folders verified; #9913).
+        if (_opts.ApplyUpdate is null && offer.Settings.BackgroundUpdates && PreparedUpdate.Read(root) is not null)
+        {
+            if (PreparedUpdate.TrySwitchOver(root, offer, note, out _))
+            {
+                return UpdateCheck.UpdatedExitCode;
+            }
         }
 
         UpdateAnswer answer = _opts.ApplyUpdate is null ? AskAboutUpdate(offer) : UpdateAnswer.Update;
@@ -385,9 +413,9 @@ public partial class MainWindow : Window
         return UpdateCheck.PlayCurrentExitCode;
     }
 
-    /// <summary>No windows: --auto, or an answer preset for the prompt.</summary>
+    /// <summary>No modal windows: --auto, background update, or an answer preset for the prompt.</summary>
     private bool Headless =>
-        _opts.Auto || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(UpdateAnswerVariable));
+        _opts.Auto || _opts.BackgroundUpdate || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(UpdateAnswerVariable));
 
     private UpdateAnswer AskAboutUpdate(UpdateOffer offer)
     {
@@ -455,14 +483,15 @@ public partial class MainWindow : Window
         _step = step;
         for (int i = 0; i < _steps.Count; i++)
             _steps[i].Visibility = i == step ? Visibility.Visible : Visibility.Collapsed;
-        BackBtn.Visibility = step is DatsStep or ModsStep or DatFoldersStep ? Visibility.Visible : Visibility.Collapsed;
+        BackBtn.Visibility = step is DatsStep or ModsStep or DatFoldersStep or UpdatesStep
+            ? Visibility.Visible : Visibility.Collapsed;
         CloseBtn.Visibility = step == DoneStep && _canPlay ? Visibility.Visible : Visibility.Collapsed;
         AgreeRow.Visibility = IsInstallStep ? Visibility.Visible : Visibility.Collapsed;
         NextBtn.Content = step switch
         {
             RunStep or ClosingGameStep => "Cancel",
             DoneStep when _canPlay => "Play now",
-            DoneStep or ModsStep or DatFoldersStep => "Close",
+            DoneStep or ModsStep or DatFoldersStep or UpdatesStep => "Close",
             _ => "Install",
         };
         // Cancel is never the page's purpose, so it is the plain button, and Enter does not press it.
@@ -492,6 +521,7 @@ public partial class MainWindow : Window
     {
         ModsStep => _modsReturn,
         DatFoldersStep => _datFoldersReturn,
+        UpdatesStep => _updatesReturn,
         _ => WelcomeStep,
     });
 
@@ -518,6 +548,7 @@ public partial class MainWindow : Window
             case DoneStep: Close(); break;
             case ModsStep: Close(); break;
             case DatFoldersStep: Close(); break;
+            case UpdatesStep: Close(); break;
         }
     }
 
@@ -786,221 +817,191 @@ public partial class MainWindow : Window
 
     private async Task<int> InstallLockedAsync(string root, string channelUrl, Uri baseUri, CancellationToken ct)
     {
-        Log($"[wizard] installing Mattekar into {root} from {channelUrl}");
-        RecordSystemCheck(root);
-        byte[]? trustKey = _trustKey ?? (_opts.TrustKeyPath is null ? null
-            : PlayerRelease.ReadPublicKey(await File.ReadAllBytesAsync(_opts.TrustKeyPath, ct)));
-        using HttpClient http = ChannelInstaller.CreateHttpClient();
-        ChannelInstaller installer = new(http);
-        // Queued, not waited for: the download's workers never block on the window.
-        installer.Progress += (done, total, label) =>
-            Dispatcher.InvokeAsync(() => OnDownloadProgress(done, total, label));
-        installer.Note += line => Dispatcher.InvokeAsync(() => Log($"[wizard] {line}"));
+        SetupStageTimer stages = new();
+        try
+        {
+            Log($"[wizard] installing Mattekar into {root} from {channelUrl}");
+            RecordSystemCheck(root);
+            byte[]? trustKey = _trustKey ?? (_opts.TrustKeyPath is null ? null
+                : PlayerRelease.ReadPublicKey(await File.ReadAllBytesAsync(_opts.TrustKeyPath, ct)));
+            using HttpClient http = ChannelInstaller.CreateHttpClient();
+            ChannelInstaller installer = new(http);
+            // Queued, not waited for: the download's workers never block on the window.
+            installer.Progress += (done, total, label) =>
+                Dispatcher.InvokeAsync(() => OnDownloadProgress(done, total, label));
+            installer.Note += line => Dispatcher.InvokeAsync(() => Log($"[wizard] {line}"));
 
-        byte[] publicKey = ChannelInstaller.TrustedKey(baseUri, trustKey);
-        ReleasePlan plan = await installer.FetchAsync(channelUrl, publicKey, ct);
-        string version = plan.Pointer.Version;
-        // A launch-time update installs the version the player accepted (and, handed over, the one
-        // staged), never one the channel moved to since.
-        if (_updating is not null && version != _updating.Pointer.Version)
-        {
-            throw new SetupRefusalException(
-                $"Mattekar {version} was published while the update was starting; it is offered next time.");
-        }
-        Log($"[wizard] release {version} ({plan.Pointer.Channel}, published {plan.Pointer.Published}"
-            + $"{(plan.Pointer.Rehearsal ? ", rehearsal" : "")}): {plan.Release.Files.Count:N0} files, "
-            + $"{plan.Release.SizeBytes / (double)(1 << 30):N2} GiB");
-        string? current = PlayerLayout.CurrentVersion(root);
-        if (current is not null && PlayerRelease.CompareVersions(version, current) < 0)
-        {
-            Log($"[wizard] {current} is installed, newer than {plan.Pointer.Channel}'s {version}; keeping {current}");
+            byte[] publicKey = ChannelInstaller.TrustedKey(baseUri, trustKey);
+            ReleasePlan plan = await stages.TimeAsync(
+                "fetch release plan", () => installer.FetchAsync(channelUrl, publicKey, ct), Log);
+            string version = plan.Pointer.Version;
+            // A launch-time update installs the version the player accepted (and, handed over, the one
+            // staged), never one the channel moved to since.
+            if (_updating is not null && version != _updating.Pointer.Version)
+            {
+                throw new SetupRefusalException(
+                    $"Mattekar {version} was published while the update was starting; it is offered next time.");
+            }
+            Log($"[wizard] release {version} ({plan.Pointer.Channel}, published {plan.Pointer.Published}"
+                + $"{(plan.Pointer.Rehearsal ? ", rehearsal" : "")}): {plan.Release.Files.Count:N0} files, "
+                + $"{plan.Release.SizeBytes / (double)(1 << 30):N2} GiB");
+            string? current = PlayerLayout.CurrentVersion(root);
+            if (current is not null && PlayerRelease.CompareVersions(version, current) < 0)
+            {
+                Log($"[wizard] {current} is installed, newer than {plan.Pointer.Channel}'s {version}; keeping {current}");
+                return 0;
+            }
+            string versionDir = PlayerLayout.VersionDirectory(root, version);
+            PlayerLayout.UpdateSettings? installedSettings = null;
+            string dat = DatBox.Text;
+            InstallSeed? seed = null;
+            stages.Time("check install plan and disk space", () =>
+            {
+                installer.RequireInstallPathFits(plan, versionDir);
+                // A newer release hardlinks every file the installed version already has.
+                seed = current is not null && current != version
+                    ? ChannelInstaller.LoadSeed(root, current) : null;
+                // A new version always generates its own Local set and map, even when every release file
+                // is hardlinked; only a re-run on a complete version (a repair) needs nothing new.
+                long missing = ChannelInstaller.MissingBytes(plan.Release, versionDir, seed);
+                installedSettings = PlayerLayout.ReadUpdateSettings(root);
+                if (missing > 0 || current != version)
+                {
+                    // The new version is not on disk yet, so the installed one says which sources are prepared.
+                    string installedTools = Path.Combine(PlayerLayout.VersionDirectory(root, current ?? version), "tools");
+                    int extraSources = DatFolderSlots.ExtraInputs(root, installedTools, installedSettings?.DatFolders, dat).Length;
+                    DiskSpace.Require(root, missing + DiskSpace.AllowanceBytes(update: seed is not null, extraSources));
+                }
+            }, Log);
+            DownloadSummary summary = await stages.TimeAsync("download release", async () =>
+            {
+                DownloadSummary result = await installer.DownloadAsync(
+                    plan, versionDir, ChannelInstaller.DefaultWorkers, ct, seed);
+                Log($"[wizard] download: complete; every file matches release {version} ({result.Kept:N0} kept, "
+                    + $"{result.Linked:N0} linked{(seed is null ? "" : $" from {seed.Version}")}, "
+                    + $"{result.Fetched:N0} downloaded, {result.FetchedBytes / 1e6:N0} MB) in "
+                    + $"{result.Elapsed.TotalSeconds:N0} s, {result.Rate}"
+                    + (result.PiecesReused > 0 ? $"; {result.PiecesReused:N0} pieces copied from {seed?.Version}" : ""));
+                if (PlayerLayout.TryWriteReleaseManifest(root, version, plan.ReleaseBytes) is string manifestError)
+                {
+                    Log($"[wizard] could not cache release manifest for {version}: {manifestError}");
+                }
+                return result;
+            }, Log);
+
+            bool isRepair = current is not null && current == version;
+            (int contentRc, string? overlay, string? source) = await PrepareVersionContentWithResultAsync(
+                root, versionDir, version, current, plan, installer, publicKey,
+                installedSettings, dat, seed, isRepair, stages, ct, lowPriority: false, onFolderProgress: null);
+            if (contentRc != 0)
+            {
+                return contentRc;
+            }
+
+            // Where updates come from (and the DAT folder they rebuild from) is required for the
+            // launch-time check, so it is written before the commit: if it cannot be, the install
+            // fails and the earlier version stays current.
+            await stages.TimeAsync("commit install", async () =>
+            {
+                string tools = Path.Combine(versionDir, "tools");
+                string? unpatchedSource = overlay is null ? source : null;
+                if (overlay is not null && installedSettings?.DatFolders is null)
+                {
+                    try
+                    {
+                        unpatchedSource = await MapSourceIdentityProcess.ForToolsDirectory(tools)
+                            .ComputeWorldSourceAsync(DatBox.Text, null, ct);
+                    }
+                    catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))
+                    {
+                        Log($"[wizard] keeping the existing DAT folder as the default: {exception.Message}");
+                    }
+                }
+                if (PlayerLayout.RecordChannel(root, baseUri, plan.Pointer.Channel, trustKey, DatBox.Text, unpatchedSource)
+                    is string unrecorded)
+                {
+                    Log($"[wizard] the update settings were not recorded: {unrecorded}");
+                }
+                // current.json names the version this one replaces; its folder is retired once this commits.
+                string? previous = current is not null && current != version ? current : PlayerLayout.PreviousVersion(root);
+                string? earlierFrontDoor = PlayerLayout.PlaceFrontDoor(root, versionDir, Log);
+                try
+                {
+                    PlayerLayout.WriteCurrent(root, plan.Pointer.Channel, version, previous);
+                    PreparedUpdate.Clear(root);
+                }
+                catch (Exception)
+                {
+                    try
+                    {
+                        PlayerLayout.RestoreFrontDoor(root, earlierFrontDoor);   // the earlier install stays as it was
+                    }
+                    catch (Exception restoreError) when (restoreError is IOException or UnauthorizedAccessException)
+                    {
+                        // Report the commit's own failure, not this one.
+                        Log($"[wizard] the earlier front door was not put back from {earlierFrontDoor}: {restoreError.Message}");
+                    }
+                    throw;
+                }
+                Log($"[wizard] installed {version}; launchers start "
+                    + Path.Combine(root, PlayerLayout.FrontDoorName));
+            }, Log);
+            // The Apps & Features entry names this version's setup as the uninstaller, so it is written
+            // before retirement, which keeps only this version.
+            stages.Time("register install", () =>
+            {
+                UninstallEntry entry = UninstallEntry.ForThisUser();
+                Log(entry.TryRegister(root, version, plan.Release.SizeBytes) is string unregistered
+                    ? $"[wizard] the Apps & Features entry was not written: {unregistered} (the next install retries)"
+                    : $"[wizard] Apps & Features lists Mattekar {version} ({UninstallEntry.KeyName(root)})");
+                // Reserve the player's Start-menu entries for the standard install roots. A scratch install
+                // elsewhere (--root, the release rehearsal) must not repoint a channel's shortcuts.
+                if (PlayerLayout.IsLegacyRoot(root) || PlayerLayout.DefaultRootChannel(root) is not null)
+                {
+                    StartMenuShortcut shortcut = StartMenuShortcut.ForThisUser(plan.Pointer.Channel);
+                    Log(shortcut.TryWrite(root) is string unwritten
+                        ? $"[wizard] the Start-menu shortcut was not written: {unwritten} (the next install retries)"
+                        : $"[wizard] the Start menu starts Mattekar ({shortcut.LinkPath})");
+                    StartMenuShortcut setupShortcut = PlayerLayout.IsLegacyRoot(root) ? StartMenuShortcut.ForThisUser() : shortcut;
+                    Log(setupShortcut.TryWriteSetup(root) is string setupUnwritten
+                        ? $"[wizard] the Setup shortcut was not written: {setupUnwritten} (the next install retries)"
+                        : $"[wizard] the Start menu opens Setup ({setupShortcut.SetupLinkPath})");
+                    Log(shortcut.TryWriteSupport(root, version) is string supportUnwritten
+                        ? $"[wizard] the support shortcut was not written: {supportUnwritten} (the next install retries)"
+                        : $"[wizard] the Start menu can save logs for support ({shortcut.SupportLinkPath})");
+                    // Keep any existing support shortcut to this root working when its old setup retires.
+                    if (PlayerLayout.IsLegacyRoot(root)
+                        && StartMenuShortcut.ForThisUser().TryWriteSupport(root, version, onlyIfOwned: true) is string staleSupport)
+                    {
+                        Log($"[wizard] the legacy support shortcut was not refreshed: {staleSupport}");
+                    }
+                }
+            }, Log);
+            // Housekeeping after the commit never fails an install that already happened.
+            stages.Time("retire old versions", () =>
+            {
+                try
+                {
+                    PlayerLayout.CommitFrontDoor(root);
+                    // Only this version stays (#8797). A version still in use -- the setup that handed this
+                    // update over runs from the one replaced -- is skipped; the next launch's check retires it.
+                    IReadOnlyList<string> retired = PlayerLayout.RetireVersions(root, [version], Log);
+                    if (retired.Count > 0)
+                    {
+                        Log($"[wizard] retired {string.Join(", ", retired)}");
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Log($"[wizard] installed, but tidying up did not finish: {exception.Message} (the next run retries)");
+                }
+            }, Log);
             return 0;
         }
-        string versionDir = PlayerLayout.VersionDirectory(root, version);
-        installer.RequireInstallPathFits(plan, versionDir);
-        // A newer release hardlinks every file the installed version already has.
-        InstallSeed? seed = current is not null && current != version
-            ? ChannelInstaller.LoadSeed(root, current) : null;
-        // A new version always generates its own Local set and map, even when every release file
-        // is hardlinked; only a re-run on a complete version (a repair) needs nothing new.
-        long missing = ChannelInstaller.MissingBytes(plan.Release, versionDir, seed);
-        PlayerLayout.UpdateSettings? installedSettings = PlayerLayout.ReadUpdateSettings(root);
-        string dat = DatBox.Text;
-        if (missing > 0 || current != version)
+        finally
         {
-            // The new version is not on disk yet, so the installed one says which sources are prepared.
-            string installedTools = Path.Combine(PlayerLayout.VersionDirectory(root, current ?? version), "tools");
-            int extraSources = DatFolderSlots.ExtraInputs(root, installedTools, installedSettings?.DatFolders, dat).Length;
-            DiskSpace.Require(root, missing + DiskSpace.AllowanceBytes(update: seed is not null, extraSources));
+            stages.WriteSummary(Log);
         }
-        DownloadSummary summary = await installer.DownloadAsync(
-            plan, versionDir, ChannelInstaller.DefaultWorkers, ct, seed);
-        Log($"[wizard] download: complete; every file matches release {version} ({summary.Kept:N0} kept, "
-            + $"{summary.Linked:N0} linked{(seed is null ? "" : $" from {seed.Version}")}, "
-            + $"{summary.Fetched:N0} downloaded, {summary.FetchedBytes / 1e6:N0} MB) in "
-            + $"{summary.Elapsed.TotalSeconds:N0} s, {summary.Rate}"
-            + (summary.PiecesReused > 0 ? $"; {summary.PiecesReused:N0} pieces copied from {seed?.Version}" : ""));
-        if (PlayerLayout.TryWriteReleaseManifest(root, version, plan.ReleaseBytes) is string manifestError)
-        {
-            Log($"[wizard] could not cache release manifest for {version}: {manifestError}");
-        }
-
-        string tools = Path.Combine(versionDir, "tools");
-        string processor = PackRunner.ProcessorScript(tools);
-        if (!File.Exists(processor))
-            throw new InvalidDataException($"release {version} has no {Path.GetRelativePath(versionDir, processor)}");
-        if (PlayerLayout.HostPath(versionDir) is null)
-            throw new InvalidDataException($"release {version} has no game\\{PlayerLayout.HostName}");
-        string cacheDirectory = PlayerLayout.CacheDirectory(root);
-        bool keyed = SupportsDatSlots(tools);
-        if (!keyed && installedSettings?.DatFolders?.Count > 1)
-            throw new SetupRefusalException("This release cannot refresh the installed DAT folders.");
-        IReadOnlyList<PlayerDatFolder> folders = installedSettings?.DatFolders ?? [];
-        var defaultFolder = PlayerDatFolders.Default(folders);
-        PlayerDatFolder[] extraFolders = keyed ? folders.Where(folder => folder.Id != defaultFolder?.Id
-            && !DatFolderSlots.SamePath(folder.Path, dat)).ToArray() : [];
-        int folderCount = 1 + extraFolders.Length;
-        // Keyed Setup observes the base map from the default DAT slot without a server overlay.
-        var mapInputs = MapSourceIdentityCache.CaptureInputs(
-            dat, cacheDirectory, includeLastServerOverlay: !keyed);
-        int rc;
-        string? overlay;
-        if (keyed)
-        {
-            rc = await PrepareDefaultDatSlotAsync(tools, cacheDirectory, dat, installedSettings?.DatDirectory, ct,
-                folderCount > 1 ? $"Game data folder 1 of {folderCount}" : null, includesMap: true);
-            overlay = null;
-        }
-        else
-        {
-            rc = await RunContentPassAsync(tools, cacheDirectory, dat, ct, includesMap: true);
-            overlay = MapSourceIdentityProcess.LastServerOverlay(cacheDirectory);
-        }
-        if (rc != 0)
-        {
-            _datRefusal = _runner.DatError;
-            return rc;
-        }
-        string gameDirectory = Path.Combine(versionDir, "game");
-        string? previousGame = seed is null ? null : Path.Combine(seed.VersionDirectory, "game");
-        var (source, catalog) = await StageWorldSetAsync(installer, plan, publicKey, tools, overlay,
-            gameDirectory, previousGame, ct);
-        if (_runner.MissingLandblocks == 0 && seed is not null && seed.MapManifest == plan.Release.MapManifest)
-        {
-            int seededMaps = PlayerLayout.SeedMap(seed.VersionDirectory, versionDir);
-            Log($"[wizard] map: linked {seededMaps} staged pair(s) from {seed.Version} (same world map)");
-        }
-        Dispatcher.Invoke(BeginMapStep);
-        await StageMapAsync(tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay,
-            cacheDirectory, mapInputs, ct);
-        Dispatcher.Invoke(EndMapStep);
-        for (int index = 0; index < extraFolders.Length; index++)
-        {
-            PlayerDatFolder folder = extraFolders[index];
-            Log($"[wizard] refreshing local content for {folder.Name}");
-            rc = await RunContentPassAsync(tools, cacheDirectory, folder.Path, ct, new(false),
-                $"Game data folder {index + 2} of {folderCount}");
-            if (rc != 0)
-            {
-                _datRefusal = _runner.DatError;
-                return rc;
-            }
-        }
-        if (keyed)
-        {
-            await StageExtraDatWorldsAsync(installer, plan.BaseUri, catalog, tools, gameDirectory, previousGame,
-                installedSettings, dat, ct);
-            await StageLocalWorldMapsAsync(tools, gameDirectory, cacheDirectory, ct);
-        }
-
-        // Where updates come from (and the DAT folder they rebuild from) is required for the
-        // launch-time check, so it is written before the commit: if it cannot be, the install
-        // fails and the earlier version stays current.
-        string? unpatchedSource = overlay is null ? source : null;
-        if (overlay is not null && installedSettings?.DatFolders is null)
-        {
-            try
-            {
-                unpatchedSource = await MapSourceIdentityProcess.ForToolsDirectory(tools)
-                    .ComputeWorldSourceAsync(DatBox.Text, null, ct);
-            }
-            catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))
-            {
-                Log($"[wizard] keeping the existing DAT folder as the default: {exception.Message}");
-            }
-        }
-        if (PlayerLayout.RecordChannel(root, baseUri, plan.Pointer.Channel, trustKey, DatBox.Text, unpatchedSource)
-            is string unrecorded)
-        {
-            Log($"[wizard] the update settings were not recorded: {unrecorded}");
-        }
-        // current.json names the version this one replaces; its folder is retired once this commits.
-        string? previous = current is not null && current != version ? current : PlayerLayout.PreviousVersion(root);
-        string? earlierFrontDoor = PlayerLayout.PlaceFrontDoor(root, versionDir, Log);
-        try
-        {
-            PlayerLayout.WriteCurrent(root, plan.Pointer.Channel, version, previous);
-        }
-        catch (Exception)
-        {
-            try
-            {
-                PlayerLayout.RestoreFrontDoor(root, earlierFrontDoor);   // the earlier install stays as it was
-            }
-            catch (Exception restoreError) when (restoreError is IOException or UnauthorizedAccessException)
-            {
-                // Report the commit's own failure, not this one.
-                Log($"[wizard] the earlier front door was not put back from {earlierFrontDoor}: {restoreError.Message}");
-            }
-            throw;
-        }
-        Log($"[wizard] installed {version}; launchers start "
-            + Path.Combine(root, PlayerLayout.FrontDoorName));
-        // The Apps & Features entry names this version's setup as the uninstaller, so it is written
-        // before retirement, which keeps only this version.
-        UninstallEntry entry = UninstallEntry.ForThisUser();
-        Log(entry.TryRegister(root, version, plan.Release.SizeBytes) is string unregistered
-            ? $"[wizard] the Apps & Features entry was not written: {unregistered} (the next install retries)"
-            : $"[wizard] Apps & Features lists Mattekar {version} ({UninstallEntry.KeyName(root)})");
-        // Reserve the player's Start-menu entries for the standard install roots. A scratch install
-        // elsewhere (--root, the release rehearsal) must not repoint a channel's shortcuts.
-        if (PlayerLayout.IsLegacyRoot(root) || PlayerLayout.DefaultRootChannel(root) is not null)
-        {
-            StartMenuShortcut shortcut = StartMenuShortcut.ForThisUser(plan.Pointer.Channel);
-            Log(shortcut.TryWrite(root) is string unwritten
-                ? $"[wizard] the Start-menu shortcut was not written: {unwritten} (the next install retries)"
-                : $"[wizard] the Start menu starts Mattekar ({shortcut.LinkPath})");
-            StartMenuShortcut setupShortcut = PlayerLayout.IsLegacyRoot(root) ? StartMenuShortcut.ForThisUser() : shortcut;
-            Log(setupShortcut.TryWriteSetup(root) is string setupUnwritten
-                ? $"[wizard] the Setup shortcut was not written: {setupUnwritten} (the next install retries)"
-                : $"[wizard] the Start menu opens Setup ({setupShortcut.SetupLinkPath})");
-            Log(shortcut.TryWriteSupport(root, version) is string supportUnwritten
-                ? $"[wizard] the support shortcut was not written: {supportUnwritten} (the next install retries)"
-                : $"[wizard] the Start menu can save logs for support ({shortcut.SupportLinkPath})");
-            // Keep any existing support shortcut to this root working when its old setup retires.
-            if (PlayerLayout.IsLegacyRoot(root)
-                && StartMenuShortcut.ForThisUser().TryWriteSupport(root, version, onlyIfOwned: true) is string staleSupport)
-            {
-                Log($"[wizard] the legacy support shortcut was not refreshed: {staleSupport}");
-            }
-        }
-        // Housekeeping after the commit never fails an install that already happened.
-        try
-        {
-            PlayerLayout.CommitFrontDoor(root);
-            // Only this version stays (#8797). A version still in use -- the setup that handed this
-            // update over runs from the one replaced -- is skipped; the next launch's check retires it.
-            IReadOnlyList<string> retired = PlayerLayout.RetireVersions(root, [version], Log);
-            if (retired.Count > 0)
-            {
-                Log($"[wizard] retired {string.Join(", ", retired)}");
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            Log($"[wizard] installed, but tidying up did not finish: {exception.Message} (the next run retries)");
-        }
-        return 0;
     }
 
     private void CancelRun()
@@ -1153,34 +1154,209 @@ public partial class MainWindow : Window
     };
 
     // ---- the run log: <root>\MattekarSetup.log, the durable record users share ----
-    private void OpenRunLog(string root)
+    private async Task<int> PrepareVersionContentAsync(
+        string root, string versionDir, string version, string? current, ReleasePlan plan,
+        ChannelInstaller installer, byte[] publicKey, PlayerLayout.UpdateSettings? installedSettings,
+        string dat, InstallSeed? seed, bool isRepair, SetupStageTimer stages, CancellationToken ct,
+        bool lowPriority, Action<int, int>? onFolderProgress)
     {
-        try
+        (int rc, _, _) = await PrepareVersionContentWithResultAsync(
+            root, versionDir, version, current, plan, installer, publicKey,
+            installedSettings, dat, seed, isRepair, stages, ct, lowPriority, onFolderProgress);
+        return rc;
+    }
+
+    private async Task<(int ExitCode, string? Overlay, string? Source)> PrepareVersionContentWithResultAsync(
+        string root, string versionDir, string version, string? current, ReleasePlan plan,
+        ChannelInstaller installer, byte[] publicKey, PlayerLayout.UpdateSettings? installedSettings,
+        string dat, InstallSeed? seed, bool isRepair, SetupStageTimer stages, CancellationToken ct,
+        bool lowPriority, Action<int, int>? onFolderProgress)
+    {
+        string tools = Path.Combine(versionDir, "tools");
+        string processor = PackRunner.ProcessorScript(tools);
+        if (!File.Exists(processor))
+            throw new InvalidDataException($"release {version} has no {Path.GetRelativePath(versionDir, processor)}");
+        if (PlayerLayout.HostPath(versionDir) is null)
+            throw new InvalidDataException($"release {version} has no game\\{PlayerLayout.HostName}");
+        string cacheDirectory = PlayerLayout.CacheDirectory(root);
+        bool keyed = SupportsDatSlots(tools);
+        if (!keyed && installedSettings?.DatFolders?.Count > 1)
+            throw new SetupRefusalException("This release cannot refresh the installed DAT folders.");
+        IReadOnlyList<PlayerDatFolder> folders = installedSettings?.DatFolders ?? [];
+        var defaultFolder = PlayerDatFolders.Default(folders);
+        PlayerDatFolder[] extraFolders = keyed ? folders.Where(folder => folder.Id != defaultFolder?.Id
+            && !DatFolderSlots.SamePath(folder.Path, dat)).ToArray() : [];
+        int folderCount = 1 + extraFolders.Length;
+        string gameDirectory = Path.Combine(versionDir, "game");
+        string? previousGame = seed is null ? null : Path.Combine(seed.VersionDirectory, "game");
+        string? previousLocal = previousGame is null || isRepair
+            ? null
+            : Path.Combine(previousGame, "Mattekar", "Content", "Mattekar", "Rendition", "Local");
+        bool noSeekPenalty = ParallelFolderBudget.HasNoSeekPenalty(cacheDirectory);
+        FolderParallelBudget budget = lowPriority
+            ? BackgroundEnvironment.BackgroundPrepareBudget(
+                folderCount, Environment.ProcessorCount, ParallelFolderBudget.AvailableMemoryBytes(), noSeekPenalty)
+            : ParallelFolderBudget.Compute(
+                folderCount, Environment.ProcessorCount, ParallelFolderBudget.AvailableMemoryBytes(), noSeekPenalty);
+        if (keyed && extraFolders.Length > 0 && budget.MaxParallelFolders == 1)
         {
-            _runLog = new StreamWriter(Path.Combine(root, PlayerLayout.LogFileName), append: false)
+            string reason = !noSeekPenalty
+                ? "cache storage incurs a seek penalty or could not be identified"
+                : "host CPU/memory budget";
+            Log($"[wizard] preparing {folderCount} DAT folders serially ({reason})");
+        }
+        // Keyed Setup observes the base map from the default DAT slot without a server overlay.
+        var mapInputs = MapSourceIdentityCache.CaptureInputs(
+            dat, cacheDirectory, includeLastServerOverlay: !keyed);
+        Task<(IReadOnlyList<WorldComponentEntry> Catalog, Exception? Error)>? prefetchedCatalog =
+            FetchWorldComponentsSafeAsync(installer, plan, publicKey, stages, ct);
+        int rc;
+        string? overlay;
+        string? defaultSlotKey = null;
+        string? defaultInputFingerprint = null;
+        int defaultMissingLandblocks = 0;
+        bool ranExtraFolders = false;
+        if (keyed && extraFolders.Length > 0 && budget.MaxParallelFolders > 1
+            && DatFolderSlots.LegacyOverlay(cacheDirectory, dat, installedSettings?.DatDirectory) is null)
+        {
+            FolderPassResult pass = await RunConfiguredDatFoldersParallelAsync(
+                tools, cacheDirectory, dat, installedSettings?.DatDirectory, extraFolders,
+                previousLocal, isRepair, budget, stages, ct, lowPriority, onFolderProgress);
+            rc = pass.ExitCode;
+            overlay = null;
+            defaultSlotKey = pass.SourceSlotKey;
+            defaultInputFingerprint = pass.InputFingerprint;
+            defaultMissingLandblocks = pass.MissingLandblocks;
+            if (rc != 0)
             {
-                AutoFlush = true,
-            };
-            if (_opts.RunningElevated)
+                _datRefusal = pass.DatError;
+                return (rc, null, null);
+            }
+            ranExtraFolders = true;
+        }
+        else if (keyed)
+        {
+            rc = await PrepareDefaultDatSlotAsync(tools, cacheDirectory, dat, installedSettings?.DatDirectory, ct,
+                folderCount > 1 ? $"Game data folder 1 of {folderCount}" : null, includesMap: true, stages: stages,
+                previousLocal: previousLocal, verifyLocal: isRepair, exportWorkers: budget.ExportWorkersPerFolder,
+                lowPriority: lowPriority);
+            overlay = null;
+            defaultSlotKey = _runner.SourceSlotKey;
+            defaultInputFingerprint = _runner.InputFingerprint;
+            defaultMissingLandblocks = _runner.MissingLandblocks;
+            if (rc == 0)
             {
-                _runLog.WriteLine(ElevationWarning.LogLine);   // every run that writes this log (#9053)
+                onFolderProgress?.Invoke(1, folderCount);
             }
         }
-        catch (IOException) { _runLog = null; }        // the log is best-effort
-        catch (UnauthorizedAccessException) { _runLog = null; }
+        else
+        {
+            rc = await stages.TimeAsync("default DAT folder",
+                () => RunContentPassAsync(tools, cacheDirectory, dat, ct,
+                    lowPriority ? new(true, null, null, false, null, true) : null, includesMap: true), Log);
+            overlay = MapSourceIdentityProcess.LastServerOverlay(cacheDirectory);
+            defaultInputFingerprint = _runner.InputFingerprint;
+            defaultMissingLandblocks = _runner.MissingLandblocks;
+            if (rc == 0)
+            {
+                onFolderProgress?.Invoke(1, folderCount);
+            }
+        }
+        if (rc != 0)
+        {
+            _datRefusal = _runner.DatError;
+            return (rc, null, null);
+        }
+        string? preparedDefaultSource = isRepair ? null : SourceIdentityFromSlotKey(defaultSlotKey);
+        var (source, catalog) = await StageWorldSetAsync(installer, plan, publicKey, tools, overlay,
+            gameDirectory, previousGame, stages, ct, preparedDefaultSource, prefetchedCatalog);
+        if (!ranExtraFolders)
+        {
+            for (int index = 0; index < extraFolders.Length; index++)
+            {
+                PlayerDatFolder folder = extraFolders[index];
+                Log($"[wizard] refreshing local content for {folder.Name}");
+                int passIndex = index;
+                rc = await stages.TimeAsync($"DAT folder {passIndex + 2} ({folder.Name})", () =>
+                    RunContentPassAsync(tools, cacheDirectory, folder.Path, ct,
+                        new(false, null, previousLocal, isRepair, budget.ExportWorkersPerFolder, lowPriority),
+                        $"Game data folder {passIndex + 2} of {folderCount}"), Log);
+                if (rc != 0)
+                {
+                    _datRefusal = _runner.DatError;
+                    return (rc, null, null);
+                }
+                onFolderProgress?.Invoke(passIndex + 2, folderCount);
+            }
+        }
+        if (defaultMissingLandblocks == 0 && seed is not null && seed.MapManifest == plan.Release.MapManifest)
+        {
+            stages.Time("seed world map", () =>
+            {
+                int seededMaps = PlayerLayout.SeedMap(seed.VersionDirectory, versionDir);
+                Log($"[wizard] map: linked {seededMaps} staged pair(s) from {seed.Version} (same world map)");
+            }, Log);
+        }
+        Dispatcher.Invoke(BeginMapStep);
+        if (keyed && extraFolders.Length > 0 && budget.MaxParallelFolders > 1
+            && !DatFolderSlots.ExtraInputs(Root, tools, installedSettings?.DatFolders, dat)
+                .Any(input => input.Overlay is not null || input.PreparedSourceIdentity == source))
+        {
+            // Distinct worlds write disjoint WorldSets/<source> and WorldMaps/<source> folders,
+            // so default map staging overlaps safely with extra folders' world components.
+            Task defaultMapTask = StageMapAsync(
+                tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay,
+                cacheDirectory, mapInputs, stages, ct,
+                defaultMissingLandblocks, defaultInputFingerprint, isRepair);
+            Task extraWorldsTask = StageExtraDatWorldsAsync(
+                installer, plan.BaseUri, catalog, tools, gameDirectory, previousGame,
+                cacheDirectory, previousLocal, isRepair, budget, installedSettings, dat, source, stages, ct,
+                lowPriority);
+            await Task.WhenAll(defaultMapTask, extraWorldsTask);
+        }
+        else
+        {
+            await StageMapAsync(
+                tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay,
+                cacheDirectory, mapInputs, stages, ct,
+                defaultMissingLandblocks, defaultInputFingerprint, isRepair);
+            if (keyed)
+            {
+                await StageExtraDatWorldsAsync(
+                    installer, plan.BaseUri, catalog, tools, gameDirectory, previousGame,
+                    cacheDirectory, previousLocal, isRepair, budget, installedSettings, dat, source, stages, ct,
+                    lowPriority);
+            }
+        }
+        Dispatcher.Invoke(EndMapStep);
+        if (keyed)
+        {
+            await stages.TimeAsync("local world maps",
+                () => StageLocalWorldMapsAsync(tools, gameDirectory, cacheDirectory, ct), Log);
+        }
+        return (0, overlay, source);
+    }
+
+    private void OpenRunLog(string root)
+    {
+        _runLog = SetupRunLog.Open(root);
+        if (_opts.RunningElevated)
+        {
+            _runLog.WriteLine(ElevationWarning.LogLine);   // every run that writes this log (#9053)
+        }
     }
 
     /// <summary>One line to the run log and to the console (--auto) or the window.</summary>
     private void Log(string line)
     {
-        try
-        {
-            _runLog?.WriteLine(line);
-        }
-        catch (IOException) { }
+        _runLog?.WriteLine(line);
         if (_opts.Auto)
         {
             Console.WriteLine(line);
+            return;
+        }
+        if (_opts.BackgroundUpdate)
+        {
             return;
         }
         // Keep the tail light: the export phase logs thousands of lines. (LineCount is -1 while the
@@ -1209,6 +1385,7 @@ public partial class MainWindow : Window
         FrontDoorRow.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
         DoneModsLink.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
         DoneDatFoldersLink.Visibility = DoneModsLink.Visibility;
+        UpdateSettingsLink.Visibility = PlayerLayout.CurrentVersion(Root) is null ? Visibility.Collapsed : Visibility.Visible;
         SaveLogsBtn.Visibility = rc is 0 or -1 ? Visibility.Collapsed : Visibility.Visible;
         SupportLogsLink.Visibility = rc is 0 or -1 ? Visibility.Visible : Visibility.Collapsed;
         if (rc == 0)
@@ -1305,180 +1482,6 @@ public partial class MainWindow : Window
     }
 
     private void OnTerms(object sender, RoutedEventArgs e) => CodexDialog.TermsAndLicences().ShowOver(this);
-
-    // ---- world map (ADR 0026) inside the version's game folder ----
-
-    private async Task<(string?, IReadOnlyList<WorldComponentEntry>)> StageWorldSetAsync(
-        ChannelInstaller installer, ReleasePlan plan, byte[] publicKey,
-        string toolsDirectory, string? overlay, string gameDirectory, string? previousGameDirectory,
-        CancellationToken ct)
-    {
-        string? identity = null;
-        IReadOnlyList<WorldComponentEntry> catalog = [];
-        try
-        {
-            identity = await MapSourceIdentityProcess.ForToolsDirectory(toolsDirectory)
-                .ComputeWorldSourceAsync(DatBox.Text, overlay, ct);
-            catalog = await installer.FetchWorldComponentsAsync(plan.BaseUri, plan.Pointer.Channel, publicKey, ct);
-            WorldComponentEntry? match = catalog.SingleOrDefault(
-                entry => entry.Kind == "world-set" && entry.SourceIdentity == identity);
-            if (match is not null)
-            {
-                Log($"[wizard] world set: verifying files for DAT iterations {identity}");
-                await installer.StageWorldSetAsync(plan.BaseUri, match, gameDirectory, previousGameDirectory, ct);
-                Log($"[wizard] world set: ready for DAT iterations {identity}");
-                return (identity, catalog);
-            }
-        }
-        catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))
-        {
-            Log($"[wizard] world set update unavailable: {exception.Message}");
-        }
-        try
-        {
-            if (identity is not null && await installer.RetainWorldSetAsync(
-                plan.BaseUri, identity, gameDirectory, previousGameDirectory, ct))
-            {
-                Log($"[wizard] world set: kept compatible set for DAT iterations {identity}");
-                return (identity, catalog);
-            }
-        }
-        catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))
-        {
-            Log($"[wizard] could not keep the previous world set: {exception.Message}");
-        }
-        Log("[wizard] no compatible world set available; using locally built world data");
-        return (identity, catalog);
-    }
-
-    private async Task StageMapAsync(string toolsDir, string gameDir, string? previousGame,
-        ReleasePlan plan, ChannelInstaller installer, string? source,
-        IReadOnlyList<WorldComponentEntry> catalog, string? overlay, string cacheDirectory,
-        MapSourceIdentityCache.InputSnapshot? mapInputs, CancellationToken cancellationToken)
-    {
-        void WriteMapLog(string line) => Dispatcher.Invoke(() => Log(line));
-
-        using CancellationTokenSource bounded =
-            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        bounded.CancelAfter(MapStageTimeout);
-        try
-        {
-            string validatorScript = Path.Combine(toolsDir, "map", "map_pack.py");
-            MapPackProcessValidator validator = new(ResolvePython(toolsDir), validatorScript);
-            bool useChannel = MapArtifactSelector.CanUseReleaseManifestFallback(_opts, AppContext.BaseDirectory);
-            if (useChannel)
-            {
-                Task<(string Terrain, string Control)>? terrainObservation = null;
-                Task<(string Terrain, string Control)> ObserveTerrain() =>
-                    terrainObservation ??= MapSourceIdentityProcess.ForToolsDirectory(toolsDir)
-                        .ComputeMapTerrainAsync(DatBox.Text, overlay, bounded.Token);
-                WorldComponentEntry? match = catalog.SingleOrDefault(
-                    entry => entry.Kind == "world-map" && entry.SourceIdentity == source);
-                if (match is not null)
-                {
-                    try
-                    {
-                        await installer.StageWorldMapAsync(plan.BaseUri, match, gameDir, previousGame,
-                            await ObserveTerrain(), validator, bounded.Token);
-                        WriteMapLog($"[wizard] map: server pack ready for DAT iterations {source}");
-                        return;
-                    }
-                    catch (Exception error) when (ChannelInstaller.IsWorldComponentFailure(error))
-                    {
-                        WriteMapLog($"[wizard] map: server pack update unavailable: {error.Message}");
-                    }
-                }
-                if (source is not null)
-                {
-                    try
-                    {
-                        if (await installer.RetainWorldMapAsync(plan.BaseUri, gameDir, previousGame,
-                            source, ObserveTerrain, validator, bounded.Token))
-                        {
-                            WriteMapLog($"[wizard] map: kept the installed pack for DAT iterations {source}");
-                            return;
-                        }
-                    }
-                    catch (Exception error) when (ChannelInstaller.IsWorldComponentFailure(error))
-                    {
-                        WriteMapLog($"[wizard] map: could not keep the previous server pack: {error.Message}");
-                    }
-                }
-                // Sparse DATs can still report the retail iteration. Above, a matching
-                // world map was checked against terrain before bypassing the release map.
-                if (source != ChannelInstaller.RetailWorldSource || _runner.MissingLandblocks != 0)
-                {
-                    WriteMapLog("[wizard] map: no matching pack available for this world; setup can continue");
-                    return;
-                }
-            }
-            if (source is null)
-            {
-                throw new InvalidDataException("map setup could not identify the installed DATs");
-            }
-            if (source != ChannelInstaller.RetailWorldSource)
-            {
-                gameDir = ChannelInstaller.WorldMapRoot(gameDir, source);
-                Directory.CreateDirectory(gameDir);
-            }
-            using HttpClient http = new() { Timeout = Timeout.InfiniteTimeSpan };
-            MapArtifactActivator activator = new(
-                validator, InstalledRuntimeActivation.Instance);
-            bool recovered = await activator.RecoverInterruptedAsync(gameDir, bounded.Token);
-            if (recovered)
-            {
-                WriteMapLog("[wizard] map: recovered an interrupted activation transaction");
-            }
-            // The release names the world map it was published with; explicit map options
-            // (development, offline installs) still take precedence.
-            StartOptions mapOptions = useChannel
-                ? new StartOptions { MapManifestPathOrUrl = plan.Release.MapManifest } : _opts;
-            IMapSourceIdentityProvider sourceProvider = MapSourceIdentityProcess.DeferredForToolsDirectory(toolsDir, overlay);
-            if (useChannel && _runner.InputFingerprint is string fingerprint)
-            {
-                sourceProvider = new MapSourceIdentityCache(sourceProvider, cacheDirectory, fingerprint, mapInputs, WriteMapLog);
-            }
-            MapArtifactSetup setup = new(http, sourceProvider, validator);
-            setup.Progress += (done, total, label) =>
-                WriteMapLog($"[wizard] map: {label} ({done / (1 << 20)}/"
-                    + $"{total / (1 << 20)} MB)");
-            MapArtifactReady ready = await setup.StageConfiguredAsync(
-                mapOptions,
-                AppContext.BaseDirectory,
-                DatBox.Text,
-                gameDir,
-                WriteMapLog,
-                bounded.Token);
-            WriteMapLog("[wizard] map: activating verified map/runtime pair");
-            MapActivationResult activation = await activator.ActivateAsync(
-                ready, gameDir, bounded.Token);
-            string disposition = activation.Changed ? "activated" : "already active";
-            WriteMapLog($"[wizard] map: {disposition} at "
-                + Path.GetDirectoryName(activation.ActivePackPath));
-            if (activation.RecoveredInterruptedTransaction && !recovered)
-            {
-                WriteMapLog("[wizard] map: recovered an interrupted activation transaction");
-            }
-            if (activation.RecoveryCleanupPending)
-            {
-                WriteMapLog(
-                    "[wizard] map: activation committed; last-known-good cleanup will retry");
-            }
-        }
-        catch (OperationCanceledException) when (
-            !cancellationToken.IsCancellationRequested && bounded.IsCancellationRequested)
-        {
-            TimeoutException timeout = new(
-                $"map staging exceeded {MapStageTimeout.TotalHours:N0} hours");
-            WriteMapLog($"[wizard] map failed: {timeout.Message}");
-            throw timeout;
-        }
-        catch (Exception exception)
-        {
-            WriteMapLog($"[wizard] map failed: {exception.Message}");
-            throw;
-        }
-    }
 
     /// <summary>The python that runs a version's processor: its embeddable CPython (player
     /// machines have no Python), else the "py" launcher.</summary>

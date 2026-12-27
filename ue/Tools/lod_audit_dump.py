@@ -27,7 +27,7 @@ DEFAULT_OUTPUT = REPO / 'out' / 'lod-audit'
 
 
 def read_level(mesh, level):
-    """One rendered level as a flat float32 array of triangle corners (cm), 9 per triangle."""
+    """One rendered level as flat float32 arrays: positions (9/tri), UV0 (6/tri) or None, normals (9/tri) or None."""
     dynamic = unreal.DynamicMesh()
     _, outcome = unreal.GeometryScript_AssetUtils.copy_mesh_from_static_mesh(
         mesh, dynamic, unreal.GeometryScriptCopyMeshFromAssetOptions(),
@@ -39,13 +39,44 @@ def read_level(mesh, level):
     _, positions, _ = queries.get_all_vertex_positions(dynamic, False)
     _, indices, _ = queries.get_all_triangle_indices(dynamic, False)
     points = [(p.x, p.y, p.z) for p in lists.convert_vector_list_to_array(positions)]
+    tri_list = list(lists.convert_triangle_list_to_array(indices))
+
+    uv_points = None
+    split_uvs = False
+    if queries.get_num_uv_sets(dynamic) > 0:
+        _, uv_list, uv_valid, _, split_uvs = unreal.GeometryScript_UVs.get_mesh_per_vertex_u_vs(dynamic, 0)
+        if uv_valid and not split_uvs:
+            uv_points = [(uv.x, uv.y) for uv in lists.convert_uv_list_to_array(uv_list)]
+        elif not uv_valid:
+            split_uvs = False
+
+    normal_points = None
+    if queries.get_has_triangle_normals(dynamic):
+        _, normal_list, normal_valid, _ = unreal.GeometryScript_Normals.get_mesh_per_vertex_normals(dynamic)
+        if normal_valid:
+            normal_points = [(v.x, v.y, v.z) for v in lists.convert_vector_list_to_array(normal_list)]
+
     corners = array('f')
-    for triangle in lists.convert_triangle_list_to_array(indices):
+    uv_corners = array('f') if (uv_points is not None or split_uvs) else None
+    normal_corners = array('f') if normal_points is not None else None
+    for tid, triangle in enumerate(tri_list):
         a, b, c = triangle.x, triangle.y, triangle.z
         if min(a, b, c) < 0:
             continue  # a gap in the triangle IDs
         corners.extend(points[a] + points[b] + points[c])
-    return corners
+        if uv_points is not None:
+            uv_corners.extend(uv_points[a] + uv_points[b] + uv_points[c])
+        elif split_uvs:
+            u1, u2, u3, ok = queries.get_triangle_u_vs(dynamic, 0, tid)
+            if ok:
+                uv_corners.extend((u1.x, u1.y, u2.x, u2.y, u3.x, u3.y))
+            else:
+                # Never fabricate zero UVs on a failed lookup; mark this LOD's UV stream absent.
+                uv_corners = None
+                split_uvs = False
+        if normal_points is not None:
+            normal_corners.extend(normal_points[a] + normal_points[b] + normal_points[c])
+    return corners, uv_corners, normal_corners
 
 
 def has_color_stream(mesh, level):
@@ -155,12 +186,21 @@ def dump(root=DEFAULT_ROOT, output=DEFAULT_OUTPUT, triangles=True):
                     # The engine reports none during PIE.
                     raise RuntimeError('cannot read its LOD thresholds; stop PIE and retry')
                 name = '%d.bin' % index
-                with open(output / name, 'wb') as handle:
+                attrs_name = '%d.attrs.bin' % index
+                with open(output / name, 'wb') as handle, open(output / attrs_name, 'wb') as attrs_handle:
                     for level in range(entry['lods']):
-                        corners = read_level(mesh, level)
-                        handle.write(struct.pack('<I', len(corners) // 9))
+                        corners, uv_corners, normal_corners = read_level(mesh, level)
+                        tri_count = len(corners) // 9
+                        handle.write(struct.pack('<I', tri_count))
                         corners.tofile(handle)
+                        flags = (1 if uv_corners is not None else 0) | (2 if normal_corners is not None else 0)
+                        attrs_handle.write(struct.pack('<IB', tri_count, flags))
+                        if uv_corners is not None:
+                            uv_corners.tofile(attrs_handle)
+                        if normal_corners is not None:
+                            normal_corners.tofile(attrs_handle)
                 entry['triangles_file'] = name
+                entry['attrs_file'] = attrs_name
         except Exception as error:
             entry['error'] = str(error)
         meshes.append(entry)

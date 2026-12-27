@@ -30,9 +30,6 @@ public:
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const override
 	{
-		// An eased fall-off: a straight ramp shows where it ends.
-		static constexpr int32 StopCount = 9;
-		const FVector2f Size(Geometry.GetLocalSize());
 		const float Opacity = Strength * InWidgetStyle.GetColorAndOpacityTint().A;
 		if (Edge == EAcCharacterScreenEdge::Around)
 		{
@@ -44,21 +41,18 @@ public:
 			return AcUiSoftLight::PaintPool(OutDrawElements, LayerId, Geometry, FLinearColor(0.0f, 0.0f, 0.0f, Opacity),
 				120.0f, 70.0f);
 		}
+		if (Edge == EAcCharacterScreenEdge::Halo)
+		{
+			const FVector2f Size(Geometry.GetLocalSize());
+			return AcUiSoftLight::PaintHalo(OutDrawElements, LayerId, Geometry, FLinearColor(0.0f, 0.0f, 0.0f, Opacity),
+				FMath::Max(24.0f, Size.X * 0.30f), FMath::Max(24.0f, Size.Y * 0.42f), 0.24f);
+		}
 		if (Edge == EAcCharacterScreenEdge::Stage)
 		{
 			return PaintStage(OutDrawElements, LayerId, Geometry, Opacity);
 		}
-		TArray<FSlateGradientStop> Stops;
-		for (int32 Index = 0; Index < StopCount; ++Index)
-		{
-			const float Along = static_cast<float>(Index) / (StopCount - 1);
-			const float FromEdge = Edge == EAcCharacterScreenEdge::Top ? Along : 1.0f - Along;
-			const float Light = FMath::SmoothStep(0.0f, 1.0f, FromEdge);
-			Stops.Emplace(FVector2f(0.0f, Along * Size.Y), FLinearColor(0.0f, 0.0f, 0.0f, Opacity * (1.0f - Light)));
-		}
-		FSlateDrawElement::MakeGradient(OutDrawElements, LayerId, Geometry.ToPaintGeometry(), MoveTemp(Stops),
-			Orient_Horizontal, ESlateDrawEffect::None);
-		return LayerId;
+		return AcUiSoftLight::PaintEdge(OutDrawElements, LayerId, Geometry, FLinearColor(0.0f, 0.0f, 0.0f, Opacity),
+			Edge == EAcCharacterScreenEdge::Top);
 	}
 
 private:
@@ -88,6 +82,7 @@ void UAcCharacterScreenScrim::Configure(EAcCharacterScreenEdge InEdge, float InS
 {
 	Edge = InEdge;
 	Strength = InStrength;
+	AcUiSoftLight::WarmMaterial();
 	SetVisibilityInternal(ESlateVisibility::HitTestInvisible);
 }
 

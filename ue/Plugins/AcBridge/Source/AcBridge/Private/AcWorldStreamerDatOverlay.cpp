@@ -207,7 +207,6 @@ void UAcWorldStreamer::RefreshDatRoomPortalOverlay()
 		// fallback inputs on a portal patch, including previous dependency misses.
 		InvalidateDatRooms();
 		InvalidateDatOutdoorMeshes();
-		State().SharedBuildingChecks.Reset();
 	}
 	if (Changes.bReset || std::find(Changes.Ids.begin(), Changes.Ids.end(), 0x13000000u) != Changes.Ids.end())
 	{

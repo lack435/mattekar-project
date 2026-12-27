@@ -76,9 +76,10 @@ public:
 
 	// Runtime particle mesh + visual resolution (the library's same-named methods delegate here).
 	const FAcParticleVisual* ResolveNativeParticleVisual(uint32 GfxId, bool& bOutPending,
-		uint32 SelectedGfxId = 0);
+		uint32 SelectedGfxId = 0, uint32 EmitterInfoId = 0);
 	UStaticMesh* ResolveParticleMesh(uint32 GfxId, bool* bOutPending = nullptr, uint32 Variant = 0);
-	const FAcParticleVisual* ResolveParticleVisual(uint32 GfxId, UStaticMesh* Mesh, uint32 Variant = 0);
+	const FAcParticleVisual* ResolveParticleVisual(uint32 GfxId, UStaticMesh* Mesh, uint32 Variant = 0,
+		uint32 EmitterInfoId = 0);
 	/** Rendition commit fence: subsequent particle spawns rebuild their MID from the committed source. */
 	void InvalidateParticleRenditionCache() { ParticleVisualCache.Reset(); }
 	/** Per frame (the library's tick): keep the additive MIDs' Boost on ac.ParticleAdditiveBoost

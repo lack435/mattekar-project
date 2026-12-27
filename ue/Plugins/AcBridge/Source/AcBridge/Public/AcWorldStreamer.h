@@ -27,6 +27,7 @@ struct FWorldPresentationContextV1;
 struct FAcCoherentPresentationFrameV1;
 struct FAcParticleCells;
 struct FAcPlacedContentCount;
+struct FAcControlReadScratch;
 struct FAcWorldStreamerTickState; // AcWorldStreamerTick.h -- per-tick state for TickDomain's phases
 struct AcBridgeFrame;
 class UPointLightComponent;
@@ -93,7 +94,7 @@ public:
 	/** Anything of the world still stands, whether it streams or is being let go of. */
 	bool HasWorldStanding() const;
 	/** Lets go of something drawn with the world (its rigs' cache pins at once): now, or behind a cover a slice at a time. */
-	void RetireDepartedActor(AActor& Actor);
+	void RetireDepartedActor(AActor& Actor, uint32 LandblockWord = 0);
 	/** What of the generated detail, paving, drifts and roof snow of what stands is still being built; null once all is. */
 	const TCHAR* FindUnsettledDressing() const;
 	/** Unregisters and hides the actors still waiting for a retirement slice: before a hold uncovers the world. */
@@ -582,6 +583,7 @@ private:
 	friend class FAcWorldStreamerOriginRetirementTest;
 	friend class FAcWorldStreamerEnvCellRetirementTest;
 	friend class FAcWorldStreamerHeldDepartureTest;
+	friend class FAcTeleportHoldStartPredicateTest;
 	friend class FAcNativeLogoutWorldSourceSyncTest;
 	friend class FAcWorldTeardownSkipsRedundantDestroyTest;
 	friend class FAcNativeParticleRoomAdmissionTest;
@@ -881,6 +883,7 @@ private:
 	void ResetHoltburgDetail(bool bKeepCache);
 	bool CanDressSharedBuilding(uint32 RecordId); // AcRetailBuildingShells: a model, setup or Environment, read once
 	bool CanDressSharedRoom(uint32 ShapeKey); // a shared town room whose Environment record matches retail
+	friend class FAcRetailBuildingShellsTest;
 	friend class FAcTownDecorationAssetsTest;
 	friend class UAcDungeonDressing; // generated dungeon dressing loads its strips with the furnished chamber set
 	bool EnsureTownDecorationAssets(uint32 Landblock, uint32 ModelOrShape);
@@ -969,6 +972,8 @@ private:
 	 *  false if the block has no record or the read/inflate fails. Game-thread only (seeks the shared
 	 *  reader's control-file handle). */
 	bool ReadControlPlanes(uint32 Word, TArray<uint8>& IdxPlane, TArray<uint8>& WtPlane);
+	bool ReadControlPlanes(uint32 Word, TArray<uint8>& IdxPlane, TArray<uint8>& WtPlane,
+		FAcControlReadScratch& Scratch);
 	bool BuildPaddedSnowControlPlanes(uint32 Word, TArray<uint8>& IdxPlane,
 		TArray<uint8>& WtPlane);
 	float SampleBlurredSnowControlWeight(uint32 Word, float SourceX, float SourceY,

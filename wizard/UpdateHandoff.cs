@@ -19,6 +19,9 @@ public static class UpdateHandoff
     /// <summary>`--apply-update &lt;version&gt;`: apply the launch-time update to exactly that
     /// version, if the player's channel still offers it; the setup that ran the check asked.</summary>
     public const string ApplyUpdateOption = "--apply-update";
+    /// <summary>`--background-apply &lt;version&gt;`: download and prepare that version in the
+    /// background after the installed setup staged the offered release's setup (#9913).</summary>
+    public const string BackgroundApplyOption = "--background-apply";
     public const string UpdaterFileName = "updater.json";
     private const string StagingFolderName = "updater";
 
@@ -34,7 +37,7 @@ public static class UpdateHandoff
     /// hardlinked). Returns the path of the setup to run and what the staging cost.</summary>
     public static async Task<(string Entry, DownloadSummary Summary)> StageAsync(
         ChannelInstaller installer, Uri baseUri, ChannelPointer pointer, string root, InstallSeed? seed,
-        CancellationToken ct)
+        CancellationToken ct, BandwidthThrottle? throttle = null, int? workers = null)
     {
         byte[] bytes = await installer.GetReleaseFileAsync(baseUri, pointer.Version, UpdaterFileName, ct);
         UpdaterManifest updater = PlayerRelease.ParseUpdater(bytes, pointer);
@@ -44,10 +47,11 @@ public static class UpdateHandoff
         PlayerReleaseManifest files = new(pointer.Version, "", pointer.Rehearsal,
                                           updater.Files.Sum(file => file.Size), updater.Files);
         ReleasePlan plan = new(baseUri, pointer, files, bytes);
+        int workerCount = workers ?? ChannelInstaller.DefaultWorkers;
         DownloadSummary summary;
         try
         {
-            summary = await installer.DownloadAsync(plan, directory, ChannelInstaller.DefaultWorkers, ct, seed);
+            summary = await installer.DownloadAsync(plan, directory, workerCount, ct, seed, throttle);
         }
         catch (Exception exception) when (CacheAccess.IsAccessDenied(exception))
         {
@@ -55,7 +59,7 @@ public static class UpdateHandoff
             {
                 directory = Path.Combine(StagingRoot(root), $"{pointer.Version}-{Guid.NewGuid():N}");
             }
-            summary = await installer.DownloadAsync(plan, directory, ChannelInstaller.DefaultWorkers, ct, seed);
+            summary = await installer.DownloadAsync(plan, directory, workerCount, ct, seed, throttle);
         }
         return (ChannelInstaller.TargetPath(directory, updater.Entry), summary);
     }
@@ -72,6 +76,37 @@ public static class UpdateHandoff
         start.ArgumentList.Add(version);
         start.ArgumentList.Add("--root");
         start.ArgumentList.Add(root);
+        if (auto)
+        {
+            start.ArgumentList.Add("--auto");
+        }
+        return start;
+    }
+
+    /// <summary>The staged setup, told to download and prepare `version` in the background.</summary>
+    public static ProcessStartInfo BackgroundStartInfo(string entry, string root, string version,
+                                                       int? watchPid, long? rateBytesPerSecond, bool auto)
+    {
+        ProcessStartInfo start = new(entry)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = Path.GetDirectoryName(entry)!,
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add(BackgroundApplyOption);
+        start.ArgumentList.Add(version);
+        start.ArgumentList.Add("--root");
+        start.ArgumentList.Add(root);
+        if (watchPid is int pid && pid > 0)
+        {
+            start.ArgumentList.Add("--watch-pid");
+            start.ArgumentList.Add(pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (rateBytesPerSecond is long rate && rate > 0)
+        {
+            start.ArgumentList.Add("--rate-bps");
+            start.ArgumentList.Add(rate.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
         if (auto)
         {
             start.ArgumentList.Add("--auto");

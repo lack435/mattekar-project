@@ -33,8 +33,12 @@ public:
 	 *  CloseUp: how far the camera is in on the face, where only the palest skin is still made up for. */
 	static float MeterFigure(const FAcComposedLook& Look, float CloseUp);
 	/** Has Actor's meshes take this light alone, none of the place's lamps, so that the figure looks the same whether its
-	 *  place stands yet or not; and shows them before UAcCharacterSceneVeil. */
-	static void Receive(AActor& Actor);
+	 *  place stands yet or not; writes custom depth while the veil hides the place. */
+	static void Receive(AActor& Actor, bool bCustomDepth = true);
+	/** Updates custom-depth writes on Actor's primitives only when the state changes (#9738). */
+	static void SetCustomDepth(AActor& Actor, bool bEnabled);
+	/** The transient actor owning the scene's figure lights, glows and haze; null before first Update or after Clear. */
+	const AActor* GetRig() const { return Rig; }
 	void Clear();
 
 private:

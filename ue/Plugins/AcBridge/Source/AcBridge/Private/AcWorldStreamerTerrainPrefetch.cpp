@@ -164,3 +164,9 @@ void UAcWorldStreamer::PrefetchMissingTerrainControl(const FAcWorldStreamerTickS
 		Request(Word);
 	}
 }
+
+bool UAcWorldStreamer::ReadControlPlanes(uint32 Word, TArray<uint8>& IdxPlane, TArray<uint8>& WtPlane,
+	FAcControlReadScratch& Scratch)
+{
+	return BakedTerrain->ReadControlPlanes(Word, IdxPlane, WtPlane, Scratch);
+}

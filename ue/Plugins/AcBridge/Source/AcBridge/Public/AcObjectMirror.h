@@ -444,6 +444,8 @@ public:
 	void AcknowledgeActorRetire(uint32 ObjectId, EAcActorRetireOwnerV1 Owner);
 	void AcknowledgeAllActorRetires(EAcActorRetireOwnerV1 Owner);
 	void FinalizeActorRetires(uint64 SourceFrameIndex, bool bForce);
+	/** Flush any unseen mirrored actors whose retirement was deferred behind portal cover (#9947). */
+	void FlushDeferredDespawns();
 	void BeginCharacterPresentationReadinessFrame();
 	void MarkCharacterPresentationPending(uint32 LandblockWord);
 	/** The placeholder cube mesh -- an actor whose static mesh != this is a real imported mesh. */
@@ -621,8 +623,10 @@ private:
 		FObjectTickPass& Pass);
 	void ReconcileAnimatedFixtureCamera(AActor& Actor, const AcObject& Obj, FAcActorMirrorState& State,
 		FObjectTickPass& Pass);
+	friend class FAcTeleportHoldStartPredicateTest;
 	void DespawnUnseenMirroredActors(const TSet<uint32>& Seen, UAcWorldStreamer* WeatherStreamer,
-		uint64 SourceFrameIndex);
+		uint64 SourceFrameIndex, bool bCovered = false, bool bStartingCoveringHold = false,
+		double HoldBudgetScale = 1.0);
 	void UpdateDyingCreatureActors(const FAcCoherentPresentationFrameV1& Presentation,
 		UAcWorldStreamer* WeatherStreamer);
 	void RestoreCorpseVisibility();
@@ -667,6 +671,9 @@ private:
 		TWeakObjectPtr<AActor> Actor;
 	};
 	TMap<uint64, FRetiringActorV1> RetiringActors;
+	/** Unseen mirrored object ids whose BeginActorRetire was deferred behind portal cover (#9947). */
+	TArray<uint32> DeferredDespawnObjectIds;
+	uint64 DeferredDespawnSourceFrameIndex = 0;
 
 	/** AC object_id -> all its per-object bookkeeping (applied signatures + anim state), one
 	 *  entry per mirrored object so despawn cleanup is a single erase (ADR 0010 P6; was 14

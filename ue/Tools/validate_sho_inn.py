@@ -9,6 +9,7 @@ from public_closure import is_public_package
 from import_sho_inn import payload,SOURCE,ROOT
 from import_sho_smith import chain_matches, expected_chain
 from manifest_io import write_json_atomic
+from sho_validator_policy import has_disallowed_emissive, pixel_budget_for
 
 
 def validate_building(payload,SOURCE,ROOT,label,report_stem,*,emissive_materials=(),pixel_budget=1600):
@@ -44,9 +45,9 @@ def validate_building(payload,SOURCE,ROOT,label,report_stem,*,emissive_materials
             if isinstance(asset,unreal.Material) and asset.get_name()!='M_hidden':
                 stats=unreal.MaterialEditingLibrary.get_statistics(asset)
                 cost=dict(pixel=stats.num_pixel_shader_instructions,vertex=stats.num_vertex_shader_instructions,samplers=stats.num_samplers)
-                if not 0<cost['pixel']<=pixel_budget or not 0<=cost['samplers']<=8:raise RuntimeError(label+' shader budget: '+str((path,cost)))
+                if not 0<cost['pixel']<=pixel_budget_for(path,pixel_budget) or not 0<=cost['samplers']<=8:raise RuntimeError(label+' shader budget: '+str((path,cost)))
                 if asset.get_editor_property('blend_mode')!=unreal.BlendMode.BLEND_OPAQUE:raise RuntimeError(label+' material must be opaque: '+path)
-                if path.startswith(ROOT) and path not in emissive_materials and unreal.MaterialEditingLibrary.get_material_property_input_node(asset,unreal.MaterialProperty.MP_EMISSIVE_COLOR):
+                if path.startswith(ROOT) and has_disallowed_emissive(asset,path,emissive_materials=emissive_materials):
                     raise RuntimeError(label+' architecture must not emit light: '+path)
                 materials[path]=cost
             elif '/SurfaceTiers/' in path:tiers.append(path)

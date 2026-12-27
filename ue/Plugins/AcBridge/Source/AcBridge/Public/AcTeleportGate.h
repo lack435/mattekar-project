@@ -21,6 +21,7 @@ class UTextureRenderTarget2D;
 class UGameViewportClient;
 class AAcPortalRig;
 class FAcHoldAssetPacer;
+struct FAcCachedTickTeleport;
 struct AcBridgeFrame;
 class SWidget;
 struct FSlateBrush;
@@ -49,6 +50,21 @@ struct FAcPreWorldSnapshotState;
  * retail-matched geometry/camera transform stays fixed. Missing assets fall back to the P1 black
  * camera fade. Registered last (ADR 0010) so it can query the world streamer's state.
  */
+/** Pure hold-start decision shared between TickDomain and pre-gate Tick 0 cover queries (#9947). */
+struct FAcTeleportHoldStartEvaluation
+{
+	bool bValid = false;
+	bool bHaveTeleport = false;
+	bool bWorldEntry = false;
+	bool bClientWarpStarted = false;
+	bool bJump = false;
+	bool bNewActive = false;
+	bool bWorldExitWarp = false;
+	bool bWillBeginHold = false;
+	bool bWillBeFastHold = false;
+	bool bWillCoverWorld = false;
+};
+
 UCLASS()
 class ACBRIDGE_API UAcTeleportGate : public UAcDomain
 {
@@ -59,6 +75,14 @@ public:
 	bool IsHolding() const { return bHolding; }
 	/** The transition hides the world completely: a hold that has not begun to open onto it. */
 	bool HidesWorld() const { return bHolding && !bRevealing && !bInboundExitPlaying && !bVisualCompleteAwaitingRelease; }
+	/** Pure read-only evaluation of whether TickDomain will start a hold (and cover the world) on this tick. */
+	FAcTeleportHoldStartEvaluation EvaluateHoldStart(const FAcFrameContextV2& Ctx) const;
+	/** True on Tick 0 of a covering transition hold before this domain ticks (ADR 0010 order preserved). */
+	bool WillBeginCoveringHoldThisTick(const FAcFrameContextV2& Ctx) const { return EvaluateHoldStart(Ctx).bWillCoverWorld; }
+	/** True while the world is already hidden by a hold or about to be covered at the end of this tick. */
+	bool IsCoveringOrStartingHold(const FAcFrameContextV2& Ctx) const { return HidesWorld() || WillBeginCoveringHoldThisTick(Ctx); }
+	/** Number of completed ticks the current covering hold has hidden the world (0 on Tick 0 or when visible). */
+	uint32 GetCoveringHoldTickCount() const { return HidesWorld() ? CoveringHoldTicks : 0u; }
 	/** HidesWorld on the way in or between places. A log-off shows the world left while portal space takes it. */
 	bool HidesArrival() const { return HidesWorld() && !bWorldExitHold; }
 	/** On the way back to the character screens built around the character (#9476), portal space covers everything and the
@@ -197,6 +221,15 @@ private:
 	friend class FAcPortalAuthoredTunnelKeyLightTest;
 	friend class FAcWorldHibernationTeleportGateTest;
 	friend class FAcWorldStreamerHeldDepartureTest;
+	friend class FAcTeleportHoldStartPredicateTest;
+	FAcTeleportHoldStartEvaluation EvaluateHoldStart(const FAcFrameContextV2& Ctx, bool bHaveT,
+		const FAcTeleportState& T, double NowSeconds) const;
+	const FAcCachedTickTeleport& GetOrEvaluateTickTeleport(const FAcFrameContextV2& Ctx) const;
+	void InvalidateTickTeleportCache() const;
+#if WITH_DEV_AUTOMATION_TESTS
+	void SeedTickTeleportCacheForTest(const UWorld* World, bool bHaveTeleport,
+		const FAcTeleportState& State, double EvalNow, const FAcTeleportHoldStartEvaluation& Eval) const;
+#endif
 	void TickHibernatedTeleport(const FAcFrameContextV2& Ctx, bool bHaveT, const FAcTeleportState& T);
 	void TrackWorldExit(const FAcFrameContextV2& Ctx, const FAcTeleportState& Teleport);
 	bool IsNativeReturningToRoster() const;
@@ -269,7 +302,8 @@ private:
 	void TrackPlayerLandblock(const FAcFrameContextV2& Ctx, bool& bOutJump);
 	/** Begin (or re-arm) a transition hold: reset per-transition state and show the portal or black fade. */
 	void BeginTransitionHold(class UWorld* World, const FAcFrameContextV2& Ctx, const FAcTeleportState& T,
-		bool bJump, bool bNewActive, bool bWorldEntry, bool bWorldExitWarp, bool bClientWarpStarted);
+		bool bJump, bool bNewActive, bool bWorldEntry, bool bWorldExitWarp, bool bClientWarpStarted,
+		bool bUseFastHold = false);
 	/** Adopt the bridge's published destination while it withholds; a change returns a fixed exit to the tunnel. */
 	void RefineDestination(const FAcTeleportState& T, uint32 NativeEntryCellId);
 	/** Evaluate the destination-readiness predicate (min-hold floor + assets); bOutAssetsReady is the asset half. */
@@ -355,6 +389,8 @@ private:
 	void StopPacingAssets();
 	/** Loads the destination's assets while a hold covers the world. */
 	TSharedPtr<FAcHoldAssetPacer> AssetPacer;
+	/** Tick-scoped teleport snapshot + hold evaluation shared across pre-gate domains and TickDomain (#9947). */
+	mutable TSharedPtr<FAcCachedTickTeleport> CachedTickTeleport;
 	TSharedPtr<SWidget> PortalWidget;
 	TSharedPtr<FSlateBrush> PortalBrush;
 	UPROPERTY(Transient)
@@ -435,6 +471,7 @@ private:
 	uint32 DestLandblock = 0;
 	uint32 DestCellId = 0;
 	bool   bDestIndoors = false;
+	uint32 CoveringHoldTicks = 0;
 	double HoldStartSeconds = 0.0;
 	uint32 TunnelFrameCount = 0;     // variable-duration portal-tunnel performance sample
 	uint32 TunnelFramesBelow30 = 0;

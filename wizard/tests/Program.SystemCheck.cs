@@ -66,6 +66,83 @@ internal static partial class Program
         True(SystemCheck.Evaluate(Facts(CapableCard() with { FeatureLevel = 0xB100 }, CapableCard())).Passed,
              "one capable adapter is enough");
 
+        // Hybrid Optimus laptop: integrated GPU appears first in enumeration, discrete GPU second.
+        GpuCaps intelIntegrated = CapableCard() with
+        {
+            Description = "Intel(R) Graphics",
+            VendorId = 0x8086,
+            DriverVersion = (32UL << 48) | (101UL << 16) | 8860UL,
+            DedicatedMemory = 128UL << 20,
+        };
+        GpuCaps nvidiaDiscrete = CapableCard() with
+        {
+            Description = "NVIDIA GeForce RTX 5050 Laptop GPU",
+            VendorId = 0x10DE,
+            DriverVersion = NvidiaDriver59186,
+            DedicatedMemory = 8UL << 30,
+        };
+        SystemCheckReport hybridBothPass = SystemCheck.Evaluate(Facts(intelIntegrated, nvidiaDiscrete));
+        True(hybridBothPass.Passed, "hybrid laptop passes");
+        Contains("NVIDIA GeForce RTX 5050 Laptop GPU", hybridBothPass.Found[0],
+                 "discrete GPU with higher VRAM is preferred over integrated GPU");
+
+        // Integrated GPU meets D3D12 caps but has an outdated driver; discrete GPU passes both.
+        GpuCaps intelOldDriver = intelIntegrated with
+        {
+            DriverVersion = (31UL << 48) | (101UL << 16) | 4000UL,
+        };
+        SystemCheckReport hybridOldIntelDriver = SystemCheck.Evaluate(Facts(intelOldDriver, nvidiaDiscrete));
+        True(hybridOldIntelDriver.Passed, "driver shortfall on integrated GPU does not fail when discrete passes");
+        Contains("NVIDIA GeForce RTX 5050 Laptop GPU", hybridOldIntelDriver.Found[0],
+                 "passing discrete GPU beats integrated GPU with driver shortfall");
+
+        // Both adapters unconfirmed (e.g. older Windows runtime ceiling): higher VRAM wins.
+        SystemCheckReport hybridBothUnconfirmed = SystemCheck.Evaluate(Facts(
+            intelIntegrated with { ShaderModel = 0x65, ShaderModelQueryCeiling = 0x65 },
+            nvidiaDiscrete with { ShaderModel = 0x65, ShaderModelQueryCeiling = 0x65 }));
+        True(hybridBothUnconfirmed.Passed, "unconfirmed hybrid laptop does not block");
+        Contains("NVIDIA GeForce RTX 5050 Laptop GPU", hybridBothUnconfirmed.Found[0],
+                 "higher VRAM breaks ties among unconfirmed adapters");
+
+        // Equal dedicated memory preserves enumeration order (IDXGIFactory6 high-performance preference).
+        GpuCaps firstDiscrete = nvidiaDiscrete with { Description = "Preferred Discrete GPU" };
+        GpuCaps secondDiscrete = nvidiaDiscrete with { Description = "Secondary Discrete GPU" };
+        SystemCheckReport equalVram = SystemCheck.Evaluate(Facts(firstDiscrete, secondDiscrete));
+        Contains("Preferred Discrete GPU", equalVram.Found[0], "equal VRAM preserves enumeration order");
+
+        // Both fail: driver-fixable discrete GPU beats hardware-incapable or no-device integrated GPU.
+        GpuCaps intelHardwareFail = intelIntegrated with { ResourceBindingTier = 1 };
+        GpuCaps nvidiaDriverFail = nvidiaDiscrete with
+        {
+            ShaderModel = 0x65,
+            DriverVersion = (27UL << 48) | (21UL << 32) | (14UL << 16) | 6314UL,
+        };
+        SystemCheckReport hybridBothFail = SystemCheck.Evaluate(Facts(intelHardwareFail, nvidiaDriverFail));
+        False(hybridBothFail.Passed, "both failing still fails");
+        Contains("NVIDIA GeForce RTX 5050 Laptop GPU", hybridBothFail.Found[0],
+                 "driver-fixable discrete GPU is reported over hardware-incapable integrated GPU");
+        Contains("Update your graphics driver", hybridBothFail.Action!,
+                 "action tells the player to update the discrete GPU driver");
+
+        SystemCheckReport noDeviceVsDriverFail = SystemCheck.Evaluate(Facts(
+            intelIntegrated with { DeviceCreated = false }, nvidiaDriverFail));
+        Contains("NVIDIA GeForce RTX 5050 Laptop GPU", noDeviceVsDriverFail.Found[0],
+                 "adapter that created a D3D12 device is preferred over one that could not");
+
+        // No-device discrete GPU with an outdated driver beats a device-created hardware-failing integrated GPU.
+        GpuCaps nvidiaNoDeviceOldDriver = nvidiaDiscrete with
+        {
+            DeviceCreated = false,
+            DriverVersion = (27UL << 48) | (21UL << 32) | (14UL << 16) | 6314UL,
+        };
+        SystemCheckReport noDeviceDiscreteVsHardwareFail = SystemCheck.Evaluate(Facts(
+            intelHardwareFail, nvidiaNoDeviceOldDriver));
+        False(noDeviceDiscreteVsHardwareFail.Passed, "no-device discrete vs hardware-failing integrated still fails");
+        Contains("NVIDIA GeForce RTX 5050 Laptop GPU", noDeviceDiscreteVsHardwareFail.Found[0],
+                 "driver-fixable no-device discrete GPU beats hardware-failing integrated GPU");
+        Contains("Update your graphics driver (nvidia.com/drivers)", noDeviceDiscreteVsHardwareFail.Action!,
+                 "action directs the player to update the discrete GPU driver");
+
         SystemCheckReport notChecked = SystemCheck.Evaluate(new SystemFacts(null, "the check took too long", 16UL << 30, null, "drive C", 26100, true));
         True(notChecked.Passed, "a check that could not run does not stop setup");
         True(SystemCheck.LogLines(notChecked).Any(line => line.StartsWith("couldn't check the graphics card", StringComparison.Ordinal)),

@@ -26,9 +26,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import contextlib
 import hashlib
 import json
-import ntpath
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -53,6 +51,8 @@ from tools.rendition.cookless_validation_v1 import (  # noqa: E402
     AC_INSTALL_GUIDE, DAT_PROMPT_ENV, _confirm_incomplete_dats, _dat_validation_error,
     _has_readable_cell_directory)
 from tools.rendition import cookless_manifests_v1 as manifests  # noqa: E402
+from tools.rendition.cookless_manifests_v1 import (  # noqa: E402  (re-exported)
+    _shape_key_nonzero, stage_envcell_slot_map)
 from tools.rendition.cookless_loose_tidy_v1 import (  # noqa: E402  (re-exported)
     EDITOR_SIDECAR_PATTERNS, EXPORT_BYPRODUCT_PATTERNS, RETIRED_LOOSE_PATHS, prune_retired_loose_paths,
     tidy_loose_root, unrecognized_loose_entries)
@@ -64,11 +64,14 @@ from tools.rendition import biome_ground_fields_tier_v1 as biome_ground_fields  
 from tools.rendition import biome_town_wear_tier_v1 as biome_town_wear  # noqa: E402
 from tools.rendition import meshrep_cache_v1 as meshrep_cache  # noqa: E402
 from tools.rendition import process_speed, production_pack_v1 as production  # noqa: E402
+from tools.rendition import step_equivalence_v1 as step_equivalence  # noqa: E402
 from tools.rendition.cookless_export_cache_v1 import (  # noqa: E402  (re-exported)
-    EXPORT_CACHE_SCHEMA, _evict_cache_entry, _export_step_dependencies, _hash_paths, _load_export_cache,
-    _output_stats, _python_closure_fingerprint, _prior_path, _same_bytes, _set_aside_outputs, _settle_priors, _write_export_cache,
-    DATPIPE_SOURCE_FINGERPRINT_NAME, datpipe_source_fingerprint, export_datpipe_fingerprint,
-    published_source_fingerprint)
+    EXPORT_CACHE_SCHEMA, INPUT_HASH_CACHE_NAME, SealedInputHashCache, _evict_cache_entry,
+    _export_step_dependencies, _hash_paths, _load_export_cache, _output_stats,
+    _python_closure_fingerprint, _prior_path, _same_bytes, _set_aside_outputs, _settle_priors,
+    _write_export_cache, DATPIPE_SOURCE_FINGERPRINT_NAME, datpipe_source_fingerprint,
+    export_datpipe_fingerprint, published_source_fingerprint, verify_cached_step_outputs)
+from tools.rendition import tier_files_v1 as tier_files  # noqa: E402
 
 UPROJECT = str(REPO / "ue" / "Mattekar.uproject")
 CONTENT_ACASSETS = REPO / "ue" / "Content" / "AcAssets"
@@ -87,8 +90,8 @@ CACHE_ROOT: Path | None = None
 # export reads the DATs through that server's folder (datpipe --dat-overlay); None reads them as installed.
 DAT_OVERLAY: Path | None = None
 DAT_OVERLAY_ROOT_NAME = "dat-overlay"
-DAT_OVERLAY_MARKER = "last-server"
-DAT_OVERLAY_HEADER = b"MKDO\x01\x00\x00\x00"
+DAT_OVERLAY_MARKER = dat_source.DAT_OVERLAY_MARKER
+DAT_OVERLAY_HEADER = dat_source.DAT_OVERLAY_HEADER
 
 
 def _default_export_workers() -> int:
@@ -145,29 +148,10 @@ def configure_cache(cache: Path) -> None:
 
 
 def _dat_overlay_inputs(folder):
-    # Native login creates these headers even when the server sends no patches.
-    # Datpipe sees no records in a header-only file, so it must not change the export key.
-    for name in REQUIRED_DATS:
-        path = folder / Path(name).with_suffix(".ovl")
-        try:
-            with path.open("rb") as stream:
-                prefix = stream.read(len(DAT_OVERLAY_HEADER) + 1)
-        except FileNotFoundError:
-            continue
-        if prefix and prefix != DAT_OVERLAY_HEADER:
-            yield path
+    return dat_source.dat_overlay_inputs(folder, REQUIRED_DATS)
 
 
-def resolve_dat_overlay(root: Path) -> Path | None:
-    """Select the last played server's overlay, which may receive records during export."""
-    try:
-        key = (Path(root) / DAT_OVERLAY_MARKER).read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        return None
-    if not key or key.strip(".") == "" or any(char in key for char in "/\\:"):
-        return None
-    folder = Path(root) / key
-    return folder if folder.is_dir() else None
+resolve_dat_overlay = dat_source.resolve_dat_overlay
 
 
 def configure_dat_overlay(root: Path | None, *, server: Path | None = None) -> None:
@@ -206,25 +190,39 @@ def _dat_source_stamps(dat):
     }
 
 
+def _dat_observation_stamps(dat):
+    try:
+        dat_files = dat_source.observation_stamps(Path(dat) / name for name in REQUIRED_DATS)
+        overlay_files = (dat_source.observation_stamps(_dat_overlay_inputs(DAT_OVERLAY))
+                         if DAT_OVERLAY is not None else {})
+    except OSError:
+        return None
+    if dat_files is None or overlay_files is None:
+        return None
+    return {"dat_files": dat_files, "overlay_files": overlay_files}
+
+
 def _prepare_dat_source(dat, cache: Path) -> dict:
     stamps = _dat_source_stamps(dat)
+    obs_before = _dat_observation_stamps(dat)
     with dat_snapshot.readable_dats(dat, REQUIRED_DATS, cache) as readable:
         iterations = _observe_dat_source(readable)
         digest = _dat_content_fingerprint(readable)
-    if _dat_source_stamps(dat) != stamps:
+    if _dat_source_stamps(dat) != stamps or (obs_before is not None and _dat_observation_stamps(dat) != obs_before):
         raise OSError("DAT input changed while Setup read it; run Setup again")
     return {"key": f"{iterations}-{digest}", "dat": dat,
             "overlay": str(DAT_OVERLAY) if stamps["overlay_files"] else None, **stamps}
 
 
-def _require_unchanged_dat_source(dat, source: dict, *, exported: bool) -> None:
+def _require_unchanged_dat_source(dat, source: dict, *, exported: bool, obs_stamps: dict | None = None) -> None:
     try:
-        if all(source[name] == stamps for name, stamps in _dat_source_stamps(dat).items()):
+        stamps_ok = all(source[name] == stamps for name, stamps in _dat_source_stamps(dat).items())
+        obs_ok = obs_stamps is None or _dat_observation_stamps(dat) == obs_stamps
+        if stamps_ok and obs_ok:
             return
     except OSError:
         pass
     if exported:
-        # Some steps may already have committed hits using the initial fingerprint.
         EXPORT_CACHE_PATH.unlink(missing_ok=True)
     raise OSError("DAT input changed during processing; run Setup again")
 
@@ -466,6 +464,7 @@ def _datpipe_binary_fingerprint():
         # non-single-file publish cannot leave an unchanged apphost blessing changed DLL payloads.
         siblings = [path for path in DATPIPE_PUBLISHED.parent.iterdir()
                     if path.is_file() and path != DATPIPE_PUBLISHED
+                    and path.name != step_equivalence.STEP_EQUIVALENCE_NAME
                     and path.suffix.lower() in {".dll", ".json"}]
         recorded = published_source_fingerprint(DATPIPE_PUBLISHED, siblings)
         if recorded is not None:
@@ -534,32 +533,63 @@ def _step_producer_fingerprint(step):
     return hashlib.sha256(json.dumps(model, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _step_fingerprint(step, dat_fingerprint, datpipe_fingerprint, *, loose_root=None, source_dir=None):
-    inputs_fingerprint = _hash_paths(step.inputs, root=REPO) if step.inputs else None
+def _step_fingerprints(step, dat_fingerprint, datpipe_fingerprint, *, loose_root=None, source_dir=None,
+                       hash_memo=None, sealed_hash_cache=None, verify=False, equivalence_table=None):
+    """Compute ``(step_fingerprint, producer_fingerprint, expected_outputs_sha256)`` in one pass."""
+    inputs_fingerprint = (
+        _hash_paths(step.inputs, root=REPO, memo=hash_memo,
+                    sealed_cache=sealed_hash_cache, verify=verify)
+        if step.inputs else None)
+    portable_command = _portable_command(step.command, loose_root=loose_root, source_dir=source_dir)
+    standalone_producer = None
+    expected_outputs_sha256 = None
     if step.uses_datpipe:
-        producer_fingerprint = datpipe_fingerprint
+        resolved = (
+            step_equivalence.resolve_step(
+                equivalence_table, dat_fingerprint, step.label,
+                command_sha256=step_equivalence.step_command_sha256(portable_command, step.version),
+                inputs_sha256=inputs_fingerprint)
+            if equivalence_table is not None else None)
+        if resolved is not None:
+            producer_fingerprint, expected_outputs_sha256 = resolved
+        else:
+            producer_fingerprint = datpipe_fingerprint
     elif step.producer_script is not None:
         producer_fingerprint = {
             "code": _python_closure_fingerprint(step.producer_script, root=REPO),
-            "data": _hash_paths(step.producer_inputs, root=REPO, skip_python=True),
+            "data": _hash_paths(step.producer_inputs, root=REPO, skip_python=True, memo=hash_memo),
         }
+        standalone_producer = hashlib.sha256(json.dumps(
+            {"python": sys.version, "producer": producer_fingerprint},
+            sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     else:
-        producer_fingerprint = _hash_paths(step.producer_inputs, root=REPO)
+        producer_fingerprint = _hash_paths(step.producer_inputs, root=REPO, memo=hash_memo)
+        if step.producer_inputs:
+            standalone_producer = hashlib.sha256(json.dumps(
+                {"python": sys.version, "producer": producer_fingerprint},
+                sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     model = {
         "schema": EXPORT_CACHE_SCHEMA,
         "label": step.label,
-        "command": _portable_command(step.command, loose_root=loose_root, source_dir=source_dir),
-        # Steps that run on this Python (water, biome) depend on which Python it is; its path is
-        # a placeholder above, so a version carrying a different interpreter must still miss.
+        "command": portable_command,
         "python": None if step.uses_datpipe else sys.version,
         "previous_output_args": list(step.previous_output_args),
         "dat": dat_fingerprint,
         "producer": producer_fingerprint,
         "inputs": inputs_fingerprint,
     }
-    if step.version != 1:  # absent at 1: the unversioned steps' fingerprints stay as they were
+    if step.version != 1:
         model["version"] = step.version
-    return hashlib.sha256(json.dumps(model, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return (hashlib.sha256(json.dumps(model, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+            standalone_producer, expected_outputs_sha256)
+
+
+def _step_fingerprint(step, dat_fingerprint, datpipe_fingerprint, *, loose_root=None, source_dir=None,
+                      equivalence_table=None):
+    fingerprint, _producer, _expected = _step_fingerprints(
+        step, dat_fingerprint, datpipe_fingerprint, loose_root=loose_root, source_dir=source_dir,
+        equivalence_table=equivalence_table)
+    return fingerprint
 
 
 def _execute_export_step(step, scratch_dir):
@@ -615,7 +645,8 @@ def _execute_export_step(step, scratch_dir):
 
 
 def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerprint, timings,
-                             *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS, failure_lines=None):
+                             *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS, failure_lines=None,
+                             expected_loose=None, verify_outputs=False, equivalence_table=None):
     steps = list(steps)
     if max_workers < 1:
         raise ValueError("max_workers must be at least 1")
@@ -626,6 +657,11 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
 
     entries = _load_export_cache(cache_path) if use_cache else {}
     cache_writable = True
+    hash_memo: dict = {}
+    sealed_hash_cache = (
+        SealedInputHashCache(Path(cache_path).parent / INPUT_HASH_CACHE_NAME)
+        if use_cache else None)
+    loose_names = {CONTENT_ACASSETS / name for name in production.RUNTIME_LOOSE_FILES}
 
     def save_cache(action):
         """Write the cache; a cache this account cannot write only costs the next run its hits, so the
@@ -665,20 +701,38 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                     made_progress = True
                     del pending[label]
                     try:
-                        fingerprint = _step_fingerprint(
-                            step, dat_fingerprint, datpipe_fingerprint)
-                        producer_fingerprint = _step_producer_fingerprint(step)
+                        fingerprint, producer_fingerprint, expected_outputs_sha256 = _step_fingerprints(
+                            step, dat_fingerprint, datpipe_fingerprint,
+                            hash_memo=hash_memo, sealed_hash_cache=sealed_hash_cache,
+                            verify=verify_outputs, equivalence_table=equivalence_table)
                         current_stats = _output_stats(step.outputs)
                     except OSError as exc:
                         failures.append((step.label, f"checking the export cache: {type(exc).__name__}: {exc}"))
                         break
                     cached = entries.get(step.label)
+                    output_name_fn = lambda p: step_equivalence.portable_output_name(p, CONTENT_ACASSETS, EXPORT_SOURCE_DIR)
                     if (use_cache and isinstance(cached, dict)
                             and cached.get("fingerprint") == fingerprint
-                            and cached.get("outputs") == current_stats):
+                            and verify_cached_step_outputs(
+                                step, cached, current_stats,
+                                expected_loose=expected_loose, verify_outputs=verify_outputs,
+                                expected_outputs_sha256=expected_outputs_sha256,
+                                output_name_fn=output_name_fn)):
+                        dirty_entry = False
                         if producer_fingerprint is not None and cached.get("producer") != producer_fingerprint:
                             cached["producer"] = producer_fingerprint
-                            save_cache(f"recording producer for {step.label}")
+                            dirty_entry = True
+                        if expected_outputs_sha256 is not None:
+                            digests = cached.get("output_digests")
+                            digests = dict(digests) if isinstance(digests, dict) else {}
+                            for output in step.outputs:
+                                if output not in loose_names and str(output) not in digests:
+                                    digests[str(output)] = expected_outputs_sha256[output_name_fn(output)].hex()
+                                    dirty_entry = True
+                            if digests and dirty_entry:
+                                cached["output_digests"] = digests
+                        if dirty_entry:
+                            save_cache(f"recording metadata for {step.label}")
                         print(f"[cookless] === {step.label} (cached) ===", flush=True)
                         timings.append((f"{step.label} (cached)", 0.0, 0))
                         completed.add(label)
@@ -716,9 +770,23 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                     entry = dict(fingerprint=fingerprint, outputs=current_stats, version=step.version)
                     if producer_fingerprint is not None:
                         entry["producer"] = producer_fingerprint
+                    # Record digests for non-loose intermediate outputs so repair can verify them
+                    # without double-hashing the multi-GiB RUNTIME_LOOSE_FILES (covered by Local).
+                    intermediate_digests = {}
+                    for output in step.outputs:
+                        if output not in loose_names:
+                            try:
+                                intermediate_digests[str(output)] = tier_files.sha256(output).hex()
+                            except OSError:
+                                pass
+                    if intermediate_digests:
+                        entry["output_digests"] = intermediate_digests
                     entries[step.label] = entry
                     save_cache(f"committing {step.label}")
                 completed.add(step.label)
+
+    if sealed_hash_cache is not None and cache_writable:
+        sealed_hash_cache.save()
 
     # Report after the other workers finish printing.
     for label, failure in failures:
@@ -768,19 +836,27 @@ def build_game(timings):
 
 
 def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None, failure_lines=None,
-                 input_digest=None):
+                 input_digest=None, expected_loose=None, verify_outputs=False):
     print("[cookless] === fingerprint DATs + exporters ===", flush=True)
     start = time.monotonic()
     try:
         dat_fingerprint = input_digest if input_digest is not None else _dat_content_fingerprint(dat)
         datpipe_fingerprint = export_datpipe_fingerprint(_datpipe_binary_fingerprint(), dat_fingerprint)
+        equivalence_table = step_equivalence.load_for_published_datpipe(DATPIPE_PUBLISHED)
+        map_source_cmd_sha = step_equivalence.virtual_command_sha256(
+            step_equivalence.VIRTUAL_MAP_SOURCE_COMMAND, overlay=DAT_OVERLAY is not None)
+        map_source_fp = (
+            step_equivalence.resolve_virtual_step(
+                equivalence_table, dat_fingerprint, step_equivalence.MAP_SOURCE_IDENTITY_STEP,
+                command_sha256=map_source_cmd_sha)
+            or datpipe_fingerprint)
     except (OSError, ValueError) as exc:
         return _report_export_failure("fingerprint DATs + exporters", exc, failure_lines)
     elapsed = time.monotonic() - start
     timings.append(("fingerprint DATs + exporters", elapsed, 0))
     print(f"[cookless] export inputs: {elapsed:6.1f}s "
           f"(dat {dat_fingerprint[:12]}, datpipe {datpipe_fingerprint[:12]})", flush=True)
-    print(f"[ACPACK] input_fingerprint {dat_fingerprint}:{datpipe_fingerprint}", flush=True)
+    print(f"[ACPACK] input_fingerprint {dat_fingerprint}:{map_source_fp}", flush=True)
     steps = cookless_export_steps(dat, CONTENT_ACASSETS, EXPORT_SOURCE_DIR)
     if select_steps is not None:
         try:
@@ -789,11 +865,13 @@ def _export_from(dat, timings, *, use_cache, max_workers, select_steps=None, fai
             return _report_export_failure("select export steps", exc, failure_lines)
     return _run_cached_export_steps(
         steps, EXPORT_CACHE_PATH, dat_fingerprint, datpipe_fingerprint, timings,
-        use_cache=use_cache, max_workers=max_workers, failure_lines=failure_lines)
+        use_cache=use_cache, max_workers=max_workers, failure_lines=failure_lines,
+        expected_loose=expected_loose, verify_outputs=verify_outputs,
+        equivalence_table=equivalence_table)
 
 
 def do_export(dat, timings, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS, select_steps=None,
-              failure_lines=None, input_digest=None):
+              failure_lines=None, input_digest=None, expected_loose=None, verify_outputs=False):
     """Run the cookless export. `select_steps` narrows the step list to a subset (a partial export,
     as cookless_missing_exports_v1 runs); a partial export skips the derived pre-world manifest."""
     if DATPIPE_PUBLISHED.is_file():
@@ -821,7 +899,8 @@ def do_export(dat, timings, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKER
         if readable != Path(dat):
             timings.append(("copy DATs held open", time.monotonic() - start, 0))
         if not _export_from(readable, timings, use_cache=use_cache, max_workers=max_workers,
-                            select_steps=select_steps, failure_lines=failure_lines, input_digest=input_digest):
+                            select_steps=select_steps, failure_lines=failure_lines, input_digest=input_digest,
+                            expected_loose=expected_loose, verify_outputs=verify_outputs):
             return False
     if select_steps is not None:
         return True
@@ -835,119 +914,12 @@ def do_export(dat, timings, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKER
     return True
 
 
-_INSTALL_COPY_EXCLUDED_PREFIXES = (
-    # Excluding the cooked AcAssets tree prevents checkout/import manifests from masking the
-    # accepted Local loose-artifact routes.
-    "mattekar/content/acassets/",
-    # Exclude active Local plus retained diagnostic/rollback names such as Local-pre-*.
-    "mattekar/content/mattekar/rendition/local",
-    # The shipped Base tiers are mirrored separately so stale files from an earlier bundle are
-    # removed, not accumulated (the Base identity binds exactly the mirrored set).
-    "mattekar/content/mattekar/rendition/meshrepcache/",
-    "mattekar/content/mattekar/rendition/biomecoverage/",
-    "mattekar/content/mattekar/rendition/biomefamilydressing/",
-    "mattekar/content/mattekar/rendition/biomegroundfields/",
-    "mattekar/content/mattekar/rendition/biometownwear/",
-    "mattekar/content/mattekar/rendition/worldsets/",
-)
-_INSTALL_COPY_EXCLUDED_FILES = {
-    "mattekar/content/mattekar/rendition/install.lock",
-    *(f"mattekar/content/paks/{name.lower()}" for name in production.LOCAL_CONTAINER_FILES),
-}
-
-
-@dataclass(frozen=True)
-class BaseGameInstall:
-    copied: int
-    kept: int
-    # Shipped Base tiers already installed byte for byte: nothing was staged for them, and the
-    # place phase binds the installed directory where it stands.
-    current_tiers: tuple = ()
-
-
-# (tier module, label, error class) for each shipped Base tier the install mirrors.
-_SHIPPED_TIERS = (
-    (meshrep_cache, "meshrep cache", meshrep_cache.MeshRepCacheError),
-    (biome_coverage, "biome coverage tier", biome_coverage.BiomeCoverageTierError),
-    (biome_family_dressing, "biome family dressing tier",
-     biome_family_dressing.BiomeFamilyDressingTierError),
-    (biome_ground_fields, "biome ground fields tier",
-     biome_ground_fields.BiomeGroundFieldsTierError),
-    (biome_town_wear, "biome town wear tier", biome_town_wear.BiomeTownWearTierError),
-)
-
-
-def _installed_tier_matches_bundle(tier, game_source: Path, install_root: Path) -> bool:
-    """Whether the installed tier already holds exactly the files the bundle's Base binds.
-
-    A setup re-run or an update with an unchanged tier would otherwise re-copy every file into
-    staging and swap the copy in, and on a system drive each fresh copy then waits on an
-    antivirus scan when it is hashed (issue #1670). Proof is the bundle's own tier index
-    sidecar: every installed file's name, length and SHA-256 must match it."""
-    shipped = (game_source / "Mattekar" / "Content" / "Mattekar" / "Rendition" / "Base"
-               / tier.SIDECAR_NAME)
-    installed = tier.installed_cache_directory(install_root / "Mattekar" / "Content")
-    if not shipped.is_file() or not os.path.lexists(installed):
-        return False
-    try:
-        tier.validate_directory(installed, tier.parse(shipped.read_bytes()))
-    except (OSError, ValueError):
-        return False
-    return True
-
-
-def install_base_game(game_source: Path, install_root: Path) -> BaseGameInstall:
-    """Copy the shipped Base game without importing any generated Local state."""
-    game_source = game_source.resolve()
-    install_root = install_root.resolve()
-    if game_source == install_root or install_root.is_relative_to(game_source):
-        raise ValueError("install root must not be the source game directory or one of its children")
-    if not any((game_source / name).is_file() for name in ("Mattekar.exe", "AC.exe")):
-        raise FileNotFoundError(f"Base game payload missing under {game_source}")
-
-    copied = kept = 0
-    for source in game_source.rglob("*"):
-        if not source.is_file():
-            continue
-        relative = source.relative_to(game_source)
-        key = relative.as_posix().lower()
-        if key in _INSTALL_COPY_EXCLUDED_FILES or any(
-                key.startswith(prefix) for prefix in _INSTALL_COPY_EXCLUDED_PREFIXES):
-            continue
-        destination = install_root / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if destination.is_file():
-            source_stat = source.stat()
-            destination_stat = destination.stat()
-            if (destination_stat.st_size == source_stat.st_size
-                    and destination_stat.st_mtime_ns == source_stat.st_mtime_ns):
-                kept += 1
-                continue
-        try:
-            shutil.copy2(source, destination)
-        except OSError as exc:
-            raise OSError(f"cannot copy Base game file {source} -> {destination}: {exc}") from exc
-        copied += 1
-    # Each shipped Base tier goes to its staging sibling; prepare_content_root's
-    # publish_base_identity swaps it into place together with the Base sidecars it binds. A tier
-    # already installed exactly as shipped is left where it is and nothing is staged for it.
-    current_tiers = []
-    for tier, label, error in _SHIPPED_TIERS:
-        staging = tier.staging_directory(install_root / "Mattekar" / "Content")
-        try:
-            if _installed_tier_matches_bundle(tier, game_source, install_root):
-                # A staging directory an interrupted run left would otherwise be swapped in.
-                if os.path.lexists(staging):
-                    shutil.rmtree(staging)
-                current_tiers.append(tier)
-                continue
-            mirrored = tier.mirror(
-                tier.installed_cache_directory(game_source / "Mattekar" / "Content"), staging)
-        except error as exc:
-            raise OSError(f"cannot mirror the shipped {label}: {exc}") from exc
-        copied += mirrored.copied
-        kept += mirrored.kept
-    return BaseGameInstall(copied, kept, tuple(current_tiers))
+_INSTALL_COPY_EXCLUDED_PREFIXES = cookless_install_v1._INSTALL_COPY_EXCLUDED_PREFIXES
+_INSTALL_COPY_EXCLUDED_FILES = cookless_install_v1._INSTALL_COPY_EXCLUDED_FILES
+BaseGameInstall = cookless_install_v1.BaseGameInstall
+_SHIPPED_TIERS = cookless_install_v1._SHIPPED_TIERS
+_installed_tier_matches_bundle = cookless_install_v1.installed_tier_matches_bundle
+install_base_game = cookless_install_v1.install_base_game
 
 
 def _base_snapshot(stage: Path) -> dict[str, str]:
@@ -976,64 +948,6 @@ def _mark(phase: int, total: int, step: str, status: str, elapsed: float = 0.0) 
           f"elapsed={elapsed:.0f}", flush=True)
 
 
-_HEX_DIGITS = set("0123456789abcdefABCDEF")
-
-
-def _shape_key_nonzero(key: str) -> bool:
-    """Whether the runtime loader would parse this shape key to a non-zero id (and thus keep the shape).
-
-    Mirrors LoadEnvCellShapeSlots: strip an optional "0x", then a lenient Strtoui64(key, 16) over the
-    leading hex-digit run. A key that parses to 0 (e.g. "0x00000000", or a non-hex string) is skipped.
-    """
-    body = key[2:] if key[:2].lower() == "0x" else key
-    run = ""
-    for char in body:
-        if char in _HEX_DIGITS:
-            run += char
-        else:
-            break
-    return bool(run) and int(run, 16) != 0
-
-
-def stage_envcell_slot_map(content_acassets: Path) -> Path:
-    """Validate the exported envcell surface slot map before Local-set assembly.
-
-    export-envcells writes envcell_shapes.json to the loose-root ROOT and the cookless runtime resolves
-    that exact Local artifact. Without a usable map, EnvCellShapeSlots is empty and ApplyEnvCellSurfaces early-returns,
-    and every interior keeps its mesh's baked canonical tileset (wrong for variant cells like dungeons).
-    A whole-world export always has interior shapes, so an unparseable or empty map means a broken export
-    -- fail closed rather than ship a silently unretextured world. Called for BOTH the full-export and
-    --skip-export paths (a pre-fix loose tree has the map at the root but not yet under manifests).
-    Raises FileNotFoundError if the map is absent, ValueError if it is malformed or empty. Returns the
-    validated Local source path.
-    """
-    source = content_acassets / "envcell_shapes.json"
-    if not source.is_file():
-        raise FileNotFoundError(f"envcell slot map missing: {source} (run the cookless export first)")
-    try:
-        data = json.loads(source.read_text())
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"envcell slot map is not valid JSON: {source}: {exc}") from exc
-    # A non-object root (`[]`, `null`) is malformed; guard before `.get` so it fails as ValueError, not
-    # an uncaught AttributeError.
-    shapes = data.get("shapes") if isinstance(data, dict) else None
-    if not isinstance(shapes, dict) or not shapes:
-        raise ValueError(f"envcell slot map has no shapes (broken export?): {source}")
-    # Require at least one shape the runtime loader would actually use -- otherwise the map stages
-    # "successfully" but ApplyEnvCellSurfaces iterates nothing and every interior keeps its baked
-    # canonical tileset. LoadEnvCellShapeSlots (AcAssetLibrary.cpp) accepts a shape only when its key
-    # parses NON-ZERO as hex (lenient Strtoui64) AND its value is an object; a zero key (e.g.
-    # "0x00000000") is skipped, and an empty per-shape object adds no slots. So require at least one
-    # shape with a non-zero key AND a non-empty slot map. We deliberately stop there: the loader is
-    # otherwise tolerant (skips individual malformed entries, and slot names are matched against the mesh
-    # at spawn -- which staging cannot see), so a stricter per-entry gate would false-reject usable maps.
-    if not any(_shape_key_nonzero(key) and isinstance(slots, dict) and slots
-               for key, slots in shapes.items()):
-        raise ValueError(
-            f"envcell slot map has no usable shape (non-zero key with slots; broken export?): {source}")
-    return source
-
-
 def _tidy_export_loose_root(dat) -> None:
     """Tidy the loose root after a successful export, a player's --cache root included (#4666).
 
@@ -1059,46 +973,12 @@ def authored_base_root(stage: Path) -> Path:
     return REPO / "ue" / "Content" / "Mattekar" / "Rendition" / "Base"
 
 
-_UPROJECT_ARGUMENT = re.compile(r'"([^"]*mattekar\.uproject)"|(\S*mattekar\.uproject)')
-
-
 def _command_line_opens_project(command_line: str, uproject: str = UPROJECT) -> bool:
-    """Does a process command line open `uproject`? Paths compare case-insensitively with either
-    slash, the way Windows resolves them, so an editor of ANOTHER checkout on the machine does not
-    count. A Mattekar.uproject named without an absolute path (a relative launch from some working
-    directory) cannot be told apart, so it counts: holding off one night is cheap, a half checkout
-    is not."""
-    wanted = ntpath.normcase(ntpath.normpath(uproject))
-    for match in _UPROJECT_ARGUMENT.finditer((command_line or "").lower()):
-        # The option form (-project=<path>, quoted or not) names the path after its prefix; an '='
-        # anywhere else is part of the path.
-        named = match.group(1) or match.group(2)
-        if named.startswith("-project="):
-            named = named[len("-project="):]
-        named = named.replace("/", "\\")
-        if not ntpath.isabs(named) or ntpath.normcase(ntpath.normpath(named)) == wanted:
-            return True
-    return False
+    return validation.command_line_opens_project(command_line, uproject)
 
 
 def _editor_holds_project(uproject: str = UPROJECT, *, strict: bool = False) -> bool:
-    """Best-effort: is an editor holding THIS checkout's Mattekar.uproject open? The reconcile
-    republishes the Local set on disk; although activation itself fails safely under the runtime lease,
-    skip cleanly rather than surface a lock error, and avoid the export work entirely. An editor of
-    another checkout on the same machine does not count. On a detection error, proceed (the nightly
-    runs at 03:00 with editors normally closed) but say so. Strict callers require a successful probe."""
-    query = ("$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter \"name like 'UnrealEditor%'\" | ")
-    command_lines = ("ForEach-Object { if (-not $_.CommandLine) { throw 'Editor command line unavailable' }; "
-                     "$_.CommandLine }" if strict else "Select-Object -ExpandProperty CommandLine")
-    try:
-        out = subprocess.run(["powershell", "-NoProfile", "-Command", query + command_lines],
-                             capture_output=True, text=True, timeout=25, check=True).stdout
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        if strict:
-            raise
-        print(f"[cookless] WARNING: could not check for a running editor ({exc}); proceeding.")
-        return False
-    return any(_command_line_opens_project(line, uproject) for line in (out or "").splitlines())
+    return validation.editor_holds_project(uproject, strict=strict)
 
 
 def _editor_reconcile(dat, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS) -> int:
@@ -1152,30 +1032,8 @@ def _editor_reconcile(dat, *, use_cache=True, max_workers=DEFAULT_EXPORT_WORKERS
 
 
 def _scope_runtime_base(stage: Path, shared_cache: Path | None) -> Path:
-    """Write the scoped runtime Base metadata; it is rebuilt every run. A cached copy this account
-    may not write (left by an elevated or other-account run, #8985) is moved aside, or else the
-    version's own Saved folder is used."""
-    authored = authored_base_root(stage)
-    fallback = stage / "Mattekar" / "Saved" / "CooklessScopedBase"
-    scoped_base = shared_cache / "scoped-base" if shared_cache is not None else fallback
-    if shared_cache is not None:
-        # What an earlier run set aside here and could not delete then (#9055).
-        dat_source.sweep_set_aside(shared_cache)
-    try:
-        classic_runtime_policy.scope_runtime_base(authored, scoped_base)
-        return scoped_base
-    except PermissionError as exc:
-        if scoped_base == fallback:
-            raise
-        print(f"[cookless] {scoped_base} cannot be written ({exc}); writing a fresh copy", flush=True)
-    if dat_source.set_aside(scoped_base):
-        try:
-            classic_runtime_policy.scope_runtime_base(authored, scoped_base)
-            return scoped_base
-        except PermissionError as exc:
-            print(f"[cookless] {scoped_base} still cannot be written ({exc}); using {fallback}", flush=True)
-    classic_runtime_policy.scope_runtime_base(authored, fallback)
-    return fallback
+    return cookless_install_v1.scope_runtime_base(
+        authored_base_root(stage), stage / "Mattekar" / "Saved" / "CooklessScopedBase", shared_cache)
 
 
 def _report_install_in_use(held: activation.InstallLockHeld) -> None:
@@ -1186,6 +1044,11 @@ def _report_install_in_use(held: activation.InstallLockHeld) -> None:
 
 
 def main(argv=None):
+    with contextlib.ExitStack() as slot_stack:
+        return _main_body(argv, slot_stack)
+
+
+def _main_body(argv, slot_stack):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dat", required=True, help="folder holding the client DAT files")
     destination = parser.add_mutually_exclusive_group()
@@ -1215,10 +1078,15 @@ def main(argv=None):
                         help="reuse the current Development game binary")
     parser.add_argument("--skip-export", action="store_true",
                         help="reuse the loose corpora already in ue/Content/AcAssets")
+    parser.add_argument("--previous-local", type=Path,
+                        help="previously installed version's Local root; lets an update reuse "
+                             "already-sealed loose files without re-hashing them")
+    parser.add_argument("--verify-local", action="store_true",
+                        help="Setup repair: bypass DAT/sealed-file reuse shortcuts and verify "
+                             "cached outputs and Local loose files by SHA-256")
     parser.add_argument("--no-export-cache", action="store_true",
                         help="run every export step and refresh the content-hash cache")
-    parser.add_argument("--export-workers", type=int, choices=range(1, DEFAULT_EXPORT_WORKERS + 1),
-                        default=DEFAULT_EXPORT_WORKERS,
+    parser.add_argument("--export-workers", type=int, default=DEFAULT_EXPORT_WORKERS,
                         help=f"parallel export worker cap (1-{DEFAULT_EXPORT_WORKERS}; default: "
                              f"{DEFAULT_EXPORT_WORKERS})")
     parser.add_argument("--editor-reconcile", action="store_true",
@@ -1227,6 +1095,9 @@ def main(argv=None):
                              "and no player stage -- every machine converges to identical editor content "
                              "for the same DATs + commit. Ignores --stage/--out/--skip-build.")
     args = parser.parse_args(argv)
+    if args.export_workers < 1:
+        parser.error("--export-workers must be at least 1")
+    args.export_workers = min(args.export_workers, DEFAULT_EXPORT_WORKERS)
     if (args.source_slot or args.additional_dat_source) and not (args.in_place and args.cache is not None):
         parser.error("DAT source slots require --in-place and --cache")
     process_speed.run_at_full_speed()
@@ -1277,22 +1148,68 @@ def main(argv=None):
     _mark(phase_number, len(phases), "validate", "start")
     source_stage = stage
     source_record = None
+    check_dats_s = 0.0
+    prepare_source_s = 0.0
     try:
         if args.out is not None:
             source_stage = base_game_source()
         valid = validate(dat, source_stage)
+        use_obs_cache = (
+            valid and player and (args.source_slot or args.additional_dat_source)
+            and shared_cache is not None and not args.verify_local and not args.no_export_cache)
+        obs_stamps = _dat_observation_stamps(dat) if use_obs_cache else None
+        cached_obs = (
+            dat_source.load_dat_observation(
+                shared_cache, dat, str(DAT_OVERLAY) if DAT_OVERLAY is not None else None, obs_stamps)
+            if obs_stamps is not None else None)
+        datpipe_fp = None
+        if use_obs_cache and DATPIPE_PUBLISHED.is_file():
+            try:
+                datpipe_fp = _datpipe_binary_fingerprint()
+            except OSError:
+                datpipe_fp = None
+        missing = None
         if valid and player:
-            missing = _check_player_dats(dat)
+            step_started = time.monotonic()
+            try:
+                if (cached_obs is not None and datpipe_fp is not None
+                        and cached_obs.get("check_dats_datpipe") == datpipe_fp
+                        and cached_obs.get("check_dats_missing") == 0):
+                    missing = 0
+                else:
+                    missing = _check_player_dats(dat)
+            finally:
+                check_dats_s = time.monotonic() - step_started
             valid = missing is not None and (missing == 0 or _confirm_incomplete_dats(missing))
         if valid and (args.source_slot or args.additional_dat_source):
-            source_record = _prepare_dat_source(dat, shared_cache)
-            source_cache = dat_source.prepare_cache(
-                shared_cache, source_record["key"],
-                adopt_legacy=not (args.no_export_cache or args.additional_dat_source),
-                create=not args.skip_export)
-            if args.skip_export and not _load_export_cache(source_cache / dat_source.EXPORT_CACHE_NAME):
-                raise ValueError("No matching DAT source export cache; run without --skip-export to prepare it")
-            configure_cache(source_cache)
+            step_started = time.monotonic()
+            try:
+                if cached_obs is not None and obs_stamps is not None:
+                    plain_stamps = _dat_source_stamps(dat)
+                    source_record = {
+                        "key": f"{cached_obs['iterations']}-{cached_obs['digest']}",
+                        "dat": dat,
+                        "overlay": str(DAT_OVERLAY) if plain_stamps["overlay_files"] else None,
+                        **plain_stamps,
+                    }
+                else:
+                    source_record = _prepare_dat_source(dat, shared_cache)
+                if use_obs_cache and obs_stamps is not None and obs_stamps.get("dat_files"):
+                    iterations, _, digest = source_record["key"].rpartition("-")
+                    dat_source.save_dat_observation(
+                        shared_cache, dat, str(DAT_OVERLAY) if DAT_OVERLAY is not None else None,
+                        obs_stamps, iterations=iterations, digest=digest,
+                        check_dats_datpipe=datpipe_fp, check_dats_missing=missing)
+                slot_stack.enter_context(dat_source.slot_work_lock(shared_cache, source_record["key"]))
+                source_cache = dat_source.prepare_cache(
+                    shared_cache, source_record["key"],
+                    adopt_legacy=not (args.no_export_cache or args.additional_dat_source),
+                    create=not args.skip_export)
+                if args.skip_export and not _load_export_cache(source_cache / dat_source.EXPORT_CACHE_NAME):
+                    raise ValueError("No matching DAT source export cache; run without --skip-export to prepare it")
+                configure_cache(source_cache)
+            finally:
+                prepare_source_s = time.monotonic() - step_started
             print(f"[cookless] Local DAT source: {source_record['key']}", flush=True)
         if valid and args.in_place:
             local = stage / "Mattekar" / "Content" / "Mattekar" / "Rendition" / "Local"
@@ -1303,8 +1220,10 @@ def main(argv=None):
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[cookless] install validation failed: {exc}")
         valid = False
-    _mark(phase_number, len(phases), "validate", "ok" if valid else "fail",
-          time.monotonic() - started)
+    validate_elapsed = time.monotonic() - started
+    print(f"[cookless] phase validate: {validate_elapsed:.1f}s "
+          f"(check-dats {check_dats_s:.1f}s, prepare-source {prepare_source_s:.1f}s)", flush=True)
+    _mark(phase_number, len(phases), "validate", "ok" if valid else "fail", validate_elapsed)
     if not valid:
         return 2
 
@@ -1326,8 +1245,9 @@ def main(argv=None):
             print(f"[cookless] the installed release does not match its Base: {exc}")
             _mark(phase_number, len(phases), "base", "fail", time.monotonic() - started)
             return 2
-        print("[cookless] Base in place", flush=True)
-        _mark(phase_number, len(phases), "base", "ok", time.monotonic() - started)
+        base_elapsed = time.monotonic() - started
+        print(f"[cookless] Base in place ({base_elapsed:.1f}s)", flush=True)
+        _mark(phase_number, len(phases), "base", "ok", base_elapsed)
     elif args.out is not None:
         phase_number += 1
         started = time.monotonic()
@@ -1365,89 +1285,133 @@ def main(argv=None):
         started = time.monotonic()
         _mark(phase_number, len(phases), "export", "start")
         failure_lines = []
+        expected_loose = (
+            cookless_install_v1.load_expected_loose_digests(
+                CACHE_ROOT,
+                previous_local_root=args.previous_local if not args.verify_local else None,
+                active_local_root=(stage / "Mattekar" / "Content" / "Mattekar" / "Rendition" / "Local") if args.in_place else None,
+                source_key=source_record["key"] if source_record else None,
+            )
+            if CACHE_ROOT is not None else None)
         exported = do_export(
             dat, timings, use_cache=not args.no_export_cache,
             max_workers=args.export_workers, failure_lines=failure_lines,
-            input_digest=source_record["key"].rsplit("-", 1)[1] if source_record else None)
+            input_digest=source_record["key"].rsplit("-", 1)[1] if source_record else None,
+            expected_loose=expected_loose, verify_outputs=args.verify_local)
         if source_record:
             try:
-                _require_unchanged_dat_source(dat, source_record, exported=True)
+                _require_unchanged_dat_source(dat, source_record, exported=True, obs_stamps=obs_stamps)
             except OSError as exc:
                 _report_export_failure("verify DAT inputs", exc, failure_lines)
                 exported = False
-        _mark(phase_number, len(phases), "export", "ok" if exported else "fail",
-              time.monotonic() - started)
+        export_elapsed = time.monotonic() - started
+        print(f"[cookless] phase export: {export_elapsed:.1f}s", flush=True)
+        _mark(phase_number, len(phases), "export", "ok" if exported else "fail", export_elapsed)
         if not exported:
             for line in failure_lines:
                 print(line, flush=True)
             return 1
+        tidy_started = time.monotonic()
         _tidy_export_loose_root(dat)
+        print(f"[cookless] tidy loose root: {time.monotonic() - tidy_started:.1f}s", flush=True)
 
     phase_number += 1
     place_started = time.monotonic()
     _mark(phase_number, len(phases), "place", "start")
+    manifests_s = 0.0
+    scope_base_s = 0.0
+    activate_s = 0.0
     try:
         # Validate the paired particle playback maps before publishing either into the Local root.
-        staged_map = stage_envcell_slot_map(CONTENT_ACASSETS)
-        print(f"[cookless] validated envcell slot map -> {staged_map}", flush=True)
-        staged_particles = manifests.stage_particle_playback_manifests(
-            EXPORT_SOURCE_DIR, CONTENT_ACASSETS,
-            allow_staged_fallback=args.skip_export)
-        print("[cookless] staged particle playback manifests -> " +
-              ", ".join(str(path) for path in staged_particles), flush=True)
+        step_started = time.monotonic()
+        try:
+            staged_map = stage_envcell_slot_map(CONTENT_ACASSETS)
+            print(f"[cookless] validated envcell slot map -> {staged_map}", flush=True)
+            staged_particles = manifests.stage_particle_playback_manifests(
+                EXPORT_SOURCE_DIR, CONTENT_ACASSETS,
+                allow_staged_fallback=args.skip_export)
+            print("[cookless] staged particle playback manifests -> " +
+                  ", ".join(str(path) for path in staged_particles), flush=True)
 
-        # Fail before assembly with a precise list if the export leg did not produce every corpus.
-        missing = [name for name in production.RUNTIME_LOOSE_FILES
-                   if not (CONTENT_ACASSETS / name).is_file()]
-        if missing:
-            raise production.ProductionPackError(
-                f"loose root incomplete after export -- missing: {missing}")
+            # Fail before assembly with a precise list if the export leg did not produce every corpus.
+            missing = [name for name in production.RUNTIME_LOOSE_FILES
+                       if not (CONTENT_ACASSETS / name).is_file()]
+            if missing:
+                raise production.ProductionPackError(
+                    f"loose root incomplete after export -- missing: {missing}")
+        finally:
+            manifests_s = time.monotonic() - step_started
 
         # Publish the permanent Classic runtime policy beside the shipped Base identity. Preserve
         # the shipped catalog and authority policy so authored Restored/Remastered providers remain.
         print("[cookless] === publish permanent Classic runtime policy ===", flush=True)
+        step_started = time.monotonic()
         try:
-            scoped_base = _scope_runtime_base(stage, shared_cache)
-        except FileNotFoundError as exc:
-            raise production.ProductionPackError(str(exc)) from exc
+            try:
+                scoped_base = _scope_runtime_base(stage, CACHE_ROOT if source_record else shared_cache)
+                if source_record:
+                    dat_source.cleanup_legacy_scoped_base(shared_cache, CACHE_ROOT)
+            except FileNotFoundError as exc:
+                raise production.ProductionPackError(str(exc)) from exc
+        finally:
+            scope_base_s = time.monotonic() - step_started
 
         print("[cookless] === assemble + activate cookless Local set ===", flush=True)
-        release_base = _base_snapshot(stage) if args.in_place else None
-        if args.in_place:
-            # Nothing is published: the release's Base is checked against the scoped Base first
-            # and activated as installed, so no release file is replaced (ADR 0047).
-            if source_record:
-                _require_unchanged_dat_source(dat, source_record, exported=False)
-            content_id = cookless_install_v1.activate_in_place(
-                REPO, stage / "Mattekar" / "Content", scoped_base, cache_root=CACHE_ROOT,
-                source_record=source_record, make_default=not args.additional_dat_source)
-        elif player:
-            content_root = stage / "Mattekar" / "Content"
+        step_started = time.monotonic()
+        try:
+            release_base = _base_snapshot(stage) if args.in_place else None
+            if args.in_place:
+                # Nothing is published: the release's Base is checked against the scoped Base first
+                # and activated as installed, so no release file is replaced (ADR 0047).
+                if source_record:
+                    _require_unchanged_dat_source(dat, source_record, exported=False, obs_stamps=obs_stamps)
+                activate_kwargs = {
+                    "cache_root": CACHE_ROOT,
+                    "source_record": source_record,
+                    "make_default": not args.additional_dat_source,
+                }
+                if args.previous_local is not None:
+                    activate_kwargs["previous_local_root"] = args.previous_local
+                if args.verify_local:
+                    activate_kwargs["verify_local"] = True
+                content_id = cookless_install_v1.activate_in_place(
+                    REPO, stage / "Mattekar" / "Content", scoped_base, **activate_kwargs)
+            elif player:
+                content_root = stage / "Mattekar" / "Content"
 
-            def tier_source(tier):
-                # None binds a tier the base phase found already installed where it stands.
-                return None if tier in current_tiers else tier.staging_directory(content_root)
+                def tier_source(tier):
+                    # None binds a tier the base phase found already installed where it stands.
+                    return None if tier in current_tiers else tier.staging_directory(content_root)
 
-            content_id = cookless_install_v1.prepare_content_root(
-                REPO, content_root, base_source=scoped_base,
-                meshrep_cache_source=tier_source(meshrep_cache),
-                biome_coverage_source=tier_source(biome_coverage),
-                biome_family_dressing_source=tier_source(biome_family_dressing),
-                biome_ground_fields_source=tier_source(biome_ground_fields),
-                biome_town_wear_source=tier_source(biome_town_wear))
-        else:
-            content_id = cookless_install_v1.prepare(REPO, stage, base_source=scoped_base)
-        if release_base is not None and _base_snapshot(stage) != release_base:
-            # Defense in depth: activate_in_place never publishes, so this cannot move.
-            raise production.ProductionPackError("the processor changed the release's Base files")
+                content_id = cookless_install_v1.prepare_content_root(
+                    REPO, content_root, base_source=scoped_base,
+                    meshrep_cache_source=tier_source(meshrep_cache),
+                    biome_coverage_source=tier_source(biome_coverage),
+                    biome_family_dressing_source=tier_source(biome_family_dressing),
+                    biome_ground_fields_source=tier_source(biome_ground_fields),
+                    biome_town_wear_source=tier_source(biome_town_wear))
+            else:
+                content_id = cookless_install_v1.prepare(REPO, stage, base_source=scoped_base)
+            if release_base is not None and _base_snapshot(stage) != release_base:
+                # Defense in depth: activate_in_place never publishes, so this cannot move.
+                raise production.ProductionPackError("the processor changed the release's Base files")
+        finally:
+            activate_s = time.monotonic() - step_started
     except (OSError, ValueError, production.ProductionPackError, activation.ActivationError) as exc:
         if isinstance(exc, activation.InstallLockHeld):
             _report_install_in_use(exc)
         print(f"[cookless] install failed: {exc}")
-        _mark(phase_number, len(phases), "place", "fail",
-              time.monotonic() - place_started)
+        place_elapsed = time.monotonic() - place_started
+        print(f"[cookless] phase place: {place_elapsed:.1f}s "
+              f"(manifests {manifests_s:.1f}s, scope-base {scope_base_s:.1f}s, activate {activate_s:.1f}s)",
+              flush=True)
+        _mark(phase_number, len(phases), "place", "fail", place_elapsed)
         return 1
-    _mark(phase_number, len(phases), "place", "ok", time.monotonic() - place_started)
+    place_elapsed = time.monotonic() - place_started
+    print(f"[cookless] phase place: {place_elapsed:.1f}s "
+          f"(manifests {manifests_s:.1f}s, scope-base {scope_base_s:.1f}s, activate {activate_s:.1f}s)",
+          flush=True)
+    _mark(phase_number, len(phases), "place", "ok", place_elapsed)
     total = time.monotonic() - overall
 
     print(f"\n[cookless] ---- wall-clock (up to {args.export_workers} export steps overlap) ----")

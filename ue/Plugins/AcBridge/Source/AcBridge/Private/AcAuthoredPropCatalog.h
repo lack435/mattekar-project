@@ -15,9 +15,9 @@ namespace AcAuthoredPropCatalog
 {
 /** Whether this role draws a timber bridge kit. */
 bool IsTimberBridge(AcAuthoredProp::ERole Role);
-/** The kit's part names for Role, in draw order. RoomShell (may be null) is the env cell shell holding
+/** The kit's part names for this placement, in draw order. RoomShell (may be null) is the env cell shell holding
  *  the source, for a fixture whose cut follows its room (the Olthoi ceiling fan). */
-TArray<FString> PropParts(AcAuthoredProp::ERole Role, const UMeshComponent* RoomShell, const UMeshComponent& Source);
+TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, const UMeshComponent& Source);
 /** Stable farmed crown and fit selection across world-origin rebasing. */
 uint32 FarmedPineVariation(const UMeshComponent& Source);
 /** The static mesh object path for one of Role's parts. */

@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcNativeSessionTypes.h"
 #include "Util/AcConsoleVariableOverride.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
@@ -362,6 +363,75 @@ bool FAcCharacterLookCreatedDuringLoadTest::RunTest(const FString&)
 	TestTrue(TEXT("both existing and newly created records load back from disk"),
 		OnDisk.Contains(ExistingId) && OnDisk.Contains(CreatedId) &&
 		IsSameRecord(OnDisk.FindChecked(CreatedId), Created));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLookFirstSelectionTest,
+	"Mattekar.UI.PreWorld.CharacterLooks.FirstSelection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterLookFirstSelectionTest::RunTest(const FString&)
+{
+	const auto MakeChar = [](uint32 Id, const TCHAR* Name, bool bDeleted = false, uint32 Greyed = 0u)
+	{
+		FAcNativeCharacter Character;
+		Character.Id = Id;
+		Character.Name = Name;
+		Character.bDeleted = bDeleted;
+		Character.GreyedSeconds = Greyed;
+		return Character;
+	};
+	const TArray<FAcNativeCharacter> Roster = {
+		MakeChar(0x50000001u, TEXT("Aldric")),
+		MakeChar(0x50000002u, TEXT("+Zarek")),
+		MakeChar(0x50000003u, TEXT("Mina")),
+	};
+
+	TMap<uint32, FAcCharacterLook> Looks;
+	TestEqual(TEXT("no records: fallback"), UAcCharacterLookDomain::SelectLastPlayedCharacterId(Looks, Roster), 0u);
+
+	FAcCharacterLook NeverPlayedLook = MakeLook(0x50000002u, TEXT("Zarek"));
+	NeverPlayedLook.LastPlayedUtc = AcCharacterLooks::NeverPlayed;
+	Looks.Add(0x50000002u, NeverPlayedLook);
+	TestEqual(TEXT("never played: fallback"), UAcCharacterLookDomain::SelectLastPlayedCharacterId(Looks, Roster), 0u);
+
+	FAcCharacterLook FirstLook = MakeLook(0x50000001u, TEXT("Aldric"));
+	FirstLook.LastPlayedUtc = FDateTime(2026, 12, 20, 10, 0, 0);
+	FAcCharacterLook SecondLook = MakeLook(0x50000002u, TEXT("Zarek"));
+	SecondLook.LastPlayedUtc = FDateTime(2026, 12, 25, 10, 0, 0);
+	Looks.Add(0x50000001u, FirstLook);
+	Looks.Add(0x50000002u, SecondLook);
+	TestEqual(TEXT("last played not first (with admin prefix): picks last played"),
+		UAcCharacterLookDomain::SelectLastPlayedCharacterId(Looks, Roster), 0x50000002u);
+
+	// Reused id with another name does not match.
+	Looks[0x50000002u].Name = TEXT("SomeoneElse");
+	TestEqual(TEXT("mismatched name falls back to next played"),
+		UAcCharacterLookDomain::SelectLastPlayedCharacterId(Looks, Roster), 0x50000001u);
+	Looks[0x50000002u].Name = TEXT("Zarek");
+
+	// Deleted or greyed last played character falls back to the next played eligible character.
+	TArray<FAcNativeCharacter> WithDeleted = Roster;
+	WithDeleted[1].bDeleted = true;
+	TestEqual(TEXT("last played deleted: picks next eligible played"),
+		UAcCharacterLookDomain::SelectLastPlayedCharacterId(Looks, WithDeleted), 0x50000001u);
+
+	TArray<FAcNativeCharacter> WithGreyed = Roster;
+	WithGreyed[1].GreyedSeconds = 300u;
+	TestEqual(TEXT("last played greyed: picks next eligible played"),
+		UAcCharacterLookDomain::SelectLastPlayedCharacterId(Looks, WithGreyed), 0x50000001u);
+
+	// Last played deleted and no other played record: returns 0 (first eligible fallback).
+	Looks.Remove(0x50000001u);
+	TestEqual(TEXT("last played deleted with no other record: fallback"),
+		UAcCharacterLookDomain::SelectLastPlayedCharacterId(Looks, WithDeleted), 0u);
+
+	// With ac.CharacterScreens 0, FindLastPlayedCharacterId always returns 0 (retail-style first-selection rule).
+	FAcConsoleVariableOverride Switch;
+	ON_SCOPE_EXIT { Switch.Restore(); };
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("0"));
+	UAcCharacterLookDomain* Domain = NewObject<UAcCharacterLookDomain>();
+	TestEqual(TEXT("switch off: returns 0"), Domain->FindLastPlayedCharacterId(Roster), 0u);
 	return true;
 }
 

@@ -9,6 +9,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import import_shared_fortifications as importer
 from import_cottage_props import require
 from manifest_io import write_json_atomic
+import section_preserving_lods
 
 SOURCE=Path(__file__).resolve().parents[1]/'SourceArt/Mattekar/Rendition/WorldArt/DryreachCottage'
 ROOT='/Game/Mattekar/Rendition/WorldArt/DryreachCottage/'
@@ -19,14 +20,7 @@ def preserve_entrance_lods(mesh):
     # The generic small-prop 35% reduction folds the thin entrance stones into
     # their mortar backing. Keep these small architectural surfaces intact.
     editor=unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    reductions=[]
-    for ratio,screen in ((1.,1.),(.80,.18),(.65,.06)):
-        setting=unreal.StaticMeshReductionSettings()
-        setting.percent_triangles=ratio;setting.screen_size=screen
-        reductions.append(setting)
-    options=unreal.StaticMeshReductionOptions()
-    options.auto_compute_lod_screen_size=False;options.reduction_settings=reductions
-    if editor.set_lods(mesh,options)<0: raise RuntimeError('Could not create entrance LODs')
+    section_preserving_lods.build(mesh,((1.,1.),(.80,.18),(.65,.06)),preserve_surfaces=True)
     for level in range(mesh.get_num_lods()):
         settings=editor.get_lod_build_settings(mesh,level)
         settings.use_full_precision_u_vs=True;settings.use_mikk_t_space=False

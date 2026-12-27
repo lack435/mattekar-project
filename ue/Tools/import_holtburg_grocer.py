@@ -20,6 +20,7 @@ from preview_holtburg_tavern_patch import material
 from holtburg_texture_settings import configure as configure_texture
 import authored_roof_weather as weather
 import collision_lod
+import section_preserving_lods
 
 ROOT = '/Game/Mattekar/Rendition/Holtburg/Grocer/'
 TAVERN = '/Game/Mattekar/Rendition/Holtburg/Tavern/'
@@ -209,17 +210,7 @@ def sign_meshes(materials, source):
         if unreal.EditorAssetLibrary.does_asset_exist(path):
             require(path)
         asset = mesh(data, materials[role], path, sign=True)
-        options = unreal.StaticMeshReductionOptions()
-        options.auto_compute_lod_screen_size = False
-        settings = []
-        for fraction, screen in SIGN_LODS[role]:
-            setting = unreal.StaticMeshReductionSettings()
-            setting.percent_triangles = fraction
-            setting.screen_size = screen
-            settings.append(setting)
-        options.reduction_settings = settings
-        if editor.set_lods(asset, options) < 0 or asset.get_num_lods() != len(settings):
-            raise RuntimeError('Cannot build sign LODs: ' + path)
+        section_preserving_lods.build(asset, SIGN_LODS[role], preserve_surfaces=True)
         collision_lod.apply(asset)
         save(asset)
         print('SIGN_SAVED_MESH', path, [asset.get_num_triangles(i) for i in range(asset.get_num_lods())])
@@ -236,18 +227,7 @@ def build_sign():
 def configure_thatch_lods(asset):
     """Retain authored LOD0; reduce the six roof parts only as they recede."""
     original = asset.get_num_triangles(0)
-    options = unreal.StaticMeshReductionOptions()
-    options.auto_compute_lod_screen_size = False
-    settings = []
-    for fraction, screen in ((1.0, 1.0), (.5, .35), (.2, .16), (.07, .07)):
-        setting = unreal.StaticMeshReductionSettings()
-        setting.percent_triangles = fraction
-        setting.screen_size = screen
-        settings.append(setting)
-    options.reduction_settings = settings
-    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    if editor.set_lods(asset, options) < 0 or asset.get_num_lods() != 4:
-        raise RuntimeError('Cannot generate thatch LODs: ' + asset.get_path_name())
+    section_preserving_lods.build(asset, ((1.0, 1.0), (.5, .35), (.2, .16), (.07, .07)), preserve_surfaces=True)
     if asset.get_num_triangles(0) != original:
         raise RuntimeError('Thatch LOD0 changed: ' + asset.get_path_name())
 
@@ -306,19 +286,7 @@ def build():
     sign_meshes(sign_materials(require(GROCER_PAINTING)), source)
     owner, surrounds = next((o, d) for o, d in town_geometry(town) if o['name'] == 'repeated_north')
     surround_mesh = mesh(surrounds, require(TOWN + 'M_Surround'), TOWN + 'SM_Surround_repeated_north')
-    # Retain the existing town surround's three levels.
-    options = unreal.StaticMeshReductionOptions()
-    options.auto_compute_lod_screen_size = False
-    settings = []
-    for fraction, screen in ((1.0, 1.0), (.5, .2), (.2, .07)):
-        setting = unreal.StaticMeshReductionSettings()
-        setting.percent_triangles = fraction
-        setting.screen_size = screen
-        settings.append(setting)
-    options.reduction_settings = settings
-    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    if editor.set_lods(surround_mesh, options) < 0:
-        raise RuntimeError('Cannot retain existing surround LOD settings')
+    section_preserving_lods.build(surround_mesh, ((1.0, 1.0), (.5, .2), (.2, .07)), preserve_surfaces=True)
     save(surround_mesh)
     data = require(TOWN + 'DA_Surrounds')
     parts = list(data.get_editor_property('parts'))

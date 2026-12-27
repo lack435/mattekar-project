@@ -315,6 +315,60 @@ class ParallelRunnerTests(unittest.TestCase):
             self.assertEqual(_winapi.WAIT_OBJECT_0, _winapi.WaitForSingleObject(worker, 10000),
                              "the worker outlived its killed runner")
 
+    def test_workers_get_empty_stdin_even_when_caller_holds_open_pipe(self):
+        # An inherited stdin pipe left open by a caller must not hang workers or their
+        # child processes when a test spawns a subprocess without stdin=DEVNULL.
+        with tempfile.TemporaryDirectory() as top:
+            self.write_probe(top, {"test_stdin.py": """
+                import subprocess, sys, unittest
+
+                class StdinReads(unittest.TestCase):
+                    def test_child_reads_stdin_gets_eof(self):
+                        result = subprocess.run(
+                            [sys.executable, "-c", "import sys; print(len(sys.stdin.read()))"],
+                            capture_output=True, text=True, timeout=10,
+                        )
+                        self.assertEqual(0, result.returncode, result.stderr)
+                        self.assertEqual("0", result.stdout.strip())
+
+                    def test_sibling_child_runs_cleanly(self):
+                        result = subprocess.run(
+                            [sys.executable, "-c", "print('ok')"],
+                            capture_output=True, text=True, timeout=10,
+                        )
+                        self.assertEqual(0, result.returncode, result.stderr)
+                        self.assertEqual("ok", result.stdout.strip())
+            """})
+            repo = Path(__file__).resolve().parents[2]
+            runner_args = ["-s", str(Path(top) / PROBE), "-t", top, "-p", "test_*.py", "-j", "2"]
+            modes = (
+                ("cli", [sys.executable, "-B", "-m", "tools.harness.parallel", *runner_args]),
+                ("in_process_main", [
+                    sys.executable, "-B", "-c",
+                    "import sys; from tools.harness import parallel; raise SystemExit(parallel.main(sys.argv[1:]))",
+                    *runner_args,
+                ]),
+            )
+            for label, command in modes:
+                with self.subTest(label):
+                    log_path = Path(top) / f"{label}.log"
+                    with log_path.open("w", encoding="utf-8") as log:
+                        proc = subprocess.Popen(
+                            command, cwd=repo, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+                        try:
+                            # Keep stdin open without writing until the runner exits.
+                            code = proc.wait(timeout=30)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
+                            self.fail(f"{label} hung on open caller stdin pipe:\n{log_path.read_text(encoding='utf-8')}")
+                        finally:
+                            if proc.stdin:
+                                proc.stdin.close()
+                    output = log_path.read_text(encoding="utf-8")
+                    self.assertEqual(0, code, output)
+                    self.assertIn("Ran 2 tests", output)
+
 
 if __name__ == "__main__":
     unittest.main()

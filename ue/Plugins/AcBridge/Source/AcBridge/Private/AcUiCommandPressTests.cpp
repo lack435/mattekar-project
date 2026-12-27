@@ -152,13 +152,20 @@ namespace
 	};
 }
 
-static bool SkipOffscreenDesktopPointerTest(FAutomationTestBase& Test)
+static bool SkipUnavailableDesktopPointerTest(FAutomationTestBase& Test)
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
 	{
 		Test.AddWarning(TEXT("SKIPPED: offscreen run uses NullApplication; real desktop pointer isolation does not apply"));
 		return true;
 	}
+#if PLATFORM_WINDOWS
+	if (!AcUiPointer::ReadOsPointerState().bValid)
+	{
+		Test.AddWarning(TEXT("SKIPPED: OS pointer state unreadable (locked or disconnected Windows desktop); real desktop pointer isolation does not apply"));
+		return true;
+	}
+#endif
 	return false;
 }
 
@@ -173,7 +180,7 @@ bool FAcUiPointPressButtonsTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the painted pointer checks are skipped"));
 		return true;
 	}
-	if (SkipOffscreenDesktopPointerTest(*this))
+	if (SkipUnavailableDesktopPointerTest(*this))
 	{
 		return true;
 	}
@@ -251,7 +258,7 @@ bool FAcUiPointPressTargetTest::RunTest(const FString&)
 		AddWarning(TEXT("No renderer: the painted target admission check is skipped"));
 		return true;
 	}
-	if (SkipOffscreenDesktopPointerTest(*this))
+	if (SkipUnavailableDesktopPointerTest(*this))
 	{
 		return true;
 	}
@@ -304,7 +311,7 @@ bool FAcUiPointPressNestedTargetTest::RunTest(const FString&)
 		AddWarning(TEXT("No renderer: the nested surface admission check is skipped"));
 		return true;
 	}
-	if (SkipOffscreenDesktopPointerTest(*this))
+	if (SkipUnavailableDesktopPointerTest(*this))
 	{
 		return true;
 	}
@@ -353,7 +360,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiPointPressDesktopTest, "Mattekar.UI.Pointe
 
 bool FAcUiPointPressDesktopTest::RunTest(const FString&)
 {
-	if (SkipOffscreenDesktopPointerTest(*this))
+	if (SkipUnavailableDesktopPointerTest(*this))
 	{
 		return true;
 	}
@@ -522,7 +529,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiPointHoverDesktopTest, "Mattekar.UI.Pointe
 
 bool FAcUiPointHoverDesktopTest::RunTest(const FString&)
 {
-	if (SkipOffscreenDesktopPointerTest(*this))
+	if (SkipUnavailableDesktopPointerTest(*this))
 	{
 		return true;
 	}

@@ -104,7 +104,11 @@ internal static class SupportLogs
                     }
                 }
 
-                foreach (string log in new[] { PlayerLayout.LogFileName, "update-check.log", "frontdoor.log" })
+                foreach (string log in new[]
+                         {
+                             PlayerLayout.LogFileName, PlayerLayout.PreviousLogFileName,
+                             "update-check.log", "frontdoor.log",
+                         })
                 {
                     Add(log);
                 }

@@ -14,10 +14,13 @@ import authored_roof_weather as weather
 from material_weather_intent import exempt
 from import_holtburg_town_remaster import import_prop, necklace_material
 from holtburg_town_remaster_source import validate as town_source
+import collision_lod
+import section_preserving_lods
 
 ROOT = '/Game/Mattekar/Rendition/Holtburg/'
-# The plinth's coarsest level lost half its outline (11 px at 4K where it swapped in), so it stops at three.
+# The plinth's coarsest level lost half its outline (11 px at 4K where it swapped in), so it never requests four.
 SANCTUARY_LEVELS = {'base': 3}
+SANCTUARY_REFIT = ('base', 'west_wall', 'east_wall', 'entrance_wall', 'rear', 'crown')
 SOURCE = Path(__file__).resolve().parents[1]/'SourceArt/Mattekar/Rendition/Holtburg/SharedArchitecture'
 
 
@@ -55,13 +58,9 @@ def save_mesh(data, finish, path, architecture=False, levels=None):
         raise RuntimeError('Cannot create '+path)
     mesh.set_editor_property('generate_mesh_distance_field', True)
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    options = unreal.StaticMeshReductionOptions()
-    options.auto_compute_lod_screen_size = False
-    reductions = ((1,1),(.42,.35),(.16,.16),(.06,.06)) if architecture else ((1,1),(.45,.25),(.18,.08))
+    reductions = ((1.,1.),(.42,.35),(.16,.16),(.06,.06)) if architecture else ((1.,1.),(.45,.25),(.18,.08))
     reductions = reductions[:levels]
-    options.reduction_settings = [unreal.StaticMeshReductionSettings(percent_triangles=p, screen_size=s) for p,s in reductions]
-    if editor.set_lods(mesh, options) < 0 or mesh.get_num_lods() != len(reductions):
-        raise RuntimeError('LOD failure '+path)
+    section_preserving_lods.build(mesh, reductions, preserve_surfaces=architecture)
     for lod in range(mesh.get_num_lods()):
         settings = editor.get_lod_build_settings(mesh, lod)
         settings.use_full_precision_u_vs = True
@@ -70,10 +69,34 @@ def save_mesh(data, finish, path, architecture=False, levels=None):
         if architecture:
             settings.use_mikk_t_space = False
         editor.set_lod_build_settings(mesh, lod, settings)
+    collision_lod.apply(mesh)
     if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
         raise RuntimeError('Cannot save '+path)
     print('SHARED_MESH_SAVED', path, [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())])
     return mesh
+
+
+def refit_sanctuary_lods(names=SANCTUARY_REFIT):
+    """Refit saved Sanctuary exterior LODs with the surface guard, keeping LOD0 intact."""
+    if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world():
+        raise RuntimeError('Stop PIE before Sanctuary LOD refit')
+    reductions = ((1., 1.), (.42, .35), (.16, .16), (.06, .06))
+    sanctuary = ROOT + 'Town/Sanctuary/'
+    report = {}
+    for name in names:
+        path = sanctuary + 'SM_' + name
+        mesh = unreal.load_asset(path)
+        if not mesh:
+            raise RuntimeError('Missing Sanctuary mesh: ' + path)
+        before = [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())]
+        section_preserving_lods.refit(mesh, reductions[:SANCTUARY_LEVELS.get(name)], preserve_surfaces=True)
+        collision_lod.apply(mesh)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
+            raise RuntimeError('Cannot save ' + path)
+        after = [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())]
+        report[name] = dict(before=before, after=after)
+        print('SANCTUARY_REFIT', name, before, '->', after)
+    return report
 
 
 def merge(parts):

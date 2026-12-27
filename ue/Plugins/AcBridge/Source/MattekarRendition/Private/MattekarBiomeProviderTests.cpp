@@ -298,9 +298,18 @@ namespace
 		AddBiomeObject(Provider, EnvironmentTarget(TEXT("biome-remastered-holtburg-hillside-scrub")),
 			TEXT("BiomeHoltburgHillsideScrubMeshV1"), TEXT("/Script/Engine.StaticMesh"),
 			TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_HoltburgHillsideScrub.SM_HoltburgHillsideScrub"), 234);
-		AddBiomeObject(Provider, EnvironmentTarget(TEXT("biome-remastered-terrain-outcrop-a9b4")),
-			TEXT("BiomeTerrainOutcropA9B4MeshV1"), TEXT("/Script/Engine.StaticMesh"),
-			TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcrop_A9B4.SM_TerrainOutcrop_A9B4"), 224);
+		AddBiomeObject(Provider, EnvironmentTarget(TEXT("biome-remastered-terrain-outcrop-primary")),
+			TEXT("BiomeTerrainOutcropPrimaryMeshV1"), TEXT("/Script/Engine.StaticMesh"),
+			TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropPrimary.SM_TerrainOutcropPrimary"), 224);
+		AddBiomeObject(Provider, EnvironmentTarget(TEXT("biome-remastered-terrain-outcrop-flank-a")),
+			TEXT("BiomeTerrainOutcropFlankAMeshV1"), TEXT("/Script/Engine.StaticMesh"),
+			TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropFlankA.SM_TerrainOutcropFlankA"), 226);
+		AddBiomeObject(Provider, EnvironmentTarget(TEXT("biome-remastered-terrain-outcrop-flank-b")),
+			TEXT("BiomeTerrainOutcropFlankBMeshV1"), TEXT("/Script/Engine.StaticMesh"),
+			TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropFlankB.SM_TerrainOutcropFlankB"), 228);
+		AddBiomeObject(Provider, EnvironmentTarget(TEXT("biome-remastered-terrain-outcrop-step")),
+			TEXT("BiomeTerrainOutcropStepMeshV1"), TEXT("/Script/Engine.StaticMesh"),
+			TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropStep.SM_TerrainOutcropStep"), 236);
 		const TCHAR* SnowIds[] = {TEXT("tundra-wind-grass"), TEXT("tundra-seed-sedge"), TEXT("tundra-dwarf-willow"),
 			TEXT("tundra-juniper-mat"), TEXT("tundra-loose-gravel"), TEXT("tundra-conifer-litter"),
 			TEXT("tundra-ribbon-grass"), TEXT("tundra-frost-reed"), TEXT("tundra-cushion-grass"),
@@ -425,11 +434,20 @@ bool FMattekarBiomeProviderPlanTest::RunTest(const FString&)
 			bDesert ? TEXT("M_BiomeFoliage.M_BiomeFoliage") : TEXT("M_ForestTallFern.M_ForestTallFern")));
 	}
 	TestTrue(TEXT("authored species project"), !Resolution.Species.IsEmpty());
-	const FMattekarBiomeSpeciesResolution* Outcrop = Resolution.Species.FindByPredicate(
-		[](const FMattekarBiomeSpeciesResolution& Species) { return Species.SpeciesKey == TEXT("species/terrain-outcrop-a9b4"); });
-	TestTrue(TEXT("terrain outcrop resolves its baked mesh and stone fallback"), Outcrop &&
-		Outcrop->MeshPath.EndsWith(TEXT("SM_TerrainOutcrop_A9B4.SM_TerrainOutcrop_A9B4")) &&
-		Outcrop->MaterialPath.EndsWith(TEXT("M_BiomeStone.M_BiomeStone")));
+	const TPair<const TCHAR*, const TCHAR*> OutcropMembers[] = {
+		{TEXT("species/terrain-outcrop-primary"), TEXT("SM_TerrainOutcropPrimary.SM_TerrainOutcropPrimary")},
+		{TEXT("species/terrain-outcrop-flank-a"), TEXT("SM_TerrainOutcropFlankA.SM_TerrainOutcropFlankA")},
+		{TEXT("species/terrain-outcrop-flank-b"), TEXT("SM_TerrainOutcropFlankB.SM_TerrainOutcropFlankB")},
+		{TEXT("species/terrain-outcrop-step"), TEXT("SM_TerrainOutcropStep.SM_TerrainOutcropStep")},
+	};
+	for (const TPair<const TCHAR*, const TCHAR*>& Member : OutcropMembers)
+	{
+		const FMattekarBiomeSpeciesResolution* Outcrop = Resolution.Species.FindByPredicate(
+			[&Member](const FMattekarBiomeSpeciesResolution& Species) { return Species.SpeciesKey == Member.Key; });
+		TestTrue(FString::Printf(TEXT("hillside outcrop %s resolves its mesh and stone fallback"), Member.Key),
+			Outcrop && Outcrop->MeshPath.EndsWith(Member.Value) &&
+			Outcrop->MaterialPath.EndsWith(TEXT("M_BiomeStone.M_BiomeStone")));
+	}
 	for (const TCHAR* Key : {TEXT("species/holtburg-dry-grass"), TEXT("species/holtburg-creeping-weed")})
 	{
 		const FMattekarBiomeSpeciesResolution* Cover = Resolution.Species.FindByPredicate(

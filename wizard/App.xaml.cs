@@ -89,6 +89,23 @@ public partial class App : Application
                 case "--check-update": opts.CheckUpdate = true; break;
                 case "--check-for-updates": opts.CheckUpdate = true; opts.CheckRequested = true; break;
                 case UpdateHandoff.ApplyUpdateOption when i + 1 < e.Args.Length: opts.ApplyUpdate = e.Args[++i]; break;
+                case "--background-update": opts.BackgroundUpdate = true; break;
+                case UpdateHandoff.BackgroundApplyOption when i + 1 < e.Args.Length:
+                    opts.BackgroundUpdate = true;
+                    opts.BackgroundApply = e.Args[++i];
+                    break;
+                case "--watch-pid" when i + 1 < e.Args.Length
+                    && int.TryParse(e.Args[++i], System.Globalization.CultureInfo.InvariantCulture, out int watchPid):
+                    opts.WatchPid = watchPid;
+                    break;
+                case "--settle-ms" when i + 1 < e.Args.Length
+                    && int.TryParse(e.Args[++i], System.Globalization.CultureInfo.InvariantCulture, out int settleMs):
+                    opts.BackgroundSettleMs = settleMs;
+                    break;
+                case "--rate-bps" when i + 1 < e.Args.Length
+                    && long.TryParse(e.Args[++i], System.Globalization.CultureInfo.InvariantCulture, out long rateBps):
+                    opts.BackgroundRateBytesPerSecond = rateBps;
+                    break;
                 case "--uninstall": opts.Uninstall = true; break;
                 case "--quiet": opts.Quiet = true; break;
                 case "--remove-settings": opts.RemoveSettings = true; break;
@@ -138,7 +155,12 @@ public partial class App : Application
                 break;
         }
         var win = new MainWindow(opts);
-        if (opts.CheckUpdate || opts.ApplyUpdate is not null)
+        if (opts.BackgroundUpdate)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            win.RunBackgroundUpdate();
+        }
+        else if (opts.CheckUpdate || opts.ApplyUpdate is not null)
         {
             // No window unless an update is accepted; the check decides when to exit.
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -180,6 +202,11 @@ public sealed class StartOptions
     public bool CheckUpdate;
     public bool CheckRequested;         // --check-for-updates: the player asked (the lobby's Check for updates)
     public string? ApplyUpdate;         // --apply-update: the version a handed-over update applies
+    public bool BackgroundUpdate;       // --background-update / --background-apply: quiet download + post-quit prepare
+    public string? BackgroundApply;     // --background-apply: the version a handed-over background run prepares
+    public int? WatchPid;               // --watch-pid: host PID to wait on before preparing
+    public int? BackgroundSettleMs;     // --settle-ms: override the 30s startup settle delay (testing)
+    public long? BackgroundRateBytesPerSecond; // --rate-bps: override the 1 MB/s default cap (testing)
     public bool Uninstall;              // --uninstall: remove the install (Apps & Features runs it)
     public bool RunningElevated;        // run as administrator: the run log warns (#9053)
     public bool Quiet;                  // --quiet: an uninstall that asks nothing

@@ -209,16 +209,30 @@ float UAcCharacterSceneLights::MeterFigure(const FAcComposedLook& Look, float Cl
 	return FMath::Lerp(Metered, 1.0f, CloseUp) * FMath::Pow(FMath::Min(PaleSkin / Skin, 1.0f), PaleSkinShare);
 }
 
-void UAcCharacterSceneLights::Receive(AActor& Actor)
+void UAcCharacterSceneLights::Receive(AActor& Actor, bool bCustomDepth)
 {
-	Actor.ForEachComponent<UPrimitiveComponent>(true, [](UPrimitiveComponent* Primitive)
+	Actor.ForEachComponent<UPrimitiveComponent>(true, [bCustomDepth](UPrimitiveComponent* Primitive)
 	{
 		Primitive->SetReceivesDecals(false);
-		Primitive->SetRenderCustomDepth(true);
+		if (static_cast<bool>(Primitive->bRenderCustomDepth) != bCustomDepth)
+		{
+			Primitive->SetRenderCustomDepth(bCustomDepth);
+		}
 		Primitive->SetTranslucentSortPriority(UAcCharacterSceneVeil::FigureSortPriority);
 		if (!Primitive->LightingChannels.bChannel1 || Primitive->LightingChannels.bChannel0)
 		{
 			Primitive->SetLightingChannels(false, true, Primitive->LightingChannels.bChannel2);
+		}
+	});
+}
+
+void UAcCharacterSceneLights::SetCustomDepth(AActor& Actor, bool bEnabled)
+{
+	Actor.ForEachComponent<UPrimitiveComponent>(true, [bEnabled](UPrimitiveComponent* Primitive)
+	{
+		if (static_cast<bool>(Primitive->bRenderCustomDepth) != bEnabled)
+		{
+			Primitive->SetRenderCustomDepth(bEnabled);
 		}
 	});
 }

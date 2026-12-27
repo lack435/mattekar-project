@@ -183,6 +183,10 @@ public:
 	const FAcRainImpactFrame& GetRainImpactFrame() const { return RainImpactFrame; }
 	const FAcWeatherLightingOverlay& GetLightingOverlay() const { return LightingOverlay; }
 	const FAcCloudFieldState& GetCloudFieldState() const { return CloudFieldState; }
+	/** True when the lossless cloud/cloud-shadow early-out fast path (#9944) is active. */
+	static bool IsCloudFastPathEnabled();
+	/** Exact TracingStartMaxDistance (km) for the custom cloud field: 167 km bounds HorizDistKm < 165 up to 25 km tops. */
+	static float ResolveCloudTracingStartMaxDistanceKm(bool bFastPath);
 	/** #8701: keeps Actor (the examine preview's capture-only stand-in above the player) out of the roof and rain depth
 	 *  views, which draw every scene primitive and would take it for a roof; false lets it back. */
 	void SetHiddenFromDepthCaptures(AActor& Actor, bool bHidden);
@@ -282,6 +286,11 @@ private:
 	TObjectPtr<class UMaterialInstanceDynamic> DesertHeatMaterial = nullptr;
 	FVector LastHeatScan = FVector::ZeroVector;
 	float HeatScanSeconds = 0.0f;
+	/** Bounded GameThread scratch reused across midday desert heat scans; freed in ResetDesertHeat. */
+	TArray<FVector> DesertHeatVertices;
+	TArray<int32> DesertHeatIndices;
+	TArray<FVector2D> DesertHeatCoordinates;
+	TArray<FLinearColor> DesertHeatSiteColors;
 	void UpdateShelter(const FAcFrameContextV2& Ctx, float Dt);
 	void UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeatherProfile& Profile, bool bEnabled, bool bBreezeAllowed, float Dt);
 	void UpdateRoofHeightMask(const FAcFrameContextV2& Ctx, bool bRain);
@@ -464,6 +473,7 @@ private:
 	float LastAppliedCloudViewSampleScale = -1.0f;
 	FColor LastAppliedCloudGroundAlbedo = FColor(0, 0, 0, 0);
 	int32 LastAppliedPerSampleTransmittance = -1;
+	int32 LastAppliedCloudFastPath = -1;
 	FVector2D LastAppliedCloudWindVelocity = FVector2D(1e30, 1e30);
 	float LastAppliedLightningFlash = -1.0f;
 	float LastAppliedLightningCloudCore = -1.0f;

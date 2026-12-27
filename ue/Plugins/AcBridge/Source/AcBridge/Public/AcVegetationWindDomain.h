@@ -106,6 +106,8 @@ private:
 		bool bBakedGroundCover = false;
 		/** Preserves caller-assigned Rigid shadow caching (e.g. enclosed world art). */
 		bool bKeepRigidShadows = false;
+		/** Pressed mounds fade wind in the material so their shadows follow contact. */
+		int32 MoundWindIndex = INDEX_NONE;
 		/** Its setting cannot change with the camera until PassPathCm gets here (CameraSlackCm). */
 		double DuePathCm = 0.0;
 	};

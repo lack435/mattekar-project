@@ -119,6 +119,38 @@ HANDLE StartSetup(const std::wstring& setup, const std::wstring& root, const wch
     return process.hProcess;
 }
 
+void SignalPrepareStop(const std::wstring& root) {
+    const std::wstring name = front_door::PrepareStopEventName(root);
+    HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str());
+    if (event != nullptr) {
+        SetEvent(event);
+        CloseHandle(event);
+        Log("[front door] signaled background preparer to yield");
+    }
+}
+
+void StartBackgroundUpdater(const std::wstring& root, const std::wstring& version, DWORD hostPid) {
+    const std::wstring setup = front_door::SetupPath(root, version);
+    if (GetFileAttributesW(setup.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        return;
+    }
+    std::wstring command = front_door::BackgroundUpdateCommandLine(setup, root, hostPid);
+    const std::wstring directory = setup.substr(0, setup.find_last_of(L'\\'));
+    STARTUPINFOW startup = {};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process = {};
+    if (CreateProcessW(setup.c_str(), command.data(), nullptr, nullptr, FALSE,
+                       CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS, nullptr, directory.c_str(),
+                       &startup, &process)) {
+        Log("[front door] background updater started (pid %lu, watching host %lu)",
+            process.dwProcessId, hostPid);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    } else {
+        Log("[front door] background updater did not start (error %lu)", GetLastError());
+    }
+}
+
 // The launch-time update check: the current version's setup decides, prompts and installs.
 void RunUpdater(const std::wstring& root, const std::wstring& version) {
     const std::wstring setup = front_door::SetupPath(root, version);
@@ -317,7 +349,13 @@ int wmain(int argc, wchar_t** argv) {
     if (!bSettingsRead && !bNoSettings) {
         Log("[front door] update.json could not be read (error %lu); setup decides", settingsError);
     }
+    // Any post-quit background preparation yields immediately so launching Mattekar is never delayed.
+    SignalPrepareStop(root);
+    const std::string currentChannel = front_door::ParseJsonStringField(current, "channel");
     const bool checks = bSettingsRead ? front_door::ParseChecksEnabled(settings) : !bNoSettings;
+    const bool backgroundUpdates = bSettingsRead
+        ? front_door::ParseBackgroundUpdatesEnabled(settings, currentChannel)
+        : (!bNoSettings && front_door::DefaultBackgroundUpdatesForChannel(currentChannel));
     if (noUpdate || !checks) {
         Log("[front door] update check skipped (%s)", noUpdate ? "-noupdate" : "checks off or no update.json");
     } else {
@@ -377,6 +415,9 @@ int wmain(int argc, wchar_t** argv) {
     }
     CloseHandle(process.hThread);
     Log("[front door] host pid %lu", process.dwProcessId);
+    if (!noUpdate && checks && backgroundUpdates) {
+        StartBackgroundUpdater(root, *version, process.dwProcessId);
+    }
     WaitForSingleObject(process.hProcess, INFINITE);
     DWORD exitCode = 1;
     GetExitCodeProcess(process.hProcess, &exitCode);

@@ -5,6 +5,7 @@
 #include "AcPreWorldRosterButton.h"
 #include "AcPreWorldScreenInternal.h"
 #include "AcTextStyle.h"
+#include "AcUiPresentation.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiChevron.h"
 #include "Kit/AcUiLabelFit.h"
@@ -433,10 +434,32 @@ float UAcCharacterSelectStage::GetHeadCover() const
 	return FMath::Max(0.0f, Head - HighHair * FMath::Max(0.0f, 1.0f - GetFootCover() - Head));
 }
 
+float UAcCharacterSelectStage::GetOwnFootCover() const
+{
+	return FittedView.Y > 1.0 ? static_cast<float>((CentreBox->GetDesiredSize().Y +
+		CastChecked<UOverlaySlot>(CentreBox->Slot)->GetPadding().Bottom) / FittedView.Y) : 0.0f;
+}
+
 float UAcCharacterSelectStage::GetFootCover() const
 {
-	return bAsking ? AskedFootCover : FittedView.Y > 1.0 ? static_cast<float>((CentreBox->GetDesiredSize().Y +
-		CastChecked<UOverlaySlot>(CentreBox->Slot)->GetPadding().Bottom) / FittedView.Y) : 0.0f;
+	if (bAsking)
+	{
+		return AskedFootCover;
+	}
+	if (FittedView.Y <= 1.0)
+	{
+		return 0.0f;
+	}
+	const float OwnHeight = static_cast<float>(CentreBox->GetDesiredSize().Y) +
+		CastChecked<UOverlaySlot>(CentreBox->Slot)->GetPadding().Bottom;
+	// Match the server list's Account caption and dropdown so the figure's feet stay put from server select to select (#9909).
+	// If Detail wraps onto extra lines, absorb that extra height rather than lifting the figure past the server list's floor.
+	const float TextScale = AcUiPresentation::GetTextScale();
+	const float SingleLineDetail = static_cast<float>(AcCharacterScreenStyle::BodySize) * TextScale * 1.5f;
+	const float DetailExtra = DetailText && DetailText->GetVisibility() != ESlateVisibility::Collapsed
+		? FMath::Max(0.0f, static_cast<float>(DetailText->GetDesiredSize().Y) - SingleLineDetail) : 0.0f;
+	const float AccountReserve = FMath::Max(0.0f, 7.0f + 66.0f * TextScale - DetailExtra);
+	return (OwnHeight + AccountReserve) / static_cast<float>(FittedView.Y);
 }
 
 /** The shade and the edges' words leave this fast on the way into the world. */
@@ -471,7 +494,7 @@ void UAcCharacterSelectStage::Tick(float DeltaSeconds, bool bNoticeOver)
 	// The new name is there at once, and settles.
 	const float Words = FMath::Lerp(0.35f, 1.0f, AcSelectEaseOut(Change));
 	NameText->SetRenderOpacity(Words);
-	NameShade->SetRenderOpacity(FMath::SmoothStep(0.25f, 0.45f, GetFootCover()));
+	NameShade->SetRenderOpacity(FMath::SmoothStep(0.25f, 0.45f, GetOwnFootCover()));
 	const bool bBreathe = bLoading && !UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion();
 	DetailText->SetRenderOpacity(bBreathe
 		? Words * (0.75f + 0.25f * static_cast<float>(FMath::Cos(FPlatformTime::Seconds() * 4.0))) : Words);

@@ -309,6 +309,19 @@ TOptional<bool> UAcCharacterSceneDomain::FindLastPlayed() const
 	return State && State->LastPlayed.HasAnswer() ? TOptional<bool>(State->LastPlayed.Get() != nullptr) : TOptional<bool>();
 }
 
+bool UAcCharacterSceneDomain::FindServerListLastPlayed(
+	const FString& AccountScope, uint32& OutCharacterId, FString& OutName) const
+{
+	const FAcLastPlayedLook* Last = State ? State->LastPlayed.Get() : nullptr;
+	if (!Last || AccountScope.IsEmpty() || Last->AccountScope != AccountScope || Last->CharacterId == 0u)
+	{
+		return false;
+	}
+	OutCharacterId = Last->CharacterId;
+	OutName = Last->Look.Name;
+	return true;
+}
+
 bool UAcCharacterSceneDomain::IsPlaceInView() const
 {
 	return bDrawn && State && State->bPlaceWhole && State->Veil <= 0.0;
@@ -614,14 +627,18 @@ void UAcCharacterSceneDomain::FollowSelection()
 		Hide();
 		return;
 	}
+	if (Looks && Looks->IsLoading())
+	{
+		// Neither the wrong heritage's scene nor a stranger, for the moment the records take to read.
+		return;
+	}
 	// Another character than the one who stood on the server list goes at once, not under this one's name.
 	if (State->bNameless && Gid != 0)
 	{
 		State->bFigureLeaves = FollowedGid != Gid && Figure && Figure->IsShown();
 	}
-	if ((bShown && Figure && FollowedGid == Gid && FollowedRevision == Revision) || (Looks && Looks->IsLoading()))
+	if (bShown && Figure && FollowedGid == Gid && FollowedRevision == Revision)
 	{
-		// Neither the wrong heritage's scene nor a stranger, for the moment the records take to read.
 		return;
 	}
 	FAcPreWorldIdentityValue Identity;
@@ -796,11 +813,8 @@ const FAcFrameContextV2* UAcCharacterSceneDomain::BeginFrame(const FAcFrameConte
 	if (!bDrawn)
 	{
 		bDrawn = true;
-		for (int32 Index = 0; Index < UE_ARRAY_COUNT(SceneLampShadows); ++Index)
-		{
-			State->LampShadows[Index].Apply(SceneLampShadows[Index][0], SceneLampShadows[Index][1]);
-		}
 	}
+	State->LampShadows.Sync();
 	PublishFrame(Session);
 	// What a place made ready ahead loads shows as a longer frame of the one the player looks at (#9552).
 	State->AssetPacer.Tick(!State->bPlaceWhole || State->Places.IsBuildingAhead(),
@@ -983,6 +997,10 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 	FAcAheadAllowance::StartFrame(bDrawn && State->Context.bStreamsAhead,
 		AcHoldPacing::ScaleSeconds(FAcAheadAllowance::FrameSeconds, AcHoldPacing::GetBudgetScale()) +
 			FMath::Clamp(0.5 * FApp::GetIdleTime(), 0.0, FAcAheadAllowance::MostIdleSeconds));
+	if (bDrawn)
+	{
+		State->WorldLights.SyncEnabled();
+	}
 	if (!bDrawn || !State->bHaveGround)
 	{
 		return;
@@ -1032,6 +1050,10 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 			Veil = NewObject<UAcCharacterSceneVeil>(this);
 		}
 		Veil->Update(*Camera, Place.GetLocation(), static_cast<float>(FMath::SmoothStep(0.0, 1.0, State->Veil)));
+		if (Figure) { Figure->SetCustomDepth(Veil->IsVisible()); }
+		TArray<const AActor*> FigureActors;
+		if (Figure) { Figure->AppendActors(FigureActors); }
+		State->WorldLights.Update(World, *Camera, Lights ? Lights->GetRig() : nullptr, FigureActors, FPlatformTime::Seconds());
 	}
 }
 
@@ -1441,10 +1463,7 @@ void UAcCharacterSceneDomain::Release()
 	{
 		State->HeldView.SetOpacity(0.0f);
 	}
-	for (FAcConsoleVariableOverride& Shadow : State->LampShadows)
-	{
-		Shadow.Restore();
-	}
+	State->LampShadows.Restore();
 	State->Places.Show(State->Spot);
 	State->Grounds.Reset();
 	State->EntryLandblock = 0u;
@@ -1462,6 +1481,7 @@ void UAcCharacterSceneDomain::Release()
 		Figure->Clear();
 		Figure = nullptr;
 	}
+	State->WorldLights.Restore();
 	if (Lights)
 	{
 		Lights->Clear();

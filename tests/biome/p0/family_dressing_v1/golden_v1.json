@@ -1,7 +1,7 @@
 {
   "artifact": "golden_v1.acbk",
-  "file_sha256": "3f1c1f5374e14c7cb0c246b9e34693c4c520d2062efd766ea936b88d673dbf4e",
-  "first_placement_key": "89865f373dddcdba7b432e03f24cfd3f9217c2af6e2ebc490618bac77f7e392c",
+  "file_sha256": "565e89ba1695a5d609c83c2e7c06b4a19e243cee5fb76f660a16f508bd77e72f",
+  "first_placement_key": "6df68dfa5bdb2b00f244a23e43d023f343e367ee23db85c8dc89f4193d5d6b38",
   "first_record": {
     "kit": "kit/temperate-fine-base",
     "scale_x4096": 4504,
@@ -23,5 +23,5 @@
     "yaw_turn_i16": 100,
     "z_cm": 201
   },
-  "temperate_zone_id": "1d15e7d92d4e1e06ce1d78872b7158e44230b4760132742bff4501e912343e5e"
+  "temperate_zone_id": "a13a46de1411f087e365a7bfd8d3e99130c1e29326f71fa8bddc855e4e18b3d1"
 }

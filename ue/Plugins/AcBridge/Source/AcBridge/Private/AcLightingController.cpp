@@ -38,6 +38,7 @@
 #include "Engine/World.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/PointLight.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/PostProcessVolume.h"
@@ -469,6 +470,14 @@ void UAcLightingController::OnBridgeLost()
 		if (ULightComponent* Light = SecondMoonAtmosphereSun->GetLightComponent())
 		{
 			Light->SetIntensity(0.0f);
+			if (UDirectionalLightComponent* D = Cast<UDirectionalLightComponent>(Light))
+			{
+				if (!D->CloudScatteredLuminanceScale.Equals(FLinearColor::Black, 0.001f))
+				{
+					D->CloudScatteredLuminanceScale = FLinearColor::Black;
+					D->MarkRenderStateDirty();
+				}
+			}
 		}
 	}
 }

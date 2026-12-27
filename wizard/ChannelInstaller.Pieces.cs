@@ -24,7 +24,7 @@ public sealed partial class ChannelInstaller
     /// size as it lands.</summary>
     private async Task<PieceTally> AssemblePiecedAsync(Uri baseUri, ReleaseFile file, string path, InstallSeed? seed,
                                                        TransferMeter meter, Action<long> progress,
-                                                       CancellationToken ct)
+                                                       CancellationToken ct, int? pieceWorkers = null)
     {
         IReadOnlyList<ReleasePiece> pieces = file.Pieces!;
         long[] offsets = new long[pieces.Count];
@@ -41,7 +41,11 @@ public sealed partial class ChannelInstaller
                                                            FileShare.None, FileOptions.Asynchronous, file.Size))
             {
                 RandomAccess.SetLength(handle, file.Size);
-                ParallelOptions options = new() { MaxDegreeOfParallelism = PieceWorkers, CancellationToken = ct };
+                ParallelOptions options = new()
+                {
+                    MaxDegreeOfParallelism = Math.Max(1, pieceWorkers ?? PieceWorkers),
+                    CancellationToken = ct,
+                };
                 await Parallel.ForEachAsync(Enumerable.Range(0, pieces.Count), options, async (index, token) =>
                 {
                     ReleasePiece piece = pieces[index];
@@ -63,7 +67,9 @@ public sealed partial class ChannelInstaller
             }
             if (!await HasContentAsync(partial, file, ct))
             {
-                throw new InvalidDataException($"{file.Path}: its pieces do not join to its hash");
+                long actualLen = File.Exists(partial) ? new FileInfo(partial).Length : -1;
+                throw new InvalidDataException(
+                    $"{file.Path}: its pieces do not join to its hash (len={actualLen}/{file.Size}, fetched={fetched}, reused={reused})");
             }
             ReplaceName(partial, path);
             return new PieceTally(fetched, fetchedBytes, reused);

@@ -175,7 +175,10 @@ public static class Uninstaller
     [
         PlayerLayout.CurrentFileName, PlayerLayout.CurrentFileName + ".tmp",
         PlayerLayout.UpdateFileName, PlayerLayout.UpdateFileName + ".tmp",
-        PlayerLayout.LogFileName, "update-check.log", "frontdoor.log",
+        PreparedUpdate.FileName, PreparedUpdate.FileName + ".tmp",
+        PlayerLayout.LogFileName, PlayerLayout.PreviousLogFileName,
+        PlayerLayout.BackgroundLogFileName, PlayerLayout.PreviousBackgroundLogFileName,
+        "update-check.log", "frontdoor.log",
         PlayerLayout.FrontDoorName + ".new",
     ];
 

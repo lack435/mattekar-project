@@ -137,8 +137,11 @@ bool FAcDepthOfFieldSkyTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	// Optional on pre-patch engine checkouts until MINIMUM_ENGINE_COMMIT includes lack435/UnrealEngine#46.
 	IConsoleVariable* SkyCutoff = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DOF.SkyCutoffDistance"));
+	if (!TestNotNull(TEXT("the engine sky DOF cutoff cvar exists"), SkyCutoff))
+	{
+		return false;
+	}
 	FDepthOfFieldTestConsoleAside ConsoleAside(AutoBeforeDof);
 	FDepthOfFieldTestConsoleAside SkyCutoffAside(SkyCutoff);
 	// Two stand-in owners, as two PIE worlds' cameras would be; only their addresses matter.
@@ -148,40 +151,28 @@ bool FAcDepthOfFieldSkyTest::RunTest(const FString&)
 	AcDepthOfField::ApplySkyTranslucency(WorldB, EAcDepthOfFieldShot::Off);
 	const float Before = AutoBeforeDof->GetFloat();
 	const int32 BeforeSetBy = AutoBeforeDof->GetFlags() & ECVF_SetByMask;
-	const float BeforeCutoff = SkyCutoff ? SkyCutoff->GetFloat() : 0.0f;
-	const int32 BeforeCutoffSetBy = SkyCutoff ? (SkyCutoff->GetFlags() & ECVF_SetByMask) : 0;
+	const float BeforeCutoff = SkyCutoff->GetFloat();
+	const int32 BeforeCutoffSetBy = SkyCutoff->GetFlags() & ECVF_SetByMask;
 
 	AcDepthOfField::ApplySkyTranslucency(WorldA, EAcDepthOfFieldShot::Gameplay);
 	TestTrue(TEXT("gameplay keeps After DOF translucency after DOF"), AutoBeforeDof->GetFloat() < 0.0f);
-	if (SkyCutoff)
-	{
-		TestTrue(TEXT("gameplay holds the sky DOF cutoff so volumetric clouds stay sharp"), SkyCutoff->GetFloat() >= 1500000.0f);
-	}
+	TestTrue(TEXT("gameplay holds the sky DOF cutoff so volumetric clouds stay sharp"), SkyCutoff->GetFloat() >= 1500000.0f);
 	AcDepthOfField::ApplySkyTranslucency(WorldA, EAcDepthOfFieldShot::Cinematic);
 	TestEqual(TEXT("a cinematic lens gets the rebinning back"), AutoBeforeDof->GetFloat(), Before);
 	TestEqual(TEXT("the release restores the priority, not just the value"),
 		AutoBeforeDof->GetFlags() & ECVF_SetByMask, BeforeSetBy);
-	if (SkyCutoff)
-	{
-		TestEqual(TEXT("a cinematic lens gets sky DOF back"), SkyCutoff->GetFloat(), BeforeCutoff);
-		TestEqual(TEXT("the release restores sky cutoff priority"),
-			SkyCutoff->GetFlags() & ECVF_SetByMask, BeforeCutoffSetBy);
-	}
+	TestEqual(TEXT("a cinematic lens gets sky DOF back"), SkyCutoff->GetFloat(), BeforeCutoff);
+	TestEqual(TEXT("the release restores sky cutoff priority"),
+		SkyCutoff->GetFlags() & ECVF_SetByMask, BeforeCutoffSetBy);
 
 	AcDepthOfField::ApplySkyTranslucency(WorldA, EAcDepthOfFieldShot::Gameplay);
 	AcDepthOfField::ApplySkyTranslucency(WorldB, EAcDepthOfFieldShot::Gameplay);
 	AcDepthOfField::ApplySkyTranslucency(WorldA, EAcDepthOfFieldShot::Off);
 	TestTrue(TEXT("one world letting go leaves another world's hold"), AutoBeforeDof->GetFloat() < 0.0f);
-	if (SkyCutoff)
-	{
-		TestTrue(TEXT("one world letting go leaves the sky cutoff held"), SkyCutoff->GetFloat() >= 1500000.0f);
-	}
+	TestTrue(TEXT("one world letting go leaves the sky cutoff held"), SkyCutoff->GetFloat() >= 1500000.0f);
 	AcDepthOfField::ApplySkyTranslucency(WorldB, EAcDepthOfFieldShot::Off);
 	TestEqual(TEXT("the last world letting go gives the cvar back"), AutoBeforeDof->GetFloat(), Before);
-	if (SkyCutoff)
-	{
-		TestEqual(TEXT("the last world letting go releases the sky cutoff"), SkyCutoff->GetFloat(), BeforeCutoff);
-	}
+	TestEqual(TEXT("the last world letting go releases the sky cutoff"), SkyCutoff->GetFloat(), BeforeCutoff);
 	return true;
 }
 

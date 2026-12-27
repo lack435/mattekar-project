@@ -9,6 +9,7 @@ from preview_holtburg_tavern_patch import material
 from holtburg_town_remaster_source import validate
 import authored_roof_weather as weather
 from material_weather_intent import exempt
+import section_preserving_lods
 
 ROOT='/Game/Mattekar/Rendition/Holtburg/Town/Remaster'
 TAVERN='/Game/Mattekar/Rendition/Holtburg/Tavern'
@@ -63,14 +64,9 @@ def import_prop(path,mat):
     if not mesh:raise RuntimeError('Cannot create '+name)
     mesh.set_editor_property('generate_mesh_distance_field',True)
     mesh_tools=unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    settings=unreal.StaticMeshReductionOptions()
-    settings.set_editor_property('auto_compute_lod_screen_size',False)
-    settings.set_editor_property('reduction_settings',[
-        unreal.StaticMeshReductionSettings(percent_triangles=p,screen_size=s)
-        for p,s in ((1,1),(.5,.25),(.20,.08))])
-    if mesh_tools.set_lods(mesh,settings)<0 or mesh.get_num_lods()!=3:raise RuntimeError('LOD failure '+name)
+    section_preserving_lods.build(mesh,((1,1),(.5,.25),(.20,.08)),preserve_surfaces=True)
     # Physical UVs must survive the large finish-band offsets without stripes.
-    for lod in range(3):
+    for lod in range(mesh.get_num_lods()):
         settings=mesh_tools.get_lod_build_settings(mesh,lod)
         settings.set_editor_property('use_full_precision_u_vs',True)
         mesh_tools.set_lod_build_settings(mesh,lod,settings)
@@ -322,12 +318,7 @@ def build_upper():
             [unreal.Vector2D(*v) for v in data['uvs']],mat,asset_path, vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
         if not mesh:raise RuntimeError('Cannot create '+name)
         mesh.set_editor_property('generate_mesh_distance_field',True)
-        settings=unreal.StaticMeshReductionOptions()
-        settings.set_editor_property('auto_compute_lod_screen_size',False)
-        settings.set_editor_property('reduction_settings',[
-            unreal.StaticMeshReductionSettings(percent_triangles=p,screen_size=s)
-            for p,s in ((1,1),(.45,.24),(.16,.08))])
-        if mesh_tools.set_lods(mesh,settings)<0 or mesh.get_num_lods()!=3:raise RuntimeError('LOD failure '+name)
+        section_preserving_lods.build(mesh,((1,1),(.45,.24),(.16,.08)),preserve_surfaces=True)
         if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):raise RuntimeError('Cannot save '+name)
         print('SMITH_UPPER_SAVED',name,len(data['triangles'])//3)
 

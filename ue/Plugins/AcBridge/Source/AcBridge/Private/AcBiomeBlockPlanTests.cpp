@@ -68,8 +68,9 @@ bool FAcBiomeBlockPlanTest::RunTest(const FString&)
 	TestEqual(TEXT("result belongs to destination"), Domain->ReadyBlockPlan->Landblock, 0x0F5Au);
 	TestTrue(TEXT("outgoing fail-empty result does not poison destination"), Domain->ReadyBlockPlan->bSucceeded);
 
-	// A provider may explicitly omit even a required Micro species. Missing bindings still
-	// fail; only the declared omission suppresses it, before density and group allocation.
+	// A provider may explicitly omit even a required Micro species, while an unbound
+	// species (e.g. a newer world set loaded by an older game build) skips only its
+	// own placements with a single warning and still plans the rest of the block.
 	UAcBiomeDressingDomain::FBlockPlanInput Input;
 	Input.Landblock = 0x0F5A;
 	Input.Artifact = Artifact;
@@ -87,8 +88,26 @@ bool FAcBiomeBlockPlanTest::RunTest(const FString&)
 	Groups.Reset();
 	TestTrue(TEXT("an entirely omitted block is valid and empty"), Domain->BuildBlockPlan(Input, Groups, Error));
 	TestTrue(TEXT("omissions allocate no groups"), Groups.IsEmpty());
+
+	// Remove the grass-blade binding and keep fern-clump bound: BuildBlockPlan must
+	// skip only the unbound species, warn once across repeated plans, and keep fern-clump.
+	UAcBiomeDressingDomain::ResetUnresolvedSpeciesWarningsForTesting();
+	AddExpectedMessage(TEXT("biome species 'species/grass-blade' is unresolved"),
+		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	Input.SpeciesBindings.RemoveAt(0);
-	TestFalse(TEXT("undeclared missing Micro remains an error"), Domain->BuildBlockPlan(Input, Groups, Error));
+	Input.SpeciesBindings[0].bOmitted = false;
+	Groups.Reset();
+	TestTrue(TEXT("unbound species skips only itself and keeps bound species"),
+		Domain->BuildBlockPlan(Input, Groups, Error));
+	TestEqual(TEXT("bound fern group survives alongside unbound grass"), Groups.Num(), 1);
+	if (!Groups.IsEmpty())
+	{
+		TestEqual(TEXT("surviving group uses the fern binding"), Groups[0].BindingIndex, 0);
+	}
+	Groups.Reset();
+	TestTrue(TEXT("second plan with same unbound species succeeds without repeating the warning"),
+		Domain->BuildBlockPlan(Input, Groups, Error));
+	TestEqual(TEXT("second plan still keeps the bound fern group"), Groups.Num(), 1);
 
 	// The terrain cutout (#3082) keeps each Micro plant's drawn footprint, not just its root, off a
 	// building floor: a 10 m floor whose west wall stands at x = 9000 cm. The east neighbour (#3111)
@@ -152,6 +171,91 @@ bool FAcBiomeBlockPlanTest::RunTest(const FString&)
 	TestFalse(TEXT("an edge tuft that reaches the neighbour's floor is dropped"), Kept(Rows, 19190));
 	TestFalse(TEXT("short grass beside the wall is dropped"), Kept(CompactRows, 8980));
 	TestTrue(TEXT("short grass in the open stays"), Kept(CompactRows, 8000));
+
+	// Hillside outcrops (#9829): drop where regional BarrenMountains ground covers the block
+	// (suppressing 3D triplanar rock) without disturbing grass, and keep where coverage is zero.
+	UAcBiomeDressingDomain::FBlockPlanInput MountainInput;
+	MountainInput.RegionalMountainGroundMask.Init(0, 64 * 64);
+	// Paint texel (20, 20) -> 6000..6299 cm as active BarrenMountains ground (255 > 32).
+	MountainInput.RegionalMountainGroundMask[20 * 64 + 20] = 255;
+	MountainInput.SpeciesBindings.Add({TEXT("species/terrain-outcrop-primary"), TEXT("outcrop"), TEXT("outcrop"), TEXT("test-static")});
+	constexpr int32 OutcropKitIndex = 21;
+	FAcBiomeDressingPlacement OutcropOnMountain;
+	OutcropOnMountain.SpeciesKey = TEXT("species/terrain-outcrop-primary");
+	OutcropOnMountain.FamilyKitIndex = OutcropKitIndex;
+	OutcropOnMountain.LocalXcm = 6100;
+	OutcropOnMountain.LocalYcm = 6100;
+	OutcropOnMountain.LocalZcm = 8000;
+	OutcropOnMountain.ScaleQ16_16 = 65536;
+	FAcBiomeDressingPlacement OutcropOnGrass = OutcropOnMountain;
+	OutcropOnGrass.LocalXcm = 3000;
+	OutcropOnGrass.LocalYcm = 3000;
+	FAcBiomeDressingPlacement GrassAtMountain;
+	GrassAtMountain.SpeciesKey = TEXT("species/holtburg-hill-grass");
+	GrassAtMountain.FamilyKitIndex = 0;
+	GrassAtMountain.LocalXcm = 6100;
+	GrassAtMountain.LocalYcm = 6100;
+	GrassAtMountain.LocalZcm = 8000;
+	GrassAtMountain.ScaleQ16_16 = 65536;
+	TArray<FAcBiomeDressingPlacement> OutcropRows = {OutcropOnMountain, OutcropOnGrass, GrassAtMountain};
+	TArray<FAcBiomeDressingPlacement> OutcropCompact;
+	UAcBiomeDressingDomain::ApplyHillsideOutcrops(MountainInput, OutcropKitIndex, OutcropRows, OutcropCompact);
+	TestFalse(TEXT("outcrop on BarrenMountains ground is excluded"),
+		OutcropRows.ContainsByPredicate([](const FAcBiomeDressingPlacement& Row)
+			{ return Row.FamilyKitIndex == OutcropKitIndex && Row.LocalXcm == 6100; }));
+	TestTrue(TEXT("outcrop on temperate grass stays"),
+		OutcropRows.ContainsByPredicate([](const FAcBiomeDressingPlacement& Row)
+			{ return Row.FamilyKitIndex == OutcropKitIndex && Row.LocalXcm == 3000; }));
+	TestTrue(TEXT("grass at suppressed outcrop stays unthinned"),
+		OutcropRows.ContainsByPredicate([](const FAcBiomeDressingPlacement& Row)
+			{ return Row.FamilyKitIndex == 0 && Row.LocalXcm == 6100; }));
+
+	// An unbound or omitted outcrop species must not lift or thin nearby grass, while its
+	// placement stays available for GroupSparsePlacements to warn and skip.
+	UAcBiomeDressingDomain::FBlockPlanInput UnboundOutcropInput;
+	FAcBiomeDressingPlacement GrassOnOutcrop = GrassAtMountain;
+	GrassOnOutcrop.LocalXcm = 3000;
+	GrassOnOutcrop.LocalYcm = 3000;
+	TArray<FAcBiomeDressingPlacement> UnboundOutcropRows = {OutcropOnGrass, GrassOnOutcrop};
+	TArray<FAcBiomeDressingPlacement> UnboundOutcropCompact;
+	UAcBiomeDressingDomain::ApplyHillsideOutcrops(
+		UnboundOutcropInput, OutcropKitIndex, UnboundOutcropRows, UnboundOutcropCompact);
+	TestEqual(TEXT("unbound outcrop keeps both rows untouched"), UnboundOutcropRows.Num(), 2);
+	if (UnboundOutcropRows.Num() == 2)
+	{
+		TestEqual(TEXT("grass under unbound outcrop is not lifted"),
+			UnboundOutcropRows[1].LocalZcm, GrassOnOutcrop.LocalZcm);
+	}
+	UnboundOutcropInput.SpeciesBindings.Add({TEXT("species/terrain-outcrop-primary"), TEXT("outcrop"), TEXT("outcrop"), TEXT("test-static"), true});
+	UnboundOutcropRows = {OutcropOnGrass, GrassOnOutcrop};
+	UAcBiomeDressingDomain::ApplyHillsideOutcrops(
+		UnboundOutcropInput, OutcropKitIndex, UnboundOutcropRows, UnboundOutcropCompact);
+	TestEqual(TEXT("omitted outcrop keeps both rows untouched"), UnboundOutcropRows.Num(), 2);
+	if (UnboundOutcropRows.Num() == 2)
+	{
+		TestEqual(TEXT("grass under omitted outcrop is not lifted"),
+			UnboundOutcropRows[1].LocalZcm, GrassOnOutcrop.LocalZcm);
+	}
+
+	// Legacy FineTownClearance rows from pre-#9829 Local ACBD artifacts are skipped silently.
+	UAcBiomeDressingDomain::FBlockPlanInput LegacyInput;
+	LegacyInput.Quality = EAcBiomeDressingQuality::Ultra;
+	LegacyInput.SpeciesBindings.Add({TEXT("species/grass-blade"), TEXT("grass"), TEXT("grass"), TEXT("test-static")});
+	FAcBiomeDressingPlacement LegacyRow;
+	LegacyRow.SpeciesKey = TEXT("species/grass-blade");
+	LegacyRow.Layer = EAcBiomeDressingLayer::Micro;
+	LegacyRow.Flags = AcBiomePlacementFlags::FineTownClearance;
+	FAcBiomeDressingPlacement NormalRow = LegacyRow;
+	NormalRow.Flags = AcBiomePlacementFlags::Required;
+	TArray<FAcBiomeDressingPlacement> LegacyPlacements = {LegacyRow, NormalRow};
+	TArray<FAcBiomeDressingPlacement> EmptyCompact;
+	TSet<const FAcBiomeDressingPlacement*> LegacyIncluded;
+	TestTrue(TEXT("selection accepts legacy FineTownClearance rows"),
+		UAcBiomeDressingDomain::SelectBlockPlacements(
+			LegacyInput, TSet<FString>(), LegacyPlacements, EmptyCompact, LegacyIncluded));
+	TestEqual(TEXT("only the non-legacy row is selected"), LegacyIncluded.Num(), 1);
+	TestTrue(TEXT("the normal row stays selected"), LegacyIncluded.Contains(&LegacyPlacements[1]));
+
 	Domain->DestroyAll();
 	return true;
 }

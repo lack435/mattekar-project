@@ -19,11 +19,16 @@ from preview_holtburg_tavern_patch import material
 from manifest_io import write_json_atomic
 import authored_roof_weather as weather
 from material_weather_intent import exempt, exterior
+import section_preserving_lods
 
 SOURCE = Path(__file__).resolve().parents[1]/'SourceArt/Mattekar/Rendition/Holtburg/Arcanum'
 BASE = '/Game/Mattekar/Rendition/Holtburg/'
 ROOT = BASE+'Arcanum/'
 PROPS = BASE+'Fixtures/Props/'
+EXTERIOR_REFIT = (
+    ('0100228B', 'slate'), ('0100228B', 'oak'), ('0100228B', 'footing'), ('0100228B', 'mortar'),
+    ('01002383', 'brick'), ('01002383', 'oak'), ('01002383', 'stone'),
+)
 # Weather intent (#2770). The exterior bundle's parts bind to the native shell's weather and its slot
 # swaps bind through their presentation owner, so these get wet outdoors and stay dry in the rooms
 # that reuse them. The door and window joinery and the ceiling are room-only; the mask hides the
@@ -147,7 +152,8 @@ def build():
                 materials[key] = promote(prop_intent(key, candidate), PROPS+'M_'+key)
             mat = materials[key]
         data = json.loads((SOURCE/entry['file']).read_text(encoding='ascii'))
-        asset = mesh(data, mat, root+'SM_'+owner+'_'+role, lods(owner, role))
+        guard_surfaces = owner in ('0100228B', '01002383')
+        asset = mesh(data, mat, root+'SM_'+owner+'_'+role, lods(owner, role), preserve_surfaces=guard_surfaces)
         report['meshes'][asset.get_path_name()] = dict(
             triangles=[asset.get_num_triangles(i) for i in range(asset.get_num_lods())],
             sections=[asset.get_num_sections(i) for i in range(asset.get_num_lods())])
@@ -158,6 +164,23 @@ def build():
     output = Path(unreal.Paths.project_saved_dir())/'ArcanumImportReport.json'
     write_json_atomic(output, report, indent=2, encoding='ascii', trailing_newline=True)
     print('ARCANUM_PROMOTED', len(report['meshes']), 'saved meshes;', output)
+
+
+def refit_exterior_lods(targets=EXTERIOR_REFIT):
+    """Refit saved Arcanum exterior LODs with the surface guard, keeping LOD0 intact."""
+    if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world():
+        raise RuntimeError('Stop PIE before Arcanum LOD refit')
+    report = {}
+    for owner, role in targets:
+        path = ROOT + 'SM_' + owner + '_' + role
+        asset = require(path)
+        before = [asset.get_num_triangles(i) for i in range(asset.get_num_lods())]
+        section_preserving_lods.refit(asset, lods(owner, role), preserve_surfaces=True)
+        section_preserving_lods.save_refit(asset)
+        after = [asset.get_num_triangles(i) for i in range(asset.get_num_lods())]
+        report[owner + '_' + role] = dict(before=before, after=after)
+        print('ARCANUM_REFIT', owner + '_' + role, before, '->', after)
+    return report
 
 
 def hearth():

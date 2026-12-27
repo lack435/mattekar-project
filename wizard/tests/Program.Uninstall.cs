@@ -41,6 +41,7 @@ internal static partial class Program
         PlayerLayout.WriteCurrent(root, "beta", NewVersion, OldVersion);
         PlayerLayout.RecordChannel(root, new Uri("https://cdn.example.test/player/"), "beta", null, root);
         File.WriteAllText(Path.Combine(root, PlayerLayout.LogFileName), "log");
+        File.WriteAllText(Path.Combine(root, PlayerLayout.PreviousLogFileName), "previous log");
         File.WriteAllText(Path.Combine(root, "update-check.log"), "log");
         File.WriteAllText(Path.Combine(root, "frontdoor.log"), "log");
         Directory.CreateDirectory(Path.Combine(root, "Saved", "Config"));

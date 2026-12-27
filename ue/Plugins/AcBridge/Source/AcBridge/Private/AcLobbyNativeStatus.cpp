@@ -1,77 +1,190 @@
 #include "AcLobbyNativeStatus.h"
 
+#include "AcBridgeSubsystem.h"
 #include "AcCore/AcCharacterGenerationDat.h"
 #include "AcCore/AcDatContainer.h"
+#include "AcLobbyDomain.h"
+#include "AcNativeDatDirectory.h"
 #include "AcNativeSessionTypes.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 
 #include <filesystem>
 
-FText AcLobbyNativeStatus::DescribeError(EAcNativeSessionError Error, bool bNeedsGdleSetting)
+static FAcLobbyStatusMessage MakeStatus(const FText& Headline, const FText& Detail = FText::GetEmpty(),
+	EAcLobbyStatusAction Action = EAcLobbyStatusAction::None, const FText& ServerSaid = FText::GetEmpty())
+{
+	FAcLobbyStatusMessage Message;
+	Message.Headline = Headline;
+	Message.Detail = Detail;
+	Message.Action = Action;
+	const FString RawServer = ServerSaid.ToString().TrimStartAndEnd();
+	if (!RawServer.IsEmpty()
+		&& !RawServer.Equals(Headline.ToString().TrimStartAndEnd(), ESearchCase::IgnoreCase)
+		&& !RawServer.Equals(Detail.ToString().TrimStartAndEnd(), ESearchCase::IgnoreCase))
+	{
+		Message.ServerSaid = FText::FromString(RawServer);
+	}
+	return Message;
+}
+
+FAcLobbyStatusMessage AcLobbyNativeStatus::DescribeError(EAcNativeSessionError Error, bool bNeedsGdleSetting)
 {
 	switch (Error)
 	{
 	case EAcNativeSessionError::Socket:
-		return NSLOCTEXT("MattekarLobby", "NativeSocket", "Mattekar couldn't open a connection to that server. Check its address.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeSocketHead", "Couldn't connect to this server"),
+			NSLOCTEXT("MattekarLobby", "NativeSocketDetail", "Check the server's address."));
 	case EAcNativeSessionError::Authentication:
-		return NSLOCTEXT("MattekarLobby", "NativeAuth", "The server didn't accept the login. Check your account name and password.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeAuthHead", "The server didn't accept that login"),
+			NSLOCTEXT("MattekarLobby", "NativeAuthDetail", "Check your account name and password."));
 	case EAcNativeSessionError::NoServerResponse:
 		if (bNeedsGdleSetting)
 		{
-			return NSLOCTEXT("MattekarLobby", "NativeNeedsGdle",
-				"The server did not respond. Set its Server Software to GDLE and try again.");
+			return MakeStatus(
+				NSLOCTEXT("MattekarLobby", "NativeNoServerResponseHead", "The server didn't respond"),
+				NSLOCTEXT("MattekarLobby", "NativeNeedsGdleDetail", "Set its Server Software to GDLE and try again."),
+				EAcLobbyStatusAction::ServerSettings);
 		}
-		return NSLOCTEXT("MattekarLobby", "NativeNoServerResponse", "The server did not respond. Try again.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeNoServerResponseHead", "The server didn't respond"),
+			NSLOCTEXT("MattekarLobby", "NativeTryAgainDetail", "Try again."));
 	case EAcNativeSessionError::ServerFull:
-		return NSLOCTEXT("MattekarLobby", "NativeServerFull", "The server is full. Try again later.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeServerFullHead", "The server is full"),
+			NSLOCTEXT("MattekarLobby", "NativeServerFullDetail", "Try again later."));
 	case EAcNativeSessionError::LoginTimeout:
-		return NSLOCTEXT("MattekarLobby", "NativeLoginTimeout", "The server didn't finish logging in. Try again.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeLoginTimeoutHead", "The server didn't finish logging in"),
+			NSLOCTEXT("MattekarLobby", "NativeTryAgainDetail", "Try again."));
 	case EAcNativeSessionError::DatNegotiation:
-		return NSLOCTEXT("MattekarLobby", "NativeDatNegotiation", "The server refused the installed game data.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeDatNegotiationHead", "The server refused your game data"),
+			NSLOCTEXT("MattekarLobby", "NativeDatNegotiationDetail", "Choose this server's data folder."),
+			EAcLobbyStatusAction::ChooseDataFolder);
 	case EAcNativeSessionError::Character:
-		return NSLOCTEXT("MattekarLobby", "NativeCharacter", "The server refused the character login.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeCharacterHead", "The server refused the character login"));
 	case EAcNativeSessionError::EnterTimeout:
-		return NSLOCTEXT("MattekarLobby", "NativeEnterTimeout", "The server didn't finish entering the world.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeEnterTimeoutHead", "The server didn't finish entering the world"),
+			NSLOCTEXT("MattekarLobby", "NativeTryAgainDetail", "Try again."));
 	case EAcNativeSessionError::LogoffTimeout:
-		return NSLOCTEXT("MattekarLobby", "NativeLogoffTimeout", "The server didn't confirm character logoff. Wait before trying to log in again.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeLogoffTimeoutHead", "The server didn't confirm character logoff"),
+			NSLOCTEXT("MattekarLobby", "NativeLogoffTimeoutDetail", "Wait a moment before logging in again."));
 	default:
-		return NSLOCTEXT("MattekarLobby", "NativeConnectionLost", "The connection to the server ended.");
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeConnectionLostHead", "The connection to the server ended"));
 	}
 }
 
-FText AcLobbyNativeStatus::DescribeClassicServerDats(const FString& DatDirectory, const FString& CustomDatFolderName)
+FAcLobbyStatusMessage AcLobbyNativeStatus::DescribeClassicServerDats(const FString& DatDirectory, const FString& /*CustomDatFolderName*/)
 {
 	AcCore::FDatContainer Portal;
 	if (!Portal.Open(std::filesystem::path(*DatDirectory) / "client_portal.dat") ||
 		!AcCore::LacksOriginalWeaponSkills(Portal))
 	{
-		return FText::GetEmpty();
+		return {};
 	}
-	return FText::Format(NSLOCTEXT("MattekarLobby", "NativeClassicServerDats",
-		"This server runs an early version of Asheron's Call, but {0} from a later one. The world would look wrong, and "
-		"the server would refuse most new characters. Get the server's own data files, add their folder in Mattekar Setup, "
-		"then choose it as this server's Game Data Folder on My servers. To play anyway, press Play again."),
-		CustomDatFolderName.IsEmpty()
-			? NSLOCTEXT("MattekarLobby", "NativeClassicRetailDats", "your Asheron's Call data files are")
-			: FText::Format(NSLOCTEXT("MattekarLobby", "NativeClassicCustomDats", "the data files in \"{0}\" are"),
-				FText::FromString(CustomDatFolderName)));
+	return MakeStatus(
+		NSLOCTEXT("MattekarLobby", "NativeClassicServerDatsHead", "This server runs an earlier version of the game"),
+		NSLOCTEXT("MattekarLobby", "NativeClassicServerDatsDetail",
+			"Choose its data folder, or press Play again to continue anyway."),
+		EAcLobbyStatusAction::ChooseDataFolder);
 }
 
-FText AcLobbyNativeStatus::DescribeServerEnd(const FString& ServerText, const FString& CustomDatFolderName)
+FAcLobbyStatusMessage AcLobbyNativeStatus::DescribeServerEnd(const FString& ServerText, const FString& CustomDatFolderName)
 {
 	// The server's own boot reason when the character's location is missing from the client's DATs.
 	if (!ServerText.Contains(TEXT("not present in your data files"), ESearchCase::IgnoreCase))
 	{
-		return FText::FromString(ServerText);
-	}
-	if (CustomDatFolderName.IsEmpty())
-	{
-		return FText::Format(NSLOCTEXT("MattekarLobby", "NativeRetailDatMismatch",
-			"This server's game data doesn't match your Asheron's Call data files. If it runs its own data files, "
-			"download them and choose their folder in this server's settings. The server said: {0}"),
+		if (ServerText.TrimStartAndEnd().IsEmpty())
+		{
+			return MakeStatus(NSLOCTEXT("MattekarLobby", "NativeServerEndedHead", "The server ended the session"));
+		}
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "NativeServerEndedHead", "The server ended the session"),
 			FText::FromString(ServerText));
 	}
-	return FText::Format(NSLOCTEXT("MattekarLobby", "NativeCustomDatMismatch",
-		"This server's game data doesn't match the data files in \"{0}\"; the server has probably updated them. "
-		"Download the server's current data files, then choose their folder in this server's settings. "
-		"The server said: {1}"), FText::FromString(CustomDatFolderName), FText::FromString(ServerText));
+	const FText Headline = NSLOCTEXT("MattekarLobby", "NativeDatMismatchHead", "Your data files don't match this server");
+	const FText Detail = CustomDatFolderName.IsEmpty()
+		? NSLOCTEXT("MattekarLobby", "NativeRetailDatMismatchDetail",
+			"Download this server's data files, then choose their folder.")
+		: NSLOCTEXT("MattekarLobby", "NativeCustomDatMismatchDetail",
+			"It has probably updated them. Download the new files, then choose their folder.");
+	return MakeStatus(Headline, Detail, EAcLobbyStatusAction::ChooseDataFolder, FText::FromString(ServerText));
 }
+
+FAcLobbyStatusMessage AcLobbyNativeStatus::DescribeDatProblem(const FString& DatDirectory)
+{
+	if (DatDirectory.IsEmpty())
+	{
+		return MakeStatus(
+			NSLOCTEXT("MattekarLobby", "DatAssignmentMissingHead", "This server's data folder isn't available"),
+			NSLOCTEXT("MattekarLobby", "DatAssignmentMissingDetail",
+				"Choose another folder, or add it in Mattekar Setup."),
+			EAcLobbyStatusAction::ChooseDataFolder);
+	}
+	const TArray<FString> Missing = AcFindMissingNativeDats(DatDirectory);
+	if (Missing.IsEmpty())
+	{
+		return {};
+	}
+	return MakeStatus(
+		NSLOCTEXT("MattekarLobby", "NativeMissingDatsHead", "This server's data folder is missing files"),
+		FText::Format(NSLOCTEXT("MattekarLobby", "NativeMissingDatsDetail",
+			"Missing {0}. Choose another folder, or repair it in Mattekar Setup."),
+			FText::FromString(FString::Join(Missing, TEXT(", ")))),
+		EAcLobbyStatusAction::ChooseDataFolder);
+}
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorldAndArgs GAcLobbySampleStatusCommand(
+	TEXT("ac.Lobby.SampleStatus"),
+	TEXT("Show a sample server-select status (#9910): ac.Lobby.SampleStatus <clear|short|mismatch|classic|long>."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+	{
+		UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+		UAcLobbyDomain* Lobby = Bridge ? Bridge->GetDomain<UAcLobbyDomain>() : nullptr;
+		if (!Lobby || Args.IsEmpty())
+		{
+			return;
+		}
+		const FString Kind = Args[0].ToLower();
+		if (Kind == TEXT("clear"))
+		{
+			Lobby->SetStatusForDevPreview(FAcLobbyStatusMessage(), EAcUiTone::Muted);
+		}
+		else if (Kind == TEXT("short"))
+		{
+			Lobby->SetStatusForDevPreview(AcLobbyNativeStatus::DescribeError(EAcNativeSessionError::ServerFull), EAcUiTone::Negative);
+		}
+		else if (Kind == TEXT("mismatch"))
+		{
+			Lobby->SetStatusForDevPreview(AcLobbyNativeStatus::DescribeServerEnd(
+				TEXT("You have been booted from Asheron's Call because The location you are attempting to enter is not present in your data files."),
+				TEXT("CustomDats")), EAcUiTone::Negative);
+		}
+		else if (Kind == TEXT("classic"))
+		{
+			FAcLobbyStatusMessage Classic;
+			Classic.Headline = NSLOCTEXT("MattekarLobby", "SampleClassicHead", "This server runs an earlier version of the game");
+			Classic.Detail = NSLOCTEXT("MattekarLobby", "SampleClassicDetail", "Choose its data folder, or press Play again to continue anyway.");
+			Classic.Action = EAcLobbyStatusAction::ChooseDataFolder;
+			Lobby->SetStatusForDevPreview(Classic, EAcUiTone::Negative);
+		}
+		else if (Kind == TEXT("long"))
+		{
+			Lobby->SetStatusForDevPreview(AcLobbyNativeStatus::DescribeServerEnd(
+				TEXT("You have been booted from Asheron's Call for scheduled server maintenance. "
+					"Please download the latest server patch notes and wait while the database finishes saving every character, "
+					"allegiance house, and fellowship record. This maintenance window is expected to last about thirty minutes, "
+					"after which the server will reopen with updated quest rewards and balance fixes across Dereth. "
+					"Check the community Discord for live progress updates and full patch notes before logging back in."),
+				FString()), EAcUiTone::Negative);
+		}
+	}));
+#endif

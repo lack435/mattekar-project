@@ -9,6 +9,7 @@ from preview_holtburg_pedestal import material, load_mesh, ENVELOPE as PLINTH_EN
 from preview_holtburg_basement import ENVELOPE as BASEMENT_ENVELOPE
 import authored_roof_weather as weather
 from material_weather_intent import exempt
+import section_preserving_lods
 
 ROOT = '/Game/Mattekar/Rendition/Holtburg/Town'
 DOOR_ENVELOPE = ((-165,165),(-185,5),(-12,600))
@@ -74,17 +75,7 @@ def build():
             saved,ROOT+'/SM_'+name, vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
         if not mesh:
             raise RuntimeError('Bronze mesh creation failed: '+name)
-        options = unreal.StaticMeshReductionOptions()
-        options.auto_compute_lod_screen_size = False
-        settings = []
-        for fraction,screen in ((1.0,1.0),(.5,.2),(.2,.07)):
-            setting = unreal.StaticMeshReductionSettings()
-            setting.percent_triangles = fraction
-            setting.screen_size = screen
-            settings.append(setting)
-        options.reduction_settings = settings
-        if editor.set_lods(mesh,options) < 0 or mesh.get_num_lods() != 3:
-            raise RuntimeError('Bronze LOD generation failed: '+name)
+        section_preserving_lods.build(mesh,((1.0,1.0),(.5,.2),(.2,.07)),preserve_surfaces=True)
         if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
             raise RuntimeError('Bronze mesh save failed: '+name)
         print('TOWN_BRONZE_SAVED',name,len(data['triangles']))

@@ -1,7 +1,9 @@
 """Player DAT and Base preflight checks for the cookless processor."""
 
 import json
+import ntpath
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +14,7 @@ from tools.rendition import production_pack_v1 as production
 # The wizard opts in over the environment so it can also launch older processors.
 DAT_PROMPT_ENV = "MATTEKAR_SETUP_DAT_PROMPT"
 AC_INSTALL_GUIDE = "https://emulator.ac/how-to-play/"
+_UPROJECT_ARGUMENT = re.compile(r'"([^"]*mattekar\.uproject)"|(\S*mattekar\.uproject)')
 
 
 def _has_readable_cell_directory(stream):
@@ -122,3 +125,36 @@ def validate(dat, stage, required_dats):
               f"{', '.join(absent)} (developer-cooked-once; stage the whole trio first).")
         return False
     return True
+
+
+def command_line_opens_project(command_line: str, uproject: str) -> bool:
+    """Does a process command line open `uproject`? Paths compare case-insensitively with either
+    slash, the way Windows resolves them, so an editor of ANOTHER checkout on the machine does not
+    count. A Mattekar.uproject named without an absolute path (a relative launch from some working
+    directory) cannot be told apart, so it counts: holding off one night is cheap, a half checkout
+    is not."""
+    wanted = ntpath.normcase(ntpath.normpath(uproject))
+    for match in _UPROJECT_ARGUMENT.finditer((command_line or "").lower()):
+        named = match.group(1) or match.group(2)
+        if named.startswith("-project="):
+            named = named[len("-project="):]
+        named = named.replace("/", "\\")
+        if not ntpath.isabs(named) or ntpath.normcase(ntpath.normpath(named)) == wanted:
+            return True
+    return False
+
+
+def editor_holds_project(uproject: str, *, strict: bool = False) -> bool:
+    """Best-effort: is an editor holding THIS checkout's Mattekar.uproject open?"""
+    query = ("$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter \"name like 'UnrealEditor%'\" | ")
+    command_lines = ("ForEach-Object { if (-not $_.CommandLine) { throw 'Editor command line unavailable' }; "
+                     "$_.CommandLine }" if strict else "Select-Object -ExpandProperty CommandLine")
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", query + command_lines],
+                             capture_output=True, text=True, timeout=25, check=True).stdout
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        if strict:
+            raise
+        print(f"[cookless] WARNING: could not check for a running editor ({exc}); proceeding.")
+        return False
+    return any(command_line_opens_project(line, uproject) for line in (out or "").splitlines())

@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Authentication;
 using System.Text.Json;
@@ -98,8 +99,9 @@ public sealed partial class ChannelInstaller
     /// full downloads, the 700 MB pak twice in one run, one attempt short of failing the install;
     /// TLS 1.2 had none. HTTP/2 was no faster and one failed connection took every stream on it.
     /// Integrity never rests on the transport: the pointer is signed and every object hashed.</summary>
-    public static HttpClient CreateHttpClient(int workers = DefaultWorkers) => new(
-        new SocketsHttpHandler
+    public static HttpClient CreateHttpClient(int workers = DefaultWorkers, int? receiveBufferBytes = null)
+    {
+        SocketsHttpHandler handler = new()
         {
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.None,
@@ -107,10 +109,35 @@ public sealed partial class ChannelInstaller
             SslOptions = new SslClientAuthenticationOptions { EnabledSslProtocols = SslProtocols.Tls12 },
             PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
             ConnectTimeout = TimeSpan.FromSeconds(30),
-        })
-    {
-        Timeout = Timeout.InfiniteTimeSpan,
-    };
+        };
+        if (receiveBufferBytes is int rcvBuf && rcvBuf > 0)
+        {
+            // Bound SO_RCVBUF before connect so Windows TCP receive-window auto-tuning cannot
+            // expand to 256+ KiB on a background download and keep a slow router buffer full.
+            handler.ConnectCallback = async (context, ct) =>
+            {
+                Socket socket = new(SocketType.Stream, ProtocolType.Tcp)
+                {
+                    NoDelay = true,
+                    ReceiveBufferSize = rcvBuf,
+                };
+                try
+                {
+                    await socket.ConnectAsync(context.DnsEndPoint, ct).ConfigureAwait(false);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            };
+        }
+        return new HttpClient(handler)
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+    }
 
     /// <summary>The channel URL built into this setup, or null (see <see cref="PackagedChannelKey"/>).</summary>
     public static string? PackagedChannelUrl() =>

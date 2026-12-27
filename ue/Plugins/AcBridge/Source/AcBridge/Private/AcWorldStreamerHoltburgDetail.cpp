@@ -13,7 +13,6 @@
 #include "AcWorldStreamerState.h"
 #include "AcSurfaceWeatherService.h"
 #include "AcWorldSet.h"
-#include "AcDatRoomSurface.h"
 #include "AcRetailBuildingShells.h"
 #include "AcCandethMarket.h"
 #include "AcCandethWaylights.h"
@@ -336,33 +335,8 @@ bool UAcWorldStreamer::RequestHoltburgDetail(UStaticMeshComponent& Source, uint3
 
 bool UAcWorldStreamer::CanDressSharedBuilding(uint32 RecordId)
 {
-	if (AcWorldSet::IsRetailWorld())
-	{
-		return true;
-	}
-	if (const bool* Known = State().SharedBuildingChecks.Find(RecordId))
-	{
-		return *Known;
-	}
-	const FString* Directory = FindWorldDatDirectory();
-	const bool bDress = AcRetailBuildingShells::ShouldDress(false, RecordId, [this, Directory, RecordId](TArray<uint8>& OutRecord)
-	{
-		std::vector<uint8> Bytes;
-		if (!Directory || Directory->IsEmpty() ||
-			!AcDatRoom::ReadPortalRecord(std::filesystem::path(*(*Directory / TEXT("client_portal.dat"))), RecordId, Bytes))
-		{
-			return false;
-		}
-		OutRecord.Append(Bytes.data(), static_cast<int32>(Bytes.size()));
-		return true;
-	});
-	if (AcRetailBuildingShells::RetailDigests().Contains(RecordId))
-	{
-		UE_LOG(LogAcWorldStream, Display, TEXT("shared building finishes for record 0x%08X: %s"), RecordId,
-			bDress ? TEXT("matches retail") : TEXT("differs from retail or is unreadable; keeping the server's own"));
-	}
-	State().SharedBuildingChecks.Add(RecordId, bDress);
-	return bDress;
+	// The drawn world's own folder: at character select and in the creator nobody is in world to ask (#9984).
+	return AcWorldSet::IsRetailWorld() || State().SharedBuildingChecks.CanDress(AcWorldSet::GetDatDirectory(), RecordId);
 }
 
 bool UAcWorldStreamer::CanDressSharedRoom(uint32 ShapeKey)

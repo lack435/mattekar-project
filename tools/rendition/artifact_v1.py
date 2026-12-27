@@ -117,19 +117,24 @@ class ArtifactTable:
         return catalog.canonical_hash("MattekarArtifactTableV1", fields)
 
 
-def validate_artifact_files(root: Path, table: ArtifactTable) -> None:
+def validate_artifact_files(root: Path, table: ArtifactTable, *,
+                            skip_hash_names: frozenset[str] = frozenset()) -> None:
     """Validate exact immutable files without following a reparse escape.
 
     Paths and sizes are checked first, in table order; the digests are then computed on a
     thread pool (a Local set is a few GiB, one file over a gigabyte) and compared in table
-    order, so the first mismatching entry is the one reported."""
+    order, so the first mismatching entry is the one reported.
+
+    ``skip_hash_names`` names entries whose staged file identity, length, and immutability seal
+    have already been verified by the caller against a previously validated post-seal digest;
+    their paths, reparse checks, and byte lengths are still checked here."""
     table.validate()
     try:
         root = root.resolve(strict=True)
     except OSError as exc:
         raise ArtifactError("artifact root is unavailable") from exc
     entries = table.containers + table.loose
-    resolved_paths = []
+    to_hash: list[tuple[ArtifactEntry, Path]] = []
     for entry in entries:
         candidate = root
         for segment in entry.relative_name.split("/"):
@@ -150,7 +155,11 @@ def validate_artifact_files(root: Path, table: ArtifactTable) -> None:
             raise ArtifactError(f"artifact escapes its immutable root: {entry.relative_name}")
         if resolved.stat().st_size != entry.bytes:
             raise ArtifactError(f"artifact byte length mismatch: {entry.relative_name}")
-        resolved_paths.append(resolved)
+        if entry.relative_name not in skip_hash_names:
+            to_hash.append((entry, resolved))
+
+    if not to_hash:
+        return
 
     def digest(path: Path) -> bytes | None:
         try:
@@ -158,7 +167,7 @@ def validate_artifact_files(root: Path, table: ArtifactTable) -> None:
         except OSError:
             return None
 
-    for entry, actual in zip(entries, tier_files.thread_map(digest, resolved_paths)):
+    for (entry, _path), actual in zip(to_hash, tier_files.thread_map(digest, [p for _, p in to_hash])):
         if actual is None:
             raise ArtifactError(f"artifact cannot be hashed: {entry.relative_name}")
         if actual != entry.sha256:

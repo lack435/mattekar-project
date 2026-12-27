@@ -241,6 +241,7 @@ private:
 	friend class FAcLoginLobbyOptionsScenarioTest;
 	friend class FAcCharacterLeaveQuestionTest;
 	void TickNative(const struct FAcNativeSessionUpdate* Update, float Dt);
+	uint32 ResolveInitialNativeSelection(const struct FAcNativeSessionUpdate& Update);
 	void ApplyNativeRoster(const struct FAcNativeSessionUpdate& Update, uint32 DesiredId, bool bCreating = false);
 	bool SubmitNativeCreationOperation(uint32 Operation, const AcPreWorldCreationProposal* Proposal);
 	void PublishNativeCreation(bool bAcknowledgeProposal = false);
@@ -300,6 +301,8 @@ private:
 	uint32 NativeRestoreRequestId = 0;
 	bool SubmitNativeDeletion(uint32 CharacterId, const FString& ConfirmedName);
 	uint64 NativeRevision = 0;
+	/** Waiting for UAcCharacterLookDomain to finish its initial load so character select can pick the last played character (#9909). */
+	bool bAwaitingInitialLookSelection = false;
 	FString ServerName;
 	void ApplySnapshot(const struct FAcPreWorldSnapshotState& Snapshot);
 	void ProcessOperationResult(

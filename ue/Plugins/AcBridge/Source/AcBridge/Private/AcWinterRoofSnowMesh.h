@@ -59,6 +59,10 @@ namespace AcWinterRoofSnowMesh
 		int32 MeshStep = 4;
 		/** Meshes everything this many times as coarsely, narrow tops too: a slab seen from afar. */
 		int32 Coarseness = 1;
+		/** Building roofs need ridge clearance even on the close mesh. */
+		bool bBuilding = false;
+		/** The snow sees only the original shell. Raised trim on the drawn replacement is absent. */
+		bool bShellOnly = false;
 		/** Sho gates and tiers carry snow right over their narrow, upturned fascia. */
 		bool bSweptEaves = false;
 		/** The finish shows this placement's own settled snow, so a round pole stays white without a slab. */

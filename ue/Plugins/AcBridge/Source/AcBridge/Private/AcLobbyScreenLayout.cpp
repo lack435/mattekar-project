@@ -623,7 +623,8 @@ void UAcLobbyScreen::BuildServersPage()
 	UVerticalBox* Left = nullptr;
 	UVerticalBox* Right = nullptr;
 	UVerticalBox* FormActions = nullptr;
-	LobbyScrolls.Add(AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyServers"), Left, Right, FormActions));
+	ServersFormScroll = AcLobbyTwoColumns(*WidgetTree, *Pages, TEXT("LobbyServers"), Left, Right, FormActions);
+	LobbyScrolls.Add(ServersFormScroll);
 	UAcUiStateBlock* Empty = nullptr;
 	ServersList = AcLobbyList(*WidgetTree, *Left, TEXT("LobbyServersList"), Empty);
 	LobbyScrolls.Add(ServersList);
@@ -664,6 +665,9 @@ void UAcLobbyScreen::BuildServersPage()
 	const FText DataFolderLabel = NSLOCTEXT("MattekarLobby", "ServerDataFolderLabel", "Game Data Folder");
 	ServerDataFolder->SetAccessibleLabel(DataFolderLabel);
 	AcLobbyAddLabeled(*WidgetTree, *ServerDataFolderRow, TEXT("LobbyServerDataFolderCaption"), DataFolderLabel, *ServerDataFolder);
+	ServerDataFolderCurrent = AcLobbyText(*WidgetTree, TEXT("LobbyServerDataFolderCurrent"), FText::GetEmpty(),
+		EAcLobbyTextRole::Caption, true);
+	ServerDataFolderRow->AddChildToVerticalBox(ServerDataFolderCurrent)->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
 	Right->AddChildToVerticalBox(ServerDataFolderRow);
 	ServerDescriptionField = AcLobbyField(*WidgetTree, TEXT("LobbyServerDescription"),
 		NSLOCTEXT("MattekarLobby", "ServerDescriptionPlaceholder", "Optional"));

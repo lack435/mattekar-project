@@ -930,14 +930,38 @@ def require_runtime_loose_files(loose_root: Path) -> None:
 
 def assemble_local_candidate(*, catalog_path: Path, loose_root: Path, work_root: Path,
                              built_against_base_content_id: bytes | str,
-                             corpus: bytes, commit_generation: int) -> LocalCandidate:
+                             corpus: bytes, commit_generation: int,
+                             sealed_inodes_out: dict[str, tuple[int, bytes, int, int]] | None = None) -> LocalCandidate:
     # Local is permanently zero-container: DAT-derived Classic presentation is the loose corpus.
     containers: tuple[artifact.ArtifactEntry, ...] = ()
     loose_sources = tuple(loose_root / name for name in RUNTIME_LOOSE_FILES)
+
+    def hash_loose(pair: tuple[str, Path]) -> tuple[artifact.ArtifactEntry, tuple[int, bytes, int, int] | None]:
+        name, path = pair
+        relative = f"AcAssets/{name}"
+        if sealed_inodes_out is None:
+            return _entry(path, relative), None
+        was_sealed = activation.seal_loose_source(path)
+        before = path.stat() if was_sealed else None
+        entry = _entry(path, relative)
+        trusted = None
+        if was_sealed and before is not None:
+            after = path.stat()
+            if (after.st_dev == before.st_dev and after.st_ino == before.st_ino
+                    and after.st_size == before.st_size == entry.bytes
+                    and activation.is_sealed(path)):
+                trusted = (entry.bytes, entry.sha256, after.st_dev, after.st_ino)
+        return entry, trusted
+
     # Hashed on a thread pool: the loose corpora are a few GiB, one file over a gigabyte.
-    loose = tuple(tier_files.thread_map(
-        lambda pair: _entry(pair[1], f"AcAssets/{pair[0]}"),
-        zip(RUNTIME_LOOSE_FILES, loose_sources)))
+    # When sealed_inodes_out is provided, each loose source is sealed before hashing so activation
+    # can confirm its hardlinked inode and avoid hashing the same sealed bytes a second time.
+    hashed = list(tier_files.thread_map(hash_loose, zip(RUNTIME_LOOSE_FILES, loose_sources)))
+    loose = tuple(entry for entry, _trusted in hashed)
+    if sealed_inodes_out is not None:
+        for entry, trusted in hashed:
+            if trusted is not None:
+                sealed_inodes_out[entry.relative_name] = trusted
     table = artifact.ArtifactTable(catalog.PackRole.LOCAL, containers, loose)
     catalog_bytes = catalog_path.read_bytes()
     pack = envelope.PackEnvelope.create(

@@ -17,6 +17,30 @@
 #include "Misc/AutomationTest.h"
 #include "StaticMeshResources.h"
 
+static void CheckGuardedFramingLods(FAutomationTestBase& Test, const UStaticMesh& Mesh, int32 MaxNearTriangles)
+{
+	const FStaticMeshRenderData* RenderData = Mesh.GetRenderData();
+	if (!Test.TestNotNull(TEXT("Saved framing render data"), RenderData)) { return; }
+	const auto& Lods = RenderData->LODResources;
+	Test.TestTrue(TEXT("Guarded saved LODs (1 to 3)"), Lods.Num() >= 1 && Lods.Num() <= 3);
+	if (Lods.IsEmpty()) { return; }
+	const int32 NearTriangles = Lods[0].GetNumTriangles();
+	Test.TestTrue(TEXT("Modest near geometry cost"), NearTriangles > 0 && NearTriangles < MaxNearTriangles);
+	const int32 ExpectedSections = Lods[0].Sections.Num();
+	for (int32 Index = 1; Index < Lods.Num(); ++Index)
+	{
+		Test.TestEqual(TEXT("Saved LOD preserves section count"), Lods[Index].Sections.Num(), ExpectedSections);
+		Test.TestTrue(TEXT("Coarser LOD reduces triangles"),
+			Lods[Index].GetNumTriangles() > 0 && Lods[Index].GetNumTriangles() < Lods[Index - 1].GetNumTriangles());
+	}
+	if (Lods.Num() == 1)
+	{
+		// The exterior-surface LOD guard drops coarse levels whose timber bevels flip normals;
+		// only low-poly framing (e.g. SM_SmithUpperWing 924 tris, SM_SmithExterior 1736 tris) stays single-LOD.
+		Test.TestTrue(TEXT("Single-LOD framing remains low-poly"), NearTriangles < 2000);
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSmithUpperRoomTest,
     "Mattekar.Holtburg.SmithUpperRoom",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -77,9 +101,7 @@ bool FAcSmithUpperRoomTest::RunTest(const FString&)
             TestFalse(TEXT("Framing does not affect navigation"), Part->CanEverAffectNavigation());
             TestTrue(TEXT("Framing follows source pose"), Part->GetComponentTransform().Equals(Transform));
             const auto& Lods = Part->GetStaticMesh()->GetRenderData()->LODResources;
-            TestEqual(TEXT("Saved distance LODs"), Lods.Num(), 3);
-            TestTrue(TEXT("Modest geometry cost"), Lods[0].GetNumTriangles() < 3000);
-            TestTrue(TEXT("Distance geometry reduces"), Lods.Last().GetNumTriangles() < Lods[0].GetNumTriangles());
+            CheckGuardedFramingLods(*this, *Part->GetStaticMesh(), 3000);
             TestEqual(TEXT("One shared oak section"), Lods[0].Sections.Num(), 1);
         }
         if (Owner)
@@ -150,7 +172,7 @@ bool FAcSmithExteriorTest::RunTest(const FString&)
             TestFalse(TEXT("No overlaps"), Part->GetGenerateOverlapEvents());
             TestFalse(TEXT("No navigation"), Part->CanEverAffectNavigation());
             const auto& Lods = Part->GetStaticMesh()->GetRenderData()->LODResources;
-            TestEqual(TEXT("Saved LODs"), Lods.Num(), 3);
+            CheckGuardedFramingLods(*this, *Part->GetStaticMesh(), 3000);
             TestEqual(TEXT("One oak section"), Lods[0].Sections.Num(), 1);
         }
         TestEqual(TEXT("Only the matched building gets one fitted assembly"), Count, bMatched ? 1 : 0);
@@ -223,9 +245,7 @@ bool FAcFletcherUpperRoomTest::RunTest(const FString&)
             TestFalse(TEXT("No navigation"), Part->CanEverAffectNavigation());
             TestTrue(TEXT("Follows source pose"), Part->GetComponentTransform().Equals(Transform));
             const auto& Lods = Part->GetStaticMesh()->GetRenderData()->LODResources;
-            TestEqual(TEXT("Three saved LODs"), Lods.Num(), 3);
-            TestTrue(TEXT("Modest geometry cost"), Lods[0].GetNumTriangles() < 3000);
-            TestTrue(TEXT("Distance reduction"), Lods.Last().GetNumTriangles() < Lods[0].GetNumTriangles());
+            CheckGuardedFramingLods(*this, *Part->GetStaticMesh(), 3000);
             TestEqual(TEXT("One shared oak section"), Lods[0].Sections.Num(), 1);
         }
         if (Owner)
@@ -302,9 +322,7 @@ bool FAcTailorRoomsTest::RunTest(const FString&)
             TestEqual(TEXT("Visual framing has no collision"), Part->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
             TestFalse(TEXT("No navigation"), Part->CanEverAffectNavigation());
             TestTrue(TEXT("Follows the source frame"), Part->GetComponentTransform().Equals(Transform));
-            const auto& Lods = Part->GetStaticMesh()->GetRenderData()->LODResources;
-            TestEqual(TEXT("Saved distance LODs"), Lods.Num(), 3);
-            TestTrue(TEXT("Reduced distance geometry"), Lods.Last().GetNumTriangles() < Lods[0].GetNumTriangles());
+            CheckGuardedFramingLods(*this, *Part->GetStaticMesh(), 3000);
         }
         if (Owner)
         {
@@ -382,9 +400,7 @@ bool FAcMageRoomsTest::RunTest(const FString&)
             TestFalse(TEXT("No navigation"), Part->CanEverAffectNavigation());
             TestFalse(TEXT("No overlap events"), Part->GetGenerateOverlapEvents());
             TestTrue(TEXT("Follows the source frame"), Part->GetComponentTransform().Equals(Transform));
-            const auto& Lods = Part->GetStaticMesh()->GetRenderData()->LODResources;
-            TestEqual(TEXT("Saved distance LODs"), Lods.Num(), 3);
-            TestTrue(TEXT("Reduced distance geometry"), Lods.Last().GetNumTriangles() < Lods[0].GetNumTriangles());
+            CheckGuardedFramingLods(*this, *Part->GetStaticMesh(), 3000);
         }
         if (Owner)
         {

@@ -212,7 +212,7 @@ def build():
             [u.Vector2D(*v[6:8]) for v in vertices], [u.Vector(*v[3:6]) for v in vertices], material, path)
         if not mesh:
             raise RuntimeError('Could not build ' + part)
-        set_reduced_lods(mesh, ((1.,1.),(.60,.19),(.28,.085),(.12,.035)))
+        set_reduced_lods(mesh, ((1.,1.),(.60,.19),(.28,.085),(.12,.035)), preserve_surfaces=True)
         save(mesh)
     print('Saved both crystal platforms')
 

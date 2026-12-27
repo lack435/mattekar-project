@@ -15,7 +15,11 @@ public static class PlayerLayout
     public const string FrontDoorName = "Mattekar.exe";
     public const string CurrentFileName = "current.json";
     public const string LockFileName = "setup.lock";
+    public const string BackgroundLockFileName = "background-update.lock";
     public const string LogFileName = "MattekarSetup.log";
+    public const string PreviousLogFileName = "MattekarSetup.previous.log";
+    public const string BackgroundLogFileName = "background-update.log";
+    public const string PreviousBackgroundLogFileName = "background-update.previous.log";
     public const string UpdateFileName = "update.json";
     /// <summary>The host the front door starts from a version's game\ folder.</summary>
     public const string HostName = "MattekarHost.exe";
@@ -303,12 +307,26 @@ public static class PlayerLayout
         WriteAtomically(Path.Combine(root, CurrentFileName), Encoding.ASCII.GetBytes(text));
     }
 
+    /// <summary>Channel-keyed default for background updates (#9913): on for the <c>test</c>
+    /// channel, off for <c>beta</c> and <c>stable</c> until promoted (release-runbook "Risky
+    /// features behind a switch"). Decided here in one place (mirrored in front_door.h); turning
+    /// it on for beta later is a one-line change. An explicit player choice in <c>update.json</c>
+    /// always wins on every channel.</summary>
+    public static bool DefaultBackgroundUpdates(string channel) =>
+        string.Equals(channel, "test", StringComparison.Ordinal);
+
     /// <summary>The player's update settings (update.json): where releases come from, the
-    /// channel, whether launch-time checks run, a version they chose to skip, and whether the
-    /// host loads their UI mods (ADR 0050; the Mods page's toggle).</summary>
+    /// channel, whether launch-time checks run, a version they chose to skip, whether the
+    /// host loads their UI mods (ADR 0050; the Mods page's toggle), and an optional explicit
+    /// <c>background_updates</c> override (omitted until the player chooses, so switching
+    /// channels follows the new channel's default).</summary>
     public sealed record UpdateSettings(string BaseUrl, string Channel, bool Checks, string? SkippedVersion,
                                         string? TrustKey, string? DatDirectory = null, bool Mods = true,
-                                        IReadOnlyList<PlayerDatFolder>? DatFolders = null);
+                                        IReadOnlyList<PlayerDatFolder>? DatFolders = null,
+                                        bool? BackgroundUpdatesSetting = null)
+    {
+        public bool BackgroundUpdates => BackgroundUpdatesSetting ?? DefaultBackgroundUpdates(Channel);
+    }
 
     public static UpdateSettings? ReadUpdateSettings(string root) => ReadUpdateSettings(root, out _);
 
@@ -330,13 +348,21 @@ public static class PlayerLayout
             {
                 return null;
             }
+            bool? backgroundUpdatesSetting = settings.TryGetProperty("background_updates", out JsonElement bgFlag)
+                ? bgFlag.ValueKind switch
+                {
+                    JsonValueKind.True => true,
+                    JsonValueKind.False => false,
+                    _ => null,
+                }
+                : null;
             bool checks = !settings.TryGetProperty("checks", out JsonElement flag) || flag.ValueKind != JsonValueKind.False;
             string? skipped = Text("skipped_version");
             bool mods = !settings.TryGetProperty("mods", out JsonElement modsFlag) || modsFlag.ValueKind != JsonValueKind.False;
             IReadOnlyList<PlayerDatFolder>? folders = PlayerDatFolders.Read(settings);
             string? dat = folders is null ? Text("dat") : PlayerDatFolders.Default(folders)?.Path;
             return new UpdateSettings(baseUrl, channel, checks, PlayerRelease.IsVersion(skipped) ? skipped : null,
-                                      Text("trust_key"), dat, mods, folders);
+                                      Text("trust_key"), dat, mods, folders, backgroundUpdatesSetting);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
                                                      or JsonException or InvalidOperationException)
@@ -355,6 +381,10 @@ public static class PlayerLayout
         {
             // Sorted keys, as every other file setup and the publisher write.
             writer.WriteStartObject();
+            if (settings.BackgroundUpdatesSetting is bool explicitBackgroundUpdates)
+            {
+                writer.WriteBoolean("background_updates", explicitBackgroundUpdates);
+            }
             writer.WriteString("base_url", settings.BaseUrl);
             writer.WriteString("channel", settings.Channel);
             writer.WriteBoolean("checks", settings.Checks);
@@ -398,7 +428,7 @@ public static class PlayerLayout
                 earlier?.Channel == channel ? earlier.SkippedVersion : null,
                 trustKey is not null && ChannelInstaller.IsLoopback(baseUri) ? Convert.ToBase64String(trustKey) : null,
                 datDirectory is null ? earlier?.DatDirectory : Path.GetFullPath(datDirectory),
-                earlier?.Mods ?? true, folders));
+                earlier?.Mods ?? true, folders, earlier?.BackgroundUpdatesSetting));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -420,6 +450,21 @@ public static class PlayerLayout
                && PlayerRelease.IsVersion(version?.Name)
                && versions?.Name.Equals("versions", StringComparison.OrdinalIgnoreCase) == true
             ? versions.Parent?.FullName : null;
+    }
+
+    /// <summary>Hold the root for one background updater run, or null when another background
+    /// updater already runs for this root (e.g. multiboxing).</summary>
+    public static FileStream? TryBackgroundLock(string root)
+    {
+        try
+        {
+            Directory.CreateDirectory(root);
+            return OpenLock(Path.Combine(root, BackgroundLockFileName));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Hold the root for one setup run, or null when another setup (an update another

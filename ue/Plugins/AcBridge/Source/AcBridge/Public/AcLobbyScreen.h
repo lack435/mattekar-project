@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcEscapeDismissable.h"
+#include "AcLobbyStatus.h"
 #include "Blueprint/UserWidget.h"
 #include "Kit/AcUiKitTypes.h"
 #include "AcLobbyScreen.generated.h"
@@ -23,6 +24,7 @@ class UTextBlock;
 class UVerticalBox;
 class UWidget;
 class UWidgetSwitcher;
+class UWrapBox;
 struct FAcLobbyDirectoryEntry;
 
 /** The lobby's pages, in tab order. */
@@ -133,6 +135,9 @@ private:
 	void TickScene(const FVector2D& ViewSize, float DeltaSeconds);
 	/** The pages' inner panels, flat on Stage's one panel; again after a presentation change. */
 	void PaintStagePanels();
+	/** Structured status block on Stage (#9910): compact centered <= 2 lines, left-aligned scrolling panel past that. */
+	void PresentStageStatus();
+	void PaintStageStatusSurface();
 	/** Play's parts as Stage says them, over what RefreshPlay set. */
 	void PresentStagePlay(bool bLoginShown);
 	void PresentStageServer();
@@ -212,6 +217,10 @@ private:
 	UFUNCTION()
 	void HandlePrepareDatFolder();
 	UFUNCTION()
+	void HandleStatusAction();
+	UFUNCTION()
+	void HandleToggleServerSaid();
+	UFUNCTION()
 	void HandleCheckForUpdates();
 	UFUNCTION()
 	void HandleQuit();
@@ -283,6 +292,7 @@ private:
 
 	// My servers
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> ServersList = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UScrollBox> ServersFormScroll = nullptr;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcUiListRow>> ServersRows;
 	UPROPERTY(Transient) TObjectPtr<UAcUiStateBlock> ServersEmpty = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ServerFormTitle = nullptr;
@@ -292,6 +302,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiDropdown> ServerEmulator = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ServerDataFolderRow = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiDropdown> ServerDataFolder = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ServerDataFolderCurrent = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiTextField> ServerDescriptionField = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ServerFormNote = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ServerSaveButton = nullptr;
@@ -328,6 +339,23 @@ private:
 	bool bStackPlayRows = false;
 	/** The scene layout's; null with the switch off. */
 	UPROPERTY(Transient) TObjectPtr<class UAcLobbyStage> Stage = nullptr;
+	/** Structured status widgets built only on Stage (ac.CharacterScreens 1, #9910). */
+	UPROPERTY(Transient) TObjectPtr<UBorder> StageStatusPanel = nullptr;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> StageStatusScrollFrame = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UScrollBox> StageStatusScroll = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> StageStatusDetail = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> StageStatusServerText = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UWrapBox> StageStatusActions = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> StatusActionButton = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> ServerSaidToggleButton = nullptr;
+	FAcLobbyStatusMessage ShownStageStatus;
+	EAcUiTone ShownStageStatusTone = EAcUiTone::Muted;
+	bool bStageStatusPanelStyle = false;
+	bool bServerSaidExpanded = false;
+	bool bForceShowDataFolder = false;
+	float LastStageStatusWidth = -1.0f;
+	float LastStageStatusTextScale = -1.0f;
+	float LastStageStatusMaxHeight = -1.0f;
 	/** How much of the plain dark stage still covers the scene, 1 all of it. */
 	float Ground = 1.0f;
 	/** How far a place has come up behind the title, 1 all of it. */

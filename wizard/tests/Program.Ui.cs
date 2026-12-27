@@ -402,8 +402,17 @@ internal static partial class Program
         MainWindow noSource = new(new StartOptions { Root = installed });
         noSource.ShowDatFolders(DatCompanions.NoSource(taken), "custom");
         yield return ("07g-game-data-folder-no-source", noSource);
+        MainWindow updates = new(new StartOptions { Root = installed });
+        updates.ShowUpdates();
+        yield return ("07h-update-settings", updates);
 
         yield return ("10-update-prompt", new UpdatePrompt("2026.09.27.1", "2026.10.02.1"));
+        BackgroundUpdateNotice bgDownloading = new("2026.12.27.2");
+        bgDownloading.ShowDownloading("2026.12.27.2", 42);
+        yield return ("10c-bg-notice-downloading", bgDownloading);
+        BackgroundUpdateNotice bgPreparing = new("2026.12.27.2");
+        bgPreparing.ShowPreparing("2026.12.27.2", 2, 3, 66);
+        yield return ("10d-bg-notice-preparing", bgPreparing);
         yield return ("10b-world-update-prompt", MainWindow.WorldComponentUpdatePrompt(WorldComponentSummary.Describe(
         [
             new("world-set", "your \"Dark Destiny\" game files", (long)(1.2 * (1 << 30))),
@@ -448,10 +457,9 @@ internal static partial class Program
         return size;
     }
 
-    private static void Render(Window window, string path)
+    private static void Render(Window window, string path, double scale = 2)
     {
         Size size = LayOut(window);
-        const double scale = 2;   // by rendering at 192 dpi
         DrawingVisual page = new();
         using (DrawingContext drawing = page.RenderOpen())
         {

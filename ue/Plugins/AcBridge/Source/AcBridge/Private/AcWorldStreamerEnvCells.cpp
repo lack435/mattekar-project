@@ -936,6 +936,25 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 				DressCellProp(Presented, S.ModelId, FullCellId, Pending->NextStaticIndex - 1, *C, Pending->Actors, State().ShellSpawnTransforms, [this, FullCellId](uint16 Cell)
 					{ return static_cast<const FAcEnvCell*>(State().EnvCellsByCell.Find((FullCellId & 0xFFFF0000u) | Cell)); });
 				UAcGiantMushroomLightComponent::Attach(*Mesh, *C, S, PlacementTransform);
+				// Only the surveyed warm rooms. The Sanctuary flights change with
+				// their surrounding masonry, including the ancient room (#9978).
+				const uint32 RoomFamily = C->ShapeKey >> 16;
+				if (S.ModelId == 0x020003C4 &&
+					(RoomFamily == 0x0044 || RoomFamily == 0x0053 || RoomFamily == 0x0064 ||
+					 RoomFamily == 0x0065 || RoomFamily == 0x01AD || RoomFamily == 0x01D1 ||
+					 RoomFamily == 0x03A4 || RoomFamily == 0x0579))
+				{
+					Presented.ComponentTags.Add(TEXT("FittedStair"));
+					// Two aligned flights can share eleven steps. Draw only the upper extension.
+					if (C->Statics.ContainsByPredicate([&S](const FAcScenePlacement& Other)
+					{
+						return Other.ModelId == S.ModelId && S.AcRot.Equals(Other.AcRot, 0.001) &&
+							S.AcRot.UnrotateVector(S.AcPos - Other.AcPos).Equals(FVector(0, -1.003, 0.763), 0.012);
+					}))
+					{
+						Presented.ComponentTags.Add(TEXT("FittedStairEnd"));
+					}
+				}
 				FinishCragstoneStructure(Presented, S.ModelId);
 				AcGharundimBazaar::Attach(Presented, S.ModelId);
 				AcGharundimTerrace::Attach(Presented, S.ModelId);

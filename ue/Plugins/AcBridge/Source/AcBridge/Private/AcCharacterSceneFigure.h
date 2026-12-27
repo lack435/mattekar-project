@@ -131,6 +131,10 @@ public:
 	float GetTurn() const { return YawDegrees; }
 	/** Nobody stands here, from now until SetLook. */
 	void Clear();
+	/** Enables custom-depth writes on figure meshes only while the veil needs them (#9738). */
+	void SetCustomDepth(bool bNeeded);
+	/** Appends the figure's body and held actors so world-light traces never treat the figure as a wall (#9738). */
+	void AppendActors(TArray<const AActor*>& OutActors) const;
 
 private:
 	/** Brings Body, out of sight, closer to all of the look Of; true once it is. */
@@ -152,7 +156,7 @@ private:
 	void GroundShadows(FAcCharacterSceneBody& Body);
 	static void Destroy(FAcCharacterSceneBody& Body);
 	/** Everything Body is made of is lit and seen as the figure. */
-	static void Present(const FAcCharacterSceneBody& Body);
+	void Present(const FAcCharacterSceneBody& Body) const;
 	static void SetHidden(const FAcCharacterSceneBody& Body, bool bHidden);
 	/** Out of sight with Body: kept ready when it is a character's and whole, else gone. */
 	void PutAway(FAcCharacterSceneBody& Body, int64& Key, const TOptional<FAcComposedLook>& Of, bool bWhole);
@@ -199,4 +203,6 @@ private:
 	bool bShownStale = false;
 	/** The shown body has not drawn a frame yet. */
 	bool bNewBody = false;
+	/** Custom depth is needed only while UAcCharacterSceneVeil hides the place (#9738). */
+	bool bCustomDepth = true;
 };

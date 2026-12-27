@@ -316,7 +316,13 @@ bool UAcBiomeDressingDomain::StartBlock(uint32 Landblock, UWorld& World)
 		}
 		const bool bWall = AcVolcanicWall::IsSpecies(Group.Binding->SpeciesKey);
 		const bool bTerrainOutcrop = Group.Binding->SpeciesKey.StartsWith(TEXT("species/terrain-outcrop-"));
-		if (bTerrainOutcrop) { Component->ComponentTags.Add(TEXT("terrain-outcrop")); }
+		if (bTerrainOutcrop)
+		{
+			Component->ComponentTags.Add(TEXT("terrain-outcrop"));
+			Component->SetEvaluateWorldPositionOffset(false);
+			Component->bWorldPositionOffsetWritesVelocity = false;
+			Component->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
+		}
 		// Walls and outcrops wear the landblock's terrain material (BindTerrain), so they keep its native share.
 		const UStaticMesh* DrawnMesh = Component->GetStaticMesh();
 		if (!bWall && !bTerrainOutcrop && DrawnMesh)
@@ -688,6 +694,16 @@ void UAcBiomeDressingDomain::CancelPendingLoadsForTeardown()
 	LawnClumpLoad.Reset();
 	++BlockPlanGeneration;
 	ReadyBlockPlan.Reset();
+}
+
+void UAcBiomeDressingDomain::FlushDepartedBlocks()
+{
+	TArray<uint32> Remove;
+	for (const TPair<uint32, FCommittedBlock>& Pair : CommittedActors)
+	{
+		if (!WantedLandblocks.Contains(Pair.Key)) { Remove.Add(Pair.Key); }
+	}
+	for (const uint32 Landblock : Remove) { DestroyBlock(Landblock, true); }
 }
 
 void UAcBiomeDressingDomain::RetireReplacedBlock(

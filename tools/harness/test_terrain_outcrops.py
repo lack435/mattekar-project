@@ -1,9 +1,15 @@
 import math
+from pathlib import Path
+import re
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from tools.biome import terrain_outcrops as fitting, holtburg_outcrops as holtburg
+from tools.biome import (
+    hillside_outcrop_mesh_v1 as hillside_mesh,
+    temperate_outcrop_v1 as temperate_outcrop,
+    terrain_outcrops as fitting,
+)
 
 
 class TerrainOutcropTests(unittest.TestCase):
@@ -65,33 +71,44 @@ class TerrainOutcropTests(unittest.TestCase):
             with patch('tools.biome.production_v1._temperate_control_sample', return_value=control):
                 self.assertFalse(fitting.footprint_admitted(None, {word: 0}, x, y, 85))
 
-    def test_promoted_samples_are_stable_and_finite(self):
-        points, bounds = holtburg.source_points()
-        self.assertEqual(points, sorted(set(points)))
-        self.assertGreater(len(points), 1000)
-        self.assertTrue(all(math.isfinite(v) for point in points for v in point))
-        self.assertTrue(all(bounds[i] < bounds[i+1] for i in (0, 2, 4)))
+    def test_hillside_outcrop_members_are_finite_and_buried_at_perimeter(self):
+        self.assertEqual(len(hillside_mesh.MEMBERS), 4)
+        for spec in hillside_mesh.MEMBERS:
+            verts, tris = hillside_mesh.build_member_mesh(spec.index)
+            self.assertGreater(len(verts), 1000)
+            self.assertGreater(len(tris), 1000)
+            self.assertTrue(all(math.isfinite(c) for v in verts for c in v))
+            nx, ny = spec.nx, spec.ny
+            for ix in range(nx):
+                self.assertEqual(verts[ix][2], hillside_mesh.SKIRT_DEPTH_CM)
+                self.assertEqual(verts[(ny - 1) * nx + ix][2], hillside_mesh.SKIRT_DEPTH_CM)
+            for iy in range(ny):
+                self.assertEqual(verts[iy * nx][2], hillside_mesh.SKIRT_DEPTH_CM)
+                self.assertEqual(verts[iy * nx + (nx - 1)][2], hillside_mesh.SKIRT_DEPTH_CM)
 
-    def test_positive_production_rows_and_whole_formation_rejection(self):
-        from tools.biome import contracts_v1 as c
-        word = holtburg.WORD
-        block = SimpleNamespace(word=word, flags=0, raw_water_mask=0, heights_cm=[8000+x*300-y*600
-                                for x in range(9) for y in range(9)])
-        source = SimpleNamespace(blocks={word: block})
-        cells = {(word, x, y): SimpleNamespace(zone_id=bytes([1])*32, profile='profile/temperate', exclusion_bits=0)
-                 for x in range(8) for y in range(8)}
-        names = ['profile/temperate', 'species/short-grass', holtburg.SPECIES[0]]
-        keys = {name: index for index, name in enumerate(names)}
-        with patch('tools.biome.production_v1._temperate_control_sample', return_value=(14, 14, 0, 0)):
-            rows = holtburg.build_rows(source, cells, None, 0, keys)
-            self.assertGreater(len(rows), 1)
-            self.assertEqual(sum(names[row[10]] == holtburg.SPECIES[0] for row in rows), 1)
-            for row in rows:
-                self.assertTrue(c.town_scope_valid(row[23], row[2], names[row[10]].encode('ascii')))
-                self.assertTrue(row[27] & c.PLACEMENT_FLAG_FINE_TOWN_CLEARANCE)
-            self.assertEqual(holtburg.build_rows(source, cells, None, (1 << 16384)-1, keys), [])
-            block.raw_water_mask = 1 << (3*8+2)
-            self.assertEqual(holtburg.build_rows(source, cells, None, 0, keys), [])
+    def test_cpp_hillside_outcrop_profile_bounds_mirror_python_meshes(self):
+        header = (
+            Path(__file__).resolve().parents[2]
+            / "ue/Plugins/AcBridge/Source/AcBridge/Private/AcBiomeHillsideOutcropProfiles.h"
+        ).read_text(encoding="ascii")
+        for spec in hillside_mesh.MEMBERS:
+            min_x, max_x, min_y, max_y = hillside_mesh.piece_bounds(spec.index)
+            match = re.search(
+                rf"Member{spec.index}\s*=\s*\{{\s*([-\d.]+)f,\s*([-\d.]+)f,\s*([-\d.]+)f,\s*([-\d.]+)f,",
+                header,
+            )
+            self.assertIsNotNone(match, f"Member{spec.index} missing in C++ profile header")
+            cpp_bounds = tuple(float(match.group(i)) for i in range(1, 5))
+            for py_val, cpp_val in zip((min_x, max_x, min_y, max_y), cpp_bounds):
+                self.assertAlmostEqual(py_val, cpp_val, places=2)
+
+    def test_temperate_outcrop_terrain_types_exclude_desert_barren_snow_and_swamp(self):
+        section = temperate_outcrop.recipe_section()
+        self.assertEqual(set(section["grass_types"]), {1, 3})
+        self.assertEqual(set(section["allowed_types"]), {1, 3, 9, 14, 21})
+        for forbidden in (0, 2, 4, 6, 10, 11, 12, 13, 15, 23, 25, 26, 27):
+            self.assertNotIn(forbidden, section["grass_types"])
+            self.assertNotIn(forbidden, section["allowed_types"])
 
 
 if __name__ == '__main__':

@@ -119,6 +119,22 @@ bool FAcTerrainControlPrefetchTest::RunTest(const FString& Parameters)
 		TestSame(TEXT("A prepared block matches one built in place"), Prefetch.Take(Word, Padding, (Word & 1) != 0), Direct);
 	}
 	TestEqual(TEXT("A taken block is forgotten"), Prefetch.Num(), 0);
+	TestEqual(TEXT("Scratch buffers trim to zero once the burst drains"), Prefetch.GetCachedScratchBytes(), SIZE_T(0));
+
+	// Reusing one FAcControlReadScratch across multiple blocks matches fresh reads byte-for-byte.
+	{
+		FAcControlReadScratch ReadScratch;
+		TArray<uint8> ReusedIdx, ReusedWt;
+		bool bSameReads = true;
+		for (const uint32 Word : Words)
+		{
+			TArray<uint8> FreshIdx, FreshWt;
+			const bool bFresh = Reader.ReadControlPlanes(Word, FreshIdx, FreshWt);
+			const bool bReused = Reader.ReadControlPlanes(Word, ReusedIdx, ReusedWt, ReadScratch);
+			bSameReads &= (bFresh == bReused) && (FreshIdx == ReusedIdx) && (FreshWt == ReusedWt);
+		}
+		TestTrue(TEXT("Reused control read scratch matches fresh reads"), bSameReads);
+	}
 
 	const FAcTerrainControlPlanes Inner = Prefetch.Take(0x4343, Padding, true);
 	const int32 Size = Resolution + 2 * Padding;

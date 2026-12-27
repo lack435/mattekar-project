@@ -59,6 +59,20 @@ static TAutoConsoleVariable<float> CVarCloudViewSampleScale(TEXT("ac.CloudViewSa
 	ECVF_Scalability);
 static TAutoConsoleVariable<int32> CVarCloudPerSampleTransmittance(TEXT("ac.weather.CloudPerSampleTransmittance"), 1,
 	TEXT("1 = evaluate atmospheric light transmittance per cloud sample for richer sunrise/sunset gradients."));
+static TAutoConsoleVariable<int32> CVarCloudFastPath(TEXT("ac.weather.CloudFastPath"), 1,
+	TEXT("1 = lossless early-out fast path for volumetric clouds and cloud shadows (#9944); 0 = legacy path."));
+
+bool UAcWeatherDomain::IsCloudFastPathEnabled()
+{
+	return CVarCloudFastPath.GetValueOnGameThread() != 0;
+}
+
+float UAcWeatherDomain::ResolveCloudTracingStartMaxDistanceKm(bool bFastPath)
+{
+	// AcCloudField.ush returns 0 for HorizDistKm >= 165 km. With cloud tops <= 25 km,
+	// sqrt(165^2 + 25^2) = 166.88 km < 167 km, so any ray entering past 167 km is strictly empty.
+	return bFastPath ? 167.0f : 350.0f;
+}
 static TAutoConsoleVariable<float> CVarFogScale(TEXT("ac.weather.FogDensityScale"), 1.0f,
 	TEXT("Developer multiplier for client-authored weather fog density."));
 static TAutoConsoleVariable<float> CVarNightFogDensity(TEXT("ac.weather.NightFogDensity"), 0.1f,
@@ -176,6 +190,7 @@ void UAcWeatherDomain::SetupAtmosphere()
 				LastAppliedCloudViewSampleScale = -1.0f;
 				LastAppliedCloudGroundAlbedo = FColor(0, 0, 0, 0);
 				LastAppliedPerSampleTransmittance = -1;
+				LastAppliedCloudFastPath = -1;
 				LastAppliedCloudWindVelocity = FVector2D(1e30, 1e30);
 				LastAppliedLightningFlash = -1.0f;
 				Cloud->SetMaterial(CloudMID);
@@ -347,8 +362,11 @@ void UAcWeatherDomain::ApplySkyLook()
 				CloudFieldState.MultiScatterEccentricity);
 			CloudMID->SetVectorParameterValue(TEXT("HorizonMistColor"), CloudFieldState.HorizonMistColor);
 			CloudMID->SetScalarParameterValue(TEXT("HorizonMistStrength"), CloudFieldState.HorizonMistStrength);
+			CloudMID->SetScalarParameterValue(TEXT("CloudFastPath"),
+				IsCloudFastPathEnabled() ? 1.0f : 0.0f);
 		}
 		const int32 PerSample = CVarCloudPerSampleTransmittance.GetValueOnGameThread() != 0 ? 1 : 0;
+		const int32 FastPath = IsCloudFastPathEnabled() ? 1 : 0;
 		const FColor TargetGroundAlbedo = CloudFieldState.GroundAlbedo.ToFColor(true);
 		const bool bGroundChanged =
 			FMath::Abs(int32(TargetGroundAlbedo.R) - int32(LastAppliedCloudGroundAlbedo.R)) >= 2 ||
@@ -360,6 +378,7 @@ void UAcWeatherDomain::ApplySkyLook()
 			!FMath::IsNearlyEqual(CloudFieldState.LayerHeightKm, LastAppliedSkyLayerHeightKm, 0.002f) ||
 			ViewSampleScale != LastAppliedCloudViewSampleScale ||
 			PerSample != LastAppliedPerSampleTransmittance ||
+			FastPath != LastAppliedCloudFastPath ||
 			bGroundChanged)
 		{
 			if (UVolumetricCloudComponent* Cloud = VolumetricCloud->FindComponentByClass<UVolumetricCloudComponent>())
@@ -368,9 +387,11 @@ void UAcWeatherDomain::ApplySkyLook()
 				LastAppliedSkyLayerHeightKm = CloudFieldState.LayerHeightKm;
 				LastAppliedCloudViewSampleScale = ViewSampleScale;
 				LastAppliedPerSampleTransmittance = PerSample;
+				LastAppliedCloudFastPath = FastPath;
 				LastAppliedCloudGroundAlbedo = TargetGroundAlbedo;
 				Cloud->SetLayerBottomAltitude(CloudFieldState.LayerBottomKm);
 				Cloud->SetLayerHeight(CloudFieldState.LayerHeightKm);
+				Cloud->SetTracingStartMaxDistance(ResolveCloudTracingStartMaxDistanceKm(FastPath != 0));
 				Cloud->SetViewSampleCountScale(ViewSampleScale);
 				Cloud->SetShadowViewSampleCountScale(FMath::Clamp(ViewSampleScale, 0.45f, 1.0f));
 				Cloud->SetGroundAlbedo(TargetGroundAlbedo);

@@ -23,7 +23,10 @@
 
 static const TCHAR* VolcanicMeshPath(const FString& Slug)
 {
-	if (Slug == TEXT("terrain-outcrop-a9b4")) { return TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcrop_A9B4.SM_TerrainOutcrop_A9B4"); }
+	if (Slug == TEXT("terrain-outcrop-primary")) { return TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropPrimary.SM_TerrainOutcropPrimary"); }
+	if (Slug == TEXT("terrain-outcrop-flank-a")) { return TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropFlankA.SM_TerrainOutcropFlankA"); }
+	if (Slug == TEXT("terrain-outcrop-flank-b")) { return TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropFlankB.SM_TerrainOutcropFlankB"); }
+	if (Slug == TEXT("terrain-outcrop-step")) { return TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcropStep.SM_TerrainOutcropStep"); }
 	const TCHAR* MeshPath = nullptr;
 	if (Slug == TEXT("volcanic-wall-shelf")) { MeshPath = TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_VolcanicWallShelf.SM_VolcanicWallShelf"); }
 	if (Slug == TEXT("volcanic-wall-crown")) { MeshPath = TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_VolcanicWallCrown.SM_VolcanicWallCrown"); }
@@ -226,16 +229,33 @@ namespace
 		return nullptr;
 	}
 
+	bool ValidateHillsideOutcropObject(const FMattekarRenditionProviderObject& Object, const FString& Path)
+	{
+		if (Object.ExpectedClass != TEXT("/Script/Engine.StaticMesh")) { return false; }
+		FString Slug;
+		if (!ProjectEnvironmentSlug(Object.TargetKey, Slug)) { return false; }
+		const TPair<const TCHAR*, const TCHAR*> Members[] = {
+			{TEXT("terrain-outcrop-primary"), TEXT("TerrainOutcropPrimary")},
+			{TEXT("terrain-outcrop-flank-a"), TEXT("TerrainOutcropFlankA")},
+			{TEXT("terrain-outcrop-flank-b"), TEXT("TerrainOutcropFlankB")},
+			{TEXT("terrain-outcrop-step"), TEXT("TerrainOutcropStep")},
+		};
+		for (const TPair<const TCHAR*, const TCHAR*>& Member : Members)
+		{
+			const FString ExpectedContract = FString::Printf(TEXT("Biome%sMeshV1"), Member.Value);
+			const FString ExpectedSlug = FString(TEXT("biome-remastered-")) + Member.Key;
+			const FString ExpectedPath = FString::Printf(
+				TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_%s.SM_%s"), Member.Value, Member.Value);
+			if (Object.ProvidesContract == ExpectedContract)
+			{
+				return Slug == ExpectedSlug && Path == ExpectedPath;
+			}
+		}
+		return false;
+	}
+
 	bool ValidateHoltburgBiomeObject(const FMattekarRenditionProviderObject& Object, const FString& Path)
 	{
-		if (Object.ProvidesContract == TEXT("BiomeTerrainOutcropA9B4MeshV1"))
-		{
-			FString Slug;
-			return Object.ExpectedClass == TEXT("/Script/Engine.StaticMesh") &&
-				ProjectEnvironmentSlug(Object.TargetKey, Slug) &&
-				Slug == TEXT("biome-remastered-terrain-outcrop-a9b4") &&
-				Path == TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_TerrainOutcrop_A9B4.SM_TerrainOutcrop_A9B4");
-		}
 		if (Object.ProvidesContract == TEXT("BiomeHoltburgDryGrassMeshV1"))
 		{
 			FString Slug;
@@ -282,7 +302,7 @@ namespace
 		return Provider.Role == EMattekarRenditionPackRole::Base &&
 			Provider.Family == EMattekarRenditionFamily::Environment &&
 			Provider.Rendition == EMattekarRenditionChoiceV1::Remastered &&
-			Provider.BundleObjects.Num() == 76;
+			Provider.BundleObjects.Num() == 79;
 	}
 
 	// P2 remastered-biome asset paths, shared by the object validator and the species
@@ -366,10 +386,13 @@ namespace
 				}
 				OutProjection.ProfileDefinitionPath = Path;
 			}
-			else if (Object.ProvidesContract.StartsWith(TEXT("BiomeHoltburg"), ESearchCase::CaseSensitive) ||
-				Object.ProvidesContract == TEXT("BiomeTerrainOutcropA9B4MeshV1"))
+			else if (Object.ProvidesContract.StartsWith(TEXT("BiomeHoltburg"), ESearchCase::CaseSensitive))
 			{
 				if (!ValidateHoltburgBiomeObject(Object, Path)) { return false; }
+			}
+			else if (Object.ProvidesContract.StartsWith(TEXT("BiomeTerrainOutcrop"), ESearchCase::CaseSensitive))
+			{
+				if (!ValidateHillsideOutcropObject(Object, Path)) { return false; }
 			}
 			else if (Object.ProvidesContract == TEXT("BiomeMicroMeshV1"))
 			{
@@ -652,7 +675,8 @@ namespace
 			TEXT("short-grass"), TEXT("short-grass-spreading"), TEXT("short-grass-bent"),
 			TEXT("short-grass-dense"), TEXT("holtburg-dry-grass"), TEXT("holtburg-creeping-weed"),
                 TEXT("holtburg-fine-grass"), TEXT("holtburg-hill-grass"), TEXT("holtburg-white-flowers"), TEXT("holtburg-hillside-scrub"), TEXT("holtburg-hill-fern"),
-			TEXT("terrain-outcrop-a9b4"),
+			TEXT("terrain-outcrop-primary"), TEXT("terrain-outcrop-flank-a"),
+			TEXT("terrain-outcrop-flank-b"), TEXT("terrain-outcrop-step"),
 			TEXT("tundra-wind-grass"), TEXT("tundra-seed-sedge"), TEXT("tundra-dwarf-willow"),
 			TEXT("tundra-juniper-mat"), TEXT("tundra-loose-gravel"), TEXT("tundra-conifer-litter"),
 			TEXT("tundra-ribbon-grass"), TEXT("tundra-frost-reed"), TEXT("tundra-cushion-grass"),

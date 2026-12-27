@@ -148,6 +148,42 @@ def mesh(name, levels, finish):
     return asset
 
 
+def refit_lods(names=('gravel_fan', 'rock0', 'rock1')):
+    """Update LOD1..LOD3 of selected saved SandEntrance meshes while preserving LOD0 and materials."""
+    if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world():
+        raise RuntimeError('Stop PIE before refitting saved sand LODs')
+    data = payload()
+    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    counts = {}
+    for name in names:
+        levels = data['meshes'][name]
+        path = ROOT + 'SM_' + name
+        asset = unreal.load_asset(path)
+        if not asset:
+            raise RuntimeError('Missing saved sand mesh: ' + path)
+        finish = asset.get_material(0)
+        for level, geometry in enumerate(levels[1:], 1):
+            scratch_path = ROOT + 'SM_ImportLOD'
+            scratch = create_mesh(geometry, finish, scratch_path, 110)
+            if editor.set_lod_from_static_mesh(asset, level, scratch, 0, True) != level:
+                raise RuntimeError('Cannot import ' + path + ' LOD ' + str(level))
+            unreal.EditorAssetLibrary.delete_asset(scratch_path)
+        if not editor.set_lod_screen_sizes(asset, [1, .40, .16, .055]):
+            raise RuntimeError('Cannot set LOD thresholds: ' + path)
+        for level in range(1, 4):
+            settings = editor.get_lod_build_settings(asset, level)
+            settings.use_full_precision_u_vs = True
+            settings.use_mikk_t_space = False
+            editor.set_lod_build_settings(asset, level, settings)
+        asset.set_editor_property('allow_cpu_access', name not in ('bank', 'bank_detail'))
+        collision_lod.apply(asset)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(asset):
+            raise RuntimeError('Cannot save ' + path)
+        counts[name] = [asset.get_num_triangles(i) for i in range(4)]
+    print('SAND_ENTRANCE_REFIT', json.dumps(counts))
+    return counts
+
+
 def build():
     if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world():
         raise RuntimeError('Stop PIE before importing saved sand artwork')

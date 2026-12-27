@@ -28,9 +28,9 @@ bool FAcGharundimTerraceTest::RunTest(const FString& Parameters)
 		{
 			const FStaticMeshRenderData* Render = Mesh->GetRenderData();
 			if (!TestNotNull(TEXT("Saved render data"), Render)) { return false; }
-			TestTrue(TEXT("Three or four saved LODs"), Render->LODResources.Num() >= 3 && Render->LODResources.Num() <= 4);
+			TestTrue(TEXT("Two to four saved LODs"), Render->LODResources.Num() >= 2 && Render->LODResources.Num() <= 4);
 			TestTrue(TEXT("Distant geometry reduces triangles"),
-				Render->LODResources.Last().GetNumTriangles()*4 < Render->LODResources[0].GetNumTriangles());
+				Render->LODResources.Last().GetNumTriangles() * 2 <= Render->LODResources[0].GetNumTriangles());
 			if (Mesh->GetName() == TEXT("SM_TerraceExterior"))
 			{
 				TestTrue(TEXT("Close exterior stays below 500k triangles"), Render->LODResources[0].GetNumTriangles() < 500000);

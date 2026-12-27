@@ -4,6 +4,7 @@
 
 #include "AcCore/AcCharacterGenerationDat.h"
 #include "AcCore/AcDatOverlay.h"
+#include "AcNativeSessionTypes.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
@@ -11,8 +12,8 @@
 #include "Misc/ScopeExit.h"
 #include "../../AcClientCoreTests/DatTestFile.h"
 
-// #8013: a server that boots a login because the player's DATs lack its locations (its data files updated) gets a
-// sentence that says what to do, with the server's own words kept; any other boot reads as the server sent it.
+// #8013, #9910: structured status for server ends and login errors: short headline, one calm line, optional action
+// button, verbatim server text behind "What the Server Said" (omitted when redundant) and shown whole when unknown.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyNativeDatMismatchBootTest,
 	"Mattekar.Lobby.Native.DatMismatchBootExplained",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -21,23 +22,49 @@ bool FAcLobbyNativeDatMismatchBootTest::RunTest(const FString& Parameters)
 {
 	const FString Boot = TEXT("You have been booted from Asheron's Call because The location you are attempting to "
 		"enter is not present in your data files.");
-	const FString Custom = AcLobbyNativeStatus::DescribeServerEnd(Boot, TEXT("Dark Destiny")).ToString();
-	TestTrue(TEXT("a custom folder is named"), Custom.Contains(TEXT("\"Dark Destiny\"")));
-	TestTrue(TEXT("with what to do"), Custom.Contains(TEXT("Download the server's current data files")));
-	TestTrue(TEXT("and the server's own words"), Custom.EndsWith(Boot));
+	const FAcLobbyStatusMessage Custom = AcLobbyNativeStatus::DescribeServerEnd(Boot, TEXT("Dark Destiny"));
+	TestEqual(TEXT("custom mismatch headline"), Custom.Headline.ToString(),
+		FString(TEXT("Your data files don't match this server")));
+	TestTrue(TEXT("custom mismatch explains update without cluttering sentence with folder name"),
+		Custom.Detail.ToString().Contains(TEXT("updated")) && !Custom.Detail.ToString().Contains(TEXT("Dark Destiny")));
+	TestEqual(TEXT("custom mismatch offers Choose Data Folder"), Custom.Action, EAcLobbyStatusAction::ChooseDataFolder);
+	TestEqual(TEXT("custom mismatch preserves full server words for toggle"), Custom.ServerSaid.ToString(), Boot);
 
-	const FString Retail = AcLobbyNativeStatus::DescribeServerEnd(Boot, FString()).ToString();
-	TestTrue(TEXT("the retail folder says the same without a folder name"),
-		Retail.Contains(TEXT("your Asheron's Call data files")) && Retail.EndsWith(Boot));
+	const FAcLobbyStatusMessage Retail = AcLobbyNativeStatus::DescribeServerEnd(Boot, FString());
+	TestEqual(TEXT("retail mismatch headline"), Retail.Headline.ToString(),
+		FString(TEXT("Your data files don't match this server")));
+	TestTrue(TEXT("retail mismatch tells player to download and choose folder"),
+		Retail.Detail.ToString().Contains(TEXT("Download")));
+	TestEqual(TEXT("retail mismatch offers Choose Data Folder"), Retail.Action, EAcLobbyStatusAction::ChooseDataFolder);
+	TestEqual(TEXT("retail mismatch preserves full server words"), Retail.ServerSaid.ToString(), Boot);
 
-	const FString Conduct = TEXT("You have been booted from Asheron's Call for Code of Conduct Violations.");
-	TestEqual(TEXT("any other boot is the server's text"),
-		AcLobbyNativeStatus::DescribeServerEnd(Conduct, TEXT("Dark Destiny")).ToString(), Conduct);
+	const FString Conduct = TEXT("You have been booted from Asheron's Call for Code of Conduct Violations. "
+		"Scheduled maintenance starts at 04:00 UTC and every character will be saved before disconnect.");
+	const FAcLobbyStatusMessage Unknown = AcLobbyNativeStatus::DescribeServerEnd(Conduct, TEXT("Dark Destiny"));
+	TestEqual(TEXT("unknown server end uses calm headline"), Unknown.Headline.ToString(),
+		FString(TEXT("The server ended the session")));
+	TestEqual(TEXT("unknown server text is shown whole without truncation"), Unknown.Detail.ToString(), Conduct);
+	TestTrue(TEXT("unknown server text is not duplicated behind the toggle"), Unknown.ServerSaid.IsEmpty());
+	TestEqual(TEXT("unknown server end offers no button"), Unknown.Action, EAcLobbyStatusAction::None);
+
+	const FAcLobbyStatusMessage GdleHint = AcLobbyNativeStatus::DescribeError(EAcNativeSessionError::NoServerResponse, true);
+	TestEqual(TEXT("GDLE hint headline"), GdleHint.Headline.ToString(), FString(TEXT("The server didn't respond")));
+	TestTrue(TEXT("GDLE hint detail names GDLE"), GdleHint.Detail.ToString().Contains(TEXT("GDLE")));
+	TestEqual(TEXT("GDLE hint offers Server Settings"), GdleHint.Action, EAcLobbyStatusAction::ServerSettings);
+
+	const FAcLobbyStatusMessage DatRefused = AcLobbyNativeStatus::DescribeError(EAcNativeSessionError::DatNegotiation, false);
+	TestEqual(TEXT("DAT negotiation refusal offers Choose Data Folder"),
+		DatRefused.Action, EAcLobbyStatusAction::ChooseDataFolder);
+
+	const FAcLobbyStatusMessage Unavailable = AcLobbyNativeStatus::DescribeDatProblem(FString());
+	TestFalse(TEXT("unavailable folder has headline"), Unavailable.Headline.IsEmpty());
+	TestEqual(TEXT("unavailable folder offers Choose Data Folder"),
+		Unavailable.Action, EAcLobbyStatusAction::ChooseDataFolder);
 	return true;
 }
 
-// #9810: a classic GDL server refuses most characters made from a later version's data files and says nothing useful,
-// so the login says it, and only when the files are surely later ones.
+// #9810, #9910: a classic GDL server refuses most characters made from a later version's data files and says nothing useful,
+// so the login says it concisely with Choose Data Folder, and only when the files are surely later ones.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyNativeClassicServerDatsTest,
 	"Mattekar.Lobby.Native.ClassicServerDatsExplained",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -76,12 +103,12 @@ bool FAcLobbyNativeClassicServerDatsTest::RunTest(const FString& Parameters)
 		AcLobbyNativeStatus::DescribeClassicServerDats(Root / TEXT("Early"), TEXT("Classic")).IsEmpty());
 	TestTrue(TEXT("nor do files that cannot be read"),
 		AcLobbyNativeStatus::DescribeClassicServerDats(Root / TEXT("Missing"), FString()).IsEmpty());
-	TestTrue(TEXT("the retail folder's later files are explained"),
-		AcLobbyNativeStatus::DescribeClassicServerDats(Root / TEXT("Later"), FString()).ToString()
-			.Contains(TEXT("your Asheron's Call data files")));
-	TestTrue(TEXT("and a custom folder's by its name"),
-		AcLobbyNativeStatus::DescribeClassicServerDats(Root / TEXT("Later"), TEXT("My files")).ToString()
-			.Contains(TEXT("\"My files\"")));
+	const FAcLobbyStatusMessage Retail = AcLobbyNativeStatus::DescribeClassicServerDats(Root / TEXT("Later"), FString());
+	TestFalse(TEXT("the retail folder's later files have a short headline"), Retail.Headline.IsEmpty());
+	TestTrue(TEXT("and say Play works a second time"), Retail.Detail.ToString().Contains(TEXT("Play again")));
+	TestEqual(TEXT("and offer Choose Data Folder"), Retail.Action, EAcLobbyStatusAction::ChooseDataFolder);
+	const FAcLobbyStatusMessage Custom = AcLobbyNativeStatus::DescribeClassicServerDats(Root / TEXT("Later"), TEXT("My files"));
+	TestEqual(TEXT("custom folder warning uses the same short structured message"), Custom, Retail);
 	return true;
 }
 

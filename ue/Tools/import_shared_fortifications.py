@@ -13,9 +13,30 @@ from import_cottage_props import require,save
 import fortification_materials as finishes
 from lod_chain import kept_levels
 from manifest_io import write_json_atomic
+import section_preserving_lods
 
 SOURCE=Path(__file__).resolve().parents[1]/'SourceArt/Mattekar/Rendition/WorldArt/SharedFortifications'
 ROOT=finishes.ROOT
+REFIT_OWNERS=(
+    '01000E2A','020003FB','03E60001','03E60002','03E60003',
+    '03EB0001','03EB0002','03EB0003','banner_iron','brazier_char','brazier_ember',
+)
+
+
+def fort_levels(owner,count):
+    if owner=='brazier_flame':return ((1.,1.),)
+    # Coal beds are ~0.9 m wide: keep small-prop switch distances (~6 m / 15 m)
+    # rather than the architectural 0.50 screen size that swapped brazier_char at 1.5 m (#9871).
+    if owner=='brazier_char':return ((1.,1.),(.75,.14),(.50,.05))
+    if owner=='brazier_ember':return ((1.,1.),(.65,.14),(.35,.05))
+    # The stone-heavy FBX already has a bounded near-detail reduction. Tiny
+    # meshes retain their silhouette; architectural LODs reduce further
+    # as the whole module becomes small on screen.
+    # Whole-module reduction below half deleted disconnected stone faces and
+    # exposed the backing. Keep coverage rather than chasing a triangle target.
+    levels=((1.,1.),(.75,.50),(.60,.22),(.50,.08)) if count>2000 else ((1.,1.),(.65,.18),(.35,.06))
+    # An LOD2 that keeps most of LOD1 holds memory without saving drawing; LOD1 takes its band.
+    return [levels[i] for i in kept_levels([ratio for ratio,_ in levels])]
 
 
 def validate():
@@ -51,21 +72,8 @@ def import_mesh(entry,materials):
         mesh.set_material(index,materials[name])
     editor=unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     count=mesh.get_num_triangles(0)
-    # The stone-heavy FBX already has a bounded near-detail reduction. Tiny
-    # meshes retain their silhouette; architectural LODs reduce further
-    # as the whole module becomes small on screen.
-    # Whole-module reduction below half deleted disconnected stone faces and
-    # exposed the backing. Keep coverage rather than chasing a triangle target.
-    levels=((1.,1.),(.75,.50),(.60,.22),(.50,.08)) if count>2000 else ((1.,1.),(.65,.18),(.35,.06))
-    if entry['owner']=='brazier_flame':levels=((1.,1.),)
-    # An LOD2 that keeps most of LOD1 holds memory without saving drawing; LOD1 takes its band.
-    levels=[levels[i] for i in kept_levels([ratio for ratio,_ in levels])]
-    reductions=[]
-    for ratio,screen in levels:
-        setting=unreal.StaticMeshReductionSettings();setting.percent_triangles=ratio;setting.screen_size=screen
-        reductions.append(setting)
-    options=unreal.StaticMeshReductionOptions();options.auto_compute_lod_screen_size=False;options.reduction_settings=reductions
-    if editor.set_lods(mesh,options)<0:raise RuntimeError('Could not create fort LODs')
+    levels=fort_levels(entry['owner'],count)
+    section_preserving_lods.build(mesh,levels,preserve_surfaces=True)
     # These UVs also encode surface roles and procedural coordinates, so use
     # full precision and UE's geometric tangent fallback for constant-UV faces.
     for level in range(mesh.get_num_lods()):
@@ -85,6 +93,23 @@ def import_mesh(entry,materials):
     return dict(triangles=[mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())],
                 sections=[mesh.get_num_sections(i) for i in range(mesh.get_num_lods())],
                 materials=[mesh.get_material(i).get_path_name() for i in range(len(mesh.static_materials))])
+
+
+def refit_lods(owners=REFIT_OWNERS):
+    """Refit reduced LODs of existing fort assets with the surface guard, keeping LOD0 intact."""
+    if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world():
+        raise RuntimeError('Stop PIE before fort refit')
+    report={}
+    for owner in owners:
+        mesh=require(ROOT+'SM_'+owner)
+        before=[mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())]
+        levels=fort_levels(owner,mesh.get_num_triangles(0))
+        section_preserving_lods.refit(mesh,levels,preserve_surfaces=True)
+        section_preserving_lods.save_refit(mesh)
+        after=[mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())]
+        report[owner]=dict(before=before,after=after)
+        print('FORT_REFIT',owner,before,'->',after)
+    return report
 
 
 def build():

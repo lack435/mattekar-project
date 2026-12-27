@@ -66,7 +66,10 @@ def mesh(name,materials,policy):
     # A LOD3 that keeps most of LOD2 is left out (lod_chain, #4995): many cells' LOD3 is their LOD2.
     chain=[policy['triangles']]+[level['triangles'] for level in authored] if authored else fractions
     levels=kept_levels(chain,drop_weak_lod2=False,drop_weak_lod3=True)
-    section_preserving_lods.build(asset,[(fractions[level],(1.,.6,.25,.10)[level]) for level in levels])
+    if not authored and policy['triangles']<5000:
+        levels=levels[:2]
+    section_preserving_lods.build(asset,[(fractions[level],(1.,.6,.25,.10)[level]) for level in levels],
+                                  preserve_surfaces=not authored)
     for index,level in enumerate([authored[kept-1] for kept in levels[1:]] if authored else [],1):
         if editor.import_lod(asset,index,str(SOURCE/level['file']))!=index:
             raise RuntimeError('Authored smith LOD import failed: '+level['file'])

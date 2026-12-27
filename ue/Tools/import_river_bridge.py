@@ -12,6 +12,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from import_cottage_props import require,save
 from manifest_io import write_json_atomic
 import river_bridge_materials as finishes
+import section_preserving_lods
 
 SOURCE=finishes.SOURCE
 ROOT=finishes.ROOT
@@ -54,12 +55,7 @@ def import_mesh(entry,materials):
         if name not in materials:raise RuntimeError('Unexpected bridge finish: '+name)
         mesh.set_material(index,materials[name])
     editor=unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    reductions=[]
-    for ratio,screen in ((1.,1.),(.75,.50),(.50,.22),(.35,.08)):
-        setting=unreal.StaticMeshReductionSettings();setting.percent_triangles=ratio;setting.screen_size=screen
-        reductions.append(setting)
-    options=unreal.StaticMeshReductionOptions();options.auto_compute_lod_screen_size=False;options.reduction_settings=reductions
-    if editor.set_lods(mesh,options)!=4:raise RuntimeError('Could not create four bridge LODs')
+    section_preserving_lods.build(mesh,((1.,1.),(.75,.50),(.50,.22),(.35,.08)),preserve_surfaces=True)
     for level in range(mesh.get_num_lods()):
         settings=editor.get_lod_build_settings(mesh,level)
         settings.use_full_precision_u_vs=True;settings.use_mikk_t_space=False
@@ -67,7 +63,7 @@ def import_mesh(entry,materials):
     body=mesh.get_editor_property('body_setup')
     body.set_editor_property('collision_trace_flag',unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     body.set_editor_property('double_sided_geometry',True)
-    mesh.set_editor_property('lod_for_collision',1)
+    mesh.set_editor_property('lod_for_collision',min(1,mesh.get_num_lods()-1))
     save(mesh)
     return dict(triangles=[mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())],
                 sections=[mesh.get_num_sections(i) for i in range(mesh.get_num_lods())],

@@ -166,6 +166,43 @@ bool UAcCharacterLookDomain::IsLoading()
 	return Loading.IsValid();
 }
 
+const FString& UAcCharacterLookDomain::GetLoadedScope()
+{
+	Synchronize();
+	return LoadedScope;
+}
+
+uint32 UAcCharacterLookDomain::SelectLastPlayedCharacterId(
+	const TMap<uint32, FAcCharacterLook>& InLooks, TConstArrayView<FAcNativeCharacter> Characters)
+{
+	uint32 BestId = 0u;
+	FDateTime BestPlayed = AcCharacterLooks::NeverPlayed;
+	for (const FAcNativeCharacter& Character : Characters)
+	{
+		if (Character.Id == 0u || Character.bDeleted || Character.GreyedSeconds != 0u)
+		{
+			continue;
+		}
+		const FAcCharacterLook* Look = InLooks.Find(Character.Id);
+		if (Look && AcCharacterLooks::IsSameName(Look->Name, Character.Name) && Look->LastPlayedUtc > BestPlayed)
+		{
+			BestPlayed = Look->LastPlayedUtc;
+			BestId = Character.Id;
+		}
+	}
+	return BestId;
+}
+
+uint32 UAcCharacterLookDomain::FindLastPlayedCharacterId(TConstArrayView<FAcNativeCharacter> Characters)
+{
+	Synchronize();
+	if (!AcCharacterScreens::IsEnabled() || Loading.IsValid())
+	{
+		return 0u;
+	}
+	return SelectLastPlayedCharacterId(Looks, Characters);
+}
+
 bool UAcCharacterLookDomain::ComposeLook(const FAcCharacterLook& Look, FAcComposedLook& Out) const
 {
 	Out = FAcComposedLook();

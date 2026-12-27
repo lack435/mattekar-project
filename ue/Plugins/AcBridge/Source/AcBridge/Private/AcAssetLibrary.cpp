@@ -395,9 +395,12 @@ void UAcAssetLibrary::InvalidateParticleRenditionCache()
 }
 
 const FAcParticleVisual* UAcAssetLibrary::ResolveNativeParticleVisual(uint32 GfxId, bool& bOutPending,
-	uint32 SelectedGfxId)
+	uint32 SelectedGfxId, uint32 EmitterInfoId)
 {
-	if (ParticleResolver) { return ParticleResolver->ResolveNativeParticleVisual(GfxId, bOutPending, SelectedGfxId); }
+	if (ParticleResolver)
+	{
+		return ParticleResolver->ResolveNativeParticleVisual(GfxId, bOutPending, SelectedGfxId, EmitterInfoId);
+	}
 	bOutPending = false;
 	return nullptr;
 }
@@ -564,9 +567,10 @@ const FString* UAcAssetLibrary::FindParticleMeshPath(uint32 GfxId) const
 	return ParticleResolver ? ParticleResolver->FindParticleMeshPath(GfxId) : nullptr;
 }
 
-const FAcParticleVisual* UAcAssetLibrary::ResolveParticleVisual(uint32 GfxId, UStaticMesh* Mesh, uint32 Variant)
+const FAcParticleVisual* UAcAssetLibrary::ResolveParticleVisual(uint32 GfxId, UStaticMesh* Mesh, uint32 Variant,
+	uint32 EmitterInfoId)
 {
-	return ParticleResolver ? ParticleResolver->ResolveParticleVisual(GfxId, Mesh, Variant) : nullptr;
+	return ParticleResolver ? ParticleResolver->ResolveParticleVisual(GfxId, Mesh, Variant, EmitterInfoId) : nullptr;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

@@ -205,6 +205,7 @@ void UAcStaticParticleComponent::ExecuteOperation(const FAcParticleOperation& Op
 		}
 	}
 	FAcEmitterSpec Spec = *Definition;
+	Spec.EmitterInfoId = Operation.EmitterInfo;
 	Spec.AcOffset = Operation.Offset;
 	Spec.AcRot = Operation.Orientation;
 	Spec.PartIndex = static_cast<int32>(Operation.PartIndex);
@@ -230,7 +231,10 @@ void UAcStaticParticleComponent::ExecuteOperation(const FAcParticleOperation& Op
 	{
 		Emitter->SetDrawPolicy(Assets->GetParticleDrawPolicy(Spec.GfxId), Assets.Get());
 		bool bPending = false;
-		if (const FAcParticleVisual* Resolved = Assets->ResolveNativeParticleVisual(Spec.GfxId, bPending)) { Visual = *Resolved; }
+		if (const FAcParticleVisual* Resolved = Assets->ResolveNativeParticleVisual(Spec.GfxId, bPending, 0, Spec.EmitterInfoId))
+		{
+			Visual = *Resolved;
+		}
 	}
 	Emitter->SetScenePresentationEnabled(!bPlacedObject || bPlacedDrawPrimitives);
 	Emitter->SetupAttachment(Mount, Socket);

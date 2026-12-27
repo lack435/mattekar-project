@@ -16,7 +16,8 @@ public sealed partial class ChannelInstaller
     /// large objects fill the link while the small ones share it (#1940). The first failure
     /// stops the pass and is what it throws.</summary>
     public Task<DownloadSummary> DownloadAsync(ReleasePlan plan, string versionDirectory, int workers,
-                                               CancellationToken ct, InstallSeed? seed = null)
+                                               CancellationToken ct, InstallSeed? seed = null,
+                                               BandwidthThrottle? throttle = null, int? pieceWorkers = null)
     {
         // versions\ and everything under it are setup's own: never a junction (the root itself
         // is the player's choice).
@@ -25,7 +26,8 @@ public sealed partial class ChannelInstaller
         RequireInstallPathFits(plan, versionFull);
         Directory.CreateDirectory(versions);
         RequireNoReparsePoint(versions);
-        return DownloadFilesAsync(plan.BaseUri, plan.Release.Files, versionDirectory, workers, ct, seed);
+        return DownloadFilesAsync(plan.BaseUri, plan.Release.Files, versionDirectory, workers, ct, seed,
+                                  throttle, pieceWorkers);
     }
 
     internal void RequireInstallPathFits(ReleasePlan plan, string versionDirectory)
@@ -41,7 +43,8 @@ public sealed partial class ChannelInstaller
     }
 
     private async Task<DownloadSummary> DownloadFilesAsync(Uri baseUri, IReadOnlyList<ReleaseFile> files,
-        string destination, int workers, CancellationToken ct, InstallSeed? seed)
+        string destination, int workers, CancellationToken ct, InstallSeed? seed,
+        BandwidthThrottle? throttle = null, int? pieceWorkers = null)
     {
         Directory.CreateDirectory(destination);
         RequireNoReparsePoint(destination);
@@ -49,14 +52,14 @@ public sealed partial class ChannelInstaller
         ConcurrentDictionary<string, bool> checkedFolders = new(StringComparer.OrdinalIgnoreCase);
         List<IGrouping<string, ReleaseFile>> objects = files
             .GroupBy(file => file.Sha256, StringComparer.Ordinal).ToList();
-        ObjectQueue queue = new(objects, LargeObjectWorkers);
+        ObjectQueue queue = new(objects, throttle is null ? LargeObjectWorkers : Math.Min(LargeObjectWorkers, Math.Max(1, workers)));
         long total = files.Sum(file => file.Size);
         long done = 0;
         long lastReport = 0;
         int completed = 0;
         int kept = 0, linked = 0, fetched = 0, reused = 0;
         long fetchedBytes = 0;
-        TransferMeter meter = new();
+        TransferMeter meter = new(throttle);
         // A pieced file reports its bytes piece by piece, then finishes with the rest.
         void Advance(long bytes, bool finished = true)
         {
@@ -121,7 +124,7 @@ public sealed partial class ChannelInstaller
                                                              {
                                                                  Interlocked.Add(ref reported, bytes);
                                                                  Advance(bytes, finished: false);
-                                                             }, token);
+                                                             }, token, pieceWorkers);
                 targets[0] = (source, true);
                 Interlocked.Add(ref fetched, tally.Fetched);
                 Interlocked.Add(ref fetchedBytes, tally.FetchedBytes);
@@ -278,12 +281,13 @@ public sealed partial class ChannelInstaller
         }
     }
 
-    /// <summary>The stored bytes a pass has received, retries included.</summary>
-    private sealed class TransferMeter
+    /// <summary>The stored bytes a pass has received, retries included, plus optional rate limit.</summary>
+    private sealed class TransferMeter(BandwidthThrottle? throttle = null)
     {
         private long _received;
 
         public long Received => Interlocked.Read(ref _received);
+        public BandwidthThrottle? Throttle => throttle;
 
         public void Add(int bytes) => Interlocked.Add(ref _received, bytes);
     }

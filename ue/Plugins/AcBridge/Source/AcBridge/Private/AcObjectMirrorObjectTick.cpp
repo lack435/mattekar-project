@@ -419,8 +419,8 @@ bool UAcObjectMirror::SpawnMirroredActor(const AcObject& Obj, uint64 PublishedOb
 	// Frame budget (ADR 0014 P1): once this tick's spawn budget is spent, defer new objects to a
 	// later tick. The player is exempt (it gates portal-space release); the floor (MirrorSpawns > 0)
 	// guarantees >= 1 spawn/tick. The object stays in Seen (added above) so it is not despawned.
-	if (Obj.object_id != Pass.Ctx.PlayerGuid && Pass.MirrorSpawns > 0 && Pass.MirrorBudgetSec > 0.0
-		&& FPlatformTime::Seconds() - Pass.MirrorBudgetStart >= Pass.MirrorBudgetSec)
+	if (Pass.bDeferNewSpawns || (Obj.object_id != Pass.Ctx.PlayerGuid && Pass.MirrorSpawns > 0 && Pass.MirrorBudgetSec > 0.0
+		&& FPlatformTime::Seconds() - Pass.MirrorBudgetStart >= Pass.MirrorBudgetSec))
 	{
 		Pass.PendingLandblocks.Add((Obj.cell_id >> 16) & 0xFFFFu); // not spawned yet -> hold the portal
 		return false; // retried next tick

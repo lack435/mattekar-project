@@ -48,6 +48,10 @@ class DatPipeSourceFingerprintTests(unittest.TestCase):
             with mock.patch.object(pack, "DATPIPE_PUBLISHED", published):
                 self.assertNotIn(pack._datpipe_binary_fingerprint(), (first, changed))
             key(b"datpipe on .NET 10.0.9")
+            # A bundled step-equivalence table beside datpipe.exe is NOT a loose .NET payload.
+            (published.parent / "datpipe.step-equivalence.v1.json").write_text("{}\n", encoding="ascii")
+            with mock.patch.object(pack, "DATPIPE_PUBLISHED", published):
+                self.assertEqual(pack._datpipe_binary_fingerprint(), changed)
             published.with_suffix(".dll").write_bytes(b"payload")
             with mock.patch.object(pack, "DATPIPE_PUBLISHED", published):
                 self.assertNotEqual(pack._datpipe_binary_fingerprint(), changed)

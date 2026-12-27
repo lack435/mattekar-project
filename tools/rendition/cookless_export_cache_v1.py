@@ -13,10 +13,14 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
+from tools.rendition import activation_v1 as activation
 from tools.rendition import strict_json
+from tools.rendition import tier_files_v1 as tier_files
 from tools.rendition.activation_v1 import remove_name, replace_name
 
 EXPORT_CACHE_SCHEMA = 1
+INPUT_HASH_CACHE_NAME = "input-hash-cache-v1.json"
+_INPUT_HASH_CACHE_MAX_ENTRIES = 64
 # Beside the bundle's published datpipe: the export cache's exporter identity
 # (datpipe_source_fingerprint), so a .NET patch on the build machine re-runs nothing.
 DATPIPE_SOURCE_FINGERPRINT_NAME = "datpipe.source-fingerprint.txt"
@@ -37,7 +41,81 @@ DATPIPE_SOURCE_EXCLUDED_DIRECTORIES = frozenset({"bin", "obj", "out", "Developme
 
 
 
-def _hash_paths(paths, *, root=None, skip_python=False):
+class SealedInputHashCache:
+    """Persistent cache of ``_hash_paths`` digests for sets of sealed input files (e.g.
+    ``shared_corpora``).
+
+    Every file in a cached set must be confirmed sealed (Everyone DENY write/append DACL on
+    Windows) and match its recorded ``(name, bytes, mtime_ns, dev, ino)`` before a digest is
+    reused. Setup repair (``verify=True``) bypasses this cache and re-hashes every input."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.entries: dict[str, dict] = {}
+        self.dirty = False
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("schema") == 1 and isinstance(data.get("entries"), dict):
+                self.entries = data["entries"]
+        except (OSError, ValueError):
+            self.entries = {}
+
+    @staticmethod
+    def _stamp_rows(entries) -> list[dict]:
+        return [
+            {
+                "name": name,
+                "bytes": status.st_size,
+                "mtime_ns": str(status.st_mtime_ns),
+                "dev": status.st_dev,
+                "ino": status.st_ino,
+            }
+            for name, _path, status in entries
+        ]
+
+    @staticmethod
+    def _key(entries) -> str:
+        names = "\0".join(name for name, _path, _status in entries)
+        return hashlib.sha256(names.encode("utf-8")).hexdigest()[:32]
+
+    def lookup(self, entries) -> str | None:
+        if not entries:
+            return None
+        row = self.entries.get(self._key(entries))
+        if not isinstance(row, dict) or row.get("files") != self._stamp_rows(entries):
+            return None
+        digest = row.get("digest")
+        if not isinstance(digest, str) or len(digest) != 64:
+            return None
+        if not all(activation.is_sealed(path) for _name, path, _status in entries):
+            return None
+        return digest
+
+    def record(self, entries, digest: str) -> None:
+        if not entries or not all(activation.is_sealed(path) for _name, path, _status in entries):
+            return
+        key = self._key(entries)
+        row = {"files": self._stamp_rows(entries), "digest": digest}
+        if self.entries.get(key) == row:
+            return
+        if len(self.entries) >= _INPUT_HASH_CACHE_MAX_ENTRIES and key not in self.entries:
+            self.entries.pop(next(iter(self.entries)))
+        self.entries[key] = row
+        self.dirty = True
+
+    def save(self) -> None:
+        if not self.dirty:
+            return
+        try:
+            strict_json.manifest_io().write_json_atomic(
+                str(self.path), {"schema": 1, "entries": self.entries},
+                indent=1, sort_keys=True, trailing_newline=True, encoding="utf-8", newline="\n")
+            self.dirty = False
+        except OSError:
+            pass
+
+
+def _hash_paths(paths, *, root=None, skip_python=False, memo=None, sealed_cache=None, verify=False):
     """Hash file contents plus stable names; directories recursively include every regular file
     (with skip_python, every one but Python source: _python_closure_fingerprint covers that)."""
     files = []
@@ -55,23 +133,128 @@ def _hash_paths(paths, *, root=None, skip_python=False):
         else:
             raise FileNotFoundError(f"cache fingerprint input missing: {path}")
     files = sorted(set(files), key=lambda value: str(value).replace("\\", "/").encode("utf-8"))
-    digest = hashlib.sha256()
+    resolved_root = Path(root).resolve() if root is not None else None
+    entries = []
     for path in files:
-        if root is not None:
+        if resolved_root is not None:
             try:
-                name = path.resolve().relative_to(Path(root).resolve()).as_posix()
+                name = path.resolve().relative_to(resolved_root).as_posix()
             except ValueError:
                 name = path.name
         else:
             name = path.name
+        entries.append((name, path, path.stat()))
+
+    memo_key = (
+        tuple((name, str(path), status.st_size, status.st_mtime_ns) for name, path, status in entries)
+        if memo is not None else None)
+    if memo is not None and memo_key in memo:
+        return memo[memo_key]
+    if not verify and sealed_cache is not None and entries:
+        cached = sealed_cache.lookup(entries)
+        if cached is not None:
+            if memo is not None:
+                memo[memo_key] = cached
+            return cached
+
+    digest = hashlib.sha256()
+    for name, path, status in entries:
         name_bytes = name.encode("utf-8")
         digest.update(len(name_bytes).to_bytes(4, "little"))
         digest.update(name_bytes)
-        digest.update(path.stat().st_size.to_bytes(8, "little"))
+        digest.update(status.st_size.to_bytes(8, "little"))
         with path.open("rb") as handle:
             while chunk := handle.read(1024 * 1024):
                 digest.update(chunk)
-    return digest.hexdigest()
+    result = digest.hexdigest()
+    if memo is not None:
+        memo[memo_key] = result
+    if sealed_cache is not None and entries:
+        sealed_cache.record(entries, result)
+    return result
+
+
+def verify_cached_step_outputs(step, cached_entry, current_stats, *,
+                               expected_loose=None, verify_outputs=False,
+                               expected_outputs_sha256=None, output_name_fn=None) -> bool:
+    """Confirm cached outputs still match their stats and, where known, their sealed identity or
+    SHA-256 digest.
+
+    - Size or mtime change -> always caught immediately via ``outputs == current_stats``.
+    - Replaced file (new inode) or stripped seal on a known loose output -> hashes that file and
+      rebuilds the step on mismatch, even if size and mtime were forged.
+    - ``expected_outputs_sha256`` (from a release step-equivalence table) -> verifies every
+      declared output matches the exact SHA-256 the new exporter produced at release time
+      (in O(1) via ``expected_loose`` or ``output_digests``, or by hashing on disk when absent
+      or under repair).
+    - ``verify_outputs=True`` (Setup repair) -> hashes every cached output with a known digest
+      and rebuilds any step whose file differs."""
+    if cached_entry.get("outputs") != current_stats:
+        return False
+    expected_loose = expected_loose or {}
+    recorded_digests = cached_entry.get("output_digests")
+    recorded_digests = recorded_digests if isinstance(recorded_digests, dict) else {}
+    if expected_outputs_sha256 is not None:
+        if output_name_fn is None:
+            return False
+        declared_names = {output_name_fn(output) for output in step.outputs}
+        if declared_names != set(expected_outputs_sha256):
+            return False
+    for output in step.outputs:
+        table_digest = (
+            expected_outputs_sha256[output_name_fn(output)]
+            if expected_outputs_sha256 is not None else None)
+        expected_digest = table_digest
+        need_hash = False
+        expected = expected_loose.get(output)
+        if expected is not None:
+            expected_bytes, expected_sha256, trusted_dev, trusted_ino = expected
+            try:
+                status = output.stat()
+            except OSError:
+                return False
+            if status.st_size != expected_bytes:
+                return False
+            if table_digest is not None and expected_sha256 != table_digest:
+                print(f"[cookless] {step.label}: cached output {output.name} differs from release digest; rebuilding",
+                      flush=True)
+                return False
+            expected_digest = expected_sha256
+            if verify_outputs:
+                need_hash = True
+            else:
+                inode_ok = trusted_dev is None or (status.st_dev, status.st_ino) == (trusted_dev, trusted_ino)
+                if not inode_ok or not activation.is_sealed(output):
+                    need_hash = True
+        else:
+            recorded_hex = recorded_digests.get(str(output))
+            recorded_digest = None
+            if isinstance(recorded_hex, str) and len(recorded_hex) == 64:
+                try:
+                    recorded_digest = bytes.fromhex(recorded_hex)
+                except ValueError:
+                    return False
+            if table_digest is not None:
+                if recorded_digest is not None and recorded_digest != table_digest:
+                    print(f"[cookless] {step.label}: cached output {output.name} differs from release digest; rebuilding",
+                          flush=True)
+                    return False
+                expected_digest = table_digest
+                if verify_outputs or recorded_digest is None:
+                    need_hash = True
+            elif verify_outputs and recorded_digest is not None:
+                expected_digest = recorded_digest
+                need_hash = True
+        if need_hash and expected_digest is not None:
+            try:
+                actual = tier_files.sha256(output)
+            except OSError:
+                return False
+            if actual != expected_digest:
+                print(f"[cookless] {step.label}: cached output {output.name} failed integrity check; rebuilding",
+                      flush=True)
+                return False
+    return True
 
 
 def _module_files(module, search_roots):
@@ -144,7 +327,7 @@ def _strip_docstrings(tree):
     return tree
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=512)
 def _python_source(path, source):
     # Export and Local candidate fingerprints can share modules. Read the exact bytes on every
     # lookup, and reuse only parsing and normalization for the same bytes in this process.

@@ -37,6 +37,26 @@ def read_levels(path, count):
     return levels
 
 
+def read_attrs(path, count):
+    """Read per-level UV0 and normal corners dumped beside triangles by lod_audit_dump.py."""
+    uvs, normals = [], []
+    with open(path, 'rb') as handle:
+        for _ in range(count):
+            triangles = int(np.frombuffer(handle.read(4), dtype='<u4')[0])
+            flags = int(handle.read(1)[0])
+            if flags & 1:
+                uvs.append(np.frombuffer(handle.read(triangles * 24), dtype='<f4')
+                           .reshape(triangles, 3, 2).astype(np.float64))
+            else:
+                uvs.append(None)
+            if flags & 2:
+                normals.append(np.frombuffer(handle.read(triangles * 36), dtype='<f4')
+                               .reshape(triangles, 3, 3).astype(np.float64))
+            else:
+                normals.append(None)
+    return uvs, normals
+
+
 def floors_for(path):
     """Dungeon kits keep their registered floors; everything else is the bare pixel budget."""
     if path.startswith(DUNGEONS):
@@ -53,15 +73,19 @@ def jobs(manifest, dump, budget_px):
     """One small job per multi-level mesh; each worker reads its own triangles."""
     for mesh in manifest['meshes']:
         if mesh.get('triangles_file'):
-            yield dict(path=mesh['path'], file=str(dump / mesh['triangles_file']), lods=mesh['lods'],
-                       screen_sizes=mesh['screen_sizes'], radius_cm=mesh['radius_cm'], budget_px=budget_px)
+            attrs = str(dump / mesh['attrs_file']) if mesh.get('attrs_file') else None
+            yield dict(path=mesh['path'], file=str(dump / mesh['triangles_file']), attrs_file=attrs,
+                       lods=mesh['lods'], screen_sizes=mesh['screen_sizes'], radius_cm=mesh['radius_cm'],
+                       budget_px=budget_px)
 
 
 def measure_job(job):
     try:
         levels = read_levels(job['file'], job['lods'])
+        uvs, normals = read_attrs(job['attrs_file'], job['lods']) if job.get('attrs_file') else (None, None)
         return job['path'], metrics.analyse_chain(levels, job['screen_sizes'], job['radius_cm'],
-                                                  floors_for(job['path']), job['budget_px'])
+                                                  floors_for(job['path']), job['budget_px'],
+                                                  uvs=uvs, normals=normals)
     except Exception as error:  # one bad mesh must not sink a broad audit
         return job['path'], dict(error=str(error))
 
@@ -116,11 +140,14 @@ def markdown(manifest, results, budget_px, top):
              'asset bounds (wind padding included) however the mesh is drawn: the plugin matches '
              'instanced copies to it (AcInstancedLod). "Medium m" is the same swap on an instanced copy '
              'at foliage.LODDistanceScale %.2f. Surface px: how far a typical (p95) surface point moves '
-             'at the swap. Silhouette px: pixels that flip at the swap, worst of %d views, geometry only '
-             '(alpha masks and materials are not seen); "~" marks a swap at or nearer than the '
-             'mesh\'s own radius, where that orthographic count is rough.'
+             'at the swap. UV px: p95 texture-coordinate shift at the nearest point of the coarser level, '
+             'mapped to 4K pixels via the fine triangle\'s world-per-UV scale (same %.1f px goal). '
+             'Normal deg: p95 angle change between fine and coarse shading normals. Silhouette px: pixels '
+             'that flip at the swap, worst of %d views, geometry only (alpha masks and materials are not '
+             'seen); "~" marks a swap at or nearer than the mesh\'s own radius, where that orthographic '
+             'count is rough.'
              % (budget_px, metrics.lod_budget.CAMERA_FOV_DEGREES, metrics.MEDIUM_FOLIAGE_SCALE,
-                len(metrics.VIEW_AZIMUTHS_DEGREES)), '',
+                budget_px, len(metrics.VIEW_AZIMUTHS_DEGREES)), '',
              '%d static meshes, %d with LODs measured, %d single-level, %d errors.' % (
                  len(meshes), len(results) - sum('error' in r for r in results.values()),
                  sum(1 for mesh in meshes if mesh.get('lods') == 1), len(errors)), '']
@@ -129,33 +156,42 @@ def markdown(manifest, results, budget_px, top):
         groups.setdefault(swap['group'], []).append(swap)
     lines += ['## By folder', '',
               '| folder | meshes | LOD0 leaves (median m) | swaps over budget | worst surface px | '
-              'worst silhouette px | dithered |', '|---|---|---|---|---|---|---|']
+              'worst uv px | worst normal deg | worst silhouette px | dithered |',
+              '|---|---|---|---|---|---|---|---|---|']
     for group, items in sorted(groups.items(), key=lambda item: -max(s['silhouette_now']['changed_px'] for s in item[1])):
         first = [s['distance_m'] for s in items if s['level'] == 1]
         paths = {s['path'] for s in items}
         flags = [s['dithered'] for s in items if s['level'] == 1]
         worst = max(items, key=lambda s: s['silhouette_now']['changed_px'])
-        lines.append('| %s | %d | %s | %d of %d | %.1f | %s | %d of %d |' % (
+        uvs = [s['uv_px'] for s in items if s.get('uv_px') is not None]
+        norms = [s['normal_deg'] for s in items if s.get('normal_deg') is not None]
+        lines.append('| %s | %d | %s | %d of %d | %.1f | %s | %s | %s | %d of %d |' % (
             group, len(paths), _cell(statistics.median(first) if first else None),
             sum(1 for s in items if s['move_px'] > budget_px), len(items),
-            max(s['move_px'] for s in items), changed_text(worst['silhouette_now']),
+            max(s['move_px'] for s in items), _cell(max(uvs) if uvs else None),
+            _cell(max(norms) if norms else None), changed_text(worst['silhouette_now']),
             sum(1 for flag in flags if flag), len(flags)))
-    header = ('| mesh | swap | now m | Medium m | surface px | silhouette px | coverage % | budget m | '
-              'silhouette px at budget | dithered |')
-    rule = '|---|---|---|---|---|---|---|---|---|---|'
+    header = ('| mesh | swap | now m | Medium m | surface px | uv px | normal deg | silhouette px | '
+              'coverage % | budget m | silhouette px at budget | dithered |')
+    rule = '|---|---|---|---|---|---|---|---|---|---|---|---|'
 
-    def table(title, key):
+    def table(title, key, subset=None):
+        items = swaps if subset is None else subset
         out = ['', '## ' + title, '', header, rule]
-        for swap in sorted(swaps, key=key)[:top]:
-            out.append('| %s | %d->%d | %.1f | %.1f | %.1f | %s | %s | %.1f | %s | %s |' % (
+        for swap in sorted(items, key=key)[:top]:
+            out.append('| %s | %d->%d | %.1f | %.1f | %.1f | %s | %s | %s | %s | %.1f | %s | %s |' % (
                 swap['path'].split('.')[0], swap['level'] - 1, swap['level'], swap['distance_m'],
-                swap['medium_m'], swap['move_px'], changed_text(swap['silhouette_now']),
-                coverage_text(swap['silhouette_now']), swap['budget_distance_m'],
-                changed_text(swap['silhouette_at_budget']), {True: 'yes', False: 'no', None: '?'}[swap['dithered']]))
+                swap['medium_m'], swap['move_px'], _cell(swap.get('uv_px')), _cell(swap.get('normal_deg')),
+                changed_text(swap['silhouette_now']), coverage_text(swap['silhouette_now']),
+                swap['budget_distance_m'], changed_text(swap['silhouette_at_budget']),
+                {True: 'yes', False: 'no', None: '?'}[swap['dithered']]))
         return out
 
     lines += table('Worst silhouette swaps', lambda s: -s['silhouette_now']['changed_px'])
     lines += table('Worst surface swaps', lambda s: -s['move_px'])
+    uv_swaps = [s for s in swaps if s.get('uv_px') is not None]
+    if uv_swaps:
+        lines += table('Worst UV swaps', lambda s: -s['uv_px'], uv_swaps)
     lines += memory.section(manifest, group_of, top)
     if errors:
         lines += ['', '## Not measured', ''] + ['- %s: %s' % (path, error) for path, error in sorted(errors)]

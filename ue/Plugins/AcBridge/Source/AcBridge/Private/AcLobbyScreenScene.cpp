@@ -24,6 +24,7 @@
 #include "MattekarSettingsSubsystem.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateNoResource.h"
 #include "Components/Border.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -36,8 +37,12 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Components/WrapBox.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 
 #define LOCTEXT_NAMESPACE "MattekarLobby"
 
@@ -58,6 +63,86 @@ static UVerticalBoxSlot* AcLobbyPut(UVerticalBox& Column, UWidget* Widget, const
 static void AcLobbySetShown(UWidget& Widget, bool bShown, ESlateVisibility Shown = ESlateVisibility::Visible)
 {
 	Widget.SetVisibility(bShown ? Shown : ESlateVisibility::Collapsed);
+}
+
+static AcTextStyle::EAcPaletteRole AcStageStatusToneRole(EAcUiTone Tone)
+{
+	switch (Tone)
+	{
+	case EAcUiTone::Negative: return AcTextStyle::EAcPaletteRole::Negative;
+	case EAcUiTone::Positive: return AcTextStyle::EAcPaletteRole::Positive;
+	case EAcUiTone::Muted: return AcTextStyle::EAcPaletteRole::TextMuted;
+	default: return AcTextStyle::EAcPaletteRole::Text;
+	}
+}
+
+/** Word-wrapped line count of Text at MaxWidth using Slate's font measure service when available. */
+static int32 AcCountWrappedStatusLines(const FString& Text, const FSlateFontInfo& Font, float MaxWidth)
+{
+	if (Text.IsEmpty())
+	{
+		return 0;
+	}
+	const float Limit = FMath::Max(80.0f, MaxWidth);
+	TSharedPtr<FSlateFontMeasure> Measure;
+	if (FSlateApplication::IsInitialized())
+	{
+		if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
+		{
+			Measure = Renderer->GetFontMeasureService();
+		}
+	}
+	const float FallbackCharWidth = FMath::Max(6.0f, static_cast<float>(Font.Size) * 0.62f);
+	const auto MeasureWidth = [&Measure, &Font, FallbackCharWidth](const FString& Segment) -> float
+	{
+		if (Measure.IsValid())
+		{
+			return static_cast<float>(Measure->Measure(Segment, Font).X);
+		}
+		return static_cast<float>(Segment.Len()) * FallbackCharWidth;
+	};
+	const float SpaceWidth = MeasureWidth(TEXT(" "));
+	TArray<FString> Paragraphs;
+	Text.ParseIntoArrayLines(Paragraphs, false);
+	int32 TotalLines = 0;
+	for (const FString& Paragraph : Paragraphs)
+	{
+		if (Paragraph.IsEmpty())
+		{
+			++TotalLines;
+			continue;
+		}
+		TArray<FString> Words;
+		Paragraph.ParseIntoArrayWS(Words);
+		if (Words.IsEmpty())
+		{
+			++TotalLines;
+			continue;
+		}
+		int32 Lines = 1;
+		float LineWidth = 0.0f;
+		for (const FString& Word : Words)
+		{
+			const float WordWidth = MeasureWidth(Word);
+			if (LineWidth > 0.0f && LineWidth + SpaceWidth + WordWidth > Limit)
+			{
+				++Lines;
+				LineWidth = WordWidth;
+			}
+			else
+			{
+				LineWidth = LineWidth > 0.0f ? (LineWidth + SpaceWidth + WordWidth) : WordWidth;
+			}
+			if (WordWidth > Limit)
+			{
+				const int32 Extra = FMath::Max(0, FMath::CeilToInt(WordWidth / Limit) - 1);
+				Lines += Extra;
+				LineWidth = FMath::Fmod(WordWidth, Limit);
+			}
+		}
+		TotalLines += Lines;
+	}
+	return TotalLines;
 }
 
 void UAcLobbyScreen::DressForScene()
@@ -130,8 +215,61 @@ void UAcLobbyScreen::DressPlayForScene()
 		ShadeOverScene(*Text);
 	}
 	AcLobbyPut(Centre, PlayName, FMargin(0.0f), HAlign_Fill);
-	Stage->PlaceLine(Centre, *PlayEndpoint, *StatusText);
-	AcLobbyPut(Centre, PrepareDatFolderButton, FMargin(0.0f, 10.0f, 0.0f, 0.0f), HAlign_Center);
+
+	// Structured status block (#9910): compact centered <= 2 lines, left-aligned scrolling panel past that.
+	AcTextStyle::RegisterText(StatusText, AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Shell, BodySize);
+	StatusText->SetAutoWrapText(true);
+	StatusText->SetVisibility(ESlateVisibility::HitTestInvisible);
+	StageStatusPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("LobbyStageStatusPanel"));
+	StageStatusPanel->SetVisibility(ESlateVisibility::Collapsed);
+	StageStatusPanel->SetPadding(FMargin(0.0f));
+	StageStatusPanel->SetBrush(FSlateNoResource());
+	UVerticalBox* StatusBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LobbyStageStatusBox"));
+	StageStatusPanel->SetContent(StatusBox);
+
+	StageStatusScrollFrame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LobbyStageStatusScrollFrame"));
+	StageStatusScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("LobbyStageStatusScroll"));
+	StageStatusScroll->SetConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible);
+	StageStatusScrollFrame->SetContent(StageStatusScroll);
+	LobbyScrolls.Add(StageStatusScroll);
+	UVerticalBox* StatusTexts = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LobbyStageStatusTexts"));
+	StageStatusScroll->AddChild(StatusTexts);
+	AcLobbyPut(*StatusTexts, StatusText, FMargin(0.0f), HAlign_Fill);
+	StageStatusDetail = AcTextStyle::MakeText(WidgetTree, TEXT("LobbyStageStatusDetail"), FText(),
+		AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Shell, BodySize);
+	StageStatusDetail->SetAutoWrapText(true);
+	StageStatusDetail->SetVisibility(ESlateVisibility::Collapsed);
+	AcLobbyPut(*StatusTexts, StageStatusDetail, FMargin(0.0f, 3.0f, 0.0f, 0.0f), HAlign_Fill);
+	StageStatusServerText = AcTextStyle::MakeText(WidgetTree, TEXT("LobbyStageStatusServerText"), FText(),
+		AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Shell, CaptionSize);
+	StageStatusServerText->SetAutoWrapText(true);
+	StageStatusServerText->SetJustification(ETextJustify::Left);
+	AcTextStyle::RegisterTextColor(StageStatusServerText, AcTextStyle::EAcPaletteRole::TextMuted);
+	StageStatusServerText->SetVisibility(ESlateVisibility::Collapsed);
+	AcLobbyPut(*StatusTexts, StageStatusServerText, FMargin(0.0f, 8.0f, 0.0f, 0.0f), HAlign_Fill);
+	AcLobbyPut(*StatusBox, StageStatusScrollFrame, FMargin(0.0f), HAlign_Fill);
+
+	StageStatusActions = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass(), TEXT("LobbyStageStatusActions"));
+	StageStatusActions->SetInnerSlotPadding(FVector2D(8.0, 6.0));
+	StageStatusActions->SetHorizontalAlignment(HAlign_Center);
+	StageStatusActions->SetVisibility(ESlateVisibility::Collapsed);
+	StatusActionButton = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("LobbyStageStatusAction"));
+	StatusActionButton->SetRole(EAcUiButtonRole::Secondary);
+	StatusActionButton->SetShellFocusable(true);
+	StatusActionButton->SetVisibility(ESlateVisibility::Collapsed);
+	StatusActionButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandleStatusAction);
+	ServerSaidToggleButton = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("LobbyStageServerSaidToggle"));
+	ServerSaidToggleButton->SetRole(EAcUiButtonRole::Ghost);
+	ServerSaidToggleButton->SetShellFocusable(true);
+	ServerSaidToggleButton->SetLabel(LOCTEXT("WhatServerSaid", "What the Server Said"));
+	ServerSaidToggleButton->SetVisibility(ESlateVisibility::Collapsed);
+	ServerSaidToggleButton->OnClicked.AddUniqueDynamic(this, &UAcLobbyScreen::HandleToggleServerSaid);
+	StageStatusActions->AddChildToWrapBox(StatusActionButton);
+	StageStatusActions->AddChildToWrapBox(PrepareDatFolderButton);
+	StageStatusActions->AddChildToWrapBox(ServerSaidToggleButton);
+	AcLobbyPut(*StatusBox, StageStatusActions, FMargin(0.0f, 10.0f, 0.0f, 0.0f), HAlign_Fill);
+
+	Stage->PlaceLine(Centre, *PlayEndpoint, *StageStatusPanel, *StatusText);
 	AcLobbyPut(Centre, Caption, FMargin(0.0f, 12.0f, 0.0f, 3.0f), HAlign_Fill);
 	USizeBox* Account = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LobbyStageAccount"));
 	Account->SetWidthOverride(PrimaryWidth);
@@ -165,6 +303,7 @@ void UAcLobbyScreen::DressPlayForScene()
 
 void UAcLobbyScreen::PaintStagePanels()
 {
+	PaintStageStatusSurface();
 	if (AcUiPresentation::IsHighContrast())
 	{
 		return;
@@ -181,6 +320,201 @@ void UAcLobbyScreen::PaintStagePanels()
 		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 		Panel->SetBrush(Brush);
 	}
+}
+
+void UAcLobbyScreen::PaintStageStatusSurface()
+{
+	if (!StageStatusPanel)
+	{
+		return;
+	}
+	if (bStageStatusPanelStyle)
+	{
+		AcCharacterScreenStyle::PaintPanel(*StageStatusPanel);
+		StageStatusPanel->SetPadding(FMargin(14.0f, 10.0f));
+	}
+	else
+	{
+		StageStatusPanel->SetBrush(FSlateNoResource());
+		StageStatusPanel->SetPadding(FMargin(0.0f));
+	}
+}
+
+void UAcLobbyScreen::PresentStageStatus()
+{
+	if (!Domain || !Stage || !StageStatusPanel || !StatusText || !StageStatusDetail || !StageStatusServerText)
+	{
+		return;
+	}
+	const FAcLobbyStatusMessage& Message = Domain->GetStatusMessage();
+	const EAcUiTone Tone = Domain->GetStatusTone();
+	const bool bBusy = Domain->IsBusy();
+	const bool bCanPrepare = Domain->CanPrepareDatFolder();
+	const float CentreWidth = Stage->GetCentreWidth();
+	const float TextScale = AcUiPresentation::GetTextScale();
+	const float MaxHeight = Stage->GetStatusScrollMaxHeight();
+
+	FString HeadlineText = Message.Headline.ToString();
+	if (bBusy && !HeadlineText.IsEmpty())
+	{
+		while (HeadlineText.EndsWith(TEXT(".")))
+		{
+			HeadlineText.LeftChopInline(1, EAllowShrinking::No);
+		}
+		const int32 Dots = 1 + static_cast<int32>(FPlatformTime::Seconds() * 2.0) % 3;
+		HeadlineText += FString::ChrN(Dots, TEXT('.'));
+	}
+	const bool bMessageChanged = Message != ShownStageStatus;
+	if (bMessageChanged)
+	{
+		bServerSaidExpanded = false;
+		if (StageStatusScroll)
+		{
+			StageStatusScroll->ScrollToStart();
+		}
+	}
+	const FString StateKey = HeadlineText + TEXT("|") + Message.Detail.ToString() + TEXT("|")
+		+ Message.ServerSaid.ToString() + TEXT("|") + FString::FromInt(static_cast<int32>(Message.Action))
+		+ TEXT("|") + FString::FromInt(static_cast<int32>(Tone))
+		+ TEXT("|") + (bCanPrepare ? TEXT("1") : TEXT("0"))
+		+ TEXT("|") + (bServerSaidExpanded ? TEXT("1") : TEXT("0"));
+	if (!bMessageChanged
+		&& StateKey == ShownStatus
+		&& FMath::IsNearlyEqual(CentreWidth, LastStageStatusWidth, 1.0f)
+		&& FMath::IsNearlyEqual(TextScale, LastStageStatusTextScale, 0.01f)
+		&& FMath::IsNearlyEqual(MaxHeight, LastStageStatusMaxHeight, 1.0f))
+	{
+		return;
+	}
+	ShownStageStatus = Message;
+	ShownStageStatusTone = Tone;
+	ShownStatus = StateKey;
+	LastStageStatusWidth = CentreWidth;
+	LastStageStatusTextScale = TextScale;
+	LastStageStatusMaxHeight = MaxHeight;
+
+	const bool bHadStatusButtonFocus =
+		(StatusActionButton && StatusActionButton->HasKeyboardFocus())
+		|| (PrepareDatFolderButton && PrepareDatFolderButton->HasKeyboardFocus())
+		|| (ServerSaidToggleButton && ServerSaidToggleButton->HasKeyboardFocus());
+
+	StatusText->SetText(FText::FromString(HeadlineText));
+	AcTextStyle::RegisterTextColor(StatusText, AcStageStatusToneRole(Tone));
+	const FString DetailText = Message.Detail.ToString();
+	StageStatusDetail->SetText(Message.Detail);
+	AcLobbySetShown(*StageStatusDetail, !DetailText.IsEmpty(), ESlateVisibility::HitTestInvisible);
+
+	const bool bHasServerSaid = !Message.ServerSaid.IsEmpty();
+	const bool bShowServerSaid = bHasServerSaid && bServerSaidExpanded;
+	StageStatusServerText->SetText(Message.ServerSaid);
+	AcLobbySetShown(*StageStatusServerText, bShowServerSaid, ESlateVisibility::HitTestInvisible);
+
+	const float WrapWidth = FMath::Max(220.0f, CentreWidth - 28.0f);
+	const int32 TotalLines = AcCountWrappedStatusLines(HeadlineText, StatusText->GetFont(), WrapWidth)
+		+ AcCountWrappedStatusLines(DetailText, StageStatusDetail->GetFont(), WrapWidth);
+	const bool bUsePanel = bShowServerSaid || TotalLines > 2;
+	bStageStatusPanelStyle = bUsePanel;
+	PaintStageStatusSurface();
+
+	const ETextJustify::Type Justify = bUsePanel ? ETextJustify::Left : ETextJustify::Center;
+	StatusText->SetJustification(Justify);
+	StageStatusDetail->SetJustification(Justify);
+	AcTextStyle::RegisterTextColor(StageStatusDetail,
+		bUsePanel ? AcTextStyle::EAcPaletteRole::Text : AcTextStyle::EAcPaletteRole::TextMuted);
+	for (UTextBlock* Text : {StatusText.Get(), StageStatusDetail.Get()})
+	{
+		if (bUsePanel)
+		{
+			Text->SetShadowOffset(FVector2D::ZeroVector);
+			Text->SetShadowColorAndOpacity(FLinearColor::Transparent);
+		}
+		else
+		{
+			AcCharacterScreenStyle::ShadeOverScene(*Text);
+		}
+	}
+	if (bUsePanel)
+	{
+		StageStatusScrollFrame->SetMaxDesiredHeight(MaxHeight);
+	}
+	else
+	{
+		StageStatusScrollFrame->ClearMaxDesiredHeight();
+	}
+
+	const bool bShowPrimaryAction = Message.Action == EAcLobbyStatusAction::ChooseDataFolder
+		|| Message.Action == EAcLobbyStatusAction::ServerSettings;
+	if (bShowPrimaryAction)
+	{
+		StatusActionButton->SetLabel(Message.Action == EAcLobbyStatusAction::ChooseDataFolder
+			? LOCTEXT("StatusChooseDataFolder", "Choose Data Folder")
+			: LOCTEXT("StatusServerSettings", "Server Settings"));
+	}
+	AcLobbySetShown(*StatusActionButton, bShowPrimaryAction);
+	AcLobbySetShown(*PrepareDatFolderButton, bCanPrepare);
+	if (bHasServerSaid)
+	{
+		ServerSaidToggleButton->SetLabel(bShowServerSaid
+			? LOCTEXT("HideServerSaid", "Hide Server Message")
+			: LOCTEXT("WhatServerSaid", "What the Server Said"));
+	}
+	AcLobbySetShown(*ServerSaidToggleButton, bHasServerSaid);
+
+	const bool bAnyAction = bShowPrimaryAction || bCanPrepare || bHasServerSaid;
+	AcLobbySetShown(*StageStatusActions, bAnyAction, ESlateVisibility::SelfHitTestInvisible);
+	StageStatusActions->SetHorizontalAlignment(bUsePanel ? HAlign_Left : HAlign_Center);
+	// If a focused status button just vanished (e.g. status cleared), return focus to Play.
+	if (bHadStatusButtonFocus && Page == EAcLobbyPage::Play)
+	{
+		const bool bStillFocused =
+			(StatusActionButton && StatusActionButton->IsVisible() && StatusActionButton->HasKeyboardFocus())
+			|| (PrepareDatFolderButton && PrepareDatFolderButton->IsVisible() && PrepareDatFolderButton->HasKeyboardFocus())
+			|| (ServerSaidToggleButton && ServerSaidToggleButton->IsVisible() && ServerSaidToggleButton->HasKeyboardFocus());
+		if (!bStillFocused)
+		{
+			FocusPage();
+		}
+	}
+}
+
+void UAcLobbyScreen::HandleStatusAction()
+{
+	if (!Domain)
+	{
+		return;
+	}
+	const EAcLobbyStatusAction Action = Domain->GetStatusMessage().Action;
+	if (Action != EAcLobbyStatusAction::ChooseDataFolder && Action != EAcLobbyStatusAction::ServerSettings)
+	{
+		return;
+	}
+	const FString TargetId = Domain->FindStatusServerId(PlayServerId);
+	bForceShowDataFolder = (Action == EAcLobbyStatusAction::ChooseDataFolder);
+	ShowPage(EAcLobbyPage::Servers);
+	LoadServerForm(TargetId);
+	RefreshServers();
+	UWidget* FocusTarget = Action == EAcLobbyStatusAction::ChooseDataFolder
+		? static_cast<UWidget*>(ServerDataFolder)
+		: static_cast<UWidget*>(ServerEmulator);
+	if (ServersFormScroll && FocusTarget)
+	{
+		AcCharacterScreenStyle::ScrollIntoView(*ServersFormScroll, *FocusTarget, false);
+	}
+	FocusControl(FocusTarget);
+}
+
+void UAcLobbyScreen::HandleToggleServerSaid()
+{
+	if (!Stage || !Domain || Domain->GetStatusMessage().ServerSaid.IsEmpty())
+	{
+		return;
+	}
+	bServerSaidExpanded = !bServerSaidExpanded;
+	if (StageStatusScroll)
+	{
+		StageStatusScroll->ScrollToStart();
+	}
+	PresentStageStatus();
 }
 
 EAcLobbyPlayStep UAcLobbyScreen::FindPlayStep(int32 ServerCount, int32 AccountCount, bool bHasPassword)
@@ -370,11 +704,13 @@ void UAcLobbyScreen::TickScene(const FVector2D& ViewSize, float DeltaSeconds)
 		bShortEnding = bEnding && EndingSeconds < ShortEnding;
 		PlayReason->SetVisibility(PlayReason->GetText().IsEmpty() || bShortEnding
 			? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-		Stage->PresentStatus(bSaidBelow ? FText::GetEmpty() : StatusText->GetText(), bQuiet && !Domain->IsBusy());
+		Stage->PresentStatus(bSaidBelow ? FAcLobbyStatusMessage() : Domain->GetStatusMessage(),
+			bQuiet && !Domain->IsBusy());
 		Stage->GetPagesStatus().SetColorAndOpacity(StatusText->GetColorAndOpacity());
 		Stage->ShowPlay(Page == EAcLobbyPage::Play, !Domain->GetState().Servers.IsEmpty());
 	}
 	Stage->Fit(ViewSize);
+	PresentStageStatus();
 	const bool bPlayReady = PlayButton->GetIsEnabled();
 	// Back from character select it comes up once Play holds the keyboard, not first with the tab lit in its place.
 	Stage->Tick(bShortEnding || (bPlayReady && !bPlayWasReady) ? 0.0f : DeltaSeconds);
@@ -391,7 +727,7 @@ void UAcLobbyScreen::TickScene(const FVector2D& ViewSize, float DeltaSeconds)
 	if (Scene)
 	{
 		Scene->SetFigureFraction(Stage->GetFigureFraction());
-		Scene->SetCover(0.0f, Stage->GetFootCover());
+		Scene->SetCover(Stage->GetHeadCover(), Stage->GetFootCover());
 	}
 }
 

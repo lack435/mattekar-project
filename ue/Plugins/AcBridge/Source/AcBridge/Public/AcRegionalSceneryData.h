@@ -72,6 +72,8 @@ class ACBRIDGE_API UAcRegionalSceneryData final : public UDataAsset
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CanyonCliffMaterial = nullptr;
 	UPROPERTY(EditAnywhere) TArray<FAcRegionalSceneryCell> Cells;
 	UPROPERTY(EditAnywhere) TMap<int32, FAcRegionalGrassMask> GrassMasks;
+	/** 64x64 interior alpha of MountainContext (BarrenMountains ground coverage, 3 m/texel). */
+	UPROPERTY(Transient) TMap<int32, FAcRegionalGrassMask> MountainGroundMasks;
 	UPROPERTY(EditAnywhere) TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> TerrainVariants;
 	UPROPERTY(EditAnywhere) TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> TundraTerrainVariants;
 	UPROPERTY(EditAnywhere) TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> MountainTerrainVariants;

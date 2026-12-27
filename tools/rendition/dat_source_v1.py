@@ -1,5 +1,6 @@
 """Identity and cache layout shared by player exports and world components."""
 
+import contextlib
 import hashlib
 import os
 import re
@@ -18,6 +19,8 @@ from tools.rendition.cookless_export_cache_v1 import (
 
 
 SOURCE_CACHE_DIRECTORY = "dat-sources"
+DAT_OBSERVATIONS_DIRECTORY = "dat-observations"
+SLOT_LOCKS_DIRECTORY = "slot-locks"
 # Shorter than SOURCE_CACHE_DIRECTORY, so an alternate fits the wizard's install path budget
 # (wizard/InstallPathLimit.cs).
 _ALTERNATE_CACHE_PREFIX = "dat-src-"
@@ -30,6 +33,36 @@ SOURCE_CACHE_ALTERNATE_SLOTS = 2
 _SET_ASIDE_PREFIX = "unusable-"
 EXPORT_CACHE_NAME = "export-cache-v1.json"
 LOCAL_SOURCES_NAME = "sources.json"
+SOURCES_LOCK_NAME = "sources.lock"
+DAT_OVERLAY_MARKER = "last-server"
+DAT_OVERLAY_HEADER = b"MKDO\x01\x00\x00\x00"
+
+
+def dat_overlay_inputs(folder: Path, required_dats):
+    """Yield overlay patch files under ``folder`` that carry records beyond the empty header."""
+    for name in required_dats:
+        path = folder / Path(name).with_suffix(".ovl")
+        try:
+            with path.open("rb") as stream:
+                prefix = stream.read(len(DAT_OVERLAY_HEADER) + 1)
+        except FileNotFoundError:
+            continue
+        if prefix and prefix != DAT_OVERLAY_HEADER:
+            yield path
+
+
+def resolve_dat_overlay(root: Path) -> Path | None:
+    """Select the last played server's overlay, which may receive records during export."""
+    try:
+        key = (Path(root) / DAT_OVERLAY_MARKER).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not key or key.strip(".") == "" or any(char in key for char in "/\\:"):
+        return None
+    folder = Path(root) / key
+    return folder if folder.is_dir() else None
+_DAT_OBSERVATION_SCHEMA = 2
+_DAT_OBSERVATION_MAX_BYTES = 64 * 1024
 _ITERATIONS = re.compile(r"([1-9][0-9]{0,9})-([1-9][0-9]{0,9})-(0|[1-9][0-9]{0,9})\Z")
 
 
@@ -55,60 +88,265 @@ def file_stamps(paths) -> dict[str, dict[str, int | str]]:
     return stamps
 
 
+def observation_stamps(paths) -> dict[str, dict[str, int | str]] | None:
+    """Size, mtime_ns, and OS file identity (dev, ino) for DAT observation caching.
+
+    Returns None when file identity cannot be confirmed (e.g. a filesystem reporting 0 for dev
+    or ino), so callers fail closed and hash the files directly."""
+    stamps = {}
+    for path in paths:
+        status = path.stat()
+        if not status.st_dev or not status.st_ino:
+            return None
+        stamps[path.name] = {
+            "bytes": status.st_size,
+            "mtime_ns": str(status.st_mtime_ns),
+            "dev": status.st_dev,
+            "ino": status.st_ino,
+        }
+    return stamps
+
+
+def _valid_observation_stamps(mapping: object) -> bool:
+    if not isinstance(mapping, dict):
+        return False
+    for name, stamp in mapping.items():
+        if (not isinstance(name, str) or not isinstance(stamp, dict)
+                or set(stamp) != {"bytes", "mtime_ns", "dev", "ino"}
+                or not isinstance(stamp["bytes"], int) or isinstance(stamp["bytes"], bool)
+                or stamp["bytes"] < 0
+                or not isinstance(stamp["mtime_ns"], str)
+                or not isinstance(stamp["dev"], int) or isinstance(stamp["dev"], bool)
+                or stamp["dev"] <= 0
+                or not isinstance(stamp["ino"], int) or isinstance(stamp["ino"], bool)
+                or stamp["ino"] <= 0):
+            return False
+    return True
+
+
+@contextlib.contextmanager
+def _file_lock(lock_path: Path, *, timeout: float = 30.0):
+    """Cross-process exclusive byte-0 lock on ``lock_path``."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    _reject_redirect(lock_path)
+    stream = lock_path.open("a+b")
+    locked = False
+    try:
+        stream.seek(0, os.SEEK_END)
+        if stream.tell() == 0:
+            stream.write(b"\0")
+            stream.flush()
+        deadline = time.monotonic() + timeout
+        delay = 0.01
+        while True:
+            stream.seek(0)
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise OSError(f"timed out waiting for {lock_path}")
+                time.sleep(delay)
+                delay = min(delay * 1.5, 0.2)
+        yield
+    finally:
+        try:
+            if locked:
+                stream.seek(0)
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        finally:
+            stream.close()
+
+
+@contextlib.contextmanager
+def _sources_lock(local_root: Path, *, timeout: float = 30.0):
+    """Serialize concurrent read-modify-write updates to ``sources.json`` across parallel DAT
+    folder passes. Fails cleanly if the lock path is a redirect or held past ``timeout``."""
+    with _file_lock(local_root / SOURCES_LOCK_NAME, timeout=timeout):
+        yield
+
+
+@contextlib.contextmanager
+def slot_work_lock(shared_cache: Path, key: str, *, timeout: float = 1800.0):
+    """Serialize concurrent processor passes that resolve to the same DAT source slot key.
+
+    Lives in ``<cache>/slot-locks/<slot-hash>.lock`` outside ``dat-sources/`` so it never blocks
+    legacy cache adoption or ``set_aside`` on an unwritable slot directory."""
+    slot_name = _cache_slot_name(require_slot_key(key))
+    lock_dir = shared_cache / SLOT_LOCKS_DIRECTORY
+    try:
+        if _reject_redirect(lock_dir):
+            require_writable_directory(lock_dir)
+        else:
+            lock_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = lock_dir / f"{slot_name}.lock"
+    except OSError:
+        set_aside(lock_dir)
+        try:
+            lock_dir.mkdir(parents=True, exist_ok=True)
+            lock_path = lock_dir / f"{slot_name}.lock"
+        except OSError:
+            lock_path = Path(tempfile.gettempdir()) / f"mattekar-slot-lock-{slot_name}.lock"
+    with _file_lock(lock_path, timeout=timeout):
+        yield
+
+
+def cleanup_legacy_scoped_base(shared_cache: Path | None, active_cache: Path | None) -> None:
+    """Remove the pre-slot ``<cache>/scoped-base`` directory once per-slot caches own it."""
+    if shared_cache is None or active_cache is None or shared_cache == active_cache:
+        return
+    legacy = shared_cache / "scoped-base"
+    try:
+        if _reject_redirect(legacy):
+            shutil.rmtree(legacy, ignore_errors=True)
+    except (OSError, ValueError):
+        pass
+
+
+def _dat_observation_path(shared_cache: Path, dat: str, overlay: str | None) -> Path:
+    key = f"{os.path.normcase(os.path.abspath(dat))}\0{os.path.normcase(os.path.abspath(overlay)) if overlay else ''}"
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+    return shared_cache / DAT_OBSERVATIONS_DIRECTORY / f"{digest}.json"
+
+
+def load_dat_observation(shared_cache: Path, dat: str, overlay: str | None, stamps: dict) -> dict | None:
+    """Return a cached DAT observation (iterations, digest, optional check-setup-dats result)
+    when every DAT and overlay file matches its recorded size, mtime_ns, and OS file identity
+    (dev, ino). Rejects hits if file identity cannot be confirmed."""
+    if (not isinstance(stamps, dict) or not stamps.get("dat_files")
+            or not _valid_observation_stamps(stamps.get("dat_files"))
+            or not _valid_observation_stamps(stamps.get("overlay_files"))):
+        return None
+    try:
+        directory = shared_cache / DAT_OBSERVATIONS_DIRECTORY
+        if _reject_redirect(directory) is False:
+            return None
+        path = _dat_observation_path(shared_cache, dat, overlay)
+        if not _reject_redirect(path):
+            return None
+        with path.open("rb") as handle:
+            data = handle.read(_DAT_OBSERVATION_MAX_BYTES + 1)
+        if len(data) > _DAT_OBSERVATION_MAX_BYTES:
+            return None
+        model = strict_json.loads(data)
+        if (not isinstance(model, dict)
+                or model.get("schema") != _DAT_OBSERVATION_SCHEMA
+                or model.get("dat_files") != stamps["dat_files"]
+                or model.get("overlay_files") != stamps["overlay_files"]):
+            return None
+        iterations = require_source_identity(model.get("iterations"))
+        digest = model.get("digest")
+        if not isinstance(digest, str):
+            return None
+        strict_json.hex32(digest, "DAT input digest")
+        result = {"iterations": iterations, "digest": digest}
+        datpipe_fp = model.get("check_dats_datpipe")
+        missing = model.get("check_dats_missing")
+        if isinstance(datpipe_fp, str) and missing == 0:
+            result["check_dats_datpipe"] = datpipe_fp
+            result["check_dats_missing"] = 0
+        return result
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def save_dat_observation(shared_cache: Path, dat: str, overlay: str | None, stamps: dict, *,
+                         iterations: str, digest: str,
+                         check_dats_datpipe: str | None = None,
+                         check_dats_missing: int | None = None) -> None:
+    """Persist one folder's DAT observation atomically (best-effort; never fails Setup)."""
+    if (not isinstance(stamps, dict) or not stamps.get("dat_files")
+            or not _valid_observation_stamps(stamps.get("dat_files"))
+            or not _valid_observation_stamps(stamps.get("overlay_files"))):
+        return
+    try:
+        directory = shared_cache / DAT_OBSERVATIONS_DIRECTORY
+        if not _reject_redirect(directory):
+            directory.mkdir(parents=True, exist_ok=True)
+        path = _dat_observation_path(shared_cache, dat, overlay)
+        _reject_redirect(path)
+        model = {
+            "schema": _DAT_OBSERVATION_SCHEMA,
+            "dat_files": stamps["dat_files"],
+            "overlay_files": stamps["overlay_files"],
+            "iterations": iterations,
+            "digest": digest,
+        }
+        if check_dats_datpipe is not None and check_dats_missing == 0:
+            model["check_dats_datpipe"] = check_dats_datpipe
+            model["check_dats_missing"] = 0
+        strict_json.publish(path, model, label="DAT observation cache")
+    except (OSError, ValueError):
+        pass
+
+
 def refresh_slot_stamps(local_root: Path, dat: Path, names) -> bool:
     """Refresh timestamps only when the prepared base still has the same bytes. Setup holds its lock."""
-    index = local_root / LOCAL_SOURCES_NAME
-    _reject_redirect(index)
-    state = strict_json.loads(index.read_bytes())
-    matching = []
-    for slot in state["slots"]:
-        try:
-            if dat.samefile(slot["dat"]):
-                matching.append(slot)
-        except FileNotFoundError:
-            continue
-    source = next((slot for slot in reversed(matching) if slot["overlay"] is None), None)
-    if source is None:
-        return False
-    key = require_slot_key(source["key"])
-    paths = [dat / name for name in names]
-    recorded = source["dat_files"]
-    current = file_stamps(paths)
-    if recorded == current:
+    with _sources_lock(local_root):
+        index = local_root / LOCAL_SOURCES_NAME
+        _reject_redirect(index)
+        state = strict_json.loads(index.read_bytes())
+        matching = []
+        for slot in state["slots"]:
+            try:
+                if dat.samefile(slot["dat"]):
+                    matching.append(slot)
+            except FileNotFoundError:
+                continue
+        source = next((slot for slot in reversed(matching) if slot["overlay"] is None), None)
+        if source is None:
+            return False
+        key = require_slot_key(source["key"])
+        paths = [dat / name for name in names]
+        recorded = source["dat_files"]
+        current = file_stamps(paths)
+        if recorded == current:
+            return True
+        if recorded.keys() != current.keys() or any(
+                recorded[name]["bytes"] != stamp["bytes"] for name, stamp in current.items()):
+            return False
+        if _hash_paths(paths, root=dat) != key.rsplit("-", 1)[1] or file_stamps(paths) != current:
+            return False
+        for slot in matching:
+            if slot["dat_files"] == recorded:
+                slot["dat_files"] = current
+        strict_json.publish(index, state, label="Local DAT sources")
         return True
-    if recorded.keys() != current.keys() or any(
-            recorded[name]["bytes"] != stamp["bytes"] for name, stamp in current.items()):
-        return False
-    if _hash_paths(paths, root=dat) != key.rsplit("-", 1)[1] or file_stamps(paths) != current:
-        return False
-    for slot in matching:
-        if slot["dat_files"] == recorded:
-            slot["dat_files"] = current
-    strict_json.publish(index, state, label="Local DAT sources")
-    return True
 
 
 def register_slot(local_root: Path, source: dict, *, make_default: bool,
                   index_name: str = LOCAL_SOURCES_NAME) -> None:
     """Publish the lookup only after the source's Local activation committed. The editor's index
     (EDITOR_SOURCES_NAME) never has a default."""
-    index = local_root / index_name
-    _reject_redirect(index)
-    try:
-        state = strict_json.loads(index.read_bytes())
-    except FileNotFoundError:
-        state = {"default": None, "slots": []}
+    with _sources_lock(local_root):
+        index = local_root / index_name
+        _reject_redirect(index)
+        try:
+            state = strict_json.loads(index.read_bytes())
+        except FileNotFoundError:
+            state = {"default": None, "slots": []}
 
-    def same_location(entry):
-        return (os.path.normcase(entry["dat"]) == os.path.normcase(source["dat"])
-                and os.path.normcase(entry["overlay"] or "") == os.path.normcase(source["overlay"] or ""))
+        def same_location(entry):
+            return (os.path.normcase(entry["dat"]) == os.path.normcase(source["dat"])
+                    and os.path.normcase(entry["overlay"] or "") == os.path.normcase(source["overlay"] or ""))
 
-    state["slots"] = [entry for entry in state["slots"] if not same_location(entry)] + [source]
-    if index_name == EDITOR_SOURCES_NAME:
-        state["default"] = None
-    elif make_default or state["default"] is None:
-        state["default"] = source["key"]
-    strict_json.publish(index, state, label="Local DAT sources")
+        state["slots"] = [entry for entry in state["slots"] if not same_location(entry)] + [source]
+        if index_name == EDITOR_SOURCES_NAME:
+            state["default"] = None
+        elif make_default or state["default"] is None:
+            state["default"] = source["key"]
+        strict_json.publish(index, state, label="Local DAT sources")
 
 
 def _reject_redirect(path: Path) -> bool:

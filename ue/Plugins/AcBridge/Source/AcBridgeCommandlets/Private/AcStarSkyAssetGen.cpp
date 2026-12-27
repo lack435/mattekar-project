@@ -813,6 +813,7 @@ static bool BuildVolumetricCloudMaterial()
 	UMaterialExpressionScalarParameter* LightningFlashCore = Graph.Scalar(TEXT("LightningFlashCore"), 0.0f);
 	UMaterialExpressionVectorParameter* HorizonMistColor = Graph.Vector(TEXT("HorizonMistColor"), FLinearColor(0.45f, 0.50f, 0.55f));
 	UMaterialExpressionScalarParameter* HorizonMistStrength = Graph.Scalar(TEXT("HorizonMistStrength"), 0.0f);
+	UMaterialExpressionScalarParameter* CloudFastPath = Graph.Scalar(TEXT("CloudFastPath"), 1.0f);
 
 	UMaterialExpressionTextureObject* ShapeVolume = AddSkyExpression<UMaterialExpressionTextureObject>(*Material);
 	ShapeVolume->Texture = ShapeTex;
@@ -827,7 +828,7 @@ static bool BuildVolumetricCloudMaterial()
 		CMOT_Float4,
 		TEXT("return AcCloudEvaluateConservative(WorldPos, CameraPos, NormAltitude, ")
 		TEXT("CloudTravel.xy, CloudTravel.z, Coverage, CloudType, LowerTopFrac, AnvilStrength, ")
-		TEXT("CirrusAmount, WindDirection.xy);"),
+		TEXT("CirrusAmount, WindDirection.xy, CloudFastPath);"),
 		{ { TEXT("WorldPos"), WorldPos },
 		  { TEXT("CameraPos"), CameraPos },
 		  { TEXT("NormAltitude"), CloudAttr },
@@ -837,7 +838,8 @@ static bool BuildVolumetricCloudMaterial()
 		  { TEXT("CloudType"), CloudType },
 		  { TEXT("LowerTopFrac"), LowerTopFrac },
 		  { TEXT("AnvilStrength"), AnvilStrength },
-		  { TEXT("CirrusAmount"), CirrusAmount } });
+		  { TEXT("CirrusAmount"), CirrusAmount },
+		  { TEXT("CloudFastPath"), CloudFastPath } });
 	// Output 2 of CloudSampleAttribute is NormAltitudeInLayer (guarded for non-cloud passes).
 	Conservative->Inputs[2].Input.Connect(2, CloudAttr);
 	Conservative->IncludeFilePaths.Add(TEXT("/Plugin/AcBridge/Private/AcCloudField.ush"));
@@ -959,6 +961,7 @@ static bool BuildCloudShadowMaterial()
 
 	const FAcSkyMaterialGraph Graph{ *Material };
 	UMaterialExpressionWorldPosition* WorldPos = AddSkyExpression<UMaterialExpressionWorldPosition>(*Material);
+	UMaterialExpressionCameraPositionWS* CameraPos = AddSkyExpression<UMaterialExpressionCameraPositionWS>(*Material);
 	UMaterialExpressionTextureObject* ShapeVolume = AddSkyExpression<UMaterialExpressionTextureObject>(*Material);
 	ShapeVolume->Texture = ShapeTex;
 	ShapeVolume->AutoSetSampleType();
@@ -975,14 +978,18 @@ static bool BuildCloudShadowMaterial()
 	UMaterialExpressionScalarParameter* CloudShadowThicknessCm = Graph.Scalar(TEXT("CloudShadowThicknessCm"), 450000.0f);
 	UMaterialExpressionScalarParameter* ShadowStrength = Graph.Scalar(TEXT("ShadowStrength"), 0.0f);
 	UMaterialExpressionScalarParameter* ShadowMinTransmittance = Graph.Scalar(TEXT("ShadowMinTransmittance"), 0.12f);
+	UMaterialExpressionScalarParameter* CloudShadowFadeCm = Graph.Scalar(TEXT("CloudShadowFadeCm"), 800000.0f);
+	UMaterialExpressionScalarParameter* CloudFastPath = Graph.Scalar(TEXT("CloudFastPath"), 1.0f);
 
 	UMaterialExpressionCustom* Eval = Graph.Custom(
 		TEXT("Simulated directional cloud shadows locked to AcCloudField.ush (#8815)"),
 		CMOT_Float3,
-		TEXT("return AcCloudEvaluateShadow(WorldPos, ShapeVolume, ShapeVolumeSampler, CloudTravel.xy, ")
+		TEXT("return AcCloudEvaluateShadow(WorldPos, CameraPos, ShapeVolume, ShapeVolumeSampler, CloudTravel.xy, ")
 		TEXT("CloudTravel.z, WindDirection.z, Coverage, CloudType, AnvilStrength, WindDirection.xy, ")
-		TEXT("SunDirection.xyz, CloudShadowHeightCm, CloudShadowThicknessCm, ShadowStrength, ShadowMinTransmittance);"),
+		TEXT("SunDirection.xyz, CloudShadowHeightCm, CloudShadowThicknessCm, ShadowStrength, ShadowMinTransmittance, ")
+		TEXT("CloudShadowFadeCm, CloudFastPath);"),
 		{ { TEXT("WorldPos"), WorldPos },
+		  { TEXT("CameraPos"), CameraPos },
 		  { TEXT("ShapeVolume"), ShapeVolume },
 		  { TEXT("CloudTravel"), CloudTravel },
 		  { TEXT("SunDirection"), SunDirection },
@@ -993,7 +1000,9 @@ static bool BuildCloudShadowMaterial()
 		  { TEXT("CloudShadowHeightCm"), CloudShadowHeightCm },
 		  { TEXT("CloudShadowThicknessCm"), CloudShadowThicknessCm },
 		  { TEXT("ShadowStrength"), ShadowStrength },
-		  { TEXT("ShadowMinTransmittance"), ShadowMinTransmittance } });
+		  { TEXT("ShadowMinTransmittance"), ShadowMinTransmittance },
+		  { TEXT("CloudShadowFadeCm"), CloudShadowFadeCm },
+		  { TEXT("CloudFastPath"), CloudFastPath } });
 	Eval->IncludeFilePaths.Add(TEXT("/Plugin/AcBridge/Private/AcCloudField.ush"));
 	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Eval);
 

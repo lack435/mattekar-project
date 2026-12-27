@@ -9,6 +9,7 @@ from holtburg_town_geometry import build as geometry
 from preview_holtburg_surrounds import material
 from import_cottage_props import mesh as saved_mesh, sill_material
 import authored_roof_weather as weather
+import section_preserving_lods
 
 ROOT = '/Game/Mattekar/Rendition/Holtburg/Town'
 
@@ -67,17 +68,7 @@ def build():
             [unreal.Vector2D(*uv) for uv in data['uvs']], saved, ROOT+'/'+name, vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
         if not mesh:
             raise RuntimeError('Surround mesh creation failed: '+name)
-        options = unreal.StaticMeshReductionOptions()
-        options.auto_compute_lod_screen_size = False
-        settings = []
-        for fraction,screen in ((1.0,1.0),(.5,.2),(.2,.07)):
-            setting = unreal.StaticMeshReductionSettings()
-            setting.percent_triangles = fraction
-            setting.screen_size = screen
-            settings.append(setting)
-        options.reduction_settings = settings
-        if editor.set_lods(mesh,options) < 0 or mesh.get_num_lods() != 3:
-            raise RuntimeError('Surround LOD generation failed: '+name)
+        section_preserving_lods.build(mesh,((1.0,1.0),(.5,.2),(.2,.07)),preserve_surfaces=True)
         if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
             raise RuntimeError('Surround mesh save failed: '+name)
         part = unreal.AcHoltburgSurround()
