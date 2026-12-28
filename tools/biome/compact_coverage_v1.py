@@ -603,11 +603,21 @@ def default_worker_count() -> int:
     """Both world tier bakes are CPU-bound in their workers (~0.1-0.2 s per landblock), so they
     use every hardware thread but the one the parent needs to stream results to disk, and no
     more workers than the available memory holds past RESERVED_MEMORY_BYTES (at least one)."""
-    workers = max(1, (os.cpu_count() or 2) - 1)
+    return max(1, min(full_worker_count(), worker_room()))
+
+
+def full_worker_count() -> int:
+    """The workers a tier bake runs when memory does not limit it."""
+    return max(1, (os.cpu_count() or 2) - 1)
+
+
+def worker_room() -> int:
+    """How many more workers the memory available now holds past RESERVED_MEMORY_BYTES; zero
+    when there is no room."""
     available = available_memory_bytes()
-    if available is not None:
-        workers = min(workers, max(1, (available - RESERVED_MEMORY_BYTES) // WORKER_MEMORY_BYTES))
-    return workers
+    if available is None:
+        return full_worker_count()
+    return max(0, (available - RESERVED_MEMORY_BYTES) // WORKER_MEMORY_BYTES)
 
 
 def available_memory_bytes() -> int | None:
@@ -846,8 +856,8 @@ def build_tier(
 
 def write_tier(inputs: Inputs, tier_directory: Path, *, chunk_side: int | None = None,
                workers: int | None = None, reuse=None,
-               placed=None) -> dict[str, object]:
-    """`reuse` and `placed` are tier_chunks_v1.write_chunks's: a chunk whose inputs an earlier bake also read
+               placed=None, blocks=None) -> dict[str, object]:
+    """`reuse`, `placed` and `blocks` are tier_chunks_v1.write_chunks's: a chunk whose inputs an earlier bake also read
     may be copied from it. The summary counts the chunks this bake built; its `chunk_keys`
     are what a later bake passes `reuse`."""
     from tools.biome import tier_chunks_v1 as tier_chunks
@@ -861,7 +871,7 @@ def write_tier(inputs: Inputs, tier_directory: Path, *, chunk_side: int | None =
                              _build_region, region_tasks, chunk_recipe),
         inputs, tier_directory, chunk_side=chunk_side,
         pool_size=max(workers or default_worker_count(), 1), workers=workers, reuse=reuse,
-        placed=placed)
+        placed=placed, blocks=blocks)
     # Marker last: a directory without it is an incomplete bake and never stages.
     tier.write_version_marker(tier_directory, tier.VersionMarker(
         VERSION, RECIPE_REVISION, chunk_side, inputs.fields.tag(FIELD_CHANNELS),
@@ -917,14 +927,32 @@ def region_tasks(inputs: "_Inputs", targets) -> tuple[list, frozenset[int]]:
 
 def chunk_recipe(inputs: "_Inputs") -> bytes:
     """Everything a coverage chunk is built from besides its block tasks and terrain control:
-    the format and recipe, the ground-cover fields, and the family dressing recipe whose forest
-    accents open the grass."""
+    the format and recipe, the ground-cover fields, and the rules of the family dressing's forest
+    accents, which open the grass. Not the whole dressing recipe: a change to its other kits
+    leaves the coverage as it was (#10011)."""
     from tools.biome import family_dressing_v1 as dressing
     return _canonical({
         "format": FORMAT_REVISION, "version": VERSION, "recipe": RECIPE_REVISION,
         "grid": GRID_SIDE, "fields": _sha(inputs.fields_bytes).hex(),
-        "dressing": dressing.recipe_hash().hex(),
+        "forest_accents": dressing.forest_accent_recipe(),
     })
+
+
+def stored_rows(data: bytes) -> dict[int, tuple]:
+    """The rows _build_block returned for the complete, intact blocks of a chunk file. The rejection
+    counts, which only the bake report used, are not stored and read as zero."""
+    header = HEADER.unpack_from(data)
+    count, payload_offset = header[7], header[10]
+    rows = {}
+    for index in range(count):
+        word, base_z, accepted, mask_offset, height_offset, height_bytes, digest, flags, _ = ENTRY.unpack_from(
+            data, HEADER.size + index * ENTRY.size)
+        payload = data[payload_offset + mask_offset:payload_offset + height_offset + height_bytes]
+        if flags == ENTRY_FLAG_COMPLETE and _sha(struct.pack("<IiI", word, base_z, accepted) + payload) == digest:
+            frames_end = height_offset - mask_offset
+            rows[word] = (word, base_z, payload[:MASK_BYTES], payload[frames_end:], GRID_SIDE * GRID_SIDE,
+                          accepted, 0, 0, payload[MASK_BYTES:frames_end])
+    return rows
 
 
 def _build_region(
@@ -937,8 +965,10 @@ def _build_region(
     write_report: bool = True,
     pool: tuple[concurrent.futures.ProcessPoolExecutor, int] | None = None,
     tier_chunk: bool = False,
+    earlier_rows: dict[int, tuple] | None = None,
 ) -> dict[str, object]:
     """`pool` is a shared (executor, size) from block_pool; without one the region starts its own."""
+    from tools.biome import tier_chunks_v1 as tier_chunks
     started = time.perf_counter()
     targets = region_words(origin_word, side)
     source = inputs.source
@@ -972,7 +1002,7 @@ def _build_region(
                         task = next(task_iter, None)
                         if task is None:
                             break
-                        pending.append(executor.submit(_build_block, task))
+                        pending.append(tier_chunks.submit_block(executor, _build_block, task, earlier_rows))
                     if not pending:
                         break
                     row = pending.popleft().result()

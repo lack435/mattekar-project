@@ -302,6 +302,7 @@ public:
 		{
 			TSet<uint32> Landblocks;
 			Domain->CollectResidentLandblocks(Landblocks);
+			Domain->RemoveUncoveredLandblocks(Landblocks);
 			for (uint32 Landblock : Landblocks)
 			{
 				OutKeys.Add(Landblock);

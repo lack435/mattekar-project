@@ -14,6 +14,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterPreviewStage.h"
 #include "AcCharacterSceneDomain.h"
+#include "AcCharacterSceneFraming.h"
 #include "AcCharacterScreens.h"
 #include "AcFrameContext.h"
 #include "AcLegacyViewDomain.h"
@@ -54,6 +55,7 @@ UAcPreWorldDomain::UAcPreWorldDomain()
 	// A default subobject rather than one made in Initialize: automation tests construct the domain directly and
 	// still frame its preview (SetPreviewFraming, GetPreviewDistance).
 	PreviewStage = CreateDefaultSubobject<UAcCharacterPreviewStage>(TEXT("PreviewStage"));
+	CreationZoom = MakePimpl<FAcCreationZoom>();
 }
 
 void UAcPreWorldDomain::Initialize(UAcBridgeSubsystem& Owner)
@@ -512,7 +514,8 @@ void UAcPreWorldDomain::ProcessOperationResult(
 		}
 	}
 	PendingOperation = FAcPreWorldPendingOperation();
-	Model->SetOperationState(Status, PresentedMessage);
+	Model->SetOperationState(Status, PresentedMessage, Result.Operation == AC_PREWORLD_OPERATION_SUBMIT_CREATE ||
+		Result.Operation == AC_PREWORLD_OPERATION_CONFIRM_UNUSED_ATTRIBUTES);
 	PendingAckPublishedSeq = Result.PublishedSeq;
 	PendingAckRequestSeq = Result.RequestSeq;
 	PendingAckRequestId = Result.RequestId;
@@ -1377,6 +1380,7 @@ void UAcPreWorldDomain::UpdatePreview(float Dt)
 		Environment = PreviewBarberEnvironment;
 	}
 	PreviewStage->SetBarberEnvironment(Environment);
+	PreviewStage->SetFigureScale(NativeCreation ? NativeCreation->GetBodyScale() : 1.0f);
 	PreviewStage->Update(*GetWorld(), *Subsystem, State.PreviewSetupId, State.StateGeneration,
 		FAcCharacterPreviewComposition{State.PartSwaps, State.TextureOverrides, State.PaletteShifts, State.Palettes},
 		Dt);
@@ -1412,8 +1416,7 @@ void UAcPreWorldDomain::PanPreview(float DeltaHorizontal, float DeltaVertical)
 
 void UAcPreWorldDomain::ZoomPreview(float Notches)
 {
-	static constexpr float SceneZoomStep = 0.2f;
-	CreationCloseUp = FMath::Clamp(CreationCloseUp + Notches * SceneZoomStep, 0.0f, 1.0f);
+	CreationZoom->Move(Notches * AcCharacterSceneFraming::ZoomNotch);
 	if (PreviewStage)
 	{
 		PreviewStage->Zoom(Notches);
@@ -1422,7 +1425,7 @@ void UAcPreWorldDomain::ZoomPreview(float Notches)
 
 void UAcPreWorldDomain::ResetPreviewView()
 {
-	CreationCloseUp = GetPreviewFraming() == EAcCharacterPreviewFraming::Face ? 1.0f : 0.0f;
+	CreationZoom->Reset();
 	FaceCreationCamera();
 	if (PreviewStage)
 	{
@@ -1432,19 +1435,19 @@ void UAcPreWorldDomain::ResetPreviewView()
 
 void UAcPreWorldDomain::SetPreviewFraming(EAcCharacterPreviewFraming Framing, uint32 HeritageKey)
 {
-	if (Framing != GetPreviewFraming())
+	if (Framing != GetPreviewFraming() && Framing == EAcCharacterPreviewFraming::Face)
 	{
-		// The player's own zoom stands until the page is about something else.
-		CreationCloseUp = Framing == EAcCharacterPreviewFraming::Face ? 1.0f : 0.0f;
-		if (Framing == EAcCharacterPreviewFraming::Face)
-		{
-			FaceCreationCamera();
-		}
+		FaceCreationCamera();
 	}
 	if (PreviewStage)
 	{
 		PreviewStage->SetFraming(Framing, HeritageKey);
 	}
+}
+
+void UAcPreWorldDomain::ShowCreationStep(int32 Page, bool bClothing)
+{
+	CreationZoom->ShowStep(Page, bClothing);
 }
 
 EAcCharacterPreviewFraming UAcPreWorldDomain::GetPreviewFraming() const

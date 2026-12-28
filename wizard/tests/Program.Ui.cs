@@ -350,6 +350,10 @@ internal static partial class Program
         details.LogBox.Text = string.Join("\n", Enumerable.Range(1, 12).Select(
             index => $"[wizard] download: {index * 700:N0} of 19,080 files ({index * 76}/2081 MB)"));
         yield return ("05-installing-details", details);
+        MainWindow worldUpdate = Page();
+        worldUpdate.ShowWorldComponentUpdate();
+        worldUpdate.OnDownloadProgress(new(820L << 20, 1312L << 20, "220 of 456 files", 62L << 20, 108_974_701));
+        yield return ("05b-world-update", worldUpdate);
         MainWindow updating = Page();
         updating.ShowUpdating("2026.10.02.1");
         updating.PhaseText.Text = "Step 4 of 5: installing the content";

@@ -30,7 +30,7 @@ bool FAcHoltburgTradePropsTest::RunTest(const FString& Parameters)
 		if (!TestNotNull(Prop.Name, Mesh)) { continue; }
 		if (!TestNotNull(TEXT("Saved mesh render data"), Mesh->GetRenderData())) { continue; }
 		const auto& Lods = Mesh->GetRenderData()->LODResources;
-		TestEqual(TEXT("Three distance LODs"), Lods.Num(), 3);
+		TestTrue(TEXT("One to three distance LODs (#9871)"), Lods.Num() >= 1 && Lods.Num() <= 3);
 		uint32 PreviousTriangles = MAX_uint32;
 		for (const FStaticMeshLODResources& Lod : Lods)
 		{

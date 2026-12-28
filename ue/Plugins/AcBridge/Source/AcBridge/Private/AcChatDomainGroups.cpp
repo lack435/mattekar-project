@@ -77,8 +77,10 @@ bool UAcChatDomain::CommitArrangement(TArray<FAcLayoutChatTab> Next, UAcChatWidg
 	TSet<FString>& NextMains = Arrangement.Mains;
 	const TMap<FString, FString>& Successors = Arrangement.Successors;
 	const FString& NewWindowMain = Arrangement.NewWindowMain;
-	const bool bListChanged = AcUiTabGroups::HasListChanged(Next, Tabs);
+	AcChatTabs::NumberWindows(Next, NextMains);
 	const bool bMainsChanged = AcUiTabGroups::HaveMainsChanged(NextMains, DetachedTabIds);
+	const bool bListChanged = AcUiTabGroups::HasListChanged(Next, Tabs) ||
+		(bMainsChanged && NeedsWindowNumbersSaved(Next, NextMains));
 	if (!bListChanged && !bMainsChanged)
 	{
 		return false;
@@ -236,6 +238,112 @@ bool UAcChatDomain::MergeWindow(const FString& MainTabId, const FString& WindowK
 	return CommitArrangement(MoveTemp(Next));
 }
 
+bool UAcChatDomain::FindPopOutPlace(const FString& FromKey, FVector2D& OutPlace) const
+{
+	const UAcChatWidget* From = FindWindow(FromKey);
+	FVector2D Origin = FVector2D::ZeroVector;
+	FVector2D Size = FVector2D::ZeroVector;
+	if (From == nullptr || !From->GetFrameScreenRect(Origin, Size))
+	{
+		return false;
+	}
+	const FGeometry& Screen = From->GetCachedGeometry();
+	const double Gap = GAcChatPopOutGap * Screen.GetAccumulatedLayoutTransform().GetScale();
+	const FVector2D ScreenMin(Screen.GetAbsolutePosition());
+	const FVector2D ScreenMax = ScreenMin + FVector2D(Screen.GetAbsoluteSize());
+	TArray<FBox2D> Taken;
+	const auto AddTaken = [&Taken, Size](const UAcChatWidget* Window, const FVector2D* Pending)
+	{
+		FVector2D At = FVector2D::ZeroVector;
+		FVector2D Extent = Size;
+		if (Pending != nullptr)
+		{
+			// Made this frame and not laid out yet: where it is going, at the size every chat window starts with.
+			At = *Pending;
+		}
+		else if (Window == nullptr || Window->IsElementHidden() || !Window->GetFrameScreenRect(At, Extent))
+		{
+			return;
+		}
+		Taken.Add(FBox2D(At, At + Extent));
+	};
+	AddTaken(MainChatWidget, nullptr);
+	for (const TPair<FString, TObjectPtr<UAcChatWidget>>& Window : DetachedWindows)
+	{
+		FVector2D Pending = FVector2D::ZeroVector;
+		const bool bPending = Window.Value != nullptr && Window.Value->GetPendingWindowScreenPosition(Pending);
+		AddTaken(Window.Value, bPending ? &Pending : nullptr);
+	}
+	OutPlace = AcChatTabs::FindWindowPlace(FBox2D(ScreenMin, ScreenMax), FBox2D(Origin, Origin + Size), Gap, Taken);
+	return true;
+}
+
+bool UAcChatDomain::NeedsWindowNumbersSaved(const TArray<FAcLayoutChatTab>& Next, const TSet<FString>& Mains) const
+{
+	// The saved list, numbered as the next start would number it: where that gives the same numbers, the list stays as it
+	// is (a character whose Combat tab is popped out keeps following the default tabs).
+	TArray<FAcLayoutChatTab> Saved;
+	const UAcUiWindowManager* WindowManager = GetWindowManager();
+	if (WindowManager == nullptr || !WindowManager->GetChatTabs(Saved))
+	{
+		Saved = AcChatTabs::Defaults();
+	}
+	AcChatTabs::NumberWindows(Saved, Mains);
+	for (const FAcLayoutChatTab& Tab : Next)
+	{
+		const FAcLayoutChatTab* Read = Saved.FindByPredicate([&Tab](const FAcLayoutChatTab& Candidate)
+		{
+			return Candidate.Id.Equals(Tab.Id, ESearchCase::IgnoreCase);
+		});
+		if (Read == nullptr || Read->FloatingWindow != Tab.FloatingWindow)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+const FAcLayoutChatTab* UAcChatDomain::FindNumberedTab(int32 Number) const
+{
+	return Number > 0 ? Tabs.FindByPredicate([Number](const FAcLayoutChatTab& Tab) { return Tab.FloatingWindow == Number; })
+		: nullptr;
+}
+
+FString UAcChatDomain::AddWindow(int32 Number)
+{
+	CancelTabDrag();
+	if (!WhyCannotAddTab().IsEmpty() || FindNumberedTab(Number) != nullptr)
+	{
+		return FString();
+	}
+	const FString Id = MakeNewTabId();
+	if (Id.IsEmpty())
+	{
+		return FString();
+	}
+	FAcLayoutChatTab Tab;
+	Tab.Id = Id;
+	Tab.FloatingWindow = Number != 0 ? Number : AcChatTabs::FindFreeWindowNumber(Tabs);
+	Tab.Name = Tab.FloatingWindow != 0
+		? FText::Format(LOCTEXT("NumberedWindow", "Window {0}"), Tab.FloatingWindow).ToString()
+		: LOCTEXT("NewTab", "New Tab").ToString();
+	Tab.Filters = AcChatTabs::FiltersForWindow(Tab.FloatingWindow);
+	Tab.Window = GAcChatNewWindowKey;
+	TArray<FAcLayoutChatTab> Next = GetTabsByWindow();
+	Next.Add(MoveTemp(Tab));
+	FVector2D Place = FVector2D::ZeroVector;
+	if (FindPopOutPlace(FString(), Place))
+	{
+		PendingPlacements.Add(Id, Place);
+	}
+	if (!CommitArrangement(MoveTemp(Next)))
+	{
+		PendingPlacements.Remove(Id);
+		return FString();
+	}
+	return Id;
+}
+
 bool UAcChatDomain::DetachTab(const FString& TabId, const FVector2D* ScreenPosition)
 {
 	CancelTabDrag();
@@ -268,15 +376,10 @@ bool UAcChatDomain::DetachTabInto(const FString& TabId, const FVector2D* ScreenP
 	{
 		const FAcLayoutEntry* Saved = WindowManager != nullptr
 			? WindowManager->GetLayoutProfiles().Find(TabPanelId(Id)) : nullptr;
-		const UAcChatWidget* From = FindWindow(FromKey);
-		FVector2D Origin = FVector2D::ZeroVector;
-		FVector2D Size = FVector2D::ZeroVector;
-		if ((bLeavesItsWindow || Saved == nullptr || !Saved->bHasAnchor) && From != nullptr &&
-			From->GetFrameScreenRect(Origin, Size))
+		FVector2D Place = FVector2D::ZeroVector;
+		if ((bLeavesItsWindow || Saved == nullptr || !Saved->bHasAnchor) && FindPopOutPlace(FromKey, Place))
 		{
-			// No place of its own: just above the window it leaves, at its left edge.
-			const float Scale = From->GetCachedGeometry().GetAccumulatedLayoutTransform().GetScale();
-			PendingPlacements.Add(Id, FVector2D(Origin.X, Origin.Y - Size.Y - GAcChatPopOutGap * Scale));
+			PendingPlacements.Add(Id, Place);
 		}
 	}
 	TArray<FAcLayoutChatTab> Next = GetTabsByWindow();

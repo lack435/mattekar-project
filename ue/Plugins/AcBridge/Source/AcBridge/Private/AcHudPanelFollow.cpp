@@ -15,6 +15,16 @@ void UAcHudPanel::SetInitialWindowScreenPosition(FVector2D InScreenPosition)
 	bInitialPositionIsDropPointer = false;
 }
 
+bool UAcHudPanel::GetPendingWindowScreenPosition(FVector2D& OutScreenPosition) const
+{
+	if (!bHasInitialWindowScreenPosition || bInitialPositionIsDropPointer)
+	{
+		return false;
+	}
+	OutScreenPosition = InitialWindowScreenPosition;
+	return true;
+}
+
 void UAcHudPanel::SetInitialDropPointer(FVector2D Pointer)
 {
 	SetInitialWindowScreenPosition(Pointer);

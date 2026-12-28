@@ -894,6 +894,7 @@ return saturate(Amount) * Facing * lerp(0.30, 1.0, Coverage);
 			return nullptr;
 		}
 		Material->TwoSided = true;
+		Material->DitheredLODTransition = true;
 		Material->bAlwaysEvaluateWorldPositionOffset = false;
 		if (SpringAtlas)
 		{

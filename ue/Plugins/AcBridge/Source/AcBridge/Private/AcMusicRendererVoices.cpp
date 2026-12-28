@@ -2,7 +2,9 @@
 // with its pitch wobble. AcMusicRenderer.cpp keeps the scores' dispatch and the clock.
 
 #include "AcMusicRenderer.h"
+#include "AcBridgeLog.h"
 #include "AcMusicSampleBank.h"
+#include "AcMusicScoreRouting.h"
 #include "AcMusicStream.h"
 
 #include "Math/UnrealMathUtility.h"
@@ -224,7 +226,7 @@ FAcMusicRenderer::FVoice* FAcMusicRenderer::AddVoice(ETimbre RequestedTimbre, in
 			}
 			return &Voice;
 		}
-		++MissingSamples;
+		CountMissingSample(Instrument, MidiNote);
 	}
 	if (ScoreParameters.bSamplesOnly)
 	{
@@ -254,6 +256,44 @@ FAcMusicRenderer::FVoice* FAcMusicRenderer::AddVoice(ETimbre RequestedTimbre, in
 		Voice.PartialDecays[Partial] = FMath::Exp(-static_cast<float>(Partial * Partial) / (SampleRate * 0.65f));
 	}
 	return &Voice;
+}
+
+void FAcMusicRenderer::CountMissingSample(EAcMusicSampleInstrument Instrument, int32 MidiNote)
+{
+	++MissingSamples;
+	for (int32 Index = 0; Index < MissingNoteCount; ++Index)
+	{
+		if (MissingNotes[Index].Instrument == Instrument && MissingNotes[Index].MidiNote == MidiNote)
+		{
+			return;
+		}
+	}
+	if (MissingNoteCount < FAcMusicDiagnostics::MaxMissingNotes)
+	{
+		MissingNotes[MissingNoteCount++] = {Instrument, MidiNote, ScorePart, static_cast<double>(Frames) / SampleRate,
+			ScoreBar, ActiveDrive, ScoreParameters};
+	}
+}
+
+void LogAcMusicMissingNotes(const FAcMusicDiagnostics& Diagnostics, TSet<uint32>& InOutLogged)
+{
+	for (int32 Index = 0; Index < Diagnostics.MissingNoteCount; ++Index)
+	{
+		const FAcMusicMissingNote& Note = Diagnostics.MissingNotes[Index];
+		bool bAlreadyLogged = false;
+		InOutLogged.Add((static_cast<uint32>(Note.Instrument) << 16) | static_cast<uint16>(Note.MidiNote), &bAlreadyLogged);
+		if (bAlreadyLogged)
+		{
+			continue;
+		}
+		UE_LOG(LogAcAudio, Warning, TEXT("AC_MUSIC_MISSING_SAMPLE instrument=%s midi=%d part=\"%s\" seconds=%.2f bar=%llu root=%d region=%d biome=%d interior=%d named_region=%d creature=%d servant=%d resident=%d drive=%d (each instrument and pitch is logged once, the first %d)"),
+			GetAcMusicSampleInstrumentName(Note.Instrument), Note.MidiNote, Note.ScorePart, Note.Seconds, Note.ScoreBar,
+			Note.Score.RootMidi, static_cast<int32>(Note.Score.Region), static_cast<int32>(Note.Score.Biome),
+			static_cast<int32>(Note.Score.Interior), static_cast<int32>(GetAcMusicRegionScore(Note.Score)),
+			static_cast<int32>(Note.Score.Creature), static_cast<int32>(Note.Score.Servant),
+			static_cast<int32>(Note.Score.ResidentCreature), static_cast<int32>(Note.Drive),
+			FAcMusicDiagnostics::MaxMissingNotes);
+	}
 }
 
 double FAcMusicRenderer::PitchWobble(FVoice& Voice) const

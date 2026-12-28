@@ -11,6 +11,7 @@
 #include "AcBakedTerrainReader.h"
 #include "AcGroundWindow.h"
 #include "AcHoldPacing.h"
+#include "AcQuietVolcanicGround.h"
 #include "AcRoadPavingStreamer.h"
 #include "AcAssetLibrary.h"
 #include "AcWorldStreamerHelpers.h"
@@ -108,7 +109,7 @@ bool UAcWorldStreamer::GetTerrainGridPositions(uint32 Word, TArray<FVector>& Out
 	return true;
 }
 
-UMaterialInstanceDynamic* UAcWorldStreamer::FindTerrainSplatMid(uint32 Word) const
+UMeshComponent* UAcWorldStreamer::FindTerrainSplatSurface(uint32 Word) const
 {
 	if (UsesDatOutdoors(Word))
 	{
@@ -116,11 +117,8 @@ UMaterialInstanceDynamic* UAcWorldStreamer::FindTerrainSplatMid(uint32 Word) con
 	}
 	const TWeakObjectPtr<AActor>* Actor = State().TerrainActors.Find(Word);
 	if (!Actor || !Actor->IsValid()) { return nullptr; }
-	if (const UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Actor->Get()->GetRootComponent()))
-	{
-		return Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
-	}
-	return nullptr;
+	UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Actor->Get()->GetRootComponent());
+	return Mesh && Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(AcQuietVolcanicGround::FullSlot)) ? Mesh : nullptr;
 }
 
 void UAcWorldStreamer::TickRoadPaving(bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors, bool bDeferUnseen)
@@ -137,6 +135,14 @@ bool UAcWorldStreamer::FindRoadPavingRise(uint32 Landblock, const FVector& World
 	return RoadPaving && RoadPaving->FindRoadPavingRise(Landblock, WorldPoint, OutRiseCm, OutGroundZ);
 }
 
+static void SetPhysicalRoads(UMeshComponent& Terrain, float Value)
+{
+	AcQuietVolcanicGround::Write(Terrain, [Value](UMaterialInstanceDynamic& Material)
+	{
+		Material.SetScalarParameterValue(TEXT("HoltburgPhysicalRoads"), Value);
+	});
+}
+
 void UAcRoadPavingStreamer::RemoveRoadPaving(UAcWorldStreamer& Streamer, uint32 Word)
 {
 	FAcRoadPavingBlock* Block = RoadPavingBlocks.Find(Word);
@@ -148,9 +154,9 @@ void UAcRoadPavingStreamer::RemoveRoadPaving(UAcWorldStreamer& Streamer, uint32 
 			Component->DestroyComponent();
 		}
 	}
-	if (UMaterialInstanceDynamic* Terrain = Streamer.FindTerrainSplatMid(Word))
+	if (UMeshComponent* Terrain = Streamer.FindTerrainSplatSurface(Word))
 	{
-		Terrain->SetScalarParameterValue(TEXT("HoltburgPhysicalRoads"), 0.0f);
+		SetPhysicalRoads(*Terrain, 0.0f);
 	}
 	// A placement still running on a worker finishes on its own copy and is dropped.
 	RoadPavingBlocks.Remove(Word);
@@ -193,7 +199,7 @@ bool UAcRoadPavingStreamer::PrepareRoadPaving(UAcWorldStreamer& Streamer, uint32
 {
 	if (!EnsureRoadPavingAssets()) { return false; }
 	const TWeakObjectPtr<AActor>* Owner = Streamer.State().TerrainActors.Find(Word);
-	if (!Owner || !Owner->IsValid() || !Streamer.FindTerrainSplatMid(Word)) { return false; }
+	if (!Owner || !Owner->IsValid() || !Streamer.FindTerrainSplatSurface(Word)) { return false; }
 
 	const double Start = FPlatformTime::Seconds();
 	AcRoadPaving::FNeighborhood N;
@@ -276,7 +282,7 @@ void UAcRoadPavingStreamer::AdvanceRoadPaving(UAcWorldStreamer& Streamer, uint32
 		if (Block.Pending.IsValid()) { RememberRoadPavingLayout(Word, Block.Pending); }
 	}
 	AActor* Owner = Block.Owner.Get();
-	UMaterialInstanceDynamic* Terrain = Streamer.FindTerrainSplatMid(Word);
+	UMeshComponent* Terrain = Streamer.FindTerrainSplatSurface(Word);
 	if (!Owner || !Terrain || !Block.Pending.IsValid())
 	{
 		Block.Pending.Reset();
@@ -297,13 +303,13 @@ void UAcRoadPavingStreamer::AdvanceRoadPaving(UAcWorldStreamer& Streamer, uint32
 		}
 		const int32 Prototype = Block.NextPrototype++;
 		if (UInstancedStaticMeshComponent* Component = AcRoadPaving::Realize(
-				Owner, Terrain, RoadPavingMeshes[Prototype], StoneMaterial, *Block.Pending, Prototype, CullStart, CullEnd))
+				Owner, Cast<UMaterialInstanceDynamic>(Terrain->GetMaterial(AcQuietVolcanicGround::FullSlot)), RoadPavingMeshes[Prototype], StoneMaterial, *Block.Pending, Prototype, CullStart, CullEnd))
 		{
 			Block.Components.Add(Component);
 		}
 	}
 	Block.RealizeMs += (FPlatformTime::Seconds() - Start) * 1000.0;
-	Terrain->SetScalarParameterValue(TEXT("HoltburgPhysicalRoads"), Block.Pending->Count > 0 ? 1.0f : 0.0f);
+	SetPhysicalRoads(*Terrain, Block.Pending->Count > 0 ? 1.0f : 0.0f);
 	UE_LOG(LogAcWorldStream, Verbose, TEXT("road paving %04X: %d stones in %d groups, prepare %.2f ms (%s), realize %.2f ms over %d ticks, no collision"),
 		Word, Block.Pending->Count, Block.Components.Num(), Block.PrepareMs, Block.bCached ? TEXT("cached") : TEXT("placed async"),
 		Block.RealizeMs, Block.RealizeTicks + 1);

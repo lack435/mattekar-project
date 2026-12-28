@@ -1127,10 +1127,10 @@ void UAcBridgeSubsystem::TickProviderPrefix(float DeltaTime, bool bTickProfile, 
 	if (Reader) { Reader->GetBridgeEpoch(ProviderCtx.BridgeEpoch); }
 	ProviderCtx.World = GetWorld();
 	ProviderCtx.DeltaTime = DeltaTime;
+	ProviderCtx.bStreamsCovered = CharacterScene && CharacterScene->IsBuildingCovered();
 	// The provider prefix runs before the reader gate, so it is outside DispatchDomains'
-	// accounting -- time it on the same switch or it stays invisible. Timed unconditionally
-	// into locals (two clock reads are unmeasurable beside a domain tick) so the tick calls
-	// appear once rather than duplicated down both arms of a profile branch.
+	// accounting -- time it on the same switch or it stays invisible. Timed unconditionally into
+	// locals (two clock reads are unmeasurable beside a domain tick), so each tick call appears once.
 	const double ProviderT0 = FPlatformTime::Seconds();
 	if (RuntimeContentCache) { RuntimeContentCache->TickDomain(ProviderCtx, DeltaTime); }
 	const double ProviderT1 = FPlatformTime::Seconds();

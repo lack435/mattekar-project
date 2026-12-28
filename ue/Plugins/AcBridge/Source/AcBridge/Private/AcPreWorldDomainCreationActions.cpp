@@ -130,7 +130,7 @@ bool UAcPreWorldDomain::RequestSubmitCreation(
 	{
 		Model->SetOperationState(
 			EAcPreWorldOperationStatus::Rejected,
-			TEXT("Confirm the unused primary-attribute credits before creating this character."));
+			TEXT("Confirm the unused primary-attribute credits before creating this character."), true);
 		return false;
 	}
 	FTCHARToUTF8 Encoded(*RequestedName.TrimStartAndEnd());
@@ -140,7 +140,7 @@ bool UAcPreWorldDomain::RequestSubmitCreation(
 	{
 		Model->SetOperationState(
 			EAcPreWorldOperationStatus::Rejected,
-			TEXT("Enter a character name shorter than 64 UTF-8 bytes."));
+			TEXT("Enter a character name shorter than 64 UTF-8 bytes."), true);
 		return false;
 	}
 	AcPreWorldCreationProposal Proposal =

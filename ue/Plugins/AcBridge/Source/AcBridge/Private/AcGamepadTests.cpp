@@ -360,6 +360,70 @@ bool FAcGamepadPlayTest::RunTest(const FString&)
 	Access::Release(*Input, Attack);
 	Input->SetCombatMode(EAcInputCombatModes::Peace);
 
+	// D-pad left and right step the power meanwhile, by a sixth.
+	Input->SetCombatMode(EAcInputCombatModes::Missile);
+	const FKey Left = EKeys::Gamepad_DPad_Left;
+	const FKey Right = EKeys::Gamepad_DPad_Right;
+	const auto Tap = [Input](const FKey& Key)
+	{
+		const bool bTaken = Access::PressForAttackPower(*Input, Key);
+		// The bar still shows the old value.
+		Input->StepGamepadAttackPower(0.5f, 0.016f);
+		Access::ReleaseForAttackPower(*Input, Key);
+		return bTaken;
+	};
+	bool bAccepts = true;
+	Access::SetCombat(*Input, [&bAccepts](const FAcNativeCombatInput&) { return bAccepts; });
+	TestFalse(TEXT("with no attack held left keeps its own action"), Tap(Left));
+	Access::Press(*Input, Attack);
+	Input->StepGamepadAttackPower(0.5f, 0.016f);
+	TestEqual(TEXT("the power is the slider's"), Input->GetGamepadAttackPower(), 0.5f);
+	Input->RequestAttackPower(0.25f);
+	Tap(Right);
+	TestEqual(TEXT("the first step goes on from a slider just moved another way"), Input->GetGamepadAttackPower(), 0.25f + 1.0f / 6.0f, 0.001f);
+	bAccepts = false;
+	Input->RequestAttackPower(0.75f);
+	Tap(Right);
+	TestEqual(TEXT("what the game refused changes nothing"), Input->GetGamepadAttackPower(), 0.25f + 1.0f / 6.0f, 0.001f);
+	bAccepts = true;
+	Input->RequestAttackPower(0.5f);
+	TestTrue(TEXT("right is the held attack's"), Tap(Right));
+	TestEqual(TEXT("a sixth more"), Input->GetGamepadAttackPower(), 4.0f / 6.0f, 0.001f);
+	Input->RequestAttackPower(0.25f);
+	Tap(Right);
+	TestEqual(TEXT("from where a key or the mouse put the slider meanwhile"), Input->GetGamepadAttackPower(), 0.25f + 1.0f / 6.0f, 0.001f);
+	for (int32 Press = 0; Press < 4; ++Press)
+	{
+		Tap(Right);
+	}
+	TestTrue(TEXT("still the attack's at the end"), Tap(Right));
+	TestEqual(TEXT("which is full power"), Input->GetGamepadAttackPower(), 1.0f, 0.001f);
+	TestTrue(TEXT("left goes back"), Access::PressForAttackPower(*Input, Left));
+	for (int32 Frame = 0; Frame < 300; ++Frame)
+	{
+		Input->StepGamepadAttackPower(0.5f, 0.016f);
+	}
+	TestEqual(TEXT("held, down to nothing"), Input->GetGamepadAttackPower(), 0.0f, 0.001f);
+	Access::Release(*Input, Attack);
+	TestTrue(TEXT("with the attack let go first the held button still does nothing else"),
+		Access::PressForAttackPower(*Input, Left, true));
+	Input->StepGamepadAttackPower(0.5f, 1.0f);
+	TestEqual(TEXT("and steps no more"), Input->GetGamepadAttackPower(), 0.5f);
+	Access::ReleaseForAttackPower(*Input, Left);
+	Access::Press(*Input, Attack);
+	Switch.Set(false);
+	TestFalse(TEXT("with the switch off left is its own"), Tap(Left));
+	TestEqual(TEXT("and the power stays"), Input->GetGamepadAttackPower(), 0.5f);
+	Access::Release(*Input, Attack);
+	Switch.Set(true);
+	const int32 KeyAttack = Access::AddBinding(*Input, TEXT("combat.attack_medium"), EKeys::Delete);
+	Access::Press(*Input, KeyAttack);
+	TestFalse(TEXT("nor is it an attack's that a key holds"), Tap(Left));
+	TestEqual(TEXT("whose power stays as well"), Input->GetGamepadAttackPower(), 0.5f);
+	Access::Release(*Input, KeyAttack);
+	Access::SetCombat(*Input, {});
+	Input->SetCombatMode(EAcInputCombatModes::Peace);
+
 	// Out of the world, as at the character list or when UI takes focus: held gamepad gameplay bindings and movement
 	// release immediately while keyboard bindings stay untouched.
 	const int32 SpaceJump = Access::AddBinding(*Input, TEXT("move.jump"), EKeys::SpaceBar);

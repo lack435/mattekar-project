@@ -166,6 +166,7 @@ void UAcPaperDollPortraitDomain::TickDomain(const FAcFrameContextV2& Ctx, float 
 		}
 	}
 	UpdateHighlight(Dt);
+	Stage->SetFigureScale(Player->Object.scale);
 	const FAcCharacterPreviewComposition Dress{PartSwaps, TextureOverrides, PaletteShifts, Palettes, PartTextureChanges};
 	Stage->Update(*World, *Subsystem, SetupId, DressSignature, Dress, Dt);
 	if (ShownOn.Get() != Widget)

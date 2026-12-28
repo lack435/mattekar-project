@@ -68,6 +68,20 @@ void FAcLightRoom::FitMineLanterns(uint32 AnchorCell, TConstArrayView<FVector> L
 		Slot.Wick = EAcLanternWick::Full;
 		const bool bPreferRight = (Seed & 0x10000u) != 0;
 		Slot.Priority = (Slot.Mount.GetLocation().X > 0.) == bPreferRight ? -2 : -1;
+		// A light across a bank or around a bend can leave the approach
+		// in shadow. Yield these brackets only to a nearby fixture.
+		// Required slots still check prop clearance during resolution.
+		if (bRetailLightsFirst && Slot.Kind == EAcLightSlotKind::MineBracketLantern &&
+			(Slot.Id == TEXT("bank-door") || Slot.Id == TEXT("outer-bend")))
+		{
+			const FVector Wick = Slot.LightLocation();
+			const double Reach = Slot.Id == TEXT("bank-door") ? 420. : Slot.CoversCm;
+			Slot.bRequired = !Lights.ContainsByPredicate([&Wick, Reach](const FVector& Light)
+			{
+				return FVector::DistSquared(Wick, Light) <= FMath::Square(Reach);
+			});
+			if (Slot.bRequired) { continue; }
+		}
 		// In half the retail-lit cuts retain one housing away from the
 		// torch. Suppression alone does not check furniture clearance.
 		if (!bRetailLightsFirst || Lights.IsEmpty() || (Wear != 0 && Wear != 3) || IsSlotBlocked(Slot, Props))

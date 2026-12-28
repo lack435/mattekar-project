@@ -192,7 +192,8 @@ def saved_props(entries):
         for part, data in parts.items():
             key = family+'_'+finish(part)
             if key not in materials: materials[key] = prop_material(family, finish(part))
-            mesh(data, materials[key], PROPS+'SM_'+role.replace('-','_')+'_'+part, prop_levels(role, part))
+            mesh(data, materials[key], PROPS+'SM_'+role.replace('-','_')+'_'+part, prop_levels(role, part),
+                 preserve_surfaces=True)
 
 
 def saved_surrounds(sill):

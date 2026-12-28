@@ -17,6 +17,7 @@
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldPresentationPolicy.h"
+#include "AcServerFeatures.h"
 #include "AcTextStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -658,7 +659,13 @@ void UAcPreWorldScreen::RefreshDeleteConfirmation(
 		DeleteTitleText->SetText(FText::Format(
 			NSLOCTEXT("MattekarPreWorld", "DeleteConfirmationTitle", "Delete {0}?"),
 			FText::FromString(DeleteConfirmationName)));
-		DeleteWarningText->SetText(FText::Format(UsesSceneLayout()
+		const UWorld* World = GetWorld();
+		const bool bAtOnce = AcServerFeatures::GetRules(World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr)
+			.bDeletesCharactersAtOnce;
+		DeleteWarningText->SetText(FText::Format(bAtOnce
+			? NSLOCTEXT("MattekarPreWorld", "DeleteConfirmationDetailAtOnce",
+				"Type the name to confirm. {0} is deleted for good: this server keeps nothing to restore.")
+			: UsesSceneLayout()
 			? NSLOCTEXT("MattekarPreWorld", "DeleteConfirmationDetailScene",
 				"Type the name to confirm. {0} stays on the list, grayed out, until the deletion completes.")
 			: NSLOCTEXT("MattekarPreWorld", "DeleteConfirmationDetail",

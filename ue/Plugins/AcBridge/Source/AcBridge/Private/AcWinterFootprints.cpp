@@ -174,7 +174,7 @@ void UAcWinterFootprints::Update(UWorld& World, UAcWorldStreamer& Streamer,
 				const int32 Y = FMath::FloorToInt(-SoleCenter.Y / Block);
 				const FVector Local((SoleCenter.X - X * Block) / AcUtil::AcToUe,
 					(-SoleCenter.Y - Y * Block) / AcUtil::AcToUe, Ground / AcUtil::AcToUe);
-				const float Cover = Streamer.SampleWinterCover(X * 256 + Y, Local);
+				const float Cover = Streamer.SampleWinterGroundCover(X * 256 + Y, Local);
 				if (Cover <= 0.05f)
 				{
 					return;

@@ -87,6 +87,8 @@ public:
 	/** True while the right mouse button is held (UE owns the camera). */
 	bool IsMouseLook() const { return bMouseLook; }
 	bool IsMouseLookTurning() const { return bMouseLook && (!bUseNativeOriginalViewCamera || bOriginalViewMouseTurning); }
+	/** #9968: both mouse-look and the left button are held to move forward, as retail does. */
+	bool IsMouseRunActive() const { return bMouseRunActive && bMouseLeftWorldHeld && IsMouseLookTurning(); }
 	bool IsCameraOrbitDragging() const { return OrbitGesture.IsDragging(); }
 	/** A left press on the world is held: the next moves may start an orbit (ac_ui refuses). */
 	bool IsCameraOrbitHeld() const { return OrbitGesture.IsHeld(); }
@@ -138,6 +140,10 @@ public:
 	bool ConsumeGamepadInspect();
 	/** The height of the attack a gamepad's button has held long enough for its hint, else 0. */
 	uint32 FindGamepadAttackHeight() const;
+	/** The power, or accuracy, that attack goes at. */
+	float GetGamepadAttackPower() const { return GamepadAttackPower; }
+	/** Steps the slider while D-pad left or right is held with the pad's attack. SliderPower is what the bar shows now. */
+	void StepGamepadAttackPower(float SliderPower, float DeltaSeconds);
 	/** Whether the window cursor may be on: the world, with no shell menu over it. */
 	bool CanUseGamepadCursor() const;
 	FAcGamepadCursor& GetGamepadCursor() { return GamepadCursor; }
@@ -304,8 +310,8 @@ public:
 	bool IsPressOverDecalWindow(const struct FPointerEvent& Event) const;
 	/** #8491: this press belongs to a RynthLink plugin window under the current viewport order. */
 	bool IsPressOverRynthWindow(const struct FPointerEvent& Event) const;
-	/** LMB selects on release unless the gesture crosses the camera-orbit threshold. */
-	void NotifyViewportPointerDown(const struct FPointerEvent& Event);
+	/** LMB selects on release unless the gesture crosses the camera-orbit threshold, or joins mouse-run while looking. */
+	bool NotifyViewportPointerDown(const struct FPointerEvent& Event);
 	bool NotifyViewportPointerMove(const struct FPointerEvent& Event);
 	bool NotifyViewportPointerUp(const struct FPointerEvent& Event);
 	/** #3490: who may turn a world press's drag into a drag of the object under it (unbind: none). */
@@ -558,6 +564,8 @@ private:
 	bool IsGamepadSpellButton(const FKey& Key) const;
 	/** The same for D-pad up and down while the pad's attack button is held: they choose the attack's height. */
 	bool HandleGamepadAttackHeightPress(const FKey& Key, bool bRepeat);
+	/** The same for D-pad left and right, which choose its power. */
+	bool HandleGamepadAttackPowerPress(const FKey& Key, bool bRepeat);
 	bool IsGamepadAttackHeld() const;
 	/** The same for the window cursor, after the trigger sets. */
 	bool HandleGamepadCursorPress(const FKey& Key, bool bRepeat);
@@ -680,6 +688,11 @@ private:
 	float ClampCameraPitch(float Pitch) const;
 	void CancelCameraOrbitGesture();
 	void ReleaseCameraOrbitCapture();
+	void SyncMouseRunState();
+	void CancelMouseRun(bool bPreserveLeftConsumed = false);
+	bool IsWorldMovementInterrupted() const;
+	void ReconcileWorldInterruptions();
+	uint32 ComposeMovementButtonMask(uint32 BaseMask) const;
 	/** The viewport's high-precision capture for a gesture (a left-button orbit, a button look); false without one. */
 	bool AcquireGestureCapture(const FPointerEvent* Event, const TOptional<FVector2D>& ScreenPress);
 	void BeginOriginalViewAlternateLook();
@@ -784,6 +797,10 @@ private:
 	/** What the pad's attack button attacks at, until changed or the weapon is put away. */
 	uint32 GamepadAttackHeight = 2;
 	double GamepadAttackHeldFrom = 0.0;
+	FAcGamepadSpellWalk GamepadPowerWalk;
+	float GamepadAttackPower = 0.0f;
+	/** The power was set while the pad holds an attack: the bar shows it a moment later, so steps go on from here. */
+	bool bGamepadSetPower = false;
 	bool bGamepadInspects = false;
 	/** That target was given something, so the press may come after the pad is back in the windows. */
 	bool bGamepadAimGave = false;
@@ -867,9 +884,12 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Stands in for the bridge's in-world frame flag in a test world, which has no bridge frames. */
 	TOptional<bool> InWorldOverrideForTest;
+	TOptional<bool> WorldMovementInterruptedForTest;
+	TOptional<FString> ViewportPointerBlockerForTest;
 	TWeakObjectPtr<class UAcTargetedUseDomain> GamepadAimForTest;
 	TOptional<uint32> GamepadAimTargetForTest;
 	TFunction<bool(uint32 ObjectId)> PlacedForTest;
+	TFunction<bool(const FAcNativeCombatInput&)> CombatForTest;
 #endif
 	/** Rate limit for "World click dropped" (#7462, #8422). */
 	FAcRepeatLogThrottle DroppedWorldClickLog{2.0, 30.0};
@@ -895,6 +915,12 @@ private:
 	//~ character yaw UE commands (seeded from the live char heading on RMB-press, then
 	//~ accumulated from mouse-X); PitchDeg is the UE-owned camera pitch from mouse-Y.
 	bool  bMouseLook = false;
+	/** #9968: hold mouse-look and the left button together to move forward. */
+	bool bMouseLeftWorldHeld = false;
+	bool bMouseRunActive = false;
+	bool bMouseLeftParticipatedInRun = false;
+	bool bLookUsedForMouseRun = false;
+	int32 LastObservedPortalHolds = 0;
 	/** #3699: the buttons a button look is held on (BeginButtonLook); none for the right button's look. */
 	TArray<FKey, TInlineAllocator<2>> HeldLookButtons;
 	bool bExamineClickHeld = false;

@@ -230,9 +230,10 @@ bool UAcBiomeDressingDomain::StartBlock(uint32 Landblock, UWorld& World)
 	PendingBlock->Landblock = Landblock;
 	PendingBlock->Actor = Actor;
 	PendingBlock->Groups = MoveTemp(Groups);
+	PendingBlock->Clearings = MoveTemp(Plan.Clearings);
     if (bRemasteredOnlyAdmitted && Streamer)
     {
-        if (auto* Stones = AddHoltburgCommonStones(*Actor, Landblock, true))
+        if (auto* Stones = AddHoltburgCommonStones(*Actor, Landblock, true, PendingBlock->Clearings))
         {
             const auto Cull = GroundCoverCullDistances(BiomeDressingQuality,
                 Stones->GetStaticMesh(), SmallCoverDistanceScale(BiomeDressingQuality));
@@ -242,7 +243,7 @@ bool UAcBiomeDressingDomain::StartBlock(uint32 Landblock, UWorld& World)
         }
         for (const bool bGrass : {false, true})
         {
-            if (auto* Contact = AddHoltburgContact(*Actor, Landblock, bGrass))
+            if (auto* Contact = AddHoltburgContact(*Actor, Landblock, bGrass, PendingBlock->Clearings))
             {
                 const auto Cull = GroundCoverCullDistances(BiomeDressingQuality,
                     Contact->GetStaticMesh(), SmallCoverDistanceScale(BiomeDressingQuality));
@@ -573,6 +574,7 @@ void UAcBiomeDressingDomain::AdvancePendingBlock()
 		}
 		FCommittedBlock& Staged = CommittedActors.Add(PendingBlock->Landblock);
 		Staged.Actor = Actor;
+		Staged.Clearings = MoveTemp(PendingBlock->Clearings);
 		for (int32 Index = 0; Index < PendingBlock->Groups.Num(); ++Index)
 		{
 			if (PendingBlock->Groups[Index].Layer == EAcBiomeDressingLayer::Meso)

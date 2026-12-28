@@ -9,6 +9,9 @@
 #include "AcEnvCellPatch.h"
 #include "AcHoltburgDetailMesh.h"
 #include "AcHoltburgPresentationComponent.h"
+#include "AcMineElbow.h"
+#include "AcMinePassageFrame.h"
+#include "AcMineShaft.h"
 #include "AcRetiredMarkers.h"
 #include "AcWorldStreamerTypes.h"
 #include "Components/StaticMeshComponent.h"
@@ -32,11 +35,6 @@ static const FAcEnvCellPatch* PassageSlope(const FAcEnvCell& Cell)
 	});
 }
 
-static double PassageHeight(const FAcEnvCellPatch& Plane, double Y)
-{
-	return (Plane.Distance - Plane.Normal.Y * Y) / Plane.Normal.Z;
-}
-
 bool FAcDungeonFrameBay::Matches(const FAcEnvCell& Cell) const
 {
 	if (Shape != Cell.ShapeKey) { return false; }
@@ -49,7 +47,18 @@ bool FAcDungeonFrameBay::Matches(const FAcEnvCell& Cell) const
 	{
 		if (!Cell.Surfaces.IsValidIndex(Patch.Slot)) { return false; }
 		const uint32 Surface = Cell.Surfaces[Patch.Slot];
-		if (IsPassage() && FMath::Abs(Patch.Normal.Z) < .001)
+		if (bSplayed)
+		{
+			// The shoulders of the vault tip nearly as far as the grade.
+			// Identify the two wall courses by their drawn bindings first.
+			const double Up = Patch.Normal.Z;
+			if (Surface == Wall && Up >= -.001 && Up < .25) { bWall = true; }
+			else if (Surface == UpperWall && Up <= .001 && Up > -.82) { bUpperWall = true; }
+			else if (Surface == Deck && Up > .84) { bDeck = true; }
+			else if (Surface == Roof && Up < -.84) { bRoof = true; }
+			else { return false; }
+		}
+		else if (IsPassage() && FMath::Abs(Patch.Normal.Z) < .001)
 		{
 			// In the vertical patch frame the second coordinate is height in metres.
 			if (Patch.Outline.IsEmpty()) { return false; }
@@ -57,7 +66,7 @@ bool FAcDungeonFrameBay::Matches(const FAcEnvCell& Cell) const
 			const double AlongY = AcEnvCellPatch::Along(Patch.Normal).Y;
 			for (const FVector2D& Point : Patch.Outline)
 			{
-				Height += Point.Y - (Slope ? PassageHeight(*Slope, Point.X * AlongY) : 0.);
+				Height += Point.Y - (Slope ? AcMinePassageFrame::PassageHeight(*Slope, Point.X * AlongY) : 0.);
 			}
 			const bool bHigh = Height > 1.5 * Patch.Outline.Num();
 			if (Surface != (bHigh ? UpperWall : Wall)) { return false; }
@@ -69,7 +78,7 @@ bool FAcDungeonFrameBay::Matches(const FAcEnvCell& Cell) const
 			if (Surface == Deck && Patch.Normal.Equals(Slope->Normal, .001) &&
 				FMath::IsNearlyEqual(Patch.Distance, Slope->Distance, .01)) { bDeck = true; }
 			else if (Surface == Roof && Patch.Normal.Equals(-Slope->Normal, .001) &&
-				FMath::IsNearlyEqual(PassageHeight(Patch, 0.) - PassageHeight(*Slope, 0.), 3., .01)) { bRoof = true; }
+				FMath::IsNearlyEqual(AcMinePassageFrame::PassageHeight(Patch, 0.) - AcMinePassageFrame::PassageHeight(*Slope, 0.), 3., .01)) { bRoof = true; }
 			else { return false; }
 		}
 		else if (IsPassage() && Patch.Normal.Z < -.999 && Surface == Roof) { bRoof = true; }
@@ -80,7 +89,10 @@ bool FAcDungeonFrameBay::Matches(const FAcEnvCell& Cell) const
 		else if (bUpper && bFlatRoof && !Wall && Surface == Deck && Patch.Normal.Z <= .001) { continue; }
 		else { return false; }
 	}
+	// A reducer's two small side wedges contain just the wall courses.
+	if (bSplayed && (Shape == 0x017F0001 || Shape == 0x017F0002)) { return bWall && bUpperWall; }
 	if (IsPassage()) { return bDeck && bWall && bUpperWall && bRoof; }
+	if (bShaft && !Deck) { return bWall; }
 	return bDeck && (bWall || (bFlatRoof && !Wall));
 }
 
@@ -174,6 +186,7 @@ bool AcDungeonFrame::MatchesStack(const FAcDungeonRecipeKit& Kit, const FAcEnvCe
 	const FAcDungeonFrameBay* Bay = Kit.FrameBays.FindByPredicate([&Cell](const FAcDungeonFrameBay& Entry)
 		{ return Entry.Matches(Cell); });
 	if (!Bay) { return false; }
+	if (Bay->bShaft) { return AcMineShaft::Measure(Kit.FrameBays, Cell, FindCell) != AcMineShaft::EPart::None; }
 	if (!Bay->bUpper && !Bay->bFlatRoof) { return true; }
 	for (const FAcEnvCellPortal& Portal : Cell.Portals)
 	{
@@ -184,12 +197,12 @@ bool AcDungeonFrame::MatchesStack(const FAcDungeonRecipeKit& Kit, const FAcEnvCe
 		}
 		const FAcEnvCell* Other = FindCell(Portal.OtherCell);
 		if (Other && Kit.FrameBays.ContainsByPredicate([Other, Bay](const FAcDungeonFrameBay& Entry)
-			{ return Entry.bUpper != Bay->bUpper && Entry.bFlatRoof == Bay->bFlatRoof && Entry.Matches(*Other); }))
+			{ return !Entry.bShaft && Entry.bUpper != Bay->bUpper && Entry.bFlatRoof == Bay->bFlatRoof && Entry.Matches(*Other); }))
 		{
 			return true;
 		}
 	}
-	return false;
+	return Bay->bUpper && Bay->bFlatRoof && AcMineShaft::Measure(Kit.FrameBays, Cell, FindCell) == AcMineShaft::EPart::Cap;
 }
 
 // The placement origin of a wall hanging sits at its back. Fit behind the
@@ -214,15 +227,6 @@ double AcDungeonFrame::LintelDepth(const FAcEnvCell& Cell, const AcDungeonFeatur
 		}
 	}
 	return Depth > .03 ? Depth : 0.;
-}
-
-// Key a repair to its seat, so streaming order and a blocked neighbouring
-// support cannot change the cut of the surviving members.
-static FRandomStream TimberPattern(const FAcEnvCell& Cell, const FVector& Seat)
-{
-	const FVector World = (Cell.AcPos + Cell.AcRot.RotateVector(Seat)) * 100.;
-	return FRandomStream(GetTypeHash(FIntVector(FMath::RoundToInt(World.X),
-		FMath::RoundToInt(World.Y), FMath::RoundToInt(World.Z))));
 }
 
 // Only parallel timbers compete for a seat. A post can meet a plate or a
@@ -373,7 +377,7 @@ static void FitGallerySpoil(UStaticMeshComponent& Shell, UStaticMesh& Spoil, con
 {
 	FVector Middle = Shape.Bounds.GetCenter();
 	Middle.Z = Shape.MainFloor;
-	FRandomStream Pattern = TimberPattern(Cell, Middle + FVector::UpVector);
+	FRandomStream Pattern = AcMinePassageFrame::TimberPattern(Cell, Middle + FVector::UpVector);
 	const int32 Count = Pattern.RandRange(2, 5);
 	const FVector Mirror(1., -1., 1.);
 	for (int32 Index = 0; Index < Count; ++Index)
@@ -404,7 +408,8 @@ static void FitGallerySpoil(UStaticMeshComponent& Shell, UStaticMesh& Spoil, con
 // Work in cm, with positive depth into the room and positive relief into
 // the opening. The native corner at depth zero must stay inside the bank.
 static bool FitJambBank(UStaticMeshComponent& Shell, UStaticMesh& Corner, const FVector& Jamb,
-	const FVector& IntoRoom, const FVector& IntoOpening, const FVector& Base, const FVector& Head, double Width)
+	const FVector& IntoRoom, const FVector& IntoOpening, const FVector& Base, const FVector& Head, double Width,
+	double PostDepth)
 {
 	UMaterialInterface* Earth = Corner.GetMaterial(0);
 	if (!Earth) { return false; }
@@ -416,6 +421,7 @@ static bool FitJambBank(UStaticMeshComponent& Shell, UStaticMesh& Corner, const 
 	// Keep the full flare on the passage chart of the two-axis corner
 	// material. Its chart boundary is the local X=Y diagonal.
 	constexpr double Origin = 60.;
+	const double ReturnDepth = PostDepth * 100. - 6.;
 	const FTransform Frame(Rotation, Jamb * Mirror * 100. + Front * Origin);
 	const auto Point = [&](double Depth, double Height)
 	{
@@ -423,13 +429,13 @@ static bool FitJambBank(UStaticMeshComponent& Shell, UStaticMesh& Corner, const 
 		const FVector Post = FMath::Lerp(Base, Head, Alpha);
 		const double End = (Post - Jamb).Dot(IntoOpening) * 100. + Width * 50. - 4.5;
 		// Ease out from behind the flat wall over its last 80 cm. Cross
-		// the original edge 2 cm proud, then meet the wood 26 cm into
-		// the room. Both curves have the same tangent at the opening.
+		// the original edge 2 cm proud, then end inside the timber.
+		// Both curves have the same tangent at the opening.
 		const double Change = End - 2.;
 		const double T = (Depth + 80.) / 80.;
-		const double U = Depth / 26.;
+		const double U = Depth / ReturnDepth;
 		const double Relief = Depth < 0.
-			? FMath::CubicInterp(-1., 0., 2., Change * 40. / 26., T)
+			? FMath::CubicInterp(-1., 0., 2., Change * 40. / ReturnDepth, T)
 			: 2. + Change * U * (.5 + .5 * U);
 		return bSwap ? FVector(Depth - Origin, Relief, Height) : FVector(Relief, Depth - Origin, Height);
 	};
@@ -441,7 +447,7 @@ static bool FitJambBank(UStaticMeshComponent& Shell, UStaticMesh& Corner, const 
 		const double Height = Row * 30.;
 		for (int32 Column = 0; Column <= Columns; ++Column)
 		{
-			const double Depth = Column <= 10 ? (Column - 10) * 8. : (Column - 10) * (26. / 6.);
+			const double Depth = Column <= 10 ? (Column - 10) * 8. : (Column - 10) * (ReturnDepth / 6.);
 			const FVector Along = (Point(Depth + .1, Height) - Point(Depth - .1, Height)).GetSafeNormal();
 			const FVector Up = Point(Depth, Height + .1) - Point(Depth, Height - .1);
 			FProcMeshVertex& Vertex = Strip.ProcVertexBuffer.AddDefaulted_GetRef();
@@ -470,12 +476,12 @@ static bool FitJambBank(UStaticMeshComponent& Shell, UStaticMesh& Corner, const 
 	return true;
 }
 
-// Both transitions build on the room face. A gallery owns the opening
-// from inside the room, an Earthen threshold from inside the passage.
+// A gallery or shaft owns the opening from inside the room, an Earthen
+// threshold from inside the passage.
 static bool FitPassageSurround(UStaticMeshComponent& Shell, UStaticMesh* Corner,
 	const FAcEnvCell& Cell, const FAcEnvCell& Other,
 	const AcDungeonFeatures::FOpening& Door, const FVector& Facing,
-	TFunctionRef<void(FVector, FVector, FVector, double, double)> Place)
+	TFunctionRef<void(FVector, FVector, FVector, double, double)> Place, bool bShaft = false)
 {
 	const FVector Up = FVector::UpVector;
 	const FVector Foot = (Door.JambA + Door.JambB) * .5;
@@ -498,7 +504,7 @@ static bool FitPassageSurround(UStaticMeshComponent& Shell, UStaticMesh* Corner,
 	// Seat the posts mostly outside the retail opening. The cap catches
 	// the exposed ends of both roof plates, leaving the path unobstructed.
 	const FVector Along = (Door.JambB - Door.JambA).GetSafeNormal();
-	FRandomStream Pattern = TimberPattern(Cell, Foot);
+	FRandomStream Pattern = AcMinePassageFrame::TimberPattern(Cell, Foot);
 	const double LowSide = Pattern.RandRange(0, 1) ? 1. : -1.;
 	const double Fall = Pattern.FRandRange(.09, .16);
 	const auto Cap = [&](double Offset)
@@ -507,26 +513,32 @@ static bool FitPassageSurround(UStaticMeshComponent& Shell, UStaticMesh* Corner,
 	};
 	const double LeftEnd = Half + Pattern.FRandRange(.29, .48);
 	const double RightEnd = Half + Pattern.FRandRange(.29, .48);
-	Place(Cap(-LeftEnd), Cap(RightEnd), Facing, .42, .36);
+	// A shaft carries a full post above the lintel. Keep the jamb broad
+	// enough for that bearing and flush with the bracket's original seat.
+	const double Depth = bShaft ? .18 : .32;
+	Place(Cap(-LeftEnd), Cap(RightEnd), Facing, .42, Depth + .04);
 	for (const double Side : {-1., 1.})
 	{
 		const FVector Across = Along * Side;
 		const bool bSettled = Side == LowSide;
-		const double Width = bSettled ? .36 : .31;
+		const double Width = (bSettled ? .36 : .31) + (bShaft ? .19 : 0.);
 		const double Flush = Half + Width * .5;
 		double Seat = Flush - (bSettled ? .115 : .085) + (Corner ? .04 : 0.);
 		const double Wear = Pattern.FRand();
 		const double Splay = bSettled ? FMath::Lerp(.15, .24, Wear) : FMath::Lerp(.04, .11, Wear);
 		FVector Base = Foot + Across * (Seat + Splay) - Up * .025;
 		FVector Head = Cap(Side * Seat) - Up * .13;
-		if (!Corner || !FitJambBank(Shell, *Corner, Foot + Across * Half, Facing, -Across, Base, Head, Width))
+		if (!Corner || !FitJambBank(Shell, *Corner, Foot + Across * Half, Facing, -Across, Base, Head, Width, Depth))
 		{
 			// Keep the wood over the edge where a return cannot be fitted.
-			Seat = Flush - (bSettled ? .115 : .085);
-			Base = Foot + Across * (Flush - FMath::Lerp(.045, .065, Wear)) - Up * .025;
+			// Where the shaft meets a short room threshold, let both posts
+			// rack toward the low side while covering the clay at both ends.
+			Seat = Flush - (bShaft ? (bSettled ? .045 : .135) : (bSettled ? .115 : .085));
+			const double Cover = bShaft && bSettled ? FMath::Lerp(.12, .14, Wear) : FMath::Lerp(.045, .065, Wear);
+			Base = Foot + Across * (Flush - Cover) - Up * .025;
 			Head = Cap(Side * Seat) - Up * .13;
 		}
-		Place(Base, Head, Facing, Width, .32);
+		Place(Base, Head, Facing, Width, Depth);
 		// A longer replacement knee carries the low end of the cap.
 		const double Reach = bSettled ? Pattern.FRandRange(.91, 1.06) : Pattern.FRandRange(.53, .67);
 		const double Height = bSettled ? Pattern.FRandRange(2.16, 2.25) : Pattern.FRandRange(2.11, 2.19);
@@ -545,6 +557,20 @@ static const FAcEnvCell* PassageNeighbour(const FAcEnvCell& Cell, const AcDungeo
 	const FAcEnvCellPortal* Link = Cell.Portals.FindByPredicate([&](const FAcEnvCellPortal& Portal)
 		{ return Portal.PolygonId == Door.PolygonId && Portal.OtherCell != 0xffff; });
 	return Link ? FindCell(Link->OtherCell) : nullptr;
+}
+
+static bool FitMineOpening(UStaticMeshComponent& Shell, const FAcDungeonRecipeKit& Kit, const FAcEnvCell& Cell,
+	const AcDungeonFeatures::FOpening& Door, double Floor, TFunctionRef<const FAcEnvCell*(uint16)> FindCell,
+	TFunctionRef<void(FVector, FVector, FVector, double, double)> Place, bool bShaft)
+{
+	const FAcEnvCell* Other = PassageNeighbour(Cell, Door, Floor, FindCell);
+	if (!Other) { return false; }
+	const bool bPassage = Kit.FrameBays.ContainsByPredicate([Other](const FAcDungeonFrameBay& Bay)
+		{ return Bay.IsPassage() && Bay.Matches(*Other); });
+	if (!bPassage && !(bShaft && AcMineShaft::IsRoomThreshold(*Other))) { return false; }
+	// The 80 cm return would overshoot a short threshold or hang over a descent.
+	UStaticMesh* Corner = bPassage && !PassageSlope(*Other) ? Cast<UStaticMesh>(Kit.PassageCorner.ResolveObject()) : nullptr;
+	return FitPassageSurround(Shell, Corner, Cell, *Other, Door, FVector(Door.Inward, 0.), Place, bShaft);
 }
 
 // Build the frame from the floor below the independently rotated roof,
@@ -570,7 +596,7 @@ static void FitGallery(UStaticMeshComponent& Shell, const FAcEnvCell& Cell, cons
 		const FVector Span = X * (Radius - Inset);
 		Place(Roof - Span, Roof + Span, -Up, .50, .25);
 	}
-	FRandomStream Wear = TimberPattern(Cell, Roof);
+	FRandomStream Wear = AcMinePassageFrame::TimberPattern(Cell, Roof);
 	const int32 DamagedSide = Wear.RandRange(0, 5);
 	for (const double Sign : {-1., 1.})
 	{
@@ -628,7 +654,7 @@ static void FitGallery(UStaticMeshComponent& Shell, const FAcEnvCell& Cell, cons
 			const FVector Head = Foot + Up * (Run.A.Z - Shape.MainFloor);
 			if (!HasPost(Foot)) { Place(Foot, Head, In, .96, .18); }
 			// Keep the knees above the three-metre door heads and wall-mounted flames.
-			FRandomStream Pattern = TimberPattern(Cell, Head);
+			FRandomStream Pattern = AcMinePassageFrame::TimberPattern(Cell, Head);
 			const FVector Knee = Head - Along * .15;
 			const double Drop = Pattern.FRandRange(1.34, 2.04);
 			const double Reach = Pattern.FRandRange(1.46, 2.24);
@@ -645,15 +671,7 @@ static void FitGallery(UStaticMeshComponent& Shell, const FAcEnvCell& Cell, cons
 		});
 		if (Door)
 		{
-			const FAcEnvCell* Other = PassageNeighbour(Cell, *Door, Shape.MainFloor, FindCell);
-			if (Other && Kit.FrameBays.ContainsByPredicate([Other](const FAcDungeonFrameBay& Bay)
-				{ return Bay.IsPassage() && Bay.Matches(*Other); }))
-			{
-				// A level landing supports the full return. On a direct
-				// descent its lower rim would hang over the grade.
-				UStaticMesh* Corner = PassageSlope(*Other) ? nullptr : Cast<UStaticMesh>(Kit.PassageCorner.ResolveObject());
-				if (FitPassageSurround(Shell, Corner, Cell, *Other, *Door, In, Place)) { continue; }
-			}
+			if (FitMineOpening(Shell, Kit, Cell, *Door, Shape.MainFloor, FindCell, Place, false)) { continue; }
 			// Retain a shallow lintel behind a shield or beside a crowded jamb.
 			const double Depth = AcDungeonFrame::LintelDepth(Cell, *Door, .22);
 			if (Depth > 0.)
@@ -673,7 +691,7 @@ static void FitGallery(UStaticMeshComponent& Shell, const FAcEnvCell& Cell, cons
 			// Shore the long return in two panels. Leave one bank exposed.
 			const FVector Foot = (Left + Right) * .5;
 			const FVector Head = Foot + Up * (Run.A.Z - Shape.MainFloor);
-			FRandomStream Repair = TimberPattern(Cell, Head);
+			FRandomStream Repair = AcMinePassageFrame::TimberPattern(Cell, Head);
 			if (!HasPost(Foot)) { Place(Foot + Along * Repair.FRandRange(-.24, .24), Head, In, .72, .19); }
 			const FVector End = (Pattern & 1) ? Left : Right;
 			Place(End + Up * 1.18, Foot + Up * Repair.FRandRange(4.6, 5.4), In, .39, .14);
@@ -701,7 +719,7 @@ static void FitRampCleats(UStaticMeshComponent& Shell, UStaticMesh& Cleats, cons
 	const FAcEnvCellPatch& Floor)
 {
 	const FVector Center = Bounds.GetCenter();
-	const FVector Anchor(Center.X, -Center.Y, PassageHeight(Floor, Center.Y));
+	const FVector Anchor(Center.X, -Center.Y, AcMinePassageFrame::PassageHeight(Floor, Center.Y));
 	const FVector Normal(Floor.Normal.X, -Floor.Normal.Y, Floor.Normal.Z);
 	const FVector Across = Floor.Normal.Y < 0. ? FVector::XAxisVector : -FVector::XAxisVector;
 	const FQuat Facing = FRotationMatrix::MakeFromZX(Normal, Across).ToQuat();
@@ -718,12 +736,14 @@ static void FitRampCleats(UStaticMeshComponent& Shell, UStaticMesh& Cleats, cons
 
 // Fit overlapping deposits to the actual wall feet. Measure distances in
 // the tread plane so the same patch can run down either side of a flight.
+template<typename PlaceTimberType>
 static void FitBankScree(UStaticMeshComponent& Shell, UStaticMesh& Scree, const FAcEnvCell& Cell,
-	const AcDungeonFeatures::FShapeFeatures& Shape, const FAcEnvCellPatch* Slope, TConstArrayView<FVector> Posts)
+	const AcDungeonFeatures::FShapeFeatures& Shape, const FAcEnvCellPatch* Slope, TConstArrayView<FVector> Posts,
+	const PlaceTimberType& Place, UStaticMesh* Spoil = nullptr, UStaticMesh* Broken = nullptr, uint32 RoomId = 0)
 {
 	const FVector Mirror(1., -1., 1.);
 	const FVector Up = Slope ? Slope->Normal : FVector::UpVector;
-	const auto FitRun = [&](FVector Start, FVector End, FVector Inward)
+	const auto FitRun = [&](FVector Start, FVector End, FVector Inward, bool bCollapse, bool bGravel)
 	{
 		const double Length = FVector::Dist(Start, End);
 		if (Length < 1.8) { return; }
@@ -734,6 +754,31 @@ static void FitBankScree(UStaticMeshComponent& Shell, UStaticMesh& Scree, const 
 		const FQuat Facing = FRotationMatrix::MakeFromXZ(Inward * Mirror, Up * Mirror).ToQuat();
 		const int32 Count = FMath::Max(1, FMath::RoundToInt(Length / 3.2));
 		const double Span = Length / Count;
+		// A paired hall post pivots halfway up its six-metre height.
+		// Let fines meet the post, but keep the larger spill and broken
+		// board in a free span. Loose props can still veto that span below.
+		FRandomStream Falls = AcMinePassageFrame::TimberPattern(Cell, (Start + End) * .5);
+		int32 Fall = INDEX_NONE;
+		if (Spoil && (bCollapse || bGravel) && (Count > 1 || Falls.FRand() < .58f))
+		{
+			const int32 FirstChoice = Falls.RandRange(0, Count - 1);
+			for (int32 Attempt = 0; Attempt < Count; ++Attempt)
+			{
+				const int32 Candidate = (FirstChoice + Attempt) % Count;
+				const FVector Center = Start + Along * (Span * (Candidate + .5));
+				if (!Cell.Statics.ContainsByPredicate([&](const FAcScenePlacement& Item)
+				{
+					if (AcAuthoredProp::Role(Item.ModelId) != AcAuthoredProp::ERole::HallPost) { return false; }
+					const FVector Offset = Cell.AcRot.UnrotateVector(Item.AcPos - Cell.AcPos) - Center;
+					return FMath::Abs(Offset.Dot(Up)) <= 3. * Item.Scale + .2 &&
+						FMath::Abs(Offset.Dot(Inward)) < .85 && FMath::Abs(Offset.Dot(Along)) < Span * .5 + .62 * Item.Scale;
+				}))
+				{
+					Fall = Candidate;
+					break;
+				}
+			}
+		}
 		double Joint = 0.;
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
@@ -754,10 +799,19 @@ static void FitBankScree(UStaticMeshComponent& Shell, UStaticMesh& Scree, const 
 				const FVector Offset = Cell.AcRot.UnrotateVector(Item.AcPos - Cell.AcPos) - Foot;
 				if (FMath::Abs(Offset.Dot(Along)) > Reach + .55) { return false; }
 				return Item.ModelId == AcDrudgeCitadel::DoorFrameSetup ||
-					(FMath::Abs(Offset.Dot(Up)) < .8 && FMath::Abs(Offset.Dot(Inward)) < .85);
+					(FMath::Abs(Offset.Dot(Up)) < (Index == Fall ? 1.5 : .8) && FMath::Abs(Offset.Dot(Inward)) < .85);
 			})) { continue; }
 			const double Height = bAtPost ? 1. : Pattern.FRandRange(.63, 1.);
-			const FVector Scale(bAtPost ? 1. : Pattern.FRandRange(.75, 1.), Reach, Height);
+			FVector Scale(bAtPost ? 1. : Pattern.FRandRange(.75, 1.), Reach, Height);
+			if (Index == Fall && Spoil)
+			{
+				if (bCollapse)
+				{
+					Scale.X = Falls.FRandRange(1.34f, 1.72f);
+					Scale.Z = Falls.FRandRange(1.03f, 1.47f);
+				}
+				AcMinePassageFrame::FitFall(Shell, *Spoil, Broken, Foot, Along, Inward, Up, Reach, bAtPost, bGravel, Falls, Place);
+			}
 			const FTransform Frame(Facing, Foot * Mirror * 100., Scale);
 			if (UStaticMeshComponent* Addition = UAcHoltburgPresentationComponent::AddMesh(Shell, Shell,
 				&Scree, EAcPresentationLighting::SourceProxy, NAME_None, Frame))
@@ -768,18 +822,19 @@ static void FitBankScree(UStaticMeshComponent& Shell, UStaticMesh& Scree, const 
 	};
 	if (Slope)
 	{
-		const FBox& Bounds = Shape.Bounds;
+		const FBox& Bounds = Shape.Floors.IsEmpty() ? Shape.Bounds : Shape.Floors[0].Bounds;
 		for (const double X : {Bounds.Min.X, Bounds.Max.X})
 		{
-			FitRun(FVector(X, Bounds.Min.Y, PassageHeight(*Slope, Bounds.Min.Y)),
-				FVector(X, Bounds.Max.Y, PassageHeight(*Slope, Bounds.Max.Y)),
-				X == Bounds.Min.X ? FVector::XAxisVector : -FVector::XAxisVector);
+			FitRun(FVector(X, Bounds.Min.Y, AcMinePassageFrame::PassageHeight(*Slope, Bounds.Min.Y)),
+				FVector(X, Bounds.Max.Y, AcMinePassageFrame::PassageHeight(*Slope, Bounds.Max.Y)),
+				X == Bounds.Min.X ? FVector::XAxisVector : -FVector::XAxisVector, true, false);
 		}
 		return;
 	}
+	const AcMinePassageFrame::FRoomSpills Spills = AcMinePassageFrame::SelectRoomSpills(Cell, Shape, RoomId);
 	for (const AcDungeonFeatures::FWallRun& Run : Shape.Bases)
 	{
-		FitRun(Run.A, Run.B, FVector(Run.Inward, 0.));
+		FitRun(Run.A, Run.B, FVector(Run.Inward, 0.), !RoomId || &Run == Spills.Collapse, &Run == Spills.Gravel);
 	}
 }
 
@@ -787,7 +842,7 @@ static void FitDescent(const FAcEnvCell& Cell, const FBox& Bounds, const FAcEnvC
 	FBackPassagePost BackPost,
 	TFunctionRef<void(FVector, FVector, FVector, double, double)> Place)
 {
-	const auto Roof = [&Floor](double X, double Y) { return FVector(X, Y, PassageHeight(Floor, Y) + 3.); };
+	const auto Roof = [&Floor](double X, double Y) { return FVector(X, Y, AcMinePassageFrame::PassageHeight(Floor, Y) + 3.); };
 	for (const double X : {Bounds.Min.X + .105, Bounds.Max.X - .105})
 	{
 		Place(Roof(X, Bounds.Min.Y), Roof(X, Bounds.Max.Y), -Floor.Normal, .23, .21);
@@ -909,20 +964,20 @@ static void FitPassage(const FAcEnvCell& Cell, const AcDungeonFeatures::FShapeFe
 	const int32 Span = FMath::RoundToInt((Cell.AcPos.X + Cell.AcPos.Y) / (2. * Along.Size()));
 	// Only sacrifice the spare tie above a fully shored run. The alternating
 	// single supports leave an intact bay between neighbouring failures.
-	FRandomStream Damage = TimberPattern(Cell, Roof);
+	FRandomStream Damage = AcMinePassageFrame::TimberPattern(Cell, Roof);
 	const bool bBroken = BrokenTimber && bContinues && !bPlacedBeams && bLongCut &&
 		Half.Z >= 1.49 && Across.Size() >= 1.5 && (Span & 1) != 0 && Damage.RandRange(0, 3) != 0;
 	bool bLeanRemnant = bBroken;
 	const auto Brace = [&](const FVector& Seat, double LeftDrop, double RightDrop, double Depth)
 	{
 		if (Half.Z < 1.49 || Across.Size() < 1.5) { return; }
-		FRandomStream Pattern = TimberPattern(Cell, Seat);
+		FRandomStream Pattern = AcMinePassageFrame::TimberPattern(Cell, Seat);
 		const double LongSide = Pattern.RandRange(0, 1) ? -1. : 1.;
 		for (const double Side : {-1., 1.})
 		{
 			const FVector Wall = Seat + Across * Side;
 			const FVector Inward = -Across.GetSafeNormal() * Side;
-			FRandomStream Joint = TimberPattern(Cell, Wall);
+			FRandomStream Joint = AcMinePassageFrame::TimberPattern(Cell, Wall);
 			const bool bLong = Side == LongSide;
 			const double Reach = bLong ? Joint.FRandRange(.76, .96) : Joint.FRandRange(.44, .59);
 			const double Drop = bLong ? Joint.FRandRange(.64, .80) : Joint.FRandRange(.78, .90);
@@ -1014,7 +1069,7 @@ static void FitPassage(const FAcEnvCell& Cell, const AcDungeonFeatures::FShapeFe
 			{
 				// Both ends rest on the wall plates, even when one side has
 				// settled. Share those seats with the post and both knees.
-				FRandomStream Pattern = TimberPattern(Cell, Seat);
+				FRandomStream Pattern = AcMinePassageFrame::TimberPattern(Cell, Seat);
 				const bool bLowLeft = Pattern.RandRange(0, 1) != 0;
 				const double Fall = Pattern.FRandRange(.045, .125);
 				const double LeftDrop = bLowLeft ? Fall : 0.;
@@ -1122,7 +1177,6 @@ static void FitEarthThresholds(UStaticMeshComponent& Shell, UStaticMesh& Thresho
 	const AcDungeonFeatures::FShapeFeatures& Shape, TFunctionRef<const FAcEnvCell*(uint16)> FindCell,
 	TFunctionRef<void(FVector, FVector, FVector, double, double)> Place)
 {
-	const FVector Up = FVector::UpVector;
 	for (const AcDungeonFeatures::FOpening& Door : Shape.Openings)
 	{
 		if (!Door.bResolved || Door.Kind != AcDungeonFeatures::EOpening::Side) { continue; }
@@ -1133,16 +1187,63 @@ static void FitEarthThresholds(UStaticMeshComponent& Shell, UStaticMesh& Thresho
 		const FVector WorldOut = Cell.AcRot.RotateVector(Out);
 		if (!Room || !MeetsEarthFloor(*Room, WorldFoot, WorldOut, Door.Width())) { continue; }
 
-		const FVector Mirror(1., -1., 1.);
-		const FQuat Facing = FRotationMatrix::MakeFromXZ(Out * Mirror, Up).ToQuat();
-		const FTransform Frame(Facing, Foot * Mirror * 100., FVector(1., Door.Width() * .3, 1.));
-		if (UStaticMeshComponent* Addition = UAcHoltburgPresentationComponent::AddMesh(Shell, Shell,
-			&Threshold, EAcPresentationLighting::SourceProxy, NAME_None, Frame))
-		{
-			AcUtil::OptOutOfCameraCollision(*Addition);
-		}
-
+		AcMinePassageFrame::PlaceEarthThreshold(Shell, Threshold, Foot, Out, Door.Width());
 		FitPassageSurround(Shell, nullptr, Cell, *Room, Door, Out, Place);
+	}
+}
+
+// One shallow skin crosses the two internal portals. Only the centre
+// owns it. The native room remains drawn and supplies collision and GI.
+static void FitMineElbow(UStaticMeshComponent& Shell, const FAcEnvCell& Cell, UMaterialInterface& Finish,
+	UMaterialInstanceDynamic& Bank)
+{
+	FRandomStream Pattern = AcMinePassageFrame::TimberPattern(Cell, FVector::ZeroVector);
+	FProcMeshSection Strip;
+	const auto AddFold = [&](bool bOuter, double Center, int32 HalfColumns)
+	{
+		const double Phase = Pattern.FRandRange(0.f, 2.f * UE_PI);
+		const auto Point = [bOuter, Phase](double Station, double Height)
+		{
+			return AcMineElbow::BankPoint(Station, Height, bOuter, Phase);
+		};
+		for (int32 Row = 0; Row <= 31; ++Row)
+		{
+			const double Height = Row * 10.;
+			for (int32 Column = -HalfColumns; Column <= HalfColumns; ++Column)
+			{
+				const double Station = Center + Column * 6.;
+				const FVector Along = (Point(Station + 3., Height) - Point(Station - 3., Height)).GetSafeNormal();
+				const FVector Up = Point(Station, Height + 5.) - Point(Station, Height - 5.);
+				FProcMeshVertex& Vertex = Strip.ProcVertexBuffer.AddDefaulted_GetRef();
+				Vertex.Position = Point(Station, Height);
+				Vertex.Normal = (bOuter ? Along.Cross(Up) : Up.Cross(Along)).GetSafeNormal();
+				Vertex.Tangent = FProcMeshTangent(Along, !bOuter);
+				Vertex.UV0 = FVector2D(Station, Height) / 480.;
+				if (!Row || Column == -HalfColumns) { continue; }
+				const uint32 D = Strip.ProcVertexBuffer.Num() - 1;
+				const uint32 A = D - 2 * HalfColumns - 2;
+				const uint32 B = bOuter ? D - 1 : A + 1;
+				const uint32 C = bOuter ? A + 1 : D - 1;
+				Strip.ProcIndexBuffer.Append({A, B, D, A, D, C});
+			}
+		}
+	};
+	AddFold(true, 0., 16);
+	AddFold(false, -275., 10);
+	AddFold(false, 0., 10);
+	AddFold(false, 275., 10);
+	FMeshDescription Description;
+	if (!AcHoltburgDetailMesh::BuildDescription(MakeArrayView(&Strip, 1), Description)) { return; }
+	UMaterialInstanceDynamic* Clay = UMaterialInstanceDynamic::Create(&Finish, &Shell);
+	Clay->CopyParameterOverrides(&Bank);
+	Clay->SetScalarParameterValue(TEXT("Strata"), 3.f);
+	UMaterialInterface* Material = Clay;
+	UStaticMesh* Mesh = AcHoltburgDetailMesh::Create(&Shell, AcHoltburgDetailMesh::BuildRenderData(Description, 1),
+		MakeArrayView(&Material, 1), false);
+	if (UStaticMeshComponent* Addition = UAcHoltburgPresentationComponent::AddMesh(Shell, Shell,
+		Mesh, EAcPresentationLighting::SourceProxy))
+	{
+		AcUtil::OptOutOfCameraCollision(*Addition);
 	}
 }
 
@@ -1161,20 +1262,27 @@ void AcDungeonFrame::Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent
 	if (Size.GetMin() <= 0.) { return; }
 	const AcDungeonFeatures::FShapeFeatures Shape = AcDungeonFeatures::Extract(Cell);
 	const FAcEnvCellPatch* Slope = Bay->IsPassage() ? PassageSlope(Cell) : nullptr;
+	const bool bCurve = Bay->IsPassage() && (Cell.ShapeKey >> 16) == 0x00FF;
 	// One U-shaped bay has three feet, or four when the door divides the back wall.
 	// Use the actual segments so the ground stays continuous across open ends and sills.
 	if (Bay->IsPassage() || (!Bay->bUpper && !Shape.Bases.IsEmpty() && Shape.Bases.Num() <= 4))
 	{
 		UMaterialInstanceDynamic* Bank = UMaterialInstanceDynamic::Create(Finish, &Shell);
-		if (Bay->IsPassage()) { Bank->SetScalarParameterValue(TEXT("Strata"), 1.f); }
+		if (Bay->IsPassage()) { Bank->SetScalarParameterValue(TEXT("Strata"), bCurve ? 2.f : 1.f); }
+		if (Bay->IsPassage() && (Cell.ShapeKey >> 16) == 0x017F)
+		{
+			// All five parts share the reducer's local origin and roof profile.
+			Bank->SetScalarParameterValue(TEXT("Reducer"), 1.f);
+		}
 		if (Slope)
 		{
 			// Mesh-local cm, with UE Y mirrored. Horizontal run extraction
 			// does not include the two sloped feet, so supply their plan here.
 			Bank->SetVectorParameterValue(TEXT("FloorPlane"), FLinearColor(0., Slope->Normal.Y / Slope->Normal.Z,
-				PassageHeight(*Slope, 0.) * 100., 0.));
-			const FVector Low = Shape.Bounds.Min * 100.;
-			const FVector High = Shape.Bounds.Max * 100.;
+				AcMinePassageFrame::PassageHeight(*Slope, 0.) * 100., 0.));
+			const FBox& Bounds = Bay->bSplayed && !Shape.Floors.IsEmpty() ? Shape.Floors[0].Bounds : Shape.Bounds;
+			const FVector Low = Bounds.Min * 100.;
+			const FVector High = Bounds.Max * 100.;
 			Bank->SetVectorParameterValue(TEXT("BankFoot0"), FLinearColor(Low.X, -High.Y, Low.X, -Low.Y));
 			Bank->SetVectorParameterValue(TEXT("BankFoot1"), FLinearColor(High.X, -Low.Y, High.X, -High.Y));
 		}
@@ -1183,6 +1291,10 @@ void AcDungeonFrame::Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent
 			const AcDungeonFeatures::FWallRun& Run = Shape.Bases[Index];
 			Bank->SetVectorParameterValue(FName(*FString::Printf(TEXT("BankFoot%d"), Index)),
 				FLinearColor(Run.A.X * 100., -Run.A.Y * 100., Run.B.X * 100., -Run.B.Y * 100.));
+		}
+		if (Bay->bSplayed && Cell.ShapeKey == 0x01250000)
+		{
+			FitMineElbow(Shell, Cell, *Finish, *Bank);
 		}
 		Finish = Bank;
 	}
@@ -1198,7 +1310,7 @@ void AcDungeonFrame::Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent
 		}
 	}
 	Shell.ComponentTags.Add(DungeonFrameTag);
-	if (Bay->IsPassage())
+	if (Bay->IsPassage() && !Bay->bSplayed)
 	{
 		if (UStaticMesh* Corner = Cast<UStaticMesh>(Kit.PassageCorner.ResolveObject()))
 		{
@@ -1227,7 +1339,10 @@ void AcDungeonFrame::Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent
 	{
 		UE_LOG(LogAcWorldStream, Log, TEXT("%s: fitted timber bay in cell %08X"), *Kit.Name, FullCellId);
 	}
-	if (Bay->bFlatRoof && Bay->bUpper) { return; }
+	const AcMineShaft::EPart Shaft = Bay->bShaft || (Bay->bFlatRoof && Bay->bUpper)
+		? AcMineShaft::Measure(Kit.FrameBays, Cell, FindCell) : AcMineShaft::EPart::None;
+	const bool bShaftCap = Shaft == AcMineShaft::EPart::Cap;
+	if (Bay->bFlatRoof && Bay->bUpper && !bShaftCap) { return; }
 	TArray<FVector, TInlineAllocator<4>> Posts;
 	const auto Place = [&](FVector Start, FVector End, FVector In, double Width, double Depth, UStaticMesh* Fragment = nullptr)
 	{
@@ -1244,7 +1359,7 @@ void AcDungeonFrame::Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent
 			EAcPresentationLighting::SourceProxy, NAME_None, Frame, FrameFinish))
 		{
 			Addition->ComponentTags.Add(DungeonFrameTag);
-			if (Bay->IsPassage() && End.Z - Start.Z > 2. && FVector::Dist2D(Start, End) < .30)
+			if (End.Z - Start.Z > 2. && FVector::Dist2D(Start, End) < .30)
 			{
 				Posts.Add(Start);
 			}
@@ -1253,8 +1368,50 @@ void AcDungeonFrame::Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent
 	};
 	UStaticMesh* Broken = Cast<UStaticMesh>(Kit.BrokenTimber.ResolveObject());
 	if (Broken && Broken->GetBoundingBox().GetSize().GetMin() <= 0.) { Broken = nullptr; }
+	// Follow only solid wall feet. At a post the loose boards lie in the
+	// spill instead of growing another upright against the existing frame.
+	const auto FitWallSpills = [&]()
+	{
+		if (UStaticMesh* Scree = Cast<UStaticMesh>(Kit.BankScree.ResolveObject()))
+		{
+			FitBankScree(Shell, *Scree, Cell, Shape, Slope, Posts, Place,
+				Cast<UStaticMesh>(Kit.GallerySpoil.ResolveObject()), Broken, Bay->IsPassage() ? 0u : FullCellId);
+		}
+	};
+	if (Bay->bShaft || bShaftCap)
+	{
+		AcMineShaft::Fit(Cell, Shape, bShaftCap, Broken, Place, [&](const AcDungeonFeatures::FOpening& Door)
+		{
+			return FitMineOpening(Shell, Kit, Cell, Door, Shape.Bounds.Min.Z, FindCell, Place, true);
+		});
+		if (Shaft == AcMineShaft::EPart::Foot)
+		{
+			FitWallSpills();
+		}
+		else if (Shaft == AcMineShaft::EPart::Wall)
+		{
+			if (const TOptional<AcMineShaft::FCornerHoist> Hoist = AcMineShaft::CornerHoist(Kit.FrameBays, Cell, FindCell))
+			{
+				Hoist->Fit(Broken, Place);
+			}
+		}
+		return;
+	}
 	if (Bay->IsPassage())
 	{
+		if (Bay->bSplayed)
+		{
+			AcMinePassageFrame::FitSplayedPassage(Shell, Kit, Cell, Shape, Slope, FindCell, bPlacedBeams || bPlacedDoor, Broken, Place);
+			if (Slope && !Shape.Floors.IsEmpty())
+			{
+				if (UStaticMesh* Cleats = Cast<UStaticMesh>(Kit.RampCleats.ResolveObject()))
+				{
+					FitRampCleats(Shell, *Cleats, Shape.Floors[0].Bounds, *Slope);
+				}
+			}
+			FitWallSpills();
+			return;
+		}
 		UStaticMesh* Boards = Cast<UStaticMesh>(Kit.RetainingBoards.ResolveObject());
 		const auto BackPost = [&](const FVector& Foot, const FVector& Inward, double Scale)
 		{
@@ -1285,6 +1442,10 @@ void AcDungeonFrame::Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent
 			}
 			FitDescent(Cell, Shape.Bounds, *Slope, bPlacedBeams, BackPost, Place);
 		}
+		else if (bCurve)
+		{
+			AcMinePassageFrame::FitCurve(Cell, Shape, FindCell, bPlacedBeams || bPlacedDoor, Place);
+		}
 		else
 		{
 			const bool bContinues = Cell.Portals.ContainsByPredicate([&](const FAcEnvCellPortal& Portal)
@@ -1303,7 +1464,7 @@ void AcDungeonFrame::Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent
 		}
 		if (UStaticMesh* Scree = Cast<UStaticMesh>(Kit.BankScree.ResolveObject()))
 		{
-			FitBankScree(Shell, *Scree, Cell, Shape, Slope, Posts);
+			FitBankScree(Shell, *Scree, Cell, Shape, Slope, Posts, Place);
 		}
 	}
 	else if (Bay->bFlatRoof)
@@ -1320,9 +1481,13 @@ void AcDungeonFrame::Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent
 			}
 			if (UStaticMesh* Scree = Cast<UStaticMesh>(Kit.BankScree.ResolveObject()))
 			{
-				FitBankScree(Shell, *Scree, Cell, Shape, nullptr, {});
+				FitBankScree(Shell, *Scree, Cell, Shape, nullptr, {}, Place);
 			}
 		}
 	}
-	else { FitFrame(Cell, Shape, Bay->bUpper, Place); }
+	else
+	{
+		FitFrame(Cell, Shape, Bay->bUpper, Place);
+		if (!Bay->bUpper) { FitWallSpills(); }
+	}
 }

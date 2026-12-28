@@ -202,6 +202,111 @@ static void VerifySelectionRange()
 	assert(Range.ShouldClear(Indoors, Target, 25.0, false));
 }
 
+/** #10019: what the player sees comes before what is behind a wall or out of the view, in every stance. */
+static void VerifyTargetsInSight()
+{
+	using AcCore::ETargetStep;
+	constexpr uint32_t Smith = 0x80000011u;
+	constexpr uint32_t NearMonster = 0x80000012u;
+	constexpr uint32_t FarMonster = 0x80000013u;
+	constexpr uint32_t Guard = 0x80000014u;
+	constexpr uint32_t Corpse = 0x80000015u;
+	constexpr uint32_t OtherPlayer = 0x50000002u;
+	FScene Scene;
+	std::vector<uint8_t> Login;
+	PutU32(Login, AcCore::CreatePlayerMessageType);
+	PutU32(Login, Player);
+	Scene.Consume(Login);
+	std::vector<uint8_t> Description;
+	for (const uint32_t Word : {0xF7B0u, Player, 1u, 0x13u, 0u, 1u, 0u, Player, 0u, 0u, 0u, 0u, 0u})
+	{
+		PutU32(Description, Word);
+	}
+	Scene.Consume(Description);
+	Scene.Place(Player, 0.0f, CreatureType, PlayerFlag, 4);
+	Scene.Place(Smith, 5.0f, CreatureType, 0, 4);
+	Scene.Place(NearMonster, 9.0f, CreatureType, Attackable, 4);
+	Scene.Place(Guard, 11.0f, CreatureType, 0, 4);
+	Scene.Place(FarMonster, 16.0f, CreatureType, Attackable, 4);
+
+	std::vector<uint32_t> Seen;
+	FSelectionKeyContext Context;
+	Context.Player.CellId = Cell;
+	Context.Player.Origin = {10.0f, 10.0f, 0.0f};
+	Context.IsInSight = [&Seen](uint32_t Id) { return std::find(Seen.begin(), Seen.end(), Id) != Seen.end(); };
+	const auto Step = [&](ETargetStep Target, uint32_t Selection)
+	{
+		Context.Selection = Selection;
+		return AcCore::FindStanceTarget(Scene.World, Target, Context);
+	};
+	const auto SetCombatMode = [&Scene](uint8_t Mode, uint8_t Stamp)
+	{
+		Scene.Consume({0xCD, 0x02, 0, 0, Stamp, 0x28, 0, 0, 0, Mode, 0, 0, 0});
+	};
+
+	// Peace. The smith is behind a wall.
+	Seen = {NearMonster, FarMonster};
+	assert(Step(ETargetStep::Nearest, 0) == NearMonster);
+	assert(Step(ETargetStep::Next, NearMonster) == FarMonster);
+	assert(Step(ETargetStep::Next, FarMonster) == Smith); // those out of sight follow, near to far
+	Context.bStepsOn = true;
+	assert(Step(ETargetStep::Next, Smith) == Guard);
+	assert(Step(ETargetStep::Next, Guard) == NearMonster);
+	assert(Step(ETargetStep::Previous, NearMonster) == Guard);
+	Context.bStepsOn = false;
+	assert(Step(ETargetStep::Next, Smith) == NearMonster); // later on, back to what is in sight
+	Seen = {FarMonster};
+	assert(Step(ETargetStep::Next, FarMonster) == Smith); // a monster out of sight is no target in peace
+	assert(Step(ETargetStep::Next, NearMonster) == FarMonster);
+
+	// Someone to talk to about as near comes before a monster, but not one well behind it.
+	Seen = {NearMonster, Guard};
+	assert(Step(ETargetStep::Nearest, 0) == Guard);
+	assert(Step(ETargetStep::Next, Guard) == NearMonster);
+	Scene.Place(Guard, 15.0f, CreatureType, 0, 4);
+	assert(Step(ETargetStep::Nearest, 0) == NearMonster);
+
+	// Another player in sight comes after the monsters, and before who is out of sight.
+	Scene.Place(OtherPlayer, 1.0f, CreatureType, PlayerFlag, 4);
+	Seen = {OtherPlayer, FarMonster};
+	assert(Step(ETargetStep::Nearest, 0) == FarMonster);
+	Seen = {OtherPlayer};
+	assert(Step(ETargetStep::Nearest, 0) == OtherPlayer);
+
+	// Nothing in sight: as without the question.
+	Seen.clear();
+	assert(Step(ETargetStep::Nearest, 0) == Smith);
+	assert(Step(ETargetStep::Next, Smith) == Guard);
+
+	// A looted corpse leads on to who is in sight, not to a new one behind the wall.
+	Scene.Place(Corpse, 3.0f, 0x200, 0x2001u, 0);
+	Scene.Place(Corpse + 1, 4.0f, 0x200, 0x2001u, 0);
+	Context.IsCorpseOpened = [=](uint32_t Id) { return Id == Corpse; };
+	Seen = {Corpse, NearMonster};
+	assert(Step(ETargetStep::Next, Corpse) == NearMonster);
+	Seen = {Corpse, Corpse + 1, NearMonster};
+	assert(Step(ETargetStep::Next, Corpse) == Corpse + 1);
+
+	// Fighting: monsters alone, those in sight first; one behind the player's back can still be reached.
+	SetCombatMode(2, 2);
+	Seen = {Smith, FarMonster};
+	assert(Step(ETargetStep::Nearest, 0) == FarMonster);
+	assert(Step(ETargetStep::Next, FarMonster) == NearMonster);
+	assert(Step(ETargetStep::Next, NearMonster) == FarMonster);
+	Seen = {Smith};
+	assert(Step(ETargetStep::Nearest, 0) == NearMonster);
+	// A lock keeps to distance alone, and so does a spell that helps others.
+	Seen = {FarMonster};
+	Context.Reach = 40.0f;
+	assert(Step(ETargetStep::Next, 0) == NearMonster);
+	Context.Reach.reset();
+	SetCombatMode(8, 3);
+	Context.Selection = 0;
+	assert(AcCore::FindStanceTarget(Scene.World, ETargetStep::Nearest, Context, /*bHelpsOthers=*/true) == OtherPlayer);
+	Context.Selection = OtherPlayer;
+	assert(AcCore::FindStanceTarget(Scene.World, ETargetStep::Next, Context, /*bHelpsOthers=*/true) == NearMonster);
+}
+
 /** #9506: what a gamepad's target and use buttons pick. */
 static void VerifyGamepadTargets()
 {
@@ -445,6 +550,7 @@ static void VerifyGamepadTargets()
 int main()
 {
 	VerifySelectionRange();
+	VerifyTargetsInSight();
 	VerifyGamepadTargets();
 	constexpr uint32_t Near = 0x80000001u;
 	constexpr uint32_t Middle = 0x80000002u;

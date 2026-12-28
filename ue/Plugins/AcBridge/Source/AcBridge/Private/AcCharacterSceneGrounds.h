@@ -47,6 +47,8 @@ public:
 		int32 EntryRadius = 0;
 		uint32 ShownHeritage = 0;
 		int32 SceneRadius = 0;
+		/** The screen's width over its height: a wide one sees more grounds of a place. */
+		double AspectRatio = 16.0 / 9.0;
 		TConstArrayView<const FAcCharacterSceneSpot*> WantedPlaces;
 		/** Still on the server list or logging in, before the character list stands. */
 		bool bBeforeList = false;

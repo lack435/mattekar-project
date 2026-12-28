@@ -33,7 +33,7 @@ bool FAcGharundimArcanumTest::RunTest(const FString& Parameters)
 		if (!Mesh) { continue; }
 		const FStaticMeshRenderData* Render = Mesh->GetRenderData();
 		if (!TestNotNull(TEXT("Saved mesh render data"), Render)) { return false; }
-		if (!TestTrue(TEXT("Three or four authored LODs (lod_chain leaves out a LOD3 that keeps most of LOD2)"), Render->LODResources.Num() >= 3 && Render->LODResources.Num() <= 4)) { return false; }
+		if (!TestTrue(TEXT("Two to four authored LODs (lod_chain and the surface guard drop weak or damaged coarse levels)"), Render->LODResources.Num() >= 2 && Render->LODResources.Num() <= 4)) { return false; }
 		NearTriangles += Render->LODResources[0].GetNumTriangles();
 		FarTriangles += Render->LODResources.Last().GetNumTriangles();
 		for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials())

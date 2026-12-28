@@ -103,6 +103,7 @@ const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, cons
 			// The player's slider also sets the power of a repeat under way, a plugin's too.
 			DesiredPower = Input.Power;
 			AttackPower = Input.Power;
+			bAttackAtSlider |= Input.bSetsHeldAttack && bInputHeld;
 		}
 		return nullptr;
 	case EAcNativeCombatInputKind::Press:
@@ -132,6 +133,7 @@ const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, cons
 		}
 		AttackHeight = Input.Height;
 		AttackPower = PressPower;
+		bAttackAtSlider = false;
 		std::optional<double> PressedDuringStanceChange;
 		if (Input.StanceAttackPressedAt > 0.0 || RequestedMode != ECombatMode::Unknown)
 		{
@@ -527,7 +529,7 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	// Ordinary: the attack goes once released and charged to the slider's power. Advanced: on release, at the charge
 	// reached, to whatever is selected then (ClientCombatSystem::EndAttackRequest, ExecuteAttack).
 	std::optional<AcCore::FTargetedAttack> Attack =
-		bAdvancedCombat ? Charge.TakeReleased() : Charge.TakeReady(Now, AttackPower);
+		bAdvancedCombat ? Charge.TakeReleased() : Charge.TakeReady(Now, AttackPower, bAttackAtSlider);
 	if (!Attack)
 	{
 		return {};
@@ -707,7 +709,9 @@ AcCombatBar FAcNativeCombat::MakeBar(ECombatMode Mode, double Now, uint64 Player
 		const float RepeatLevel = RepeatCharge.IsBuilding() ?
 			FMath::Min(RepeatCharge.GetLevel(Now), LastAttack.Power) : HeldRepeatCharge;
 		const bool bManualCharge = Charge.IsBuilding();
-		Bar.charge_power = bManualCharge ? Charge.GetLevel(Now) : (bAdvancedAttack ? LastAttack.Power : RepeatLevel);
+		const float ManualLevel = bAttackAtSlider && !bAdvancedCombat ? FMath::Min(Charge.GetLevel(Now), AttackPower)
+			: Charge.GetLevel(Now);
+		Bar.charge_power = bManualCharge ? ManualLevel : (bAdvancedAttack ? LastAttack.Power : RepeatLevel);
 		Bar.requested_power = AttackPower;
 		const bool bAutoRepeat = (PlayerOptionBits & AutoRepeatAttackOptionMask) != 0;
 		const bool bUseCharge = (PlayerOptionBits & (uint64{1} << AcCore::UseCombatChargeOptionId)) != 0;

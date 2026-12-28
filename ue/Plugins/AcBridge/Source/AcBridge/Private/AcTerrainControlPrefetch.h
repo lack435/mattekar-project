@@ -25,6 +25,8 @@ struct FAcTerrainControlPlanes
 	bool bHasRoad = false;
 	/** The block or its neighbours' gutter can draw the obsidian plains surface (#9352). */
 	bool bShowsObsidian = false;
+	/** The cells where no volcanic surface can show, one bit each (AcQuietVolcanicGround). */
+	uint64 QuietCells = 0;
 	/** The block's own planes in the blob's texel format, Resolution texels per side. */
 	TArray<uint8> Idx;
 	TArray<uint8> Wt;

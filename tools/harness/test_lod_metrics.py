@@ -241,6 +241,37 @@ class AttributeDriftTests(unittest.TestCase):
         drift = metrics.attribute_drift(quad, quad, zeros, shifted, samples=100)
         self.assertIsNone(drift['uv_move_cm'])
 
+    def test_small_corner_flip_hidden_from_p95_is_caught_by_bad_surface_pct(self):
+        # 97% flat wall + 3% corner patch flipped 180 deg: p95 stays 0 deg, bad_surface_pct catches it.
+        big = self._quad(100.0)  # area 10,000 cm^2
+        corner = self._quad(17.5) + np.array([110.0, 0.0, 0.0])  # area ~306 cm^2 (~3%)
+        mesh = np.concatenate([big, corner])
+        fine_n = np.concatenate([self._quad_normals((0.0, 0.0, 1.0)), self._quad_normals((0.0, 0.0, 1.0))])
+        coarse_n = np.concatenate([self._quad_normals((0.0, 0.0, 1.0)), self._quad_normals((0.0, 0.0, -1.0))])
+        drift = metrics.attribute_drift(mesh, mesh, fine_normals=fine_n, coarse_normals=coarse_n, samples=1000)
+        self.assertAlmostEqual(drift['normal_deg'], 0.0, delta=0.1)
+        self.assertGreater(drift['bad_surface_pct'], 1.5)
+        self.assertLess(drift['bad_surface_pct'], 5.0)
+
+    def test_opened_hole_over_guard_threshold_counts_as_bad_surface(self):
+        # 96% intact + 4% patch removed in coarse (> 8 cm away): bad_surface_pct reports the hole.
+        big = self._quad(100.0)
+        patch = self._quad(20.0) + np.array([150.0, 0.0, 0.0])  # area 400 cm^2 (~3.85%), 50 cm gap
+        fine = np.concatenate([big, patch])
+        fine_n = np.concatenate([self._quad_normals((0.0, 0.0, 1.0)), self._quad_normals((0.0, 0.0, 1.0))])
+        coarse_n = self._quad_normals((0.0, 0.0, 1.0))
+        drift = metrics.attribute_drift(fine, big, fine_normals=fine_n, coarse_normals=coarse_n, samples=1000)
+        self.assertGreater(drift['bad_surface_pct'], 2.0)
+        self.assertLess(drift['bad_surface_pct'], 6.0)
+
+    def test_collapsed_coarse_normals_count_as_bad_surface(self):
+        # Zero-length coarse normals must be counted as damaged rather than falling back to clean.
+        quad = self._quad(100.0)
+        fine_n = self._quad_normals((0.0, 0.0, 1.0))
+        coarse_n = self._quad_normals((0.0, 0.0, 0.0))
+        drift = metrics.attribute_drift(quad, quad, fine_normals=fine_n, coarse_normals=coarse_n, samples=200)
+        self.assertEqual(drift['bad_surface_pct'], 100.0)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -70,6 +70,7 @@ bool FAcPreWorldNativeCreation::CopyLook(FAcNativeCharacterLook& OutLook) const
 	OutLook.Level = 1;
 	OutLook.Heritage = static_cast<int32>(Choice.Heritage);
 	OutLook.Gender = static_cast<int32>(Choice.Gender);
+	OutLook.Body.Scale = GetBodyScale();
 	const AcCore::FObjDesc& Dress = Preview.Parts;
 	OutLook.Body.PaletteId = Dress.PaletteId;
 	OutLook.Body.Subpalettes.Append(Dress.Subpalettes.data(), static_cast<int32>(Dress.Subpalettes.size()));
@@ -93,4 +94,10 @@ bool FAcPreWorldNativeCreation::CopyLook(FAcNativeCharacterLook& OutLook) const
 	OutLook.Body.PartChanges.Append(
 		Dress.AnimationPartChanges.data(), static_cast<int32>(Dress.AnimationPartChanges.size()));
 	return true;
+}
+
+float FAcPreWorldNativeCreation::GetBodyScale() const
+{
+	const AcCore::FCreationGender* Gender = Tables.FindGender(Choice.Heritage, Choice.Gender);
+	return Gender && Gender->Scale > 0u ? static_cast<float>(Gender->Scale) / 100.0f : 1.0f;
 }

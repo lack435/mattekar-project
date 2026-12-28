@@ -128,6 +128,18 @@
       "setups": {
         "0x020007D7": ["0x3200048C", "0x32000481"]
       }
+    },
+    {
+      "name": "watergolem",
+      "pilot": "golem-water",
+      "creature": "Water Golem (setup 0x020007E6, default script 0x3300088E), spray from breaking crests and footfalls",
+      "system": "/Game/Mattekar/RuntimeContent/Effects/Creatures/NS_AcCreatureWaterAura.NS_AcCreatureWaterAura",
+      "tint": "#FFFFFF",
+      "height_cm": 270,
+      "radius_cm": 95,
+      "setups": {
+        "0x020007E6": ["0x3200048E", "0x3200048F"]
+      }
     }
   ]
 }

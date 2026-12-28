@@ -57,6 +57,7 @@ void UAcTargetHudDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		{
 			HudWidget->ToggleDetails();
 		}
+		HudWidget->SyncDrawOrder();
 	}
 }
 

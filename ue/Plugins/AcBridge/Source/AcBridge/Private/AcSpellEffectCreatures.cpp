@@ -99,6 +99,7 @@ void UAcSpellEffectDomain::PresentCreatureEffects(uint32 ObjectId, const FAcNati
 	}
 	const FAcCreatureEffectTable& Table = FAcCreatureEffectTable::Shipped();
 	FString CachedPilotName;
+	UAcCreaturePilotComponent* ActivePilot = nullptr;
 	bool bResolvedPilot = false;
 	TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<4>> Looks;
 	for (const TPair<uint32, FAcNativeParticleEmitter>& EmitterPair : Owner.Emitters)
@@ -110,7 +111,8 @@ void UAcSpellEffectDomain::PresentCreatureEffects(uint32 ObjectId, const FAcNati
 		}
 		if (!bResolvedPilot && Table.HasPilotScopedLooks(Census.pose.setup_id))
 		{
-			CachedPilotName = ActivePilotNameForObject(ObjectId);
+			ActivePilot = Ctx.World ? UAcCreaturePilotComponent::FindPresenting(*Ctx.World, ObjectId) : nullptr;
+			CachedPilotName = ActivePilot ? ActivePilot->GetPayloadName() : ActivePilotNameForObject(ObjectId);
 			bResolvedPilot = true;
 		}
 		if (!ClaimsCreatureEmitter(Census, ObjectId))
@@ -153,6 +155,13 @@ void UAcSpellEffectDomain::PresentCreatureEffects(uint32 ObjectId, const FAcNati
 			const FAcCreatureEffectLook& Entry = *Table.GetLook(Look);
 			const FVector2f SizeCm(Entry.HeightCm, Entry.RadiusCm);
 			Effect.Component = SpawnAura(*Actor, *CreatureSystems[Look], 1.0f, Entry.Tint, &SizeCm);
+		}
+		if (ActivePilot && !Table.GetLook(Look)->PilotName.IsEmpty())
+		{
+			if (UNiagaraComponent* ActiveComponent = Effect.Component.Get())
+			{
+				ActivePilot->BindWaterAuraComponent(*ActiveComponent);
+			}
 		}
 	}
 }

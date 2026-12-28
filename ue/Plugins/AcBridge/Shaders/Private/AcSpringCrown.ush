@@ -17,7 +17,8 @@ float3 AcSpringCrown(float Spring, float3 RootCm, float Variation, float Species
 	return float3(Spring, Open, 0.0);
 }
 
-float3 AcSpringLeaf(float3 Surface, float3 Growth, float3 LocalCm, float Leaf, float Transmission)
+float3 AcSpringLeaf(float3 Surface, float3 Growth, float3 LocalCm, float Leaf, float Transmission,
+	bool LimitMature = false)
 {
 	[branch] if (Growth.x <= 0.0 || Leaf <= 0.0)
 	{
@@ -47,8 +48,20 @@ float3 AcSpringLeaf(float3 Surface, float3 Growth, float3 LocalCm, float Leaf, f
 	float Outer = max(Reach, Leader) - 0.38 * smoothstep(1150.0, 1900.0, LocalCm.z);
 	float Tips = smoothstep(0.43, 1.07, Outer + 0.32 * Fan);
 	float3 Mature = Reflectance * Pigment * (1.0 - 0.22 * Open);
+	// On the round crowns the square root can lift shaded leaves more
+	// than threefold. Scale the pigment uniformly to keep its spring hue.
+	// The same limit applies to the backlight input at every mesh level.
+	if (LimitMature)
+	{
+		float MatureLight = dot(Mature, float3(0.2126, 0.7152, 0.0722));
+		Mature *= min(1.0, 2.5 * Light / max(1.0e-6, MatureLight));
+	}
 	float3 Young = Pale * float3(1.66, 2.32, 0.44);
-	float3 Colour = lerp(Mature, Young, Tips * Open) * lerp(1.0, 1.75, Transmission);
+	float3 Colour = lerp(Mature, Young, Tips * Open);
+	if (!LimitMature)
+	{
+		Colour *= lerp(1.0, 1.75, Transmission);
+	}
 	return lerp(Surface, saturate(Colour), Growth.x * 0.88);
 }
 

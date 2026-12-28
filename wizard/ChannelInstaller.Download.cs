@@ -6,6 +6,30 @@ using System.Runtime.ExceptionServices;
 
 namespace ACSetupWizard;
 
+/// <summary>How far a download pass is. Done and Total count the files' installed size, whether fetched or
+/// already here. A world component pass counts the network too: Received of Download, which is the size its
+/// update prompt gives. A release's pass leaves Download null.</summary>
+public readonly record struct DownloadProgress(long Done, long Total, string Label, long Received = 0, long? Download = null)
+{
+    /// <summary>For the bar: how much of the download is here, or of the files when nothing is downloaded.</summary>
+    internal double Percent => Download is > 0 ? 100.0 * Math.Min(Received, Download.Value) / Download.Value
+        : Total > 0 ? 100.0 * Done / Total : 0;
+
+    /// <summary>The progress line's text: the megabytes still to come, or none when nothing is downloaded.</summary>
+    internal string Describe()
+    {
+        // Rounded as the prompt rounds, so the two show the same total.
+        static string MegaBytes(long bytes) => Math.Round(bytes / (double)(1 << 20)).ToString("N0");
+        return Download switch
+        {
+            null => $"{Label} ({Done >> 20:N0} of {Total >> 20:N0} MB)",
+            0 => Label,
+            < 1 << 20 => $"{Label} (under 1 MB)",
+            long download => $"{Label} ({MegaBytes(Math.Min(Received, download))} of {MegaBytes(download)} MB)",
+        };
+    }
+}
+
 public sealed partial class ChannelInstaller
 {
     /// <summary>Put every file of the release in versionDirectory, verified. An object the seed
@@ -44,7 +68,7 @@ public sealed partial class ChannelInstaller
 
     private async Task<DownloadSummary> DownloadFilesAsync(Uri baseUri, IReadOnlyList<ReleaseFile> files,
         string destination, int workers, CancellationToken ct, InstallSeed? seed,
-        BandwidthThrottle? throttle = null, int? pieceWorkers = null)
+        BandwidthThrottle? throttle = null, int? pieceWorkers = null, BlockFetch? blocks = null, bool countDownload = false)
     {
         Directory.CreateDirectory(destination);
         RequireNoReparsePoint(destination);
@@ -60,6 +84,26 @@ public sealed partial class ChannelInstaller
         int kept = 0, linked = 0, fetched = 0, reused = 0;
         long fetchedBytes = 0;
         TransferMeter meter = new(throttle);
+        long? download = null;
+        void Report(string label)
+        {
+            long received = meter.Received;
+            // A file that has to be fetched after all (a damaged installed one) adds to the total.
+            Progress?.Invoke(new(Volatile.Read(ref done), total, label, received,
+                                 download is long planned ? Math.Max(planned, received) : null));
+        }
+        void ReportFiles() => Report($"{Volatile.Read(ref completed):N0} of {objects.Count:N0} files");
+        // Files built from blocks finish in bunches; the megabytes keep moving between them.
+        async Task ReportDownloadAsync(PeriodicTimer timer)
+        {
+            while (await timer.WaitForNextTickAsync())
+            {
+                lock (_progressLock)
+                {
+                    ReportFiles();
+                }
+            }
+        }
         // A pieced file reports its bytes piece by piece, then finishes with the rest.
         void Advance(long bytes, bool finished = true)
         {
@@ -70,8 +114,7 @@ public sealed partial class ChannelInstaller
                 if (now - lastReport >= 32L << 20 || count == objects.Count)
                 {
                     lastReport = now;
-                    Progress?.Invoke(now, total,
-                        $"{count:N0} of {objects.Count:N0} files");
+                    ReportFiles();
                 }
             }
         }
@@ -130,6 +173,15 @@ public sealed partial class ChannelInstaller
                 Interlocked.Add(ref fetchedBytes, tally.FetchedBytes);
                 Interlocked.Add(ref reused, tally.Reused);
             }
+            else if (source is null && blocks is not null
+                     && await TryAssembleBlocksAsync(baseUri, first, targets[0].Path, blocks, meter, token) is PieceTally built)
+            {
+                source = targets[0].Path;
+                targets[0] = (source, true);
+                Interlocked.Increment(ref fetched);
+                Interlocked.Add(ref fetchedBytes, built.FetchedBytes);
+                Interlocked.Add(ref reused, built.Reused);
+            }
             else if (source is null)
             {
                 source = targets[0].Path;
@@ -179,11 +231,18 @@ public sealed partial class ChannelInstaller
             }
         }
 
-        Progress?.Invoke(0, total, $"checking {objects.Count:N0} files");
+        // Sizing the download already receives some of it.
         Stopwatch clock = Stopwatch.StartNew();
+        if (countDownload)
+        {
+            download = await PendingBytesAsync(baseUri, files, destination, seed?.PathBySha256, blocks, meter, ct);
+        }
+        Report($"checking {objects.Count:N0} files");
         using PeriodicTimer tick = new(ThroughputInterval);
         Task reporting = ReportThroughputAsync(tick, clock, meter, () => Volatile.Read(ref completed),
                                                objects.Count);
+        using PeriodicTimer downloadTick = new(TimeSpan.FromSeconds(0.5));
+        Task reportingDownload = countDownload ? ReportDownloadAsync(downloadTick) : Task.CompletedTask;
         Task[] running = Enumerable.Range(0, Math.Max(1, workers)).Select(_ => Task.Run(WorkAsync)).ToArray();
         try
         {
@@ -196,7 +255,8 @@ public sealed partial class ChannelInstaller
         finally
         {
             tick.Dispose();
-            await reporting;
+            downloadTick.Dispose();
+            await Task.WhenAll(reporting, reportingDownload);
         }
         return new DownloadSummary(kept, linked, fetched, fetchedBytes, meter.Received, clock.Elapsed, reused);
     }

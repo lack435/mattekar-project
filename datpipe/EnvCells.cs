@@ -184,10 +184,13 @@ internal static class EnvCells
     /// (e.g. 0x020B NumCells=148, 1 building, 0 portals), so the portal StabLists do NOT enumerate the
     /// real set in general. Exporting orphans makes the runtime spawn phantom structures absent in
     /// acclient (e.g. the stone box at Holtburg-local (35.7,54.5), cells 0x0180-0x0184). Returns null
-    /// when there's no LandblockInfo (rare -- keep all).</summary>
+    /// when there's no LandblockInfo (rare -- keep all), but none are real when a server's overlay deleted it:
+    /// outdoors the client loads only the rooms that record's buildings open into, so the rooms the
+    /// deletion leaves behind are never loaded (#10038).</summary>
     internal static uint? RealCellCutoff(uint word)
     {
         var infoId = (word << 16) | 0xFFFE;
+        if (Dats.Cell!.IsPurged(infoId)) return 0x0100u;
         if (!Dats.Cell!.Contains(infoId)) return null; // no info -> keep all (rare)
         var info = Dats.Cell!.Get<DatLandblockInfo>(infoId);
         return 0x0100u + info.NumCells;

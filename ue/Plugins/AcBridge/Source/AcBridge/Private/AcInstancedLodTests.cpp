@@ -175,4 +175,75 @@ bool FAcInstancedLodMatchTest::RunTest(const FString&)
 	Plain->MarkAsGarbage();
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInstancedLodFadeDefaultTest,
+	"Mattekar.WorldArt.InstancedLodFade.OnForTestOnly",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcInstancedLodFadeDefaultTest::RunTest(const FString&)
+{
+	IConsoleManager& Console = IConsoleManager::Get();
+	const TCHAR* const Name = TEXT("Mattekar.Test.FoliageLodFade");
+	ON_SCOPE_EXIT
+	{
+		Console.UnregisterConsoleObject(Name, false);
+	};
+	for (const TCHAR* Channel : {TEXT("test"), TEXT("beta"), TEXT("stable"), TEXT("")})
+	{
+		const bool bExpectedOn = FCString::Strcmp(Channel, TEXT("test")) == 0;
+		IConsoleVariable* Fresh = Console.RegisterConsoleVariable(Name, 0, TEXT("test only"), ECVF_Default);
+		if (!TestNotNull(TEXT("registered"), Fresh))
+		{
+			return false;
+		}
+		AcInstancedLod::ApplyLodFadeChannelDefault(*Fresh, Channel);
+		TestEqual(FString::Printf(TEXT("the default on '%s'"), Channel), Fresh->GetInt() != 0, bExpectedOn);
+		Fresh->Set(TEXT("0"), ECVF_SetByConsole);
+		TestEqual(FString::Printf(TEXT("turned off after the default on '%s'"), Channel), Fresh->GetInt(), 0);
+		Console.UnregisterConsoleObject(Name, false);
+
+		for (const int32 PlayerValue : {0, 1})
+		{
+			IConsoleVariable* Player = Console.RegisterConsoleVariable(Name, 0, TEXT("test only"), ECVF_Default);
+			Player->Set(*FString::FromInt(PlayerValue), ECVF_SetBySystemSettingsIni);
+			AcInstancedLod::ApplyLodFadeChannelDefault(*Player, Channel);
+			TestEqual(FString::Printf(TEXT("the player's %d kept on '%s'"), PlayerValue, Channel),
+				Player->GetInt(), PlayerValue);
+			Console.UnregisterConsoleObject(Name, false);
+		}
+	}
+
+	// Toggling ac.Foliage.LodFade drives the three engine fade cvars and cleanly restores them on off.
+	IConsoleVariable* const LodFade = Console.FindConsoleVariable(TEXT("ac.Foliage.LodFade"));
+	IConsoleVariable* const Range = Console.FindConsoleVariable(TEXT("r.InstanceCulling.LODFadeRange"));
+	IConsoleVariable* const MaxWidth = Console.FindConsoleVariable(TEXT("r.InstanceCulling.LODFadeMaxWorldWidth"));
+	IConsoleVariable* const LargeScreen = Console.FindConsoleVariable(TEXT("r.InstanceCulling.LODFadeLargeScreenSize"));
+	if (!TestNotNull(TEXT("ac.Foliage.LodFade"), LodFade)
+		|| !TestNotNull(TEXT("r.InstanceCulling.LODFadeRange"), Range)
+		|| !TestNotNull(TEXT("r.InstanceCulling.LODFadeMaxWorldWidth"), MaxWidth)
+		|| !TestNotNull(TEXT("r.InstanceCulling.LODFadeLargeScreenSize"), LargeScreen))
+	{
+		return false;
+	}
+	const float OriginalRange = Range->GetFloat();
+	const float OriginalMaxWidth = MaxWidth->GetFloat();
+	const float OriginalLargeScreen = LargeScreen->GetFloat();
+	FAcConsoleVariableOverride SavedFade;
+	SavedFade.Apply(TEXT("ac.Foliage.LodFade"), TEXT("1"));
+	ON_SCOPE_EXIT
+	{
+		SavedFade.Restore();
+	};
+	TestTrue(TEXT("enabled state reflects switch"), AcInstancedLod::IsLodFadeEnabled());
+	TestEqual(TEXT("range set when on"), Range->GetFloat(), 0.08f, 1.0e-5f);
+	TestEqual(TEXT("max world width set when on"), MaxWidth->GetFloat(), 400.0f, 1.0e-3f);
+	TestEqual(TEXT("large screen taper set when on"), LargeScreen->GetFloat(), 0.40f, 1.0e-5f);
+
+	SavedFade.Set(TEXT("0"));
+	TestFalse(TEXT("disabled state reflects switch"), AcInstancedLod::IsLodFadeEnabled());
+	TestEqual(TEXT("range restored when off"), Range->GetFloat(), OriginalRange, 1.0e-5f);
+	TestEqual(TEXT("max world width restored when off"), MaxWidth->GetFloat(), OriginalMaxWidth, 1.0e-3f);
+	TestEqual(TEXT("large screen taper restored when off"), LargeScreen->GetFloat(), OriginalLargeScreen, 1.0e-5f);
+	return true;
+}
 #endif

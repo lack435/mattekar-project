@@ -42,6 +42,9 @@ bool FAcHoldPacingBudgetScaleTest::RunTest(const FString&)
 	TestEqual(TEXT("a fractional scale rounds down"), AcHoldPacing::ScaleCount(1, 1.9), 1);
 	TestEqual(TEXT("a scale below 1 never shrinks a cap"), AcHoldPacing::ScaleCount(4, 0.25), 4);
 
+	TestEqual(TEXT("in play the runtime caches keep the hold's scale"), AcHoldPacing::GetCacheCommitScale(false, 3.0), 3.0);
+	TestTrue(TEXT("a covered scene gives them more of a frame"), AcHoldPacing::GetCacheCommitScale(true, 1.0) >= AcHoldPacing::CoveredCacheScale);
+
 	Enabled->Set(0, ECVF_SetByCode);
 	TestEqual(TEXT("switched off, a limit keeps the per-frame budgets"), GetBudgetScaleForFrameRateLimit(10.0f), 1.0);
 	return true;

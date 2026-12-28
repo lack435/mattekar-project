@@ -122,7 +122,7 @@ namespace AcCore::Tests
 		{
 			Bytes.push_back(1);
 			ArchiveText(Bytes, "Style");
-			Words(Bytes, {0x10000001, StartingItem});
+			Words(Bytes, {0x10000001 + StartingItem - 46, StartingItem}); // Headgear, shirt, trousers, footwear.
 		}
 		Bytes.push_back(1); // Clothing colors.
 		Words(Bytes, {11});
@@ -244,8 +244,7 @@ namespace AcCore::Tests
 		return Choice;
 	}
 
-	// #9049: a clothing table and a hair palette set the DAT lacks leave the creator and the barber working.
-	static void CheckMissingRecords()
+	static std::map<uint32_t, std::vector<uint8_t>> MakeCreatorRecords()
 	{
 		std::map<uint32_t, std::vector<uint8_t>> Records;
 		Records[CharacterGenerationDatId] = MakeCharGen();
@@ -255,6 +254,13 @@ namespace AcCore::Tests
 		PackedText(Skills, "Name");
 		Words(Skills, {0x06000002, 5, 10, 3, 1, 4, 1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0});
 		Words(Records[34], {34, 1, 0x04000001}); // The skin set; the hair set, 38, is missing.
+		return Records;
+	}
+
+	// #9049: a clothing table and a hair palette set the DAT lacks leave the creator and the barber working.
+	static void CheckMissingRecords()
+	{
+		const std::map<uint32_t, std::vector<uint8_t>> Records = MakeCreatorRecords();
 		const std::filesystem::path Directory = std::filesystem::temp_directory_path() /
 			("mattekar-creation-missing-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 		std::filesystem::create_directories(Directory);
@@ -276,6 +282,51 @@ namespace AcCore::Tests
 			assert(Barber.Build({}, Appearance, Preview));
 			assert(Appearance.SkinPaletteId == 0x04000001 && Appearance.HairPaletteId == 0 && Appearance.EyesPaletteId == 41);
 			assert(!Barber.Build({1}, Appearance, Preview));
+		}
+		std::filesystem::remove_all(Directory);
+	}
+
+	// #10030: where garments dress one part, the shirt shows over the trousers and the boots over both.
+	static void CheckClothingOrder()
+	{
+		std::map<uint32_t, std::vector<uint8_t>> Records = MakeCreatorRecords();
+		const auto Garment = [&Records](uint32_t TableId, uint32_t PartIndex, uint32_t OtherPartIndex, uint32_t Model)
+		{
+			Words(Records[TableId], {TableId, 0x00030001, 40, 2, PartIndex, Model, 1, 0x05000001, Model + 0x04000000,
+				OtherPartIndex, Model, 0, 0x00030000});
+		};
+		Garment(0x10000001, 16, 9, 0x01000021); // Headgear shares the chest with the shirt.
+		Garment(0x10000002, 0, 9, 0x01000022);
+		Garment(0x10000003, 0, 2, 0x01000023); // Trousers share the hips with the shirt and a shin with the boots.
+		Garment(0x10000004, 2, 3, 0x01000024);
+		const std::filesystem::path Directory = std::filesystem::temp_directory_path() /
+			("mattekar-creation-clothing-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		std::filesystem::create_directories(Directory);
+		assert(AcCoreTest::WriteMovementDat(Directory / "client_portal.dat", Records));
+		{
+			FDatContainer Portal;
+			FCharacterGenerationTables Tables;
+			assert(Portal.Open(Directory / "client_portal.dat") && LoadCharacterGenerationTables(Portal, Tables));
+			uint32_t SetupId = 0;
+			FBarberPreview Preview;
+			assert(BuildCharacterCreationPreview(Portal, Tables, MakeFirstChoice(Tables, 7, 2), SetupId, Preview));
+			const auto ModelOn = [&Preview](uint8_t PartIndex)
+			{
+				uint32_t Model = 0;
+				for (const FAnimationPartChange& Change : Preview.Parts.AnimationPartChanges)
+				{
+					Model = Change.PartIndex == PartIndex ? Change.PartId : Model;
+				}
+				return Model;
+			};
+			assert(ModelOn(16) == 0x01000021 && ModelOn(9) == 0x01000022);
+			assert(ModelOn(0) == 0x01000022 && ModelOn(2) == 0x01000024);
+			uint32_t HipTexture = 0;
+			for (const FTextureMapChange& Change : Preview.Parts.TextureChanges)
+			{
+				HipTexture = Change.PartIndex == 0 ? Change.NewTextureId : HipTexture;
+			}
+			assert(HipTexture == 0x05000022);
 		}
 		std::filesystem::remove_all(Directory);
 	}
@@ -642,6 +693,7 @@ int main(int ArgumentCount, char** Arguments)
 	CheckSkillTable();
 	CheckClothingTable();
 	CheckMissingRecords();
+	CheckClothingOrder();
 	CheckBarberWithoutHairStyles();
 	CheckBarberPreservesUnmatched();
 	if (ArgumentCount == 2)

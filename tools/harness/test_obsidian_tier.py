@@ -1,6 +1,7 @@
 """Exercise the Obsidian nightly's page encoding and atomic cache refresh."""
 from io import BytesIO
 from pathlib import Path
+import re
 import struct
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,6 +10,10 @@ from unittest.mock import patch
 from PIL import Image
 
 from tools.biome import obsidian_tier as tier
+
+
+REPO = Path(__file__).resolve().parents[2]
+PLAINS = REPO / "ue/SourceArt/Mattekar/Rendition/WorldArt/ObsidianPlains"
 
 
 class ObsidianTierTests(unittest.TestCase):
@@ -45,3 +50,16 @@ class ObsidianTierTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete footprints"):
                 tier.refresh(root, target)
             self.assertEqual(target.read_bytes(), original)
+
+    @unittest.skipUnless(PLAINS.is_dir(), "the public export has no authored sources; the full checkout job runs this")
+    def test_quiet_ground_uses_the_shaders_rim_circle(self):
+        # Mirror check: IsObsidianRimBlock keeps the volcanic ground whole wherever the shader's rim circle reaches.
+        shader = (PLAINS / "regional_exposures.hlsl").read_text(encoding="ascii")
+        code = (REPO / "ue/Plugins/AcBridge/Source/AcBridge/Private/AcWorldStreamerVolcanicGround.cpp").read_text(encoding="ascii")
+        number = r"\s*(-?[\d.]+)\s*"
+        rim = re.search(rf"rimArea\s*=\s*1\.?\s*-\s*smoothstep\({number},{number},\s*distance\(meters,\s*float2\({number},{number}\)", shader)
+        self.assertIsNotNone(rim)
+        _, outer, east, north = map(float, rim.groups())
+        block_test = {name: float(re.search(rf"constexpr double {name} = ([\d.]+);", code).group(1))
+                      for name in ("RimEast", "RimSouth", "RimRadius")}
+        self.assertEqual(block_test, {"RimEast": east, "RimSouth": -north, "RimRadius": outer})

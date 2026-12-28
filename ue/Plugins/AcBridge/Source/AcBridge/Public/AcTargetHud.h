@@ -109,17 +109,41 @@ namespace AcTargetHud
 	};
 	FGroundTakeOffer MakeGroundTakeOffer(int32 StackCount);
 
+	/** Where the Details are laid out, in layout units, for ComputeDetailsRoom. */
+	struct FDetailsPlace
+	{
+		double Top = 0.0;
+		double Left = 0.0;
+		double Right = 0.0;
+		/**
+		 * The height on the screen the frame hangs from, which must not change with the Details' own height, or what is
+		 * below them would change with it: the centre of a frame the player moved (it grows both ways from there), else
+		 * the Details' top. A panel that starts under this is below the Details.
+		 */
+		double HangsFrom = 0.0;
+		/** What the frame draws under the Details, which must fit above a panel with them. */
+		double FrameBelow = 0.0;
+	};
+	struct FDetailsRoom
+	{
+		float Height = 0.0f;
+		/** The Details, at that height, lie over another panel: the frame is drawn above it (AcUiZBands::HudRaised). */
+		bool bOverPanel = false;
+	};
 	/**
-	 * #7487: the height the Details may take, in layout units, for Details whose top is at DetailsTop and which span
-	 * DetailsLeft to DetailsRight, in a viewport ViewportHeight tall whose world tooltip reserves TooltipZone. They run
-	 * down to the viewport's bottom margin, or stop above the tooltip's zone only when they would cross it (they
+	 * #7487: the height the Details may take in a viewport ViewportHeight tall whose world tooltip reserves TooltipZone.
+	 * They run down to the viewport's bottom margin, or stop above the tooltip's zone only when they would cross it (they
 	 * span its columns and start above it); never under a few lines (MinimumDetailsHeight), however little room is
 	 * left: then they overlap what is below, the world tooltip drawing over them.
+	 * #10037: they also stop above the nearest of Panels (the other shown HUD panels' frames) below them in their columns,
+	 * but not under UsefulDetailsHeight: with less room than that they lie over the panel (bOverPanel).
 	 */
-	float ComputeDetailsRoom(double DetailsTop, double DetailsLeft, double DetailsRight, double ViewportHeight,
-		const FBox2D& TooltipZone);
+	FDetailsRoom ComputeDetailsRoom(const FDetailsPlace& Place, double ViewportHeight, const FBox2D& TooltipZone,
+		TConstArrayView<FBox2D> Panels);
 	/** #7487: the least height ComputeDetailsRoom gives the Details (about seven lines at Text Scale 1.0). */
 	inline constexpr float MinimumDetailsHeight = 120.0f;
+	/** #10037: the least height another panel below leaves the Details (about thirteen lines at Text Scale 1.0). */
+	inline constexpr float UsefulDetailsHeight = 240.0f;
 
 	/**
 	 * #6566: how a title writes its numbers. Grouped by the locale ("2,370": the target frame, and retail's
@@ -200,6 +224,8 @@ public:
 	bool IsShowingDetails() const { return AreDetailsShown(); }
 	/** Opens the Details as Examine does, or folds them while they show: the disclosure tab, and a gamepad's Inspect. */
 	void ToggleDetails();
+	/** #10037: draw the frame over the other HUD panels while its Details lie over one. Never from a paint. */
+	void SyncDrawOrder();
 	/**
 	 * #8701: the examine preview at the Details' top (native build only): Figure, the object turning (UAcExaminePreviewDomain:
 	 * a capture set straight onto the plate), or, when the model can't be shown, its icon art. HoldExaminePreviewRoom draws
@@ -290,6 +316,17 @@ private:
 	double DetailsLeft = 0.0;
 	/** Whether the last settle pass kept the Details clear of the world tooltip's zone (IsWorldTooltipInCorner then). */
 	bool bSettledClearOfTooltip = false;
+	/** #10037: the other HUD panels' frames in the Details' columns at the last settle pass, and those columns. */
+	TArray<FBox2D> SettledPanels;
+	double ColumnsLeft = 0.0;
+	double ColumnsRight = 0.0;
+	/** #10037: whether the last settle pass laid the Details over another panel, and whether the frame is raised for it. */
+	bool bDetailsOverPanel = false;
+	bool bRaisedOverPanels = false;
+	/** The other shown HUD panels' frames that span the Details' columns (ColumnsLeft, ColumnsRight), in layout units. */
+	void GatherPanelsInColumns(TArray<FBox2D>& OutPanels) const;
+	/** Ask for a settle pass when what the Details' room was measured from moved: the frame, the tooltip or a panel. */
+	void CheckDetailsRoom(const FGeometry& Geometry);
 	/** Whether the Details are shown now (open, with lines to show). */
 	bool AreDetailsShown() const;
 	/** #7487: whether the world tooltip shows in its bottom-right zone (anchored there, and world tooltips on). */

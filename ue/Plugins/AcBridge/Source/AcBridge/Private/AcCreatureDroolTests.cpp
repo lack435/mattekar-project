@@ -1,5 +1,7 @@
 #include "AcCreatureDrool.h"
 #include "AcCreatureBindings.h"
+#include "AcCreatureWaterBasin.h"
+#include "AcCreatureWaterPose.h"
 #include "AcCreaturePilotFx.h"
 #include "AcCreaturePilotMaterial.h"
 #include "AcCreaturePilotPayload.h"
@@ -12,6 +14,445 @@
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCreatureDroolTest,
 	"AcBridge.CreaturePilot.Drool", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Cut through the free streams. Triangle edges meet in pairs around a
+// closed contour, including at a duplicated UV seam. A ribbon ends in air.
+static bool HasClosedWaterCrossSection(const FAcWaterBasinMeshBuffers& Mesh, const FVector& Normal, double Distance)
+{
+	TArray<FVector> Unpaired;
+	bool bCrossed = false;
+	for (int32 Triangle = 0; Triangle < Mesh.Triangles.Num(); Triangle += 3)
+	{
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			const FVector& A = Mesh.Positions[Mesh.Triangles[Triangle + Corner]];
+			const FVector& B = Mesh.Positions[Mesh.Triangles[Triangle + (Corner + 1) % 3]];
+			const double Start = FVector::DotProduct(A, Normal);
+			const double End = FVector::DotProduct(B, Normal);
+			if ((Start < Distance) == (End < Distance))
+			{
+				continue;
+			}
+			bCrossed = true;
+			const FVector Cut = FMath::Lerp(A, B, (Distance - Start) / (End - Start));
+			const int32 Match = Unpaired.IndexOfByPredicate([&](const FVector& Point) { return Point.Equals(Cut, 0.001); });
+			if (Match == INDEX_NONE)
+			{
+				Unpaired.Add(Cut);
+			}
+			else
+			{
+				Unpaired.RemoveAtSwap(Match, 1, EAllowShrinking::No);
+			}
+		}
+	}
+	return bCrossed && Unpaired.IsEmpty();
+}
+
+static void TestWaterPose(FAutomationTestBase& Test)
+{
+	const TArray<FName> Bones = {TEXT("pelvis"), TEXT("torso"), TEXT("shoulder_l"), TEXT("forearm_l"),
+		TEXT("shoulder_r"), TEXT("forearm_r"), TEXT("shin_l"), TEXT("shin_r"), TEXT("thigh_l"), TEXT("thigh_r")};
+	FAcCreatureWaterPose Still;
+	FAcCreatureWaterPose Moving;
+	if (!Test.TestTrue(TEXT("water pose recognizes the rig"), Still.Initialize(Bones) && Moving.Initialize(Bones)))
+	{
+		return;
+	}
+	const FQuat Facing(FVector::UpVector, UE_DOUBLE_PI);
+	const TArray<FTransform> Rest = {
+		FTransform(Facing, FVector(0, 0, 128)), FTransform(Facing, FVector(0, -6, 182)),
+		FTransform(Facing, FVector(-45, -6, 227)), FTransform(Facing, FVector(-70, -6, 158)),
+		FTransform(Facing, FVector(45, -6, 227)), FTransform(Facing, FVector(70, -6, 158)),
+		FTransform(Facing, FVector(-22, 4, 68.5)),
+		FTransform(Facing * FQuat(FVector::ForwardVector, 0.4), FVector(22, 4, 90)),
+		FTransform(Facing, FVector(-12, 0, 127)), FTransform(Facing, FVector(9, 0, 127))};
+	TArray<FTransform> Pose = Rest;
+	Still.Apply(Pose, FTransform::Identity, 1.0);
+	Test.TestTrue(TEXT("brow leads and elbow clears the core"), Pose[1].GetLocation().Y < -13.0 &&
+		Pose[3].GetLocation().Y > 18.0 && Pose[3].TransformPosition(FVector(0, 0, -64)).Y < Pose[3].GetLocation().Y);
+	const double Lift = Pose[1].GetLocation().Z;
+	const FVector Full = Pose[1].GetScale3D();
+	const FTransform Basin = Pose[0];
+	const FVector Sole(14, 8, -68.5);
+	Test.TestTrue(TEXT("shorter legs keep the planted and raised soles on their paths"),
+		Basin.GetLocation().Z < Rest[0].GetLocation().Z && Pose[8].GetScale3D().Z < 1.0 &&
+		Pose[6].TransformPosition(Sole).Equals(Rest[6].TransformPosition(Sole), 0.001) &&
+		Pose[7].TransformPosition(Sole).Equals(Rest[7].TransformPosition(Sole), 0.001));
+	Test.TestTrue(TEXT("the chest sits closer to the basin without collapsing the shoulder span"),
+		Lift - Basin.GetLocation().Z < Rest[1].GetLocation().Z - Rest[0].GetLocation().Z &&
+		Pose[4].GetLocation().X - Pose[2].GetLocation().X > 80.0);
+	Pose = Rest;
+	Still.Apply(Pose, FTransform::Identity, 3.0);
+	Test.TestTrue(TEXT("chest settles without pulling up the basin or foot"), Pose[1].GetLocation().Z < Lift - 3.0 &&
+		Pose[0].Equals(Basin) && Pose[6].TransformPosition(Sole).Equals(Rest[6].TransformPosition(Sole), 0.001));
+	const FVector Low = Pose[1].GetScale3D();
+	Test.TestTrue(TEXT("the crown pools as it lowers without losing volume"), Full.Z > Low.Z + 0.08 &&
+		Low.X > Full.X && FMath::IsNearlyEqual(Pose[1].GetDeterminant(), 1.0, 0.001));
+
+	// Compare two identical pulses. Only one moves forward and stops.
+	double Trail = 0.0;
+	bool bLagged = false;
+	bool bOvershot = false;
+	bool bCrownTrailed = false;
+	bool bJoined = true;
+	const FVector Elbow = Rest[2].InverseTransformPosition(Rest[3].GetLocation());
+	for (int32 Frame = 0; Frame <= 108; ++Frame)
+	{
+		const double Time = 4.0 + Frame / 60.0;
+		Pose = Rest;
+		TArray<FTransform> Control = Rest;
+		Still.Apply(Control, FTransform::Identity, Time);
+		Moving.Apply(Pose, FTransform(FVector(0, -4.0 * FMath::Min(Frame, 8), 0)), Time);
+		const FVector Brow(0, 0, 82);
+		bCrownTrailed |= Frame <= 8 && Pose[1].TransformPosition(Brow).Y > Control[1].TransformPosition(Brow).Y + 4.0;
+		bJoined &= FVector::Distance(Pose[2].TransformPosition(Elbow), Pose[3].GetLocation()) < 6.0;
+		const FVector Tip(0, 0, -64);
+		Trail = Pose[3].TransformPosition(Tip).Y - Control[3].TransformPosition(Tip).Y;
+		bLagged |= Frame <= 8 && Trail > 5.0;
+		bOvershot |= Frame > 8 && Trail < -0.5;
+	}
+	Test.TestTrue(TEXT("the crown trails the core and the elbow stays joined"), bCrownTrailed && bJoined);
+	Test.TestTrue(TEXT("the hand trails, overtakes and settles"), bLagged && bOvershot && FMath::Abs(Trail) < 0.25);
+	Pose = Rest;
+	Moving.Apply(Pose, FTransform(FVector(5000, 0, 0)), 5.81);
+	FAcCreatureWaterPose Fresh;
+	Fresh.Initialize(Bones);
+	TArray<FTransform> Control = Rest;
+	Fresh.Apply(Control, FTransform::Identity, 5.81);
+	Test.TestTrue(TEXT("teleport has no residual swing"), Pose[3].Equals(Control[3], 0.001));
+
+	// Sweep a horizontal arm out, then brake. The water furthest from
+	// the shoulder should still be arriving after the rig has stopped.
+	for (const int32 Rate : {30, 60})
+	{
+		FAcCreatureWaterPose Strike;
+		Strike.Initialize(Bones);
+		const double Start = Rest[2].GetLocation().X;
+		double Extension = 0.0;
+		double Travel = 0.0;
+		for (int32 Frame = 0; Frame <= Rate / 3; ++Frame)
+		{
+			const double Seconds = static_cast<double>(Frame) / Rate;
+			const FQuat Sweep = FQuat(FVector::UpVector, -UE_DOUBLE_PI * FMath::Min(Seconds, 1.0 / 6.0))
+				* FQuat(FVector::ForwardVector, UE_DOUBLE_HALF_PI);
+			Pose = Rest;
+			Pose[2].SetRotation(Sweep);
+			Pose[3].SetRotation(Sweep);
+			Pose[3].SetLocation(Pose[2].TransformPosition(FVector(0, 0, -70)));
+			Strike.Apply(Pose, FTransform::Identity, Seconds);
+			Travel = Pose[3].TransformPosition(FVector(0, 0, -64)).X - Start;
+			if (Frame == Rate / 6)
+			{
+				Extension = Travel;
+			}
+		}
+		Test.TestTrue(TEXT("raised wrist follows through after the swing stops"), Extension > 0.0 &&
+			Travel > Extension + 20.0);
+	}
+}
+
+static void TestWaterFlow(FAutomationTestBase& Test)
+{
+	// Water strikes the ground at the feet or under a falling hand. A raised limb
+	// must stop spraying, and already released water trails behind a moving wrist.
+	FAcCreatureWaterBasinSim BasinSim;
+	BasinSim.Reset(941);
+	FAcWaterBasinPose Poses[2];
+	Poses[0].Bone = TEXT("shin_l");
+	Poses[0].BoneWorld.SetLocation(FVector(0.0, 0.0, 9.0));
+	Poses[1].Bone = TEXT("forearm_r");
+	Poses[1].BoneWorld.SetLocation(FVector(90.0, 0.0, 86.0));
+	FAcWaterBasinMeshBuffers BasinBuffers;
+	double Seconds = 0.0;
+	const auto StepWater = [&]()
+	{
+		Seconds += 1.0 / 60.0;
+		BasinSim.Step(MakeArrayView(Poses), 1.0, Seconds, 0.0, BasinBuffers);
+	};
+	StepWater();
+	const int32 VertexCount = BasinBuffers.Positions.Num();
+	const FVector RestLight = BasinSim.GetSprings()[3].Center;
+	Test.TestEqual(TEXT("missing left wrist has no magic"), BasinSim.GetSprings()[2].Brightness, 0.0f);
+	Test.TestTrue(TEXT("water sheets have geometry"), VertexCount > 0 && !BasinBuffers.Triangles.IsEmpty());
+	Test.TestEqual(TEXT("a planted column drains without throwing spray"), BasinSim.GetSplashSources()[0].Intensity, 0.0f);
+	Test.TestEqual(TEXT("still wrist sheds no swing spray"), BasinSim.GetSplashSources()[5].Intensity, 0.0f);
+	Test.TestTrue(TEXT("low hand reaches the ground"), BasinSim.GetSplashSources()[3].Intensity > 0.0f);
+	bool bKneeBreak = false;
+	bool bKneeQuiet = false;
+	bool bWristBreak = false;
+	for (int32 Frame = 0; Frame < 132; ++Frame)
+	{
+		StepWater();
+		const FAcWaterSplashSource& Knee = BasinSim.GetSplashSources()[8];
+		const FAcWaterSplashSource& Wrist = BasinSim.GetSplashSources()[11];
+		bKneeBreak |= Knee.Intensity > 0.2f && Knee.WorldVelocity.X > 0.0 && Knee.WorldPosition.Z > 60.0;
+		bKneeQuiet |= Knee.Intensity == 0.0f;
+		bWristBreak |= Wrist.Intensity > 0.2f && Wrist.WorldVelocity.X < 0.0 && Wrist.WorldVelocity.Z < 0.0
+			&& Wrist.WorldPosition.Z > 0.0 && Wrist.WorldPosition.Z < RestLight.Z;
+	}
+	Test.TestTrue(TEXT("knee spray breaks outward and subsides between crests"), bKneeBreak && bKneeQuiet);
+	Test.TestTrue(TEXT("spray leaves the falling water below the wrist"), bWristBreak);
+	Poses[0].BoneWorld.SetLocation(FVector(0.0, 0.0, 60.0));
+	Poses[1].BoneWorld.SetLocation(FVector(145.0, 0.0, 196.0));
+	StepWater();
+	Test.TestTrue(TEXT("the wrist carries its spring when thrown"),
+		(BasinSim.GetSprings()[3].Center - RestLight).Equals(FVector(55.0, 0.0, 110.0), 0.01));
+	Test.TestTrue(TEXT("lifted ankle still carries luminous water"),
+		BasinSim.GetSprings()[0].Center.Z > 60.0 && BasinSim.GetSprings()[0].Brightness > 0.0f);
+	Test.TestEqual(TEXT("lifted foot stops spraying"), BasinSim.GetSplashSources()[0].Intensity, 0.0f);
+	Test.TestTrue(TEXT("swing tears at the trailing lip"), BasinSim.GetSplashSources()[5].Intensity > 0.0f);
+	Test.TestTrue(TEXT("old fall still lands under original wrist"),
+		BasinSim.GetSplashSources()[3].Intensity > 0.0f && FMath::IsNearlyEqual(BasinSim.GetSplashSources()[3].WorldPosition.X, 90.0));
+	bool bReleasedWater = false;
+	for (int32 Frame = 0; Frame < 45; ++Frame)
+	{
+		StepWater();
+		if (Frame < 18 && !bReleasedWater)
+		{
+			for (int32 Index = 0; Index < BasinBuffers.Positions.Num(); ++Index)
+			{
+				const FVector& Point = BasinBuffers.Positions[Index];
+				if (FMath::Abs(Point.X - 90.0) < 24.0 && Point.Z < 26.0 && BasinBuffers.Colors[Index].A > 0.4f)
+				{
+					bReleasedWater = true;
+					break;
+				}
+			}
+		}
+	}
+	Test.TestTrue(TEXT("visible drops keep falling below the old wrist after a swing"), bReleasedWater);
+	Test.TestEqual(TEXT("high stream breaks up before reaching ground"), BasinSim.GetSplashSources()[3].Intensity, 0.0f);
+	Test.TestEqual(TEXT("wrist spray subsides after swing"), BasinSim.GetSplashSources()[5].Intensity, 0.0f);
+	Test.TestEqual(TEXT("water sheet topology stable"), BasinBuffers.Positions.Num(), VertexCount);
+	for (FAcWaterBasinPose& Pose : Poses)
+	{
+		Pose.BoneWorld.AddToTranslation(FVector(5000.0, 0.0, 0.0));
+	}
+	StepWater();
+	Test.TestFalse(TEXT("no water left behind on teleport"), BasinBuffers.Positions.ContainsByPredicate(
+		[](const FVector& Position) { return Position.ContainsNaN() || Position.X < 4700.0; }));
+
+	// Follow one foot so the hand stream cannot mask a missing ground wash.
+	BasinSim.Reset(941);
+	FAcWaterBasinPose Foot[1];
+	Foot[0].Bone = TEXT("shin_l");
+	const auto MoveFoot = [&](double Time, double X, double Height)
+	{
+		Foot[0].BoneWorld.SetLocation(FVector(X, 0.0, Height));
+		BasinSim.Step(MakeArrayView(Foot), 1.0, Time, 0.0, BasinBuffers);
+	};
+	const auto HasOldWash = [&]()
+	{
+		for (int32 Index = 0; Index < BasinBuffers.Positions.Num(); ++Index)
+		{
+			const FVector& Point = BasinBuffers.Positions[Index];
+			if (Point.X < 40.0 && Point.Z < 8.0 && BasinBuffers.Colors[Index].A > 0.25f)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	MoveFoot(0.0, 0.0, 9.0);
+	MoveFoot(0.1, 0.0, 9.0);
+	MoveFoot(0.12, 90.0, 55.0);
+	MoveFoot(0.2, 90.0, 55.0);
+	MoveFoot(0.3, 90.0, 55.0);
+	Test.TestTrue(TEXT("released water spreads at the old contact after lift-off"), HasOldWash());
+	bool bStretched = false;
+	for (int32 Index = 0; Index < BasinBuffers.Triangles.Num(); Index += 3)
+	{
+		for (int32 Edge = 0; Edge < 3; ++Edge)
+		{
+			const int32 A = BasinBuffers.Triangles[Index + Edge];
+			const int32 B = BasinBuffers.Triangles[Index + (Edge + 1) % 3];
+			bStretched |= (BasinBuffers.Colors[A].A > 0.0f || BasinBuffers.Colors[B].A > 0.0f)
+				&& FMath::Abs(BasinBuffers.Positions[A].X - BasinBuffers.Positions[B].X) > 50.0;
+		}
+	}
+	Test.TestFalse(TEXT("a quick lift leaves no streak across the gap"), bStretched);
+	MoveFoot(0.4, 104.0, 32.0);
+	MoveFoot(0.5, 110.0, 9.0);
+	const FAcWaterSplashSource& Landing = BasinSim.GetSplashSources()[0];
+	Test.TestTrue(TEXT("landing throws water with the step"), Landing.Intensity > 0.2f && Landing.WorldVelocity.X > 0.0);
+	for (int32 Frame = 6; Frame <= 13; ++Frame)
+	{
+		MoveFoot(Frame * 0.1, 110.0, 9.0);
+	}
+	Test.TestEqual(TEXT("spray settles with the foot"), BasinSim.GetSplashSources()[0].Intensity, 0.0f);
+	Test.TestFalse(TEXT("old ground wash dissipates"), HasOldWash());
+
+	// In the Local combat stance the torso rotates by half a turn. The
+	// streams must then land on the player's side of the chest (-Y).
+	FAcWaterBasinPose UpperBody[2];
+	UpperBody[0].Bone = TEXT("torso");
+	UpperBody[0].BoneWorld = FTransform(FRotator(0.0, 180.0, 0.0), FVector(0.0, 0.0, 265.0));
+	UpperBody[1].Bone = TEXT("shoulder_l");
+	UpperBody[1].BoneWorld = FTransform(FRotator(0.0, 180.0, 0.0), FVector(-64.0, 0.0, 234.0));
+	BasinSim.Reset(941);
+	double UpperReach = 0.0;
+	double LowerReach = 0.0;
+	const auto StepCrest = [&]()
+	{
+		Seconds += 1.0 / 60.0;
+		BasinSim.Step(MakeArrayView(UpperBody), 1.0, Seconds, 0.0, BasinBuffers);
+		double Extent = 0.0;
+		for (int32 Index = 0; Index < BasinBuffers.Positions.Num(); ++Index)
+		{
+			if (BasinBuffers.Colors[Index].A > 0.3f)
+			{
+				const FVector& Point = BasinBuffers.Positions[Index];
+				Extent = FMath::Max(Extent, -Point.X);
+				// Compare the profile over a full pulse, allowing gaps between
+				// drops. With the torso still, the fall should never hook back.
+				if (FMath::Abs(Point.X) < 12.0)
+				{
+					if (Point.Z >= 210.0 && Point.Z <= 220.0)
+					{
+						UpperReach = FMath::Max(UpperReach, -Point.Y);
+					}
+					if (Point.Z >= 155.0 && Point.Z <= 177.0)
+					{
+						LowerReach = FMath::Max(LowerReach, -Point.Y);
+					}
+				}
+			}
+		}
+		return Extent;
+	};
+	const double RestExtent = StepCrest();
+	Test.TestTrue(TEXT("chest water flows in front of combat rig"), BasinBuffers.Positions.ContainsByPredicate(
+		[](const FVector& Point) { return FMath::Abs(Point.X) < 18.0 && Point.Y < -36.0 && Point.Z < 225.0; }));
+	bool bCrestMoved = false;
+	bool bShoulderSpray = false;
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		const double Extent = StepCrest();
+		const FAcWaterSplashSource& Shoulder = BasinSim.GetSplashSources()[6];
+		bShoulderSpray |= Shoulder.Intensity > 0.05f && Shoulder.WorldVelocity.X < 0.0;
+		bCrestMoved |= Extent > 90.0 && FMath::Abs(Extent - RestExtent) > 3.0;
+	}
+	Test.TestTrue(TEXT("turned shoulder crest sheds outward"), bShoulderSpray);
+	Test.TestTrue(TEXT("shoulder silhouette rolls with the rig held still"), bCrestMoved);
+	Test.TestTrue(TEXT("falling water clears the chest without curling back"), UpperReach > 0.0 && LowerReach + 1.0 >= UpperReach);
+
+	// Sweep the chest away from the old fall. Water already below the
+	// lip should keep dropping there, then clear within one free fall.
+	FAcWaterBasinPose Pour[1] = {UpperBody[0]};
+	BasinSim.Reset(941);
+	BasinSim.Step(MakeArrayView(Pour), 1.0, 0.0, 0.0, BasinBuffers);
+	Test.TestTrue(TEXT("chest streams close around their sides"),
+		HasClosedWaterCrossSection(BasinBuffers, FVector::UpVector, 217.0));
+	const auto HasTrailingWater = [&]()
+	{
+		for (int32 Index = 0; Index < BasinBuffers.Positions.Num(); ++Index)
+		{
+			const FVector& Point = BasinBuffers.Positions[Index];
+			if (FMath::Abs(Point.X) < 30.0 && Point.Z < 200.0 && BasinBuffers.Colors[Index].A > 0.25f)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	for (int32 Frame = 1; Frame <= 30; ++Frame)
+	{
+		if (Frame <= 6)
+		{
+			Pour[0].BoneWorld.AddToTranslation(FVector(15.0, 0.0, 0.0));
+		}
+		BasinSim.Step(MakeArrayView(Pour), 1.0, Frame / 60.0, 0.0, BasinBuffers);
+		if (Frame == 10)
+		{
+			Test.TestTrue(TEXT("released chest water survives a fast swing"), HasTrailingWater());
+		}
+	}
+	Test.TestFalse(TEXT("the old chest fall clears under gravity"), HasTrailingWater());
+
+	// The punch translates the forearm bone by over a metre. Its falling
+	// wrist sheets cannot cover the gap back to the upper arm.
+	BasinSim.Reset(941);
+	FAcWaterBasinPose Arm[2];
+	Arm[0].Bone = TEXT("shoulder_l");
+	Arm[0].BoneWorld.SetLocation(FVector(48.0, 0.0, 228.0));
+	Arm[1].Bone = TEXT("forearm_l");
+	Arm[1].LocalCenter = FVector(15.0, 0.0, -34.0);
+	Arm[1].BoneWorld.SetLocation(FVector(75.0, 0.0, 158.0));
+	BasinSim.Step(MakeArrayView(Arm), 1.0, 1.0, 0.0, BasinBuffers);
+	const int32 RestCount = BasinBuffers.Positions.Num();
+	Arm[1].BoneWorld.AddToTranslation(FVector(0.0, 158.0, 0.0));
+	BasinSim.Step(MakeArrayView(Arm), 1.0, 1.2, 0.0, BasinBuffers);
+	bool bMidstream = false;
+	for (int32 Index = 0; Index < BasinBuffers.Positions.Num(); ++Index)
+	{
+		const FVector& Point = BasinBuffers.Positions[Index];
+		bMidstream |= Point.Y > 70.0 && Point.Y < 90.0 && Point.Z > 130.0 && BasinBuffers.Colors[Index].A > 0.6f;
+	}
+	Test.TestTrue(TEXT("extended punch carries water across the elbow gap"), bMidstream);
+	Test.TestTrue(TEXT("the punch separates into closed currents"),
+		HasClosedWaterCrossSection(BasinBuffers, FVector::RightVector, 80.0));
+	Test.TestEqual(TEXT("punch keeps the same water topology"), BasinBuffers.Positions.Num(), RestCount);
+
+	FAcWaterBasinPose Basin[1];
+	Basin[0].Bone = TEXT("pelvis");
+	Basin[0].BoneWorld.SetLocation(FVector(0.0, 0.0, 133.5));
+	BasinSim.Reset(941);
+	const auto PeakLight = [&](double Time)
+	{
+		BasinSim.Step(MakeArrayView(Basin), 1.0, Time, 0.0, BasinBuffers);
+		float Peak = 0.0f;
+		for (const FLinearColor& Color : BasinBuffers.Colors)
+		{
+			Peak = FMath::Max(Peak, Color.G * Color.A);
+		}
+		return Peak;
+	};
+	const float Peak = PeakLight(1.0);
+	const float Trough = PeakLight(3.0);
+	Test.TestTrue(TEXT("water rising around the core catches its pulse"), Peak > Trough + 0.2f);
+
+	// Raise the chest so its falling curtain cannot reach the space
+	// above the heart. Only the return current can fill that gap.
+	FAcWaterBasinPose Lifted[2] = {Basin[0], UpperBody[0]};
+	Lifted[1].BoneWorld.SetLocation(FVector(0.0, 0.0, 325.0));
+	BasinSim.Reset(941);
+	const auto HasReturnFlow = [&](double Time)
+	{
+		BasinSim.Step(MakeArrayView(Lifted), 1.0, Time, 0.0, BasinBuffers);
+		for (int32 Index = 0; Index < BasinBuffers.Positions.Num(); ++Index)
+		{
+			const double Height = BasinBuffers.Positions[Index].Z;
+			if (Height > 172.0 && Height < 181.0 && BasinBuffers.Colors[Index].A > 0.25f)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	Test.TestTrue(TEXT("the pulse lifts water above the heart"), HasReturnFlow(1.0));
+	Test.TestTrue(TEXT("the rising streams have volume above the heart"),
+		HasClosedWaterCrossSection(BasinBuffers, FVector::UpVector, 175.0));
+	Test.TestFalse(TEXT("the return current recedes between pulses"), HasReturnFlow(3.0));
+
+	// At normal reach, a current should still bridge the open waist at
+	// low tide. The free falls pass outside this central cylinder.
+	Lifted[1] = UpperBody[0];
+	BasinSim.Reset(941);
+	BasinSim.Step(MakeArrayView(Lifted), 1.0, 3.0, 0.0, BasinBuffers);
+	bool bFeedsChest = false;
+	for (int32 Index = 0; Index < BasinBuffers.Positions.Num(); ++Index)
+	{
+		const FVector& Point = BasinBuffers.Positions[Index];
+		if (Point.Z > 195.0 && Point.Z < 210.0 && Point.SizeSquared2D() < FMath::Square(22.0)
+			&& BasinBuffers.Colors[Index].A > 0.4f)
+		{
+			bFeedsChest = true;
+			break;
+		}
+	}
+	Test.TestTrue(TEXT("water reaches the floating chest between pulses"), bFeedsChest);
+}
 
 bool FAcCreatureDroolTest::RunTest(const FString& Parameters)
 {
@@ -140,6 +581,19 @@ bool FAcCreatureDroolTest::RunTest(const FString& Parameters)
 		Bones,Fx,Error) && Fx.Bindings.IsSet() && Fx.Bindings->Style == EAcCreatureBindingStyle::Crystal);
 	TestFalse(TEXT("out-of-range crystal_optical is refused"),AcReadCreaturePilotFx(
 		TEXT("{\"format\":\"mattekar-authored-creature-fx-7\",\"translucency\":0.55,\"crystal_optical\":2.5}"),
+		Bones,Fx,Error));
+	TestTrue(TEXT("fx-7 reads water_optical and water bindings style"),AcReadCreaturePilotFx(
+		TEXT("{\"format\":\"mattekar-authored-creature-fx-7\",\"translucency\":0.62,\"water_optical\":1.15,\"bindings\":{"
+			"\"style\":\"water\",\"colour\":\"#4CE4FF\",\"strength\":1.0,"
+			"\"water_rims\":[{\"bone\":\"Bone_003\",\"center\":[0,0,100],\"radius_cm\":15,\"slosh_hz\":1.2}]}}"),
+		Bones,Fx,Error) && FMath::IsNearlyEqual(Fx.WaterOptical,1.15f) && Fx.Bindings.IsSet() &&
+		Fx.Bindings->Style == EAcCreatureBindingStyle::Water && Fx.Bindings->WaterRims.Num() == 1 &&
+		Fx.Bindings->WaterRims[0].RadiusCm == 15.0f);
+	TestFalse(TEXT("water cannot run without outlets"), AcReadCreaturePilotFx(
+		TEXT("{\"format\":\"mattekar-authored-creature-fx-7\",\"bindings\":{"
+			"\"style\":\"water\",\"colour\":\"#4CE4FF\",\"strength\":1.0,\"water_rims\":[]}}"), Bones, Fx, Error));
+	TestFalse(TEXT("out-of-range water_optical is refused"),AcReadCreaturePilotFx(
+		TEXT("{\"format\":\"mattekar-authored-creature-fx-7\",\"translucency\":0.62,\"water_optical\":2.5}"),
 		Bones,Fx,Error));
 	TestFalse(TEXT("unknown bindings style is refused"),AcReadCreaturePilotFx(
 		TEXT("{\"format\":\"mattekar-authored-creature-fx-7\",\"bindings\":{"
@@ -287,6 +741,9 @@ bool FAcCreatureDroolTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("magma bindings keep a fixed 4-strand topology across sag/shed cycles"),bAlwaysFourStrands);
 	TestTrue(TEXT("magma bindings shed globs that flatten into cooling ground splatter puddles"),bSawGroundedSpatter);
+
+	TestWaterPose(*this);
+	TestWaterFlow(*this);
 
 	// mesh.json: a 21st value per vertex row is the fur sway weight, carried in the vertex colour.
 	auto MeshJson = [](const TCHAR* Extra, const TCHAR* LastExtra)

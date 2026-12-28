@@ -70,7 +70,8 @@ world or the bridge is lost.
 Console (through `AcBridgeToolset.ExecConsole` during PIE; a refusal fails the call):
 
 - `ac.Cine.Check <absolute path>` parses a file and prints `AC_CINE_CHECK ok ...`.
-- `ac.Cine.Play <absolute path>` starts it; `ac.Cine.Stop` hands the view back.
+- `ac.Cine.Play <absolute path>` starts it; `ac.Cine.Stop` hands the view back. The path runs on
+  real time, not game time: for a clip dumped frame by frame, play a one-pose path per frame instead.
 - `ac.Cine.Status` prints `AC_CINE state=idle|playing|done|free t=.. duration=.. progress=..`
   followed by the move, the file and `clean_feed=0|1|2`. The end of a path holds its last pose
   (`done`) until Stop.

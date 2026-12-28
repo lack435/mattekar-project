@@ -149,6 +149,11 @@ void UAcHudPanel::TickLayoutSettle(SWidget& Content, const FGeometry& Geometry)
 	LastLayoutSettleSeconds = FPlatformTime::Seconds() - Start;
 }
 
+bool UAcHudPanel::FindSettleFrameGeometry(FGeometry& OutGeometry)
+{
+	return HudLayoutRoot && FindSettleGeometry(*HudLayoutRoot, OutGeometry);
+}
+
 bool UAcHudPanel::FindSettleGeometry(const UWidget& Widget, FGeometry& OutGeometry)
 {
 	const TSharedPtr<SWidget> Target = Widget.GetCachedWidget();

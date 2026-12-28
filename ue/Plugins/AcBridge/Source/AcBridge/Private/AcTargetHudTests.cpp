@@ -891,37 +891,6 @@ bool FAcTargetHudExamineOpensDetailsTest::RunTest(const FString& Parameters)
 
 // #2299: a stack's title is its count and the client's plural name ("25 Pyreals"), as retail's toolbar
 // names its selection; anything else, or a stack whose client name has not arrived, keeps the selection's.
-// #7487: the Details stop above the world tooltip's zone only when they would run into it, run to the viewport's bottom
-// margin otherwise, and never shrink under a few lines (they overlap what is below, the tooltip drawing over them).
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetHudDetailsRoomTest,
-	"Mattekar.UI.TargetHud.DetailsRoom",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FAcTargetHudDetailsRoomTest::RunTest(const FString& Parameters)
-{
-	(void)Parameters;
-	using AcTargetHud::ComputeDetailsRoom;
-	using AcTargetHud::MinimumDetailsHeight;
-	// A 1280x720 layout's bottom-right tooltip zone.
-	const FBox2D Tooltip(FVector2D(900.0, 520.0), FVector2D(1272.0, 712.0));
-	const FBox2D NoTooltip(ForceInit);
-
-	TestEqual(TEXT("Details over the tooltip's columns stop above it"),
-		ComputeDetailsRoom(200.0, 1000.0, 1250.0, 720.0, Tooltip), 520.0f - 8.0f - 200.0f);
-	TestEqual(TEXT("Details beside it run to the bottom margin"),
-		ComputeDetailsRoom(200.0, 40.0, 380.0, 720.0, Tooltip), 720.0f - 8.0f - 200.0f);
-	TestEqual(TEXT("one unit of shared column is enough to stop"),
-		ComputeDetailsRoom(200.0, 600.0, 901.0, 720.0, Tooltip), 520.0f - 8.0f - 200.0f);
-	TestEqual(TEXT("Details already below its top do not stop at it"),
-		ComputeDetailsRoom(560.0, 1000.0, 1250.0, 720.0, Tooltip), 720.0f - 8.0f - 560.0f);
-	TestEqual(TEXT("with no tooltip zone (another anchor) they run to the bottom margin"),
-		ComputeDetailsRoom(200.0, 1000.0, 1250.0, 720.0, NoTooltip), 720.0f - 8.0f - 200.0f);
-	TestEqual(TEXT("a frame low on the screen over the tooltip keeps a few lines"),
-		ComputeDetailsRoom(500.0, 1000.0, 1250.0, 720.0, Tooltip), MinimumDetailsHeight);
-	TestTrue(TEXT("a few lines is more than one"), MinimumDetailsHeight >= 100.0f);
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetHudStackTitleTest,
 	"Mattekar.UI.TargetHud.StackTitle",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

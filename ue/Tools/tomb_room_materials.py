@@ -39,6 +39,10 @@ def textures():
         colour=key in ('Greenstone','PavingColour')
         texture.set_editor_property('srgb',colour)
         texture.set_editor_property('compression_settings',u.TextureCompressionSettings.TC_BC7)
+        if key == 'Greenstone':
+            texture.set_editor_property('power_of_two_mode',u.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
+            texture.set_editor_property('mip_gen_settings',u.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
+            texture.set_editor_property('never_stream',False)
         texture.set_editor_property('address_x',u.TextureAddress.TA_WRAP)
         texture.set_editor_property('address_y',u.TextureAddress.TA_WRAP)
         if not u.EditorAssetLibrary.save_loaded_asset(texture):

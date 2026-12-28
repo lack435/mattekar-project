@@ -24,6 +24,7 @@ class FAcNativeSession;
 struct FAcNativeOriginalViewFrame;
 struct FAcNativeViewerControls;
 struct FAcNativeSessionUpdate;
+enum class EAcNativeSessionError : uint8;
 namespace AcCore { struct FClientRuleProfile; struct FWorldDropDecision; }
 struct FAcNativeTeleportState;
 struct FAcNativeGameplayStatus;
@@ -162,9 +163,9 @@ public:
 	EAcNativeGameplayResult RequestNativeMovementAction(EAcNativeMovementAction Action);
 	EAcNativeGameplayResult RequestNativeSelectionKey(uint32 RetailAction);
 	/** #9506: a gamepad's use and target buttons; with AimSourceId, the target ones step among what that item takes, and the use
-	 *  one leaves the corpses in BehindWall alone. */
+	 *  one leaves the corpses in BehindWall alone. The target ones take those InSight first, when it is given. */
 	EAcNativeGameplayResult RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0, bool bHelpsOthers = false,
-		bool bToGive = false, TArray<uint32> BehindWall = {});
+		bool bToGive = false, TArray<uint32> BehindWall = {}, TOptional<TArray<uint32>> InSight = {});
 	EAcNativeGameplayResult RequestNativeAnimationEmote(uint32 Command);
 	EAcNativeGameplayResult RequestNativeSpellCast(uint32 SpellId);
 	bool CopyNativeBook(uint32& InOutRevision, FAcNativeBookSnapshot& Out) const;
@@ -238,9 +239,32 @@ public:
 	bool RequestNativeCharacterLogoff();
 	bool RequestNativeQuit();
 #if !UE_BUILD_SHIPPING
+	struct FAcDeveloperLoginArgs
+	{
+		FString Profile;
+		bool bEnterCharacter = false;
+		TOptional<EAcLobbyEmulator> ExplicitEmulator;
+	};
+
+	struct FAcDeveloperLoginEmulator
+	{
+		EAcLobbyEmulator Emulator = EAcLobbyEmulator::Ace;
+		const TCHAR* Source = TEXT("server not saved in the lobby");
+		bool bUnsavedDefaultAce = false;
+	};
+
+	/** Parse `ac.Native.Login [profile] [enter] [ace|gdle]` arguments; false on extra/invalid arguments. */
+	static bool ParseDeveloperLoginArgs(const TArray<FString>& Args, FAcDeveloperLoginArgs& OutArgs);
+	/** Resolve the emulator and log source for a developer console login (#10007). */
+	static FAcDeveloperLoginEmulator ResolveDeveloperLoginEmulator(TOptional<EAcLobbyEmulator> ExplicitEmulator,
+		const FAcLobbyServer* SavedServer, bool bKnownClassicGdl);
+	/** Optional log suffix when an unsaved default-ACE developer login times out (#10007). */
+	static const TCHAR* DescribeUnsavedLoginTimeoutHint(bool bFailed, bool bUnsavedDefaultAceLogin,
+		EAcNativeSessionError Error);
 	/** Developer login using the existing ADR 0019 resolution (or an explicit profile label); with
 	 *  bEnterCharacter, the profile's character is entered from the first roster. */
-	bool PlayDeveloperProfile(const FString& RequestedProfile = FString(), bool bEnterCharacter = false);
+	bool PlayDeveloperProfile(const FString& RequestedProfile = FString(), bool bEnterCharacter = false,
+		TOptional<EAcLobbyEmulator> ExplicitEmulator = TOptional<EAcLobbyEmulator>());
 	/** Development: show a sample structured status on the live server select screen (ac.Lobby.SampleStatus). */
 	void SetStatusForDevPreview(const FAcLobbyStatusMessage& Message, EAcUiTone Tone) { SetStatus(Message, Tone); Broadcast(); }
 #endif

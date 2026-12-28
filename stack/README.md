@@ -1,8 +1,9 @@
 # stack/ -- live-stack Python library
 
-Stdlib-only Python that talks to the running stack: the shared-memory readers
+Python that talks to the running stack: the shared-memory readers
 for the bridge protocol, the action and pre-world mailboxes, and the client
-lifecycle (build, inject, eject, launch, close). No MCP dependency.
+lifecycle (build, inject, eject, launch, close). No MCP dependency; stdlib only,
+except `picture_compare.py` (numpy and Pillow, from `tools/harness/requirements.txt`).
 
 Consumers:
 
@@ -31,3 +32,4 @@ so callers put this directory on `sys.path`, as `mcp/ac_mcp_server.py` does.
 | `stack_cursor_cert.py` | cursor certification runner entry |
 | `decal_launch_broker.py` | out-of-job launcher for Decal-at-creation launches |
 | `editor_stack_control.py` | JSON CLI behind the UE editor stack toolbar |
+| `picture_compare.py` | picture A/B numbers, difference and side-by-side pictures (ac-bridge `compare_pictures`; docs/running-the-stack.md "Comparing two pictures") |

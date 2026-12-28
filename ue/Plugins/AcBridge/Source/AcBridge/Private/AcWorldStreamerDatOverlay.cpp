@@ -112,7 +112,10 @@ void UAcWorldStreamer::RetireWorldDatEnvCellPresentation(uint32 Id)
 
 void UAcWorldStreamer::ApplyWorldDatEnvCell(uint32 Id)
 {
-	if (!IsEnvCellRecord(Id))
+	// A room prepared from this very record is already loaded, with its dressing. One that was overridden
+	// meanwhile keeps following the overlay.
+	if (!IsEnvCellRecord(Id) ||
+		(!State().OverriddenEnvCells.Contains(Id) && State().PreparedOverlay.IsCellRecordPrepared(Id)))
 	{
 		return;
 	}
@@ -151,7 +154,7 @@ void UAcWorldStreamer::OverlayWorldDatEnvCells(uint32 LandblockWord, TMap<uint32
 	}
 	for (uint32 Id : AcCore::GetWorldDatOverlayIds(LandblockWord << 16))
 	{
-		if (!IsEnvCellRecord(Id))
+		if (!IsEnvCellRecord(Id) || State().PreparedOverlay.IsCellRecordPrepared(Id))
 		{
 			continue;
 		}

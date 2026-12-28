@@ -1,5 +1,7 @@
 #include "AcTerrainControlPrefetch.h"
 
+#include "AcQuietVolcanicGround.h"
+
 #include "AcBakedTerrainReader.h"
 #include "AcTerrainControlPadding.h"
 #include "AcWorldStreamerHelpers.h"
@@ -213,6 +215,8 @@ FAcTerrainControlPlanes FAcTerrainControlPrefetch::BuildWithScratch(FAcBakedTerr
 		PackUniformControlWeightRgba(Center->Uniform, Out.WtRgba.GetData());
 		Out.bHasRoad = AcWorldStreamerPrivate::ControlPlaneHasRoad(Out.Wt, 2);
 		Out.bShowsObsidian = AcWorldStreamerPrivate::ShowsObsidianGround(LandblockWord, Out.Idx);
+		Out.QuietCells = AcQuietVolcanicGround::HasVolcanicType(Out.Idx) || AcWorldStreamerPrivate::IsObsidianRimBlock(LandblockWord)
+			? 0 : AcQuietVolcanicGround::AllCells;
 		return Out;
 	}
 	if (!Reader.ReadControlPlanes(LandblockWord, Out.Idx, Out.Wt, Scratch.Read))
@@ -248,6 +252,9 @@ FAcTerrainControlPlanes FAcTerrainControlPrefetch::BuildWithScratch(FAcBakedTerr
 		}
 	}
 	Out.bShowsObsidian = AcWorldStreamerPrivate::ShowsObsidianGround(LandblockWord, PaddedIdx);
+	// The quiet variants carry no obsidian plains.
+	Out.QuietCells = AcWorldStreamerPrivate::IsObsidianRimBlock(LandblockWord)
+		? 0 : AcQuietVolcanicGround::FindCells(PaddedIdx, N, Padding, Bpt);
 	BuildControlIdxRgbaPlane(PaddedIdx, PaddedWt, M, Bpt, Out.IdxRgba, Scratch.Padding);
 	BuildControlWeightRgbaPlane(PaddedIdx, PaddedWt, M, Bpt, Out.WtRgba, Scratch.Padding);
 	if (bKeepPaddedIdx)

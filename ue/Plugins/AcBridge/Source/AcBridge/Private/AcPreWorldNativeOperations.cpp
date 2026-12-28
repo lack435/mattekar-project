@@ -162,7 +162,7 @@ bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const Ac
 		FString Reason;
 		if (!NativeCreation->BuildSubmission(*Proposal, Choice, Reason))
 		{
-			Model->SetOperationState(EAcPreWorldOperationStatus::Rejected, Reason);
+			Model->SetOperationState(EAcPreWorldOperationStatus::Rejected, Reason, true);
 			return false;
 		}
 		if (!Lobby->RequestNativeCharacterCreation(Choice, NativeCreationRequestId))

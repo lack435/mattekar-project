@@ -162,6 +162,17 @@ struct FAcBridgeInputTestAccess
 	{
 		return Input.HandleGamepadAttackHeightPress(Key, bRepeat);
 	}
+	/** Takes combat requests in place of the native session; whether it accepts them. */
+	static void SetCombat(UAcBridgeInput& Input, TFunction<bool(const FAcNativeCombatInput&)> Combat)
+	{
+		Input.CombatForTest = MoveTemp(Combat);
+	}
+	/** The same for its power; letting go of the button that sets it. */
+	static bool PressForAttackPower(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)
+	{
+		return Input.HandleGamepadAttackPowerPress(Key, bRepeat);
+	}
+	static bool ReleaseForAttackPower(UAcBridgeInput& Input, const FKey& Key) { return Input.GamepadPowerWalk.Release(Key); }
 	static uint32 AttackHeight(const UAcBridgeInput& Input) { return Input.CombatAttackHeight; }
 	static void EndSecondPress(UAcBridgeInput& Input) { Input.GamepadAimedUntil = 0.0; }
 	/** The same for the wheel of windows. */
@@ -245,6 +256,54 @@ struct FAcBridgeInputTestAccess
 	static void SetInWorld(UAcBridgeInput& Input, bool bInWorld)
 	{
 		Input.InWorldOverrideForTest = bInWorld;
+	}
+
+	static void SetWorldMovementInterrupted(UAcBridgeInput& Input, TOptional<bool> bInterrupted)
+	{
+		Input.WorldMovementInterruptedForTest = bInterrupted;
+	}
+
+	static void SetViewportPointerBlocker(UAcBridgeInput& Input, TOptional<FString> Blocker)
+	{
+		Input.ViewportPointerBlockerForTest = MoveTemp(Blocker);
+	}
+
+	static void ReconcileWorldInterruptions(UAcBridgeInput& Input)
+	{
+		Input.ReconcileWorldInterruptions();
+	}
+
+	static uint32 ComposeMovementButtonMask(const UAcBridgeInput& Input)
+	{
+		return Input.ComposeMovementButtonMask(Input.ButtonMask);
+	}
+
+	static bool IsMouseLeftWorldHeld(const UAcBridgeInput& Input)
+	{
+		return Input.bMouseLeftWorldHeld;
+	}
+
+	static void BeginButtonLookForTest(UAcBridgeInput& Input, const FKey& Button)
+	{
+		Input.CancelCameraOrbitGesture();
+		Input.bMouseLook = true;
+		Input.bLookUsedForMouseRun = false;
+		Input.HeldLookButtons.AddUnique(Button);
+		Input.SyncMouseRunState();
+	}
+
+	static void EndButtonLookForTest(UAcBridgeInput& Input, const FKey& Button)
+	{
+		Input.EndButtonLook(Button);
+	}
+
+	static void BeginLeftWorldHoldForTest(UAcBridgeInput& Input, const FVector2D& Screen)
+	{
+		Input.OrbitRefusal.Clear();
+		Input.OrbitGesture.Begin(Screen, FPlatformTime::Seconds());
+		Input.bClickPressAccepted = true;
+		Input.bMouseLeftWorldHeld = true;
+		Input.bMouseLeftParticipatedInRun = false;
 	}
 
 	static void RestorePendingGameplayCapture(UAcBridgeInput& Input)

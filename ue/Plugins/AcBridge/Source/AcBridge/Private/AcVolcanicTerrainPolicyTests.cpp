@@ -7,6 +7,7 @@
 
 using AcWorldStreamerPrivate::VolcanicIslandLandblockCount;
 using AcWorldStreamerPrivate::IsVolcanicStudyLandblock;
+using AcWorldStreamerPrivate::IsObsidianRimBlock;
 using AcWorldStreamerPrivate::ShowsObsidianGround;
 using AcWorldStreamerPrivate::IsVolcanicThermalCandidateEligible;
 using AcWorldStreamerPrivate::ClampVolcanicThermalVisibleCount;
@@ -40,6 +41,8 @@ bool FAcVolcanicTerrainPolicyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the rim dresses any ground type"), ShowsObsidianGround(0x273Du, Grass));
 	TestTrue(TEXT("the rim reaches its last block"), ShowsObsidianGround(0x213Du, Grass));
 	TestFalse(TEXT("ground past the rim needs no layer"), ShowsObsidianGround(0x203Du, Grass));
+	TestTrue(TEXT("the plains dress every ground type on the rim"), IsObsidianRimBlock(0x273Du));
+	TestFalse(TEXT("elsewhere they keep to their own"), IsObsidianRimBlock(0xA9B4u));
 
 	int32 Admitted = 0;
 	for (uint32 X = 0xB0u; X <= 0xC2u; ++X)

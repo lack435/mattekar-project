@@ -73,6 +73,13 @@ public:
 	 * Done). Incoming lines still reach the log and RynthLink; Enter still opens the entry (UAcChatWidget::RevealForCompose).
 	 */
 	bool ToggleChatWindowShown();
+	/**
+	 * #10035: `ui.floating_chat.1`-`.4` in Remastered: show or hide chat window Number (the window holding the tab with
+	 * that `floatingWindow`), saved as ToggleChatWindowShown saves; pop the tab out again when it is back on the Chat
+	 * window; make the window when there is none (AddWindow). A refusal is said in chat. Refused with Edit HUD open, and
+	 * under Original View, whose own floating windows take the keys. True: the key was used.
+	 */
+	bool ToggleNumberedWindow(int32 Number);
 	/** Select the first attached tab that shows tells (else one that shows chat) and prefill a tell. */
 	bool BeginTellRecipient(const FString& Recipient, bool bFromRetailLog = false);
 	/**
@@ -190,6 +197,14 @@ public:
 	void SelectTab(const FString& TabId);
 	/** A new tab ("New tab", showing chat) after the others, selected; its id, or empty when refused. */
 	FString AddTab();
+	/**
+	 * #10035: a new tab in a window of its own, beside the Chat window: number Number (0: the lowest free), named for it
+	 * ("Window 2") and showing AcChatTabs::FiltersForWindow. The Chat window keeps the tab it shows. The tab's id, or
+	 * empty when refused (WhyCannotAddTab).
+	 */
+	FString AddWindow(int32 Number = 0);
+	/** The tab with this `floatingWindow` number, or null. */
+	const FAcLayoutChatTab* FindNumberedTab(int32 Number) const;
 	bool RenameTab(const FString& TabId, const FString& EnteredName);
 	/** The tab goes; a main tab's window passes to its next tab (MoveTabToWindow's hand-over). */
 	bool RemoveTab(const FString& TabId);
@@ -439,6 +454,17 @@ private:
 	void SyncChatHistoryPath();
 	/** Logs a history write that failed, once it is done; bWait waits for one still running. */
 	void FinishChatHistorySave(bool bWait);
+	/** Next's window numbers are not the ones the saved list reads back with (AcChatTabs::NumberWindows). */
+	bool NeedsWindowNumbersSaved(const TArray<FAcLayoutChatTab>& Next, const TSet<FString>& Mains) const;
+	/** An id no tab or saved entry uses, or empty when every try was taken. */
+	FString MakeNewTabId() const;
+	/**
+	 * Where a window popped out of From's window goes with no place of its own (its top-left, absolute): just above that
+	 * window at its left edge, or the nearest place in line with it that is on the screen and on no chat window: along
+	 * that row, the rows above, its own row, then below.
+	 * False before From's first layout.
+	 */
+	bool FindPopOutPlace(const FString& FromKey, FVector2D& OutPlace) const;
 	/** Keep each window's shown tab one of its own; forget counts of gone or shown tabs. */
 	void NormalizeSessionState();
 	/** Record the tab list (the player's edit) and tell the windows. */

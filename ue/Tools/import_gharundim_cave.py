@@ -7,7 +7,6 @@ import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import authored_roof_weather as weather
-from holtburg_texture_settings import compress
 from import_cottage_props import promote, save
 from import_trader_shack import create_mesh
 import lod_budget
@@ -73,7 +72,8 @@ def finishes():
     texture.set_editor_property('never_stream', False)
     texture.set_editor_property('address_x', unreal.TextureAddress.TA_WRAP)
     texture.set_editor_property('address_y', unreal.TextureAddress.TA_WRAP)
-    compress(texture)
+    texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
+    texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
     save(texture)
     def extend(mat):
         model_normal(mat); quiet(mat, 'two_sided', False)

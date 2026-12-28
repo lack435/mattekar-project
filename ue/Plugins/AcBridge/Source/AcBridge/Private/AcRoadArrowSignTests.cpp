@@ -39,13 +39,66 @@ bool FAcRoadArrowSignTest::RunTest(const FString& Parameters)
 			UStaticMeshComponent* Part = Owner->Parts[0];
 			UStaticMesh* SharedMesh = Part->GetStaticMesh();
 			TestTrue(TEXT("Native placement retained"), Part->GetComponentTransform().Equals(Source->GetComponentTransform()));
-			TestEqual(TEXT("Shipping LODs"), SharedMesh->GetNumLODs(), 4);
+			TestTrue(TEXT("Two to four shipping LODs (#9871)"), SharedMesh->GetNumLODs() >= 2 && SharedMesh->GetNumLODs() <= 4);
 			if (const FStaticMeshRenderData* Data = SharedMesh->GetRenderData())
 			{
-				for (const FStaticMeshLODResources& Level : Data->LODResources)
+				TestTrue(TEXT("Coarsest LOD reduces sign geometry"),
+					Data->LODResources.Last().GetNumTriangles() < Data->LODResources[0].GetNumTriangles());
+				FVector2f Lod0MinAtlasUv(FLT_MAX, FLT_MAX);
+				FVector2f Lod0MaxAtlasUv(-FLT_MAX, -FLT_MAX);
+				FVector2f Lod0MinUv(FLT_MAX, FLT_MAX);
+				FVector2f Lod0MaxUv(-FLT_MAX, -FLT_MAX);
+				for (int32 LodIndex = 0; LodIndex < Data->LODResources.Num(); ++LodIndex)
 				{
-					TestTrue(TEXT("Every rendered LOD retains atlas and ink UVs"), Level.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords() == 2);
-					TestTrue(TEXT("Every rendered LOD retains its ink receiver"), Level.VertexBuffers.ColorVertexBuffer.GetNumVertices() == Level.GetNumVertices());
+					const FStaticMeshLODResources& Level = Data->LODResources[LodIndex];
+					const FStaticMeshVertexBuffer& Uvs = Level.VertexBuffers.StaticMeshVertexBuffer;
+					const FColorVertexBuffer& Colors = Level.VertexBuffers.ColorVertexBuffer;
+					TestEqual(TEXT("Every rendered LOD retains atlas and ink UVs"), static_cast<int32>(Uvs.GetNumTexCoords()), 2);
+					TestEqual(TEXT("Every rendered LOD retains its ink receiver"), static_cast<int32>(Colors.GetNumVertices()), static_cast<int32>(Level.GetNumVertices()));
+					if (Uvs.GetNumTexCoords() == 2 && Uvs.GetTexCoordData() && Colors.GetNumVertices() == Level.GetNumVertices() && Colors.GetVertexData())
+					{
+						int32 InkVertices = 0;
+						bool bFiniteUvs = true;
+						FVector2f MinAtlasUv(FLT_MAX, FLT_MAX);
+						FVector2f MaxAtlasUv(-FLT_MAX, -FLT_MAX);
+						FVector2f MinUv(FLT_MAX, FLT_MAX);
+						FVector2f MaxUv(-FLT_MAX, -FLT_MAX);
+						for (uint32 Index = 0; Index < Colors.GetNumVertices(); ++Index)
+						{
+							const FVector2f AtlasUv = Uvs.GetVertexUV(Index, 0);
+							bFiniteUvs &= FMath::IsFinite(AtlasUv.X) && FMath::IsFinite(AtlasUv.Y);
+							MinAtlasUv = FVector2f::Min(MinAtlasUv, AtlasUv);
+							MaxAtlasUv = FVector2f::Max(MaxAtlasUv, AtlasUv);
+							if (Colors.VertexColor(Index).A < 128) { continue; }
+							++InkVertices;
+							const FVector2f Uv = Uvs.GetVertexUV(Index, 1);
+							bFiniteUvs &= FMath::IsFinite(Uv.X) && FMath::IsFinite(Uv.Y);
+							MinUv = FVector2f::Min(MinUv, Uv);
+							MaxUv = FVector2f::Max(MaxUv, Uv);
+						}
+						TestTrue(TEXT("Every rendered LOD keeps ink-receiving vertices"), InkVertices > 0);
+						TestTrue(TEXT("Every rendered LOD keeps bare wood off the ink receiver"), InkVertices < static_cast<int32>(Colors.GetNumVertices()));
+						TestTrue(TEXT("Every rendered LOD keeps finite atlas and ink UVs"), bFiniteUvs);
+						TestTrue(TEXT("Every rendered LOD keeps non-collapsed atlas UV span"), (MaxAtlasUv.X - MinAtlasUv.X) > 0.25f && (MaxAtlasUv.Y - MinAtlasUv.Y) > 0.25f);
+						TestTrue(TEXT("Every rendered LOD keeps non-collapsed ink UV span"), (MaxUv.X - MinUv.X) > 0.25f && (MaxUv.Y - MinUv.Y) > 0.25f);
+						if (LodIndex == 0)
+						{
+							Lod0MinAtlasUv = MinAtlasUv;
+							Lod0MaxAtlasUv = MaxAtlasUv;
+							Lod0MinUv = MinUv;
+							Lod0MaxUv = MaxUv;
+						}
+						else
+						{
+							TestTrue(TEXT("Reduced LOD atlas UVs stay within LOD0 atlas bounds"),
+								MinAtlasUv.X >= Lod0MinAtlasUv.X - 0.1f && MaxAtlasUv.X <= Lod0MaxAtlasUv.X + 0.1f &&
+								MinAtlasUv.Y >= Lod0MinAtlasUv.Y - 0.1f && MaxAtlasUv.Y <= Lod0MaxAtlasUv.Y + 0.1f);
+							TestTrue(TEXT("Reduced LOD ink UVs stay within LOD0 ink bounds"),
+								MinUv.X >= Lod0MinUv.X - 0.1f && MaxUv.X <= Lod0MaxUv.X + 0.1f &&
+								MinUv.Y >= Lod0MinUv.Y - 0.1f && MaxUv.Y <= Lod0MaxUv.Y + 0.1f);
+						}
+					}
+					else { AddError(TEXT("Saved sign has no CPU copy of its ink UVs or receiver")); }
 				}
 			}
 			else { AddError(TEXT("Saved sign has no render data")); }

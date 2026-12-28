@@ -136,7 +136,8 @@ bool HasEditorLocalSourceIndex(const FString& LocalRoot)
 }
 
 static bool ReadIndexedSourceKey(const FString& LocalRoot, const TCHAR* IndexName, bool bHasDefault,
-	const FString& DatDirectory, const FString& OverlayDirectory, FString& OutKey, FString& OutError)
+	const FString& DatDirectory, const FString& OverlayDirectory, FString& OutKey, FString& OutError,
+	const FIsEarlierSlotUsable& IsEarlierSlotUsable)
 {
 	OutKey.Reset();
 #if PLATFORM_WINDOWS
@@ -167,6 +168,7 @@ static bool ReadIndexedSourceKey(const FString& LocalRoot, const TCHAR* IndexNam
 		return false;
 	}
 	FString BaseKey;
+	FString EarlierKey;
 	for (const TSharedPtr<FJsonValue>& Value : *Slots)
 	{
 		if (Value->Type != EJson::Object)
@@ -188,14 +190,20 @@ static bool ReadIndexedSourceKey(const FString& LocalRoot, const TCHAR* IndexNam
 			continue;
 		}
 		if (!OverlayDirectory.IsEmpty() && Slot->TryGetStringField(TEXT("overlay"), Path) &&
-			IsSameLocalSourceDirectory(Path, OverlayDirectory) && AreLocalSourceStampsCurrent(
-				Slot, TEXT("overlay_files"), OverlayDirectory, LocalSourceOverlayFiles, true))
+			IsSameLocalSourceDirectory(Path, OverlayDirectory))
 		{
-			OutKey = MoveTemp(Key);
-			return true;
+			if (AreLocalSourceStampsCurrent(Slot, TEXT("overlay_files"), OverlayDirectory, LocalSourceOverlayFiles, true))
+			{
+				OutKey = MoveTemp(Key);
+				return true;
+			}
+			if (IsEarlierSlotUsable && IsEarlierSlotUsable(LocalRoot / Key))
+			{
+				EarlierKey = MoveTemp(Key);
+			}
 		}
 	}
-	OutKey = MoveTemp(BaseKey);
+	OutKey = EarlierKey.IsEmpty() ? MoveTemp(BaseKey) : MoveTemp(EarlierKey);
 	return true;
 #else
 	return false;
@@ -203,17 +211,17 @@ static bool ReadIndexedSourceKey(const FString& LocalRoot, const TCHAR* IndexNam
 }
 
 bool ReadLocalSourceKey(const FString& LocalRoot, const FString& DatDirectory,
-	const FString& OverlayDirectory, FString& OutKey, FString& OutError)
+	const FString& OverlayDirectory, FString& OutKey, FString& OutError, const FIsEarlierSlotUsable& IsEarlierSlotUsable)
 {
 	return ReadIndexedSourceKey(LocalRoot, LocalSourceIndexName, true, DatDirectory, OverlayDirectory,
-		OutKey, OutError);
+		OutKey, OutError, IsEarlierSlotUsable);
 }
 
 bool ReadEditorLocalSourceKey(const FString& LocalRoot, const FString& DatDirectory,
-	const FString& OverlayDirectory, FString& OutKey, FString& OutError)
+	const FString& OverlayDirectory, FString& OutKey, FString& OutError, const FIsEarlierSlotUsable& IsEarlierSlotUsable)
 {
 	return ReadIndexedSourceKey(LocalRoot, EditorLocalSourceIndexName, false, DatDirectory, OverlayDirectory,
-		OutKey, OutError);
+		OutKey, OutError, IsEarlierSlotUsable);
 }
 
 }

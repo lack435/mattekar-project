@@ -1,7 +1,15 @@
 #include "AcCharacterSceneGrounds.h"
 
 #include "AcBridgeLog.h"
+#include "AcBridgeSubsystem.h"
+#include "AcCharacterSceneDomain.h"
 #include "AcCharacterSceneSpots.h"
+#include "AcCharacterSceneState.h"
+#include "AcLobbyDomain.h"
+#include "AcNativeDatDirectory.h"
+#include "AcPreWorldDomain.h"
+#include "AcPreWorldModel.h"
+#include "AcQuietVolcanicGround.h"
 #include "AcRegionalScenery.h"
 #include "AcWorldStreamer.h"
 #include "Algo/StableSort.h"
@@ -34,8 +42,8 @@ TArray<FAcCharacterSceneGrounds::FArea> FAcCharacterSceneGrounds::PlanAreas(cons
 	{
 		if (Place)
 		{
-			Areas.AddUnique({Place->Landblock, Input.SceneRadius, EPSOPrecachePriority::Medium,
-				AcCharacterSceneSpots::FindScenePlace(*Place)});
+			Areas.AddUnique({Place->Landblock, AcGroundWindow::LimitRadius(Input.SceneRadius, Place->SceneryRadius), EPSOPrecachePriority::Medium,
+				AcCharacterSceneSpots::FindScenePlace(*Place, Input.AspectRatio)});
 		}
 	}
 	if (Input.WantedPlaces.IsEmpty())
@@ -43,8 +51,8 @@ TArray<FAcCharacterSceneGrounds::FArea> FAcCharacterSceneGrounds::PlanAreas(cons
 		for (const uint32 Heritage : AcCharacterSceneSpots::ListNearest(Input.ShownHeritage, /*bTownsFirst=*/true))
 		{
 			const FAcCharacterSceneSpot& Spot = AcCharacterSceneSpots::Find(Heritage);
-			Areas.AddUnique({Spot.Landblock, Input.SceneRadius, EPSOPrecachePriority::Medium,
-				AcCharacterSceneSpots::FindScenePlace(Spot)});
+			Areas.AddUnique({Spot.Landblock, AcGroundWindow::LimitRadius(Input.SceneRadius, Spot.SceneryRadius), EPSOPrecachePriority::Medium,
+				AcCharacterSceneSpots::FindScenePlace(Spot, Input.AspectRatio)});
 		}
 	}
 	return Areas;
@@ -86,16 +94,25 @@ TArray<FSoftObjectPath> FAcCharacterSceneGrounds::FindGrounds(const UAcWorldStre
 	}
 	Algo::StableSortBy(Blocks, Distance);
 	TArray<FSoftObjectPath> Grounds;
+	const auto Add = [&Grounds](const FSoftObjectPath& Ground)
+	{
+		Grounds.AddUnique(Ground);
+		// Part of a volcanic block may wear the quiet variant.
+		if (const FSoftObjectPath Quiet = AcQuietVolcanicGround::FindVariantPath(Ground); Quiet.IsValid())
+		{
+			Grounds.AddUnique(Quiet);
+		}
+	};
 	for (const FIntPoint& Block : Blocks)
 	{
 		const uint32 Word = static_cast<uint32>(Block.X << 8 | Block.Y);
 		if (const UMaterialInterface* Native = Streamer.FindNativeGround(Word))
 		{
 			// A block of a region stands with the native ground until the region's own page is in.
-			Grounds.AddUnique(FSoftObjectPath(Native));
+			Add(FSoftObjectPath(Native));
 			if (const FSoftObjectPath Ground = Scenery.FindGround(Word, FSoftObjectPath(Native)); Ground.IsValid())
 			{
-				Grounds.AddUnique(Ground);
+				Add(Ground);
 			}
 		}
 	}
@@ -214,4 +231,56 @@ void FAcCharacterSceneGrounds::Reset()
 {
 	CancelPendingLoad();
 	*this = FAcCharacterSceneGrounds();
+}
+
+bool UAcCharacterSceneDomain::IsPicking() const
+{
+	// Not IsBeforeList: a native session's lobby is Ready until the world, through these screens too.
+	const UAcPreWorldDomain* PreWorld = Subsystem ? Subsystem->GetDomain<UAcPreWorldDomain>() : nullptr;
+	const UAcPreWorldModel* Model = PreWorld ? PreWorld->GetModel() : nullptr;
+	return Model && (Model->GetMode() == EAcPreWorldPresentationMode::CharacterList ||
+		Model->GetMode() == EAcPreWorldPresentationMode::Creating);
+}
+
+bool UAcCharacterSceneDomain::GoesDark() const
+{
+	return IsPicking() && State && State->Step != ESceneStep::Empty && !State->bLeaving &&
+		State->Places.GoesDarkFor(State->Wanted, State->Veil);
+}
+
+bool UAcCharacterSceneDomain::IsBuildingCovered() const
+{
+	return bDrawn && State && State->Context.bStreamsCovered;
+}
+
+bool UAcCharacterSceneDomain::UsesOtherDats() const
+{
+	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	if (!Lobby)
+	{
+		return false;
+	}
+	if (const FString* SessionDats = Lobby->FindNativeSessionDatDirectory())
+	{
+		return FAcCharacterSceneGrounds::UsesOtherDatDirectory(State->DatDirectory, *SessionDats);
+	}
+	if (!IsBeforeList())
+	{
+		return false;
+	}
+	const FAcLobbyState& LobbyState = Lobby->GetState();
+	const FAcLobbyServer* Server = LobbyState.FindServer(LobbyState.LastServerId);
+	// An empty DatFolderId means the default DAT folder; still resolve and compare it so a scene
+	// left over from a custom-DAT session never prewarms grounds for a default-folder server.
+	const FString FolderId = Server ? Server->DatFolderId : FString();
+	if (!State->bCheckedServerDats || State->CheckedServerDatFolderId != FolderId ||
+		State->CheckedServerDatDirectory != State->DatDirectory)
+	{
+		State->bCheckedServerDats = true;
+		State->CheckedServerDatFolderId = FolderId;
+		State->CheckedServerDatDirectory = State->DatDirectory;
+		const FString ServerDats = AcResolveNativeDatDirectory(FolderId);
+		State->bServerUsesOtherDats = FAcCharacterSceneGrounds::UsesOtherDatDirectory(State->DatDirectory, ServerDats);
+	}
+	return State->bServerUsesOtherDats;
 }

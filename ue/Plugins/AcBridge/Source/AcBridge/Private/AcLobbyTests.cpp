@@ -3,6 +3,7 @@
 #include "AcLobbyLink.h"
 #include "AcLobbyStore.h"
 #include "AcLocalSettingsScope.h"
+#include "AcNativeSessionTypes.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/AutomationTest.h"
@@ -490,6 +491,98 @@ bool FAcLobbyDomainSkippedUpdateTest::RunTest(const FString& Parameters)
 	Lobby->InitializeForTests(Folder.Path);
 	TestFalse(TEXT("an editor has no installed Setup to check for updates"), Lobby->CanCheckForUpdates());
 	TestTrue(TEXT("and names no skip"), Lobby->GetSkippedUpdateVersion().IsEmpty());
+	return true;
+}
+
+// #10007: ac.Native.Login accepts an optional emulator type for unsaved servers, uses a status-checked GDL type when
+// known, logs where the type came from, and hints about GDLE when an unsaved default-ACE login times out.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyDeveloperLoginEmulatorTest,
+	"Mattekar.Lobby.Domain.DeveloperLoginEmulator",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcLobbyDeveloperLoginEmulatorTest::RunTest(const FString& Parameters)
+{
+	UAcLobbyDomain::FAcDeveloperLoginArgs Parsed;
+	TestTrue(TEXT("empty args parse"), UAcLobbyDomain::ParseDeveloperLoginArgs({}, Parsed));
+	TestTrue(TEXT("empty args have no profile"), Parsed.Profile.IsEmpty());
+	TestFalse(TEXT("empty args do not enter"), Parsed.bEnterCharacter);
+	TestFalse(TEXT("empty args have no explicit emulator"), Parsed.ExplicitEmulator.IsSet());
+
+	TestTrue(TEXT("profile + enter + gdle"),
+		UAcLobbyDomain::ParseDeveloperLoginArgs({TEXT("gdle1"), TEXT("enter"), TEXT("gdle")}, Parsed));
+	TestEqual(TEXT("profile kept"), Parsed.Profile, FString(TEXT("gdle1")));
+	TestTrue(TEXT("enter kept"), Parsed.bEnterCharacter);
+	TestTrue(TEXT("gdle parsed"), Parsed.ExplicitEmulator.IsSet() && Parsed.ExplicitEmulator.GetValue() == EAcLobbyEmulator::Gdle);
+
+	TestTrue(TEXT("profile + GDL uppercase"),
+		UAcLobbyDomain::ParseDeveloperLoginArgs({TEXT("gdle1"), TEXT("GDL")}, Parsed));
+	TestEqual(TEXT("profile kept without enter"), Parsed.Profile, FString(TEXT("gdle1")));
+	TestFalse(TEXT("enter false"), Parsed.bEnterCharacter);
+	TestTrue(TEXT("GDL parsed as GDLE"), Parsed.ExplicitEmulator.IsSet() && Parsed.ExplicitEmulator.GetValue() == EAcLobbyEmulator::Gdle);
+
+	TestTrue(TEXT("enter + ace without profile"),
+		UAcLobbyDomain::ParseDeveloperLoginArgs({TEXT("enter"), TEXT("ace")}, Parsed));
+	TestTrue(TEXT("no profile"), Parsed.Profile.IsEmpty());
+	TestTrue(TEXT("enter true"), Parsed.bEnterCharacter);
+	TestTrue(TEXT("ace parsed"), Parsed.ExplicitEmulator.IsSet() && Parsed.ExplicitEmulator.GetValue() == EAcLobbyEmulator::Ace);
+
+	TestTrue(TEXT("bare gdle uses active profile with GDLE"),
+		UAcLobbyDomain::ParseDeveloperLoginArgs({TEXT("gdle")}, Parsed));
+	TestTrue(TEXT("bare gdle leaves profile empty"), Parsed.Profile.IsEmpty());
+	TestFalse(TEXT("bare gdle does not enter"), Parsed.bEnterCharacter);
+	TestTrue(TEXT("bare gdle sets GDLE"), Parsed.ExplicitEmulator.IsSet() && Parsed.ExplicitEmulator.GetValue() == EAcLobbyEmulator::Gdle);
+
+	TestTrue(TEXT("profile literally named gdle with enter stays a profile"),
+		UAcLobbyDomain::ParseDeveloperLoginArgs({TEXT("gdle"), TEXT("enter")}, Parsed));
+	TestEqual(TEXT("profile named gdle preserved"), Parsed.Profile, FString(TEXT("gdle")));
+	TestTrue(TEXT("enter preserved"), Parsed.bEnterCharacter);
+	TestFalse(TEXT("no explicit emulator"), Parsed.ExplicitEmulator.IsSet());
+
+	TestFalse(TEXT("extra trailing arg refused"),
+		UAcLobbyDomain::ParseDeveloperLoginArgs({TEXT("gdle1"), TEXT("enter"), TEXT("bogus")}, Parsed));
+	TestFalse(TEXT("two profiles refused"),
+		UAcLobbyDomain::ParseDeveloperLoginArgs({TEXT("a"), TEXT("b"), TEXT("gdle")}, Parsed));
+
+	FAcLobbyServer SavedGdle;
+	SavedGdle.Emulator = EAcLobbyEmulator::Gdle;
+	FAcLobbyServer SavedAce;
+	SavedAce.Emulator = EAcLobbyEmulator::Ace;
+
+	const auto ExplicitOverSaved = UAcLobbyDomain::ResolveDeveloperLoginEmulator(EAcLobbyEmulator::Ace, &SavedGdle, true);
+	TestEqual(TEXT("explicit argument wins over saved server"), ExplicitOverSaved.Emulator, EAcLobbyEmulator::Ace);
+	TestFalse(TEXT("explicit is not unsaved default"), ExplicitOverSaved.bUnsavedDefaultAce);
+	TestTrue(TEXT("explicit source named"), FString(ExplicitOverSaved.Source).Contains(TEXT("explicit")));
+
+	const auto Saved = UAcLobbyDomain::ResolveDeveloperLoginEmulator(TOptional<EAcLobbyEmulator>(), &SavedGdle, false);
+	TestEqual(TEXT("saved lobby entry used"), Saved.Emulator, EAcLobbyEmulator::Gdle);
+	TestFalse(TEXT("saved entry is not unsaved default"), Saved.bUnsavedDefaultAce);
+	TestTrue(TEXT("saved source named"), FString(Saved.Source).Contains(TEXT("saved")));
+
+	const auto SavedAceRes = UAcLobbyDomain::ResolveDeveloperLoginEmulator(TOptional<EAcLobbyEmulator>(), &SavedAce, true);
+	TestEqual(TEXT("saved ACE beats status check"), SavedAceRes.Emulator, EAcLobbyEmulator::Ace);
+
+	const auto StatusGdl = UAcLobbyDomain::ResolveDeveloperLoginEmulator(TOptional<EAcLobbyEmulator>(), nullptr, true);
+	TestEqual(TEXT("status check picks GDLE for unsaved server"), StatusGdl.Emulator, EAcLobbyEmulator::Gdle);
+	TestFalse(TEXT("status check GDLE is not unsaved default ACE"), StatusGdl.bUnsavedDefaultAce);
+	TestTrue(TEXT("status source named"), FString(StatusGdl.Source).Contains(TEXT("status")));
+
+	const auto UnsavedFallback = UAcLobbyDomain::ResolveDeveloperLoginEmulator(TOptional<EAcLobbyEmulator>(), nullptr, false);
+	TestEqual(TEXT("unsaved unknown defaults to ACE"), UnsavedFallback.Emulator, EAcLobbyEmulator::Ace);
+	TestTrue(TEXT("unsaved fallback flagged for timeout hint"), UnsavedFallback.bUnsavedDefaultAce);
+	TestTrue(TEXT("unsaved source named"), FString(UnsavedFallback.Source).Contains(TEXT("not saved")));
+
+	const FString NoReplyHint(UAcLobbyDomain::DescribeUnsavedLoginTimeoutHint(
+		true, true, EAcNativeSessionError::NoServerResponse));
+	TestTrue(TEXT("error 12 on unsaved default-ACE mentions GDLE"), NoReplyHint.Contains(TEXT("GDLE")));
+	const FString LoginTimeoutHint(UAcLobbyDomain::DescribeUnsavedLoginTimeoutHint(
+		true, true, EAcNativeSessionError::LoginTimeout));
+	TestTrue(TEXT("login timeout on unsaved default-ACE mentions GDLE"), LoginTimeoutHint.Contains(TEXT("GDLE")));
+	TestTrue(TEXT("saved server error 12 stays quiet"),
+		FString(UAcLobbyDomain::DescribeUnsavedLoginTimeoutHint(true, false, EAcNativeSessionError::NoServerResponse)).IsEmpty());
+	TestTrue(TEXT("auth error on unsaved server stays quiet"),
+		FString(UAcLobbyDomain::DescribeUnsavedLoginTimeoutHint(true, true, EAcNativeSessionError::Authentication)).IsEmpty());
+	TestTrue(TEXT("clean close stays quiet"),
+		FString(UAcLobbyDomain::DescribeUnsavedLoginTimeoutHint(false, true, EAcNativeSessionError::NoServerResponse)).IsEmpty());
 	return true;
 }
 

@@ -8,8 +8,9 @@ Driven by mcp/lod_capture.py through the editor console; nothing is saved. Comma
     py <checkout>/ue/Tools/lod_swap_stage.py pause on|off
 
 stage replaces any staged copy with one instance of the mesh: --lod N draws exactly level N
-(a plain instanced copy), -1 picks levels as the game does (a hierarchical copy, so
-foliage.LODDistanceScale applies as it does to placed art). --at is absolute centimetres (the
+(a plain instanced copy), -1 picks levels as the game does (through AcInstancedLod::NewComponent
+with static mobility, so GPU-scene instancing, foliage.LODDistanceScale and static dithered LOD
+match placed art). --at is absolute centimetres (the
 copy's origin); without it the copy stands on the ground --ahead-m in front of the view.
 --dither on/off overrides the materials' dithered LOD transition on transient instances;
 asset keeps the mesh's own materials. pause on holds the play world's game time, so wind and any
@@ -99,7 +100,7 @@ def stage(world, mesh_path, lod, at, ahead_m, dither, lod_scale=1.0):
         # Stand the geometry's lowest point on the ground.
         location = ground - unreal.Vector(0.0, 0.0, low.z)
     transform = unreal.Transform(location=location)
-    copy = unreal.AcHoltburgPreviewLibrary.create_grass_preview(world, mesh, [transform], False, lod)
+    copy = unreal.AcHoltburgPreviewLibrary.create_grass_preview(world, mesh, [transform], False, lod, lod < 0)
     if not copy:
         raise RuntimeError('could not create the staged copy')
     copy.get_owner().tags = [TAG]

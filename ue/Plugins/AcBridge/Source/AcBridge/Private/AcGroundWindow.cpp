@@ -2,8 +2,10 @@
 
 #include "Containers/Array.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMemory.h"
 #include "Math/Box2D.h"
 #include "Misc/Optional.h"
+#include "RHI.h"
 
 static TAutoConsoleVariable<int32> CVarTerrainRadius(TEXT("ac.TerrainRadius"), AcGroundWindow::DefaultRadius,
 	TEXT("Landblocks streamed each side of the player's (terrain, buildings, scenery): the Landscape quality\n")
@@ -17,6 +19,10 @@ static TAutoConsoleVariable<int32> CVarFarTerrain(TEXT("ac.FarTerrain"), 1,
 	TEXT("1 = draw coarse far terrain past the streamed window (#4719); 0 = none (the horizon ring stands just\n")
 	TEXT("past the window, as before)."));
 
+static TAutoConsoleVariable<int32> CVarSceneRadius(TEXT("ac.CharacterScene.Radius"), -1,
+	TEXT("Landblocks streamed each side of the character scene's (#9476), 0 to 8; the far terrain draws the rest.\n")
+	TEXT("-1 = by the PC's memory, 5, or 3 where video or main memory is short, and no more than each place needs."));
+
 // The fog cutoff before #4714, kept for every visible ground inside it.
 static constexpr float BaseSkyFogCutoffCm = 250000.0f;
 
@@ -24,14 +30,36 @@ static TOptional<int32> SceneRadius;
 static TArray<AcGroundWindow::FScenePlace> ScenePlaces;
 static uint32 SceneRevision = 0;
 
-/** Half the widest view a scene has: a 32:9 screen's, with room to spare. */
-static constexpr double SceneHalfViewDegrees = 38.0;
-/** The view is taken from this far behind the figure: farther than the camera stands from any body. */
-static constexpr double SceneViewBehindCm = 2500.0;
 /** Nearer the figure than this a building is kept behind the camera too: its shadow may fall into the picture. */
 static constexpr double SceneNearCm = 7000.0;
 /** A room is no farther across than this from its origin, furniture and all. */
 static constexpr double SceneRoomCm = 1500.0;
+/** Past this far from the figure nobody tells a furnished room from a lit window. */
+static constexpr double SceneRoomReachCm = 25000.0;
+/** The blocks round a place reach its wooded skyline (#9988) where there is room for them. */
+static constexpr int32 WideSceneRadius = 5;
+static constexpr int32 NarrowSceneRadius = 3;
+/** Three places of the wide radius took 7 GB of video memory and 14 GB of main memory. */
+static constexpr int64 LeastWideVideoMemory = 9LL * 1024 * 1024 * 1024;
+static constexpr uint64 LeastWideMemory = 20ULL * 1024 * 1024 * 1024;
+
+int32 AcGroundWindow::ChooseSceneRadius(int32 Asked, int64 VideoMemory, uint64 PhysicalMemory)
+{
+	if (Asked >= 0)
+	{
+		return FMath::Min(Asked, MaxRadius);
+	}
+	const bool bRoomy = (VideoMemory <= 0 || VideoMemory >= LeastWideVideoMemory) && PhysicalMemory >= LeastWideMemory;
+	return FMath::Min(bRoomy ? WideSceneRadius : NarrowSceneRadius, GetPlayerRadius());
+}
+
+int32 AcGroundWindow::FindSceneRadius()
+{
+	FTextureMemoryStats Video;
+	RHIGetTextureMemoryStats(Video);
+	return ChooseSceneRadius(CVarSceneRadius.GetValueOnGameThread(), Video.DedicatedVideoMemory,
+		FPlatformMemory::GetConstants().TotalPhysical);
+}
 
 void AcGroundWindow::SetScene(int32 Radius, TConstArrayView<FScenePlace> Places)
 {
@@ -73,18 +101,19 @@ uint32 AcGroundWindow::GetSceneRevision()
 	return SceneRevision;
 }
 
+static int32 CountBlocksBetween(uint32 Landblock, uint32 Other)
+{
+	return FMath::Max(
+		FMath::Abs(static_cast<int32>((Landblock >> 8) & 0xFF) - static_cast<int32>((Other >> 8) & 0xFF)),
+		FMath::Abs(static_cast<int32>(Landblock & 0xFF) - static_cast<int32>(Other & 0xFF)));
+}
+
 int32 AcGroundWindow::DistanceTo(uint32 Landblock, uint32 PlayerLandblock)
 {
-	const auto From = [Landblock](uint32 Center)
-	{
-		return FMath::Max(
-			FMath::Abs(static_cast<int32>((Landblock >> 8) & 0xFF) - static_cast<int32>((Center >> 8) & 0xFF)),
-			FMath::Abs(static_cast<int32>(Landblock & 0xFF) - static_cast<int32>(Center & 0xFF)));
-	};
-	int32 Nearest = From(PlayerLandblock);
+	int32 Nearest = CountBlocksBetween(Landblock, PlayerLandblock);
 	for (const FScenePlace& Place : ScenePlaces)
 	{
-		Nearest = FMath::Min(Nearest, From(Place.Landblock));
+		Nearest = FMath::Min(Nearest, CountBlocksBetween(Landblock, Place.Landblock));
 	}
 	return Nearest;
 }
@@ -103,9 +132,9 @@ static bool MaySee(const AcGroundWindow::FScenePlace& Place, const FBox2D& Box, 
 		return true;
 	}
 	const FVector2D Forward(FMath::Cos(FMath::DegreesToRadians(Place.CameraYaw)), FMath::Sin(FMath::DegreesToRadians(Place.CameraYaw)));
-	const FVector2D Eye = Figure - Forward * SceneViewBehindCm;
+	const FVector2D Eye = Figure - Forward * Place.ViewBehindCm;
 	// Both sides of the view and the line across it at the eye: a box wholly beyond one is out of it.
-	for (const double Turn : {90.0 - SceneHalfViewDegrees, 0.0, SceneHalfViewDegrees - 90.0})
+	for (const double Turn : {90.0 - Place.HalfView, 0.0, Place.HalfView - 90.0})
 	{
 		const FVector2D Inward = Forward.GetRotated(Turn);
 		bool bBeyond = true;
@@ -127,6 +156,17 @@ static bool AnyPlaceMaySee(const FBox2D& Box, double KeepCm)
 		[&Box, KeepCm](const AcGroundWindow::FScenePlace& Place) { return MaySee(Place, Box, KeepCm); });
 }
 
+/** AnyPlaceMaySee for what stands in Landblock. A place's view has no end, so another's far ground may lie in it: only the
+ *  places whose own ground the block is count. */
+static bool AnyPlaceMaySeeIn(uint32 Landblock, const FBox2D& Box, double KeepCm, double ReachCm = UE_DOUBLE_BIG_NUMBER)
+{
+	return ScenePlaces.ContainsByPredicate([Landblock, &Box, KeepCm, ReachCm](const AcGroundWindow::FScenePlace& Place)
+	{
+		return CountBlocksBetween(Landblock, Place.Landblock) <= AcGroundWindow::GetRadius(Place) &&
+			Box.ComputeSquaredDistanceToPoint(FVector2D(Place.FigureCm)) <= FMath::Square(ReachCm) && MaySee(Place, Box, KeepCm);
+	});
+}
+
 /** Local metres in a landblock, in absolute Unreal centimetres. */
 static FVector2D ToAbsoluteCm(uint32 Landblock, const FVector2D& Local)
 {
@@ -134,7 +174,7 @@ static FVector2D ToAbsoluteCm(uint32 Landblock, const FVector2D& Local)
 		-((Landblock & 0xFF) * static_cast<double>(AcUtil::AcLandblockMeters) + Local.Y)) * AcUtil::AcToUe;
 }
 
-bool AcGroundWindow::WantsPlacements(uint32 Landblock)
+bool AcGroundWindow::WantsLandblock(uint32 Landblock)
 {
 	if (!IsScene())
 	{
@@ -142,7 +182,7 @@ bool AcGroundWindow::WantsPlacements(uint32 Landblock)
 	}
 	const FVector2D South = ToAbsoluteCm(Landblock, FVector2D::ZeroVector);
 	const FVector2D North = ToAbsoluteCm(Landblock, FVector2D(AcUtil::AcLandblockMeters, AcUtil::AcLandblockMeters));
-	return AnyPlaceMaySee(FBox2D(FVector2D(South.X, North.Y), FVector2D(North.X, South.Y)), SceneNearCm);
+	return AnyPlaceMaySeeIn(Landblock, FBox2D(FVector2D(South.X, North.Y), FVector2D(North.X, South.Y)), SceneNearCm);
 }
 
 bool AcGroundWindow::MaySee(const FBox2D& AbsoluteCm)
@@ -163,12 +203,28 @@ bool AcGroundWindow::WantsRoom(uint32 Landblock, const FVector2D& Local)
 		return true;
 	}
 	const FVector2D Room = ToAbsoluteCm(Landblock, Local);
-	return AnyPlaceMaySee(FBox2D(Room - SceneRoomCm, Room + SceneRoomCm), 0.0);
+	return AnyPlaceMaySeeIn(Landblock, FBox2D(Room - SceneRoomCm, Room + SceneRoomCm), 0.0, SceneRoomReachCm);
 }
 
 int32 AcGroundWindow::GetRadius()
 {
 	return SceneRadius.IsSet() ? *SceneRadius : GetPlayerRadius();
+}
+
+int32 AcGroundWindow::GetRadius(const FScenePlace& Place)
+{
+	return LimitRadius(GetRadius(), Place.MostRadius);
+}
+
+int32 AcGroundWindow::LimitRadius(int32 Radius, int32 MostRadius)
+{
+	// A radius asked for goes for every place, to see what a wider one would show.
+	return CVarSceneRadius.GetValueOnGameThread() >= 0 ? Radius : FMath::Min(Radius, MostRadius);
+}
+
+int32 AcGroundWindow::GetShownRadius()
+{
+	return ScenePlaces.IsEmpty() ? GetRadius() : GetRadius(ScenePlaces[0]);
 }
 
 int32 AcGroundWindow::GetPlayerRadius()
@@ -182,9 +238,18 @@ int32 AcGroundWindow::GetFarRadius()
 		? FMath::Clamp(CVarFarTerrainRadius.GetValueOnGameThread(), 0, MaxFarRadius) : 0;
 }
 
+bool AcGroundWindow::HasFarGround()
+{
+	const int32 FarRadius = GetFarRadius();
+	return ScenePlaces.IsEmpty() ? FarRadius > GetRadius() : ScenePlaces.ContainsByPredicate([FarRadius](const FScenePlace& Place)
+	{
+		return FarRadius > GetRadius(Place);
+	});
+}
+
 int32 AcGroundWindow::GetVisibleRadius()
 {
-	return FMath::Max(GetRadius(), GetFarRadius());
+	return FMath::Max(GetShownRadius(), GetFarRadius());
 }
 
 float AcGroundWindow::SkyFogCutoffCm(int32 VisibleRadius)

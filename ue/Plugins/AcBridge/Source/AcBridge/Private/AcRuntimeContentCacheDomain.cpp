@@ -5,6 +5,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcDomainProfile.h"
 #include "AcHoldPacing.h"
+#include "AcPresentationFrame.h"
 #include "AcRuntimeContentArchive.h"
 #include "AcRuntimeContentCacheMeshRep.h"
 #include "AcRuntimeContentCachePrepare.h"
@@ -119,6 +120,7 @@ struct UAcRuntimeContentCacheDomain::FAsyncState
 		bool bTextureForUI = true;
 		bool bBuildingSource = false;
 		bool bUseFullPrecisionUVs = false;
+		TArray<FVector3f> LightPositions;
 		FAcMeshRepSolidShell SolidShell;
 #if WITH_DEV_AUTOMATION_TESTS
 		TFunction<void(const TAtomic<bool>&)> HoldUploads;
@@ -199,9 +201,9 @@ void UAcRuntimeContentCacheDomain::Deinitialize()
 	TeleportGate = nullptr;
 }
 
-void UAcRuntimeContentCacheDomain::TickDomain(const FAcFrameContextV2&, float Dt)
+void UAcRuntimeContentCacheDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
-	CommitBudgetScale = TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0;
+	CommitBudgetScale = AcHoldPacing::GetCacheCommitScale(Ctx.bStreamsCovered, TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0);
 	Pump(Dt);
 	CommitBudgetScale = 1.0;
 	// ac.domains.Profile: what this cache still owes (a streamer waiting on meshes waits here), while it owes any.
@@ -928,6 +930,7 @@ void UAcRuntimeContentCacheDomain::StartQueuedWork()
 			Ready.bTextureOnly = Request.bTextureOnly;
 			Ready.bTextureForUI = Request.bTextureForUI;
 			Ready.bUseFullPrecisionUVs = bUseFullPrecisionMeshUVs;
+			Ready.LightPositions = FixtureLights.FindRef(static_cast<uint32>(Request.Key >> 32));
 			Ready.SolidShell = MeshRepSolidShell;
 #if WITH_DEV_AUTOMATION_TESTS
 			Ready.HoldUploads = HoldUploadsForTesting;
@@ -1016,6 +1019,7 @@ void UAcRuntimeContentCacheDomain::RunPreparationLane(
 			if (Prepared->Error.IsEmpty() && !Prepared->bCancelled)
 			{
 				AcRuntimeContentCachePrivate::ApplyBuildingSurfacePolicy(Request.bBuildingSource, *Prepared);
+				AcRuntimeContentCachePrivate::ApplyOwnLightShadowPolicy(Request.LightPositions, *Prepared);
 			}
 		}
 		// The completion-enqueue step, shared by both the immediate path and the deferred

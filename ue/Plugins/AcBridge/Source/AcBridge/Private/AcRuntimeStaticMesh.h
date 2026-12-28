@@ -15,6 +15,8 @@ struct FAcRuntimeStaticMeshSection
 	uint32 SurfaceId = 0;
 	uint32 FirstIndex = 0;
 	uint32 IndexCount = 0;
+	/** Prepare carries it into the render data (AcRuntimeContentCachePrivate::ApplyOwnLightShadowPolicy). */
+	bool bCastShadow = true;
 };
 
 struct FAcRuntimeStaticMeshVertex

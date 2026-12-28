@@ -43,7 +43,7 @@ struct FWallCorner
 	double Top = 0.;
 };
 
-enum class EGallery : uint8 { None, Tiered, Low, Shaft, OchreMine, DarkMine, Deep, Ravine, WidePassage, WideJunction, ShaftHall, FlatRoom, OchreFlatRoom, BankedRoom, OchreBankedRoom };
+enum class EGallery : uint8 { None, Tiered, Low, Shaft, OchreMine, DarkMine, Deep, Ravine, WidePassage, WideJunction, ShaftHall, FlatRoom, OchreFlatRoom, BankedRoom, OchreBankedRoom, MineRock };
 
 // A convex junction of a horizontal face and the wall across an open bay.
 struct FLedge
@@ -105,6 +105,7 @@ struct FTile
 	// An irregular chamber keeps the exact edge of every retail opening.
 	bool bPinnedPortals = false;
 	bool bIronBank = false;
+	bool bMineThroat = false;
 	// Local portal bounds in retail metres where the mineral finish ends.
 	TArray<FBox> CharcoalJoins;
 	TArray<FBankOutcrop> Outcrops;
@@ -125,6 +126,7 @@ struct FTile
 
 	FVector LocalSeat(const FVector& Point) const;
 	double BankFootDistance(const FVector& Point) const;
+	double BankMouthDistance(const FVector& Point) const;
 	void RollBankLedge(const FVector& Point, const FVector& Host, FVector& OutOffset, FVector& OutNormal,
 		double& OutEdge, double& OutCourse) const;
 	double BlendWalkFolds(const FVector& Point, FVector& OutNormal, double& OutEdge, bool bIncludeWalk) const;
@@ -134,7 +136,10 @@ struct FTile
 	bool IsRavine() const { return Gallery == EGallery::Ravine; }
 	bool IsWidePassage() const { return Gallery == EGallery::WidePassage || Gallery == EGallery::WideJunction; }
 	bool IsShaftHall() const { return Gallery == EGallery::ShaftHall; }
-	bool IsBankedRoom() const { return Gallery == EGallery::BankedRoom || Gallery == EGallery::OchreBankedRoom; }
+	bool IsBankedRoom() const
+	{
+		return Gallery == EGallery::BankedRoom || Gallery == EGallery::OchreBankedRoom || Gallery == EGallery::MineRock;
+	}
 	bool IsFlatRoom() const { return Gallery == EGallery::FlatRoom || Gallery == EGallery::OchreFlatRoom; }
 	bool UsesPassageChart() const { return IsWidePassage() || IsShaftHall() || bWideDoor; }
 	bool IsOchre() const
@@ -156,6 +161,9 @@ struct FTile
 };
 
 TArray<FVector> BankOutline(const FAcEnvCellPatch& Patch);
+FTransform BankFrame(const FAcEnvCell& Cell, const FAcEnvCell& Root);
+TArray<FLedge> FindBankLedges(TConstArrayView<uint16> Members,
+	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, const FAcEnvCell& Root);
 void FindBankOutcrops(TConstArrayView<uint16> Members, TFunctionRef<const FAcEnvCell*(uint16)> FindCell,
 	TMap<uint16, FTile>& Tiles);
 void ShapeBankOutcrop(const FBankOutcrop& Rock, const FTransform& Frame, const FVector& Local, FProcMeshVertex& Vertex);

@@ -1,6 +1,7 @@
 #include "AcAssetLibrary.h"
 #include "AcBarrenMountainStream.h"
 #include "AcTownDecorationAssets.h"
+#include "AcWorldStreamerHelpers.h"
 #include "AcWorldStreamerVolcanicGround.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"

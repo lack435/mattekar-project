@@ -72,9 +72,38 @@ static TArray<FSoftObjectPath> MineLanternMeshes(EAcLightSlotKind Kind)
 	return Paths;
 }
 
-static float MineLanternIntensity(EAcLightSlotKind Kind)
+namespace
 {
-	return Kind == EAcLightSlotKind::MineHoistLantern ? 345.f : 155.f;
+	// A working oil lamp has the same pool on every post, plate and
+	// bracket. Room recipes choose where and how many to hang.
+	struct FMineLanternLight
+	{
+		float Intensity = 1550.f;
+		float ReachCm = 1350.f;
+		float Falloff = 11.5f;
+		float SpecularScale = .12f;
+	};
+}
+
+static bool IsGutteringMineLantern(EAcLightSlotKind Kind, const FString& SlotId)
+{
+	return Kind == EAcLightSlotKind::MineBracketLantern && SlotId == TEXT("bank-door");
+}
+
+static FMineLanternLight MineLanternLight(EAcLightSlotKind Kind, const FString& SlotId, EAcLanternWick Wick)
+{
+	FMineLanternLight Profile;
+	if (IsGutteringMineLantern(Kind, SlotId)) { Profile = {245.f, 1100.f, 2.7f, .24f}; }
+	else if (Kind == EAcLightSlotKind::MineBankLantern) { Profile = {290.f, 1260.f, 2.55f, .2f}; }
+	else if (Kind == EAcLightSlotKind::MineHoistLantern) { Profile = {345.f, 1420.f, 2.9f, .33f}; }
+	// The retail fixture still owns the passage. Let a low wick light
+	// the bank immediately around the cage with the same pulse as the glass.
+	if (Wick == EAcLanternWick::Low)
+	{
+		Profile.Intensity *= .30f;
+		Profile.ReachCm *= .55f;
+	}
+	return Profile;
 }
 
 static bool IsOilLamp(EAcLightSlotKind Kind)
@@ -389,14 +418,14 @@ bool UAcPrefabLightSlotComponent::BuildWallTorch(UStaticMeshComponent& Anchor)
 		}
 	}
 	AActor* Owner = Anchor.GetOwner();
-	if (Kind == EAcLightSlotKind::MineHoistLantern && !bGhost)
+	if (bLantern && Kind != EAcLightSlotKind::MineBankLantern && !bGhost)
 	{
-		// The chains, housing, flame and light share a single swing in the bay's frame.
-		HoistDrop = NewObject<USceneComponent>(Owner);
-		Owner->AddInstanceComponent(HoistDrop);
-		HoistDrop->SetupAttachment(&Anchor);
-		HoistDrop->SetMobility(EComponentMobility::Movable);
-		HoistDrop->RegisterComponent();
+		// The housing, flame and light swing together. Fallen lamps rest on the bank.
+		LanternSwing = NewObject<USceneComponent>(Owner);
+		Owner->AddInstanceComponent(LanternSwing);
+		LanternSwing->SetupAttachment(&Anchor);
+		LanternSwing->SetMobility(EComponentMobility::Movable);
+		LanternSwing->RegisterComponent();
 	}
 	for (UStaticMesh* Part : Parts)
 	{
@@ -404,8 +433,9 @@ bool UAcPrefabLightSlotComponent::BuildWallTorch(UStaticMeshComponent& Anchor)
 		if (bWickFlame && LanternWick == EAcLanternWick::Out) { continue; }
 		UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(Owner);
 		Owner->AddInstanceComponent(Mesh);
-		const bool bHanging = HoistDrop && Part->GetFName() != TEXT("SM_LampHoistMount");
-		Mesh->SetupAttachment(bHanging ? HoistDrop.Get() : &Anchor);
+		const bool bHanging = LanternSwing && Part->GetFName() != TEXT("SM_LampHoistMount") &&
+			Part->GetFName() != TEXT("SM_LampBracket");
+		Mesh->SetupAttachment(bHanging ? LanternSwing.Get() : &Anchor);
 		Mesh->SetMobility(bHanging ? EComponentMobility::Movable : Anchor.GetMobility());
 		// A streamed room is static: the pose must precede registration.
 		Mesh->SetRelativeTransform(Mount);
@@ -462,12 +492,20 @@ bool UAcPrefabLightSlotComponent::BuildWallTorch(UStaticMeshComponent& Anchor)
 			}
 		}
 	}
-	if (bGhost || LanternWick != EAcLanternWick::Full) { return true; }
+	if (bGhost || LanternWick == EAcLanternWick::Out) { return true; }
 	TorchLight = NewObject<UPointLightComponent>(Owner);
 	Owner->AddInstanceComponent(TorchLight);
-	TorchLight->SetupAttachment(HoistDrop ? HoistDrop.Get() : &Anchor);
+	TorchLight->SetupAttachment(LanternSwing ? LanternSwing.Get() : &Anchor);
 	TorchLight->SetMobility(EComponentMobility::Movable);
 	const FVector FlameOffset = bLantern ? AcMineWickOffset : AcWallTorchFlameOffset;
+	const bool bBankLantern = Kind == EAcLightSlotKind::MineBankLantern;
+	if (bBankLantern)
+	{
+		// The wick is bedded 5 cm above the bank. Scatter outward through
+		// the exposed glass so the slope and boards don't swallow the pool.
+		// Keep the actual wick position for clearance and retail coverage.
+		ScatterOffset = Mount.GetUnitAxis(EAxis::X) * 78.;
+	}
 	TorchLight->SetRelativeLocation(Mount.TransformPosition(bQuartz ? AcQuartzGlowOffset : FlameOffset) + ScatterOffset);
 	TorchLight->SetVisibility(false);
 	TorchLight->ComponentTags.Add(TEXT("MattekarPrefabLightSlot"));
@@ -488,13 +526,13 @@ bool UAcPrefabLightSlotComponent::BuildWallTorch(UStaticMeshComponent& Anchor)
 	{
 		TorchLight->SetUseInverseSquaredFalloff(false);
 		TorchLight->SetIntensityUnits(ELightUnits::Unitless);
-		const bool bHoist = Kind == EAcLightSlotKind::MineHoistLantern;
-		TorchLight->SetIntensity(MineLanternIntensity(Kind));
-		TorchLight->SetLightFalloffExponent(bHoist ? 2.9f : 3.6f);
-		TorchLight->SetAttenuationRadius(bHoist ? 1420.f : 885.f);
-		if (bHoist) { TorchLight->SetSpecularScale(.33f); }
-		TorchLight->SetSourceRadius(5.f);
-		TorchLight->SetLightColor(FLinearColor(1.f, .68f, .33f), false);
+		const FMineLanternLight Profile = MineLanternLight(Kind, SlotId, LanternWick);
+		TorchLight->SetIntensity(Profile.Intensity);
+		TorchLight->SetLightFalloffExponent(Profile.Falloff);
+		TorchLight->SetAttenuationRadius(Profile.ReachCm);
+		TorchLight->SetSpecularScale(Profile.SpecularScale);
+		TorchLight->SetSourceRadius(bBankLantern ? 18.f : 5.f);
+		TorchLight->SetLightColor(bBankLantern ? FLinearColor(1.f, .76f, .45f) : FLinearColor(1.f, .68f, .33f), false);
 		TorchLight->SetCastShadows(true);
 	}
 	else if (bStoryTorch)
@@ -840,12 +878,13 @@ void UAcPrefabLightSlotComponent::TickComponent(float DeltaTime, ELevelTick Tick
 		!GetOwner()->IsHidden();
 	Present(bEnabled);
 	UpdateMineral(bEnabled);
-	if (bEnabled && HoistDrop)
+	if (bEnabled && LanternSwing)
 	{
-		// The fixed sheave axle in gallery.py. Use the scaled drop to the wick for the period.
-		const FVector Pivot = Mount.TransformPosition(FVector(12., 0., 130.6));
+		// The hoist swings from the sheave axle. Short lamps hang by the ring at the mesh origin.
+		const FVector Pivot = Kind == EAcLightSlotKind::MineHoistLantern
+			? Mount.TransformPosition(FVector(12., 0., 130.6)) : Mount.GetLocation();
 		const FTransform& Frame = AnchorMesh->GetComponentTransform();
-		HoistDrop->SetRelativeTransform(AcHangingSway::IsInReach(*GetWorld(), Frame.TransformPosition(Pivot))
+		LanternSwing->SetRelativeTransform(AcHangingSway::IsInReach(*GetWorld(), Frame.TransformPosition(Pivot))
 			? AcHangingSway::Pose(*GetWorld(), WindCollection, Frame, Pivot, Mount.TransformPosition(AcMineWickOffset))
 			: FTransform::Identity);
 	}
@@ -873,12 +912,20 @@ void UAcPrefabLightSlotComponent::TickComponent(float DeltaTime, ELevelTick Tick
 				// The panes square their signal. Keep them below the wick so
 				// the flame remains visible, even at the top of a pulse.
 				const bool bLow = LanternWick == EAcLanternWick::Low;
-				const float Glow = bLow
+				float Glow = bLow
 					? FMath::Clamp(1.f + Strength * (3.5f * Wave + 2.f * AcFlameFlicker::Wave(Time * .31, Phase)), .10f, 1.65f)
 					: 1.f + Strength * Wave * .6f;
+				if (TorchLight && IsGutteringMineLantern(Kind, SlotId))
+				{
+					// The wick catches for most of each cycle. Briefly gutter
+					// without losing the threshold, even at maximum flicker.
+					const float Cycle = FMath::Fmod(static_cast<float>(Time) + Phase, 8.f);
+					const float Dip = FMath::SmoothStep(6.f, 6.65f, Cycle) * (1.f - FMath::SmoothStep(6.9f, 8.f, Cycle));
+					Glow = FMath::Max(.35f, Glow - Dip * FMath::Min(.58f, Strength * 2.8f));
+				}
 				LanternGlass->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::LampGlow, (bLow ? .12f : .32f) * Glow);
 				LanternFlame->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::LampGlow, (bLow ? .41f : .82f) * Glow);
-				if (TorchLight) { TorchLight->SetIntensity(MineLanternIntensity(Kind) * Glow); }
+				if (TorchLight) { TorchLight->SetIntensity(MineLanternLight(Kind, SlotId, LanternWick).Intensity * Glow); }
 			}
 			else if (TorchLight)
 			{
@@ -913,8 +960,8 @@ void UAcPrefabLightSlotComponent::OnComponentDestroyed(bool bDestroyingHierarchy
 	QuartzHaze = nullptr;
 	if (IsValid(TorchLight)) { TorchLight->DestroyComponent(); }
 	TorchLight = nullptr;
-	if (IsValid(HoistDrop)) { HoistDrop->DestroyComponent(); }
-	HoistDrop = nullptr;
+	if (IsValid(LanternSwing)) { LanternSwing->DestroyComponent(); }
+	LanternSwing = nullptr;
 	if (TorchLightService) { TorchLightService->Reset(); }
 	if (IsValid(FixtureActor)) { FixtureActor->Destroy(); }
 	FixtureActor = nullptr;

@@ -1,8 +1,10 @@
 #pragma once
 
+#include "AcCharacterSceneFraming.h"
 #include "AcDomain.h"
 #include "Containers/ArrayView.h"
 #include "Math/UnrealMathUtility.h"
+#include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Misc/DateTime.h"
 #include "Misc/Optional.h"
@@ -73,6 +75,8 @@ public:
 	void PullEntryCover(float Warp, const FLinearColor& Motion);
 	/** The view does not show the character asked for yet, and has not for long enough to say so. */
 	bool IsOnTheWay() const;
+	/** The name of the place still being built that the player asked for; empty while there is none, or it has no name. */
+	FText FindPlaceOnTheWay() const;
 	/** The figure of the screen before (the list's, the creator's) is still going, and the next screen's words wait for it. */
 	bool IsFigureLeaving() const;
 	/** The view has something of the scene to draw. */
@@ -99,7 +103,7 @@ public:
 	bool IsShowingLook() const { return bShown && Figure && FollowedGid == INDEX_NONE; }
 	/** The heritage whose place is shown or being built; 0 for none. */
 	uint32 GetPlaceHeritage() const;
-	/** How near the camera stands: 0 the whole figure, 1 its face. The camera moves there smoothly. */
+	/** How near the camera stands (AcCharacterSceneFraming): 0 the whole figure, 1 its face. It moves there smoothly. */
 	void SetCloseUp(float Closeness) { CloseUp = FMath::Clamp(Closeness, 0.0f, 1.0f); }
 	/** The selected character has a look to show; false: nobody has been seen here yet. */
 	bool HasLook() const { return bHasLook; }
@@ -115,12 +119,16 @@ public:
 	const struct FAcFrameContextV2* BeginFrame(const FAcFrameContextV2& Session, bool& bOutReleased);
 	/** The stand-in frame, for the world origin; null while no scene is drawn. */
 	const AcBridgeFrame* GetFrame() const;
+	/** The player waits for a place built where nobody sees it, so it may take more of each frame. */
+	bool IsBuildingCovered() const;
 	/** The subsystem's, after the domains ticked. */
 	void EndFrame(UWorld& World);
 
 private:
 	/** How far the figure standing now is turned off the camera, in degrees. */
 	double GetFigureTurn() const;
+	/** How many times its model the figure that stands is drawn; a heritage and gender have their own. */
+	double FindShownSize() const;
 	void SampleLight();
 	void PublishFrame(const FAcFrameContextV2& Session);
 	void PlaceCamera(UWorld& World);
@@ -139,6 +147,8 @@ private:
 	bool IsRetailScreenUp() const;
 	/** The native server list is up, coming back over a scene that stands, or a login is on its way to the character list. */
 	bool IsBeforeList() const;
+	/** Character select or the creator is up. */
+	bool IsPicking() const;
 	/** The server chosen on the server list, or logging in, uses other DAT files than the scene was built from. */
 	bool UsesOtherDats() const;
 	/** The heritages of the places last wanted on this PC, the one last played first; empty for none. */
@@ -159,6 +169,8 @@ private:
 	/** The place asked for is built out of sight while the figure stands on where it is; false: it may go now, or must go
 	 *  to a place still to be built. */
 	bool WaitsForPlace(bool bSettled);
+	/** The place shown goes dark round the figure, at once, for one asked for that is still to be built. */
+	bool GoesDark() const;
 	/** Holds the frame shown and starts the change to the figure and the place asked for, once the figure is dressed. */
 	void BeginChange(bool bSettled);
 	/** While the place shown stands: has the graphics driver compile the grounds the player may go to next. */
@@ -195,10 +207,11 @@ private:
 	FVector2f Cover = FVector2f(0.0f, 0.0f);
 	FVector2f CameraCover = FVector2f(0.0f, 0.0f);
 	FVector2f CameraCoverRate = FVector2f(0.0f, 0.0f);
-	/** The closeness asked for, where the camera is on its way there, and how fast it is moving. */
-	float CloseUp = 0.0f;
-	float CameraCloseUp = 0.0f;
-	float CameraCloseUpRate = 0.0f;
+	/** The closeness asked for, how much of each frame the camera is in on its way there
+	 *  (AcCharacterSceneFraming::FindShares), and how fast that changes. */
+	float CloseUp = AcCharacterSceneFraming::Usual;
+	FVector3f CameraShares = AcCharacterSceneFraming::FindShares(AcCharacterSceneFraming::Usual);
+	FVector3f CameraSharesRate = FVector3f::ZeroVector;
 	/** 1 as a place comes up, settling to 0: how much farther off the camera still is. */
 	float CameraArrival = 0.0f;
 	float CameraArrivalRate = 0.0f;

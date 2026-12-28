@@ -161,6 +161,72 @@ namespace AcRuntimeContentCachePrivate
 		}
 	}
 
+	void ApplyOwnLightShadowPolicy(TConstArrayView<FVector3f> LightPositions, FPreparedBoundMesh& Prepared)
+	{
+		check(Prepared.Materials.Num() == Prepared.Mesh.Sections.Num());
+		constexpr uint32 LuminousSurface = 0x40u;
+		constexpr int32 RayCount = 64;
+		constexpr float RayLengthCm = 10000.0f;
+		// A closed flame covers every direction from its own light. In retail's fixtures over 1.5 m, the size that
+		// casts while lit, a flame covers at most a sixth.
+		constexpr int32 ClosedRayCount = RayCount / 2;
+		TArray<int32> Glowing;
+		for (int32 SectionIndex = 0; SectionIndex < Prepared.Materials.Num(); ++SectionIndex)
+		{
+			const FAcRuntimeMaterialBindingData& Binding = Prepared.Materials[SectionIndex].Binding;
+			if (Binding.Luminosity > 0.0f || (Binding.SurfaceType & LuminousSurface) != 0)
+			{
+				Glowing.Add(SectionIndex);
+			}
+		}
+		if (Glowing.IsEmpty())
+		{
+			return;
+		}
+		for (const FVector3f& Light : LightPositions)
+		{
+			int32 BlockedRays = 0;
+			TSet<int32> Blocking;
+			for (int32 Ray = 0; Ray < RayCount; ++Ray)
+			{
+				// Evenly spread directions (a Fibonacci sphere).
+				const float Height = 1.0f - (2.0f * Ray + 1.0f) / RayCount;
+				const float Radius = FMath::Sqrt(1.0f - Height * Height);
+				const float Angle = Ray * UE_PI * (3.0f - FMath::Sqrt(5.0f));
+				const FVector End = FVector(Light) +
+					FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), Height) * RayLengthCm;
+				bool bBlocked = false;
+				for (const int32 SectionIndex : Glowing)
+				{
+					const FAcRuntimeStaticMeshSection& Section = Prepared.Mesh.Sections[SectionIndex];
+					for (uint32 Index = Section.FirstIndex; Index + 2 < Section.FirstIndex + Section.IndexCount; Index += 3)
+					{
+						const auto Corner = [&Prepared, Index](uint32 Offset)
+						{
+							return FVector(Prepared.Mesh.Vertices[Prepared.Mesh.Indices[Index + Offset]].Position);
+						};
+						FVector Hit = FVector::ZeroVector;
+						FVector Normal = FVector::ZeroVector;
+						if (FMath::SegmentTriangleIntersection(FVector(Light), End, Corner(0), Corner(1), Corner(2), Hit, Normal))
+						{
+							bBlocked = true;
+							Blocking.Add(SectionIndex);
+							break;
+						}
+					}
+				}
+				BlockedRays += bBlocked ? 1 : 0;
+			}
+			if (BlockedRays >= ClosedRayCount)
+			{
+				for (const int32 SectionIndex : Blocking)
+				{
+					Prepared.Mesh.Sections[SectionIndex].bCastShadow = false;
+				}
+			}
+		}
+	}
+
 	void ApplyCutoutTextureAddressing(FPreparedBoundMesh& Prepared)
 	{
 		check(Prepared.Materials.Num() == Prepared.Mesh.Sections.Num());

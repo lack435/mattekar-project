@@ -49,6 +49,8 @@ enum class EAcMusicSampleInstrument : uint8
 bool IsAcMusicPercussion(EAcMusicSampleInstrument Instrument);
 
 inline constexpr int32 AcMusicSampleInstrumentCount = static_cast<int32>(EAcMusicSampleInstrument::Claps) + 1;
+// The instrument's name, as the bank's manifest spells it.
+const TCHAR* GetAcMusicSampleInstrumentName(EAcMusicSampleInstrument Instrument);
 
 // A recording's little-endian PCM16 frames, read a byte pair at a time: a WAV mapped from inside a
 // pak starts its PCM wherever the entry header ends, which need not be 2-byte aligned (#4807).

@@ -90,6 +90,8 @@ namespace AcCore
 	/** Read one current overlay record, bounded before inflation. */
 	AC_CORE_API EDatOverlayRecord ReadDatOverlayRecord(EDatOverlayFile File, uint32_t Id,
 		std::vector<uint8_t>& OutBytes, size_t MaxBytes);
+	/** The current overlay's record ids (including purges) for one DAT, ascending. */
+	AC_CORE_API std::vector<uint32_t> GetDatOverlayIds(EDatOverlayFile File);
 	/** The current overlay's record ids (including purges) in this landblock. */
 	AC_CORE_API std::vector<uint32_t> GetWorldDatOverlayIds(uint32_t Block);
 

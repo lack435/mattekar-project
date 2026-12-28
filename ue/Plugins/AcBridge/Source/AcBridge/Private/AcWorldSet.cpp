@@ -14,6 +14,7 @@
 #include "HAL/PlatformMisc.h"
 #include "Math/UnrealMathUtility.h"
 #include "MattekarContentBootstrap.h"
+#include "Misc/Base64.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
@@ -33,6 +34,20 @@ struct FAcWorldSetSelection
 	FString TierRoot;
 	bool bRetail = false;
 	bool bDarkDestiny = false;
+	/** The server's land records the set was baked from (FindTierRoot). */
+	TOptional<FAcPreparedOverlay> Records;
+	/** Which landblocks the set stands for, under the overlay generation they were asked at. */
+	TMap<uint32, bool> CoveredLandblocks;
+	uint64 CoveredGeneration = 0;
+};
+
+struct FAcInstalledWorldSet
+{
+	FString TierRoot;
+	/** The DATs under the server's patches the set was baked from, or its own source. */
+	FString BaseSource;
+	/** Set for a server's patches. */
+	TOptional<FAcPreparedOverlay> Records;
 };
 
 }
@@ -55,16 +70,8 @@ static FString ResolveWorldDatDirectory(const FString& SessionDatDirectory)
 	return Directory.IsEmpty() ? AcResolveNativeDatDirectory() : Directory;
 }
 
-static FString ReadWorldSourceIdentity(const FString& Directory)
+static FString ReadInstalledSourceIdentity(const FString& Directory)
 {
-	if (AcCore::IsDatOverlayActive())
-	{
-		using AcCore::EDatOverlayFile;
-		const uint32 Portal = AcCore::GetEffectiveDatIteration(EDatOverlayFile::Portal);
-		const uint32 Cell = AcCore::GetEffectiveDatIteration(EDatOverlayFile::Cell);
-		const uint32 Language = AcCore::GetEffectiveDatIteration(EDatOverlayFile::Language);
-		return Portal && Cell ? FString::Printf(TEXT("%u-%u-%u"), Portal, Cell, Language) : FString();
-	}
 	const uint32 Portal = ReadInstalledDatIteration(Directory / TEXT("client_portal.dat"));
 	const uint32 Cell = ReadInstalledDatIteration(Directory / TEXT("client_cell_1.dat"));
 	const FString LanguagePath = Directory / TEXT("client_local_English.dat");
@@ -75,6 +82,19 @@ static FString ReadWorldSourceIdentity(const FString& Directory)
 		return FString();
 	}
 	return FString::Printf(TEXT("%u-%u-%u"), Portal, Cell, Language);
+}
+
+static FString ReadWorldSourceIdentity(const FString& Directory)
+{
+	if (AcCore::IsDatOverlayActive())
+	{
+		using AcCore::EDatOverlayFile;
+		const uint32 Portal = AcCore::GetEffectiveDatIteration(EDatOverlayFile::Portal);
+		const uint32 Cell = AcCore::GetEffectiveDatIteration(EDatOverlayFile::Cell);
+		const uint32 Language = AcCore::GetEffectiveDatIteration(EDatOverlayFile::Language);
+		return Portal && Cell ? FString::Printf(TEXT("%u-%u-%u"), Portal, Cell, Language) : FString();
+	}
+	return ReadInstalledSourceIdentity(Directory);
 }
 
 static bool IsWorldSetHash(const FString& Value)
@@ -94,11 +114,11 @@ static bool IsWorldSetHash(const FString& Value)
 	return true;
 }
 
-static FString ReadSelectedTierRoot(const FString& WorldSets, const FString& ObservedSource)
+static TOptional<FAcInstalledWorldSet> ReadInstalledSet(const FString& WorldSets, const FString& ObservedSource)
 {
 	if (ObservedSource.IsEmpty())
 	{
-		return FString();
+		return {};
 	}
 	const FString ActivePath = WorldSets / FString::Printf(TEXT("active-%s.json"), *ObservedSource);
 	FString Text;
@@ -112,7 +132,7 @@ static FString ReadSelectedTierRoot(const FString& WorldSets, const FString& Obs
 		!Pointer->TryGetStringField(TEXT("set_id"), SetId) || !IsWorldSetHash(SetId) ||
 		!Pointer->TryGetStringField(TEXT("manifest_sha256"), ManifestDigest) || !IsWorldSetHash(ManifestDigest))
 	{
-		return FString();
+		return {};
 	}
 
 	const FString Directory = WorldSets / SetId;
@@ -122,12 +142,12 @@ static FString ReadSelectedTierRoot(const FString& WorldSets, const FString& Obs
 	if (ManifestBytes <= 0 || ManifestBytes > WorldSetManifestMaximumBytes ||
 		!FFileHelper::LoadFileToArray(Bytes, *ManifestPath))
 	{
-		return FString();
+		return {};
 	}
 	const FAcBiomeDigest Hash = AcBiomeDressingArtifactPrivate::HashBytes(Bytes.GetData(), Bytes.Num());
 	if (BytesToHex(Hash.Bytes.GetData(), 32).ToLower() != ManifestDigest)
 	{
-		return FString();
+		return {};
 	}
 	FFileHelper::BufferToString(Text, Bytes.GetData(), Bytes.Num());
 	TSharedPtr<FJsonObject> Manifest;
@@ -143,40 +163,111 @@ static FString ReadSelectedTierRoot(const FString& WorldSets, const FString& Obs
 		!Manifest->TryGetNumberField(TEXT("runtime_min"), Minimum) || Minimum < 1 || Minimum > WorldSetRuntimeAbi ||
 		!Manifest->TryGetNumberField(TEXT("runtime_max"), Maximum) || Maximum < WorldSetRuntimeAbi)
 	{
-		return FString();
+		return {};
 	}
 	for (const TCHAR* Tier : {TEXT("BiomeCoverage"), TEXT("BiomeFamilyDressing"),
 		TEXT("BiomeGroundFields"), TEXT("BiomeTownWear")})
 	{
 		if (!IFileManager::Get().DirectoryExists(*(Directory / Tier)))
 		{
-			return FString();
+			return {};
 		}
 	}
-	return Directory;
+	FAcInstalledWorldSet Set{Directory, Source, {}};
+	if (Manifest->HasField(TEXT("overlay")))
+	{
+		const TSharedPtr<FJsonObject>* Overlay = nullptr;
+		FString Encoded;
+		TArray<uint8> Records;
+		if (!Manifest->TryGetObjectField(TEXT("overlay"), Overlay) ||
+			!(*Overlay)->TryGetStringField(TEXT("base_source_identity"), Set.BaseSource) ||
+			!(*Overlay)->TryGetStringField(TEXT("land_records"), Encoded) ||
+			!FBase64::Decode(Encoded, Records) || !Set.Records.Emplace().Read(Records))
+		{
+			return {};
+		}
+	}
+	return Set;
 }
 
-static FAcWorldSetSelection SelectWorldSet(FString Source, bool bDarkDestiny)
+static bool IsRetailSource(const FString& Source)
 {
-	const bool bRetail = Source == TEXT("2072-982-994");
-	const FString Rendition = FMattekarContentBootstrap::GetInstalledContentRoot() /
-		TEXT("Mattekar") / TEXT("Rendition");
-	FString TierRoot = ReadSelectedTierRoot(Rendition / TEXT("WorldSets"), Source);
-	if (TierRoot.IsEmpty())
+	return Source == TEXT("2072-982-994");
+}
+
+static FString GetInstalledRendition()
+{
+	return FMattekarContentBootstrap::GetInstalledContentRoot() / TEXT("Mattekar") / TEXT("Rendition");
+}
+
+FString AcWorldSet::FindTierRoot(const FString& Rendition, const FString& Source, const FString& BaseSource,
+	TOptional<FAcPreparedOverlay>& OutRecords)
+{
+	const FString WorldSets = Rendition / TEXT("WorldSets");
+	TOptional<FAcInstalledWorldSet> Best = ReadInstalledSet(WorldSets, Source);
+	if (Best && Best->Records && Best->BaseSource != BaseSource)
 	{
-		// Retail authoring and previously staged retail builds still have sibling tier folders.
-		if (bRetail)
+		Best.Reset(); // the same iterations over other DATs: its land is not this world's
+	}
+	if (!Best && Source != BaseSource)
+	{
+		// None for this state of the server's patches yet: the set over the same DATs that stands for the most of it.
+		const FString Prefix(TEXT("active-"));
+		TArray<FString> Pointers;
+		IFileManager::Get().FindFiles(Pointers, *(WorldSets / (Prefix + TEXT("*.json"))), true, false);
+		Pointers.Sort();
+		int32 BestUncovered = MAX_int32;
+		for (const FString& Pointer : Pointers)
 		{
-			TierRoot = Rendition;
+			TOptional<FAcInstalledWorldSet> Set = ReadInstalledSet(WorldSets, FPaths::GetBaseFilename(Pointer).RightChop(Prefix.Len()));
+			if (!Set || Set->BaseSource != BaseSource)
+			{
+				continue;
+			}
+			if (const int32 Uncovered = Set->Records.Get(FAcPreparedOverlay{}).CountUnpreparedLandblocks(); Uncovered < BestUncovered)
+			{
+				BestUncovered = Uncovered;
+				Best = MoveTemp(Set);
+			}
 		}
+	}
+	OutRecords.Emplace();
+	if (Best)
+	{
+		if (Best->Records)
+		{
+			OutRecords = MoveTemp(Best->Records);
+		}
+		else if (Best->BaseSource != BaseSource)
+		{
+			OutRecords.Reset(); // baked from the server's whole DATs
+		}
+		return Best->TierRoot;
+	}
+	// Retail authoring and previously staged retail builds still have sibling tier folders.
+	return IsRetailSource(Source) || IsRetailSource(BaseSource) ? Rendition : FString();
+}
+
+static FAcWorldSetSelection SelectWorldSet(FString Source, const FString& Directory, bool bDarkDestiny)
+{
+	const FString Rendition = GetInstalledRendition();
+	FAcWorldSetSelection Selection;
+	Selection.TierRoot = AcWorldSet::FindTierRoot(Rendition, Source,
+		AcCore::IsDatOverlayActive() ? ReadInstalledSourceIdentity(Directory) : Source, Selection.Records);
+	if (Selection.TierRoot.IsEmpty() || Selection.TierRoot == Rendition)
+	{
 		UE_LOG(LogAcWorldStream, Display, TEXT("[world set] no matching component for DAT iterations %s"),
 			Source.IsEmpty() ? TEXT("unknown") : *Source);
 	}
 	else
 	{
-		UE_LOG(LogAcWorldStream, Display, TEXT("[world set] %s uses %s"), *Source, *TierRoot);
+		UE_LOG(LogAcWorldStream, Display, TEXT("[world set] %s uses %s; %d patched landblocks stay without its cover"), *Source,
+			*Selection.TierRoot, Selection.Records ? Selection.Records->CountUnpreparedLandblocks() : 0);
 	}
-	return {MoveTemp(Source), MoveTemp(TierRoot), bRetail, bDarkDestiny};
+	Selection.bRetail = IsRetailSource(Source);
+	Selection.bDarkDestiny = bDarkDestiny;
+	Selection.Source = MoveTemp(Source);
+	return Selection;
 }
 
 static bool IsDarkDestinyDirectory(const FString& Directory)
@@ -190,7 +281,7 @@ static FAcWorldSetSelection& WorldSetSelection()
 	static FAcWorldSetSelection Selection = []
 	{
 		const FString Directory = ResolveWorldDatDirectory({});
-		return SelectWorldSet(ReadWorldSourceIdentity(Directory), IsDarkDestinyDirectory(Directory));
+		return SelectWorldSet(ReadWorldSourceIdentity(Directory), Directory, IsDarkDestinyDirectory(Directory));
 	}();
 	return Selection;
 }
@@ -257,15 +348,29 @@ void AcWorldSet::RefreshSource(const FString& SessionDatDirectory)
 	WorldDatDirectory() = Directory;
 	FString Source = ReadWorldSourceIdentity(Directory);
 	const bool bDarkDestiny = IsDarkDestinyDirectory(Directory);
-	if (Source != Selection.Source || bDarkDestiny != Selection.bDarkDestiny)
-	{
-		Selection = SelectWorldSet(MoveTemp(Source), bDarkDestiny);
-		OnSourceChanged().Broadcast();
-	}
-	else if (bNewDirectory)
+	const bool bNewSource = Source != Selection.Source || bDarkDestiny != Selection.bDarkDestiny;
+	Selection = SelectWorldSet(MoveTemp(Source), Directory, bDarkDestiny); // the same iterations can come with other patches
+	if (bNewSource || bNewDirectory)
 	{
 		OnSourceChanged().Broadcast();
 	}
+}
+
+bool AcWorldSet::CoversLandblock(uint32 LandblockWord)
+{
+	FAcWorldSetSelection& Selection = WorldSetSelection();
+	const uint64 Generation = AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Cell);
+	if (Generation != Selection.CoveredGeneration)
+	{
+		Selection.CoveredLandblocks.Reset();
+		Selection.CoveredGeneration = Generation;
+	}
+	if (const bool* bCovered = Selection.CoveredLandblocks.Find(LandblockWord))
+	{
+		return *bCovered;
+	}
+	return Selection.CoveredLandblocks.Add(LandblockWord,
+		!Selection.Records || Selection.Records->IsLandblockPrepared(LandblockWord));
 }
 
 #if WITH_EDITOR
@@ -350,12 +455,17 @@ bool FAcWorldSetSelectionTest::RunTest(const FString& Parameters)
 		*SetId, *BytesToHex(Digest.Bytes.GetData(), 32).ToLower());
 	TestTrue(TEXT("commit fixture pointer"), FFileHelper::SaveStringToFile(
 		Pointer, *(WorldSets / TEXT("active-3000-1000-994.json"))));
+	const auto SelectedRoot = [&WorldSets](const TCHAR* Source)
+	{
+		const TOptional<FAcInstalledWorldSet> Set = ReadInstalledSet(WorldSets, Source);
+		return Set ? Set->TierRoot : FString();
+	};
 	TestEqual(TEXT("the observed modified world selects its installed generation"),
-		ReadSelectedTierRoot(WorldSets, TEXT("3000-1000-994")), Directory);
+		SelectedRoot(TEXT("3000-1000-994")), Directory);
 	TestTrue(TEXT("retail DATs fall back on an iteration mismatch"),
-		ReadSelectedTierRoot(WorldSets, TEXT("2072-982-994")).IsEmpty());
+		SelectedRoot(TEXT("2072-982-994")).IsEmpty());
 	TestTrue(TEXT("damage the installed manifest"), FFileHelper::SaveStringToFile(Manifest + TEXT(" "), *ManifestPath));
-	TestTrue(TEXT("a modified manifest is refused"), ReadSelectedTierRoot(WorldSets, TEXT("3000-1000-994")).IsEmpty());
+	TestTrue(TEXT("a modified manifest is refused"), SelectedRoot(TEXT("3000-1000-994")).IsEmpty());
 #if WITH_EDITOR
 	const FString LocalRoot = TEXT("C:/Content/Mattekar/Rendition/Local");
 	const FString SlotRoot = LocalRoot / TEXT("3000-1000-994-") + SetId;

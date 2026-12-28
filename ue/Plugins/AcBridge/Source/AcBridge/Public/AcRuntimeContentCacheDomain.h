@@ -308,6 +308,8 @@ public:
 	 *  Later marks apply to the next build of that source only. */
 	void AddBuildingSource(uint32 SourceId, const FAcMeshRepSolidShell& Shell);
 	bool HasBuildingSource(uint32 SourceId) const { check(IsInGameThread()); return BuildingSources.Contains(SourceId); }
+	/** Each source's own local lights, in its mesh's space, before the first mesh request (#10022). */
+	void SetFixtureLights(TMap<uint32, TArray<FVector3f>>&& Lights) { check(IsInGameThread()); FixtureLights = MoveTemp(Lights); }
 	const FString& GetLastError() const { check(IsInGameThread()); return LastError; }
 	/** Bumped whenever a Find result could change: a commit, an eviction or release, a reset, and a
 	 *  budget change (which un-currents budget/pin failures so a refused request becomes retriable).
@@ -402,6 +404,7 @@ private:
 		MakeShared<TAtomic<uint64>, ESPMode::ThreadSafe>(0);
 	FAcMeshRepSolidShell MeshRepSolidShell;
 	TMap<uint32, FAcMeshRepSolidShell> BuildingSources;
+	TMap<uint32, TArray<FVector3f>> FixtureLights;
 	double MaximumCommitMilliseconds = 0.0;
 	double MaximumDrainMilliseconds = 0.0;
 	int32 MaximumQueuedCount = 0;

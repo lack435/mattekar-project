@@ -10,6 +10,7 @@
 #include "AcSurfaceWeatherService.h"
 #include "AcBakedTerrainReader.h"
 #include "AcWorldStreamerTurfDials.h"
+#include "AcQuietVolcanicGround.h"
 #include "AcRoadPaving.h"
 #include "AcAutumnLeafMesh.h"
 #include "AcWorldStreamerVolcanicClutter.h"
@@ -206,7 +207,9 @@ void UAcWorldStreamer::RefreshResidentSurfaceShaderMaterials()
 			{
 				continue;
 			}
-			for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+			// The ground's owner gives its quiet section the matching material.
+			const int32 Slots = bRoadPaving ? Mesh->GetNumMaterials() : FMath::Min(Mesh->GetNumMaterials(), 1);
+			for (int32 Slot = 0; Slot < Slots; ++Slot)
 			{
 				UMaterialInterface* Current = Mesh->GetMaterial(Slot);
 				UMaterialInstanceDynamic* Replacement = nullptr;
@@ -219,7 +222,8 @@ void UAcWorldStreamer::RefreshResidentSurfaceShaderMaterials()
 							State().TerrainObsidianPresence.FindRef(Pair.Key)), Actor);
 					if (Replacement) { Replacement->CopyMaterialUniformParameters(Current); }
 				}
-				if (Replacement && Replacement != Current) { Mesh->SetMaterial(Slot, Replacement); }
+				if (Replacement && !bRoadPaving) { AcQuietVolcanicGround::SetMaterial(*Mesh, *Replacement); }
+				else if (Replacement && Replacement != Current) { Mesh->SetMaterial(Slot, Replacement); }
 			}
 		}
 	}

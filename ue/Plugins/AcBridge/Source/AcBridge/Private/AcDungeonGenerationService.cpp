@@ -617,7 +617,12 @@ void UAcDungeonGenerationService::Attach(UStaticMeshComponent& Shell, int32 Reco
 			Transform.SetRotation(FQuat((*Values)[0]->AsNumber(), (*Values)[1]->AsNumber(), (*Values)[2]->AsNumber(), (*Values)[3]->AsNumber()));
 		}
 		double Scale = 1;
-		if (Piece.TryGetNumberField(TEXT("scale"), Scale)) { Transform.SetScale3D(FVector(Scale)); }
+		if (Piece.TryGetNumberField(TEXT("scale"), Scale))
+		{
+			double LengthScale = Scale;
+			Piece.TryGetNumberField(TEXT("scale_z"), LengthScale);
+			Transform.SetScale3D(FVector(Scale, Scale, LengthScale));
+		}
 		// Shallow dressing over the drawn native shell by default; a piece can keep the engine's own GI participation.
 		const EAcPresentationLighting Lighting = RecordFlag(Piece, TEXT("retain_source")) ? EAcPresentationLighting::RetainSource
 			: EAcPresentationLighting::SourceProxy;

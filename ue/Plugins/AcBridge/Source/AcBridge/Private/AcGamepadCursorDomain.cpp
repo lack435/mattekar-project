@@ -389,6 +389,9 @@ void UAcGamepadCursorDomain::DescribeAttackButtons(TArray<FAcGamepadHint>& Out) 
 	Out.Add({EKeys::Gamepad_DPad_Up, Height == AC_ATK_HEIGHT_HIGH ? LOCTEXT("AttackHigh", "Attack Height: High")
 		: Height == AC_ATK_HEIGHT_LOW ? LOCTEXT("AttackLow", "Attack Height: Low")
 		: LOCTEXT("AttackMedium", "Attack Height: Medium"), EKeys::Gamepad_DPad_Down});
+	const FText Percent = FText::AsNumber(FMath::RoundToInt32(Input.GetGamepadAttackPower() * 100.0f));
+	Out.Add({EKeys::Gamepad_DPad_Left, FText::Format(Input.GetCombatMode() == EAcInputCombatModes::Missile
+		? LOCTEXT("AttackAccuracy", "Accuracy: {0}%") : LOCTEXT("AttackPower", "Power: {0}%"), Percent), EKeys::Gamepad_DPad_Right});
 }
 
 /** The domain while an item waits for its target: the cancel button ends that before it closes anything. */

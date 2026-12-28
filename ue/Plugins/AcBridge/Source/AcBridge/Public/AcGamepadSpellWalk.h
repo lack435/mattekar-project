@@ -9,7 +9,8 @@
 
 /**
  * #9506: the two buttons that move the selected spell along the spell bar in the magic stance. A held one goes on by
- * itself, faster the longer it is held; what its steps do is UAcActionBarDomain::StepSpellForGamepad's.
+ * itself, faster the longer it is held; what its steps do is UAcActionBarDomain::StepSpellForGamepad's. D-pad left and
+ * right step the power of a held attack the same way (UAcBridgeInput::StepGamepadAttackPower).
  */
 class ACBRIDGE_API FAcGamepadSpellWalk final
 {

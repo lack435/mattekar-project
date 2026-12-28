@@ -2,10 +2,13 @@
 #include "AcAuthoredMeshTangents.h"
 #include "AcReducedLodSections.h"
 #include "AcRenditionCommandletLog.h"
+#include "AcRenditionTextureCompression.h"
 
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Misc/OutputDevice.h"
 #include "StaticMeshCompiler.h"
+#include "TextureCompiler.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
@@ -23,25 +26,30 @@ static FString FindProblem(UPackage& Package)
 	FString Problem;
 	ForEachObjectWithPackage(&Package, [&Problem](UObject* Object)
 	{
-		UStaticMesh* Mesh = Cast<UStaticMesh>(Object);
-		if (!Mesh)
+		if (UStaticMesh* Mesh = Cast<UStaticMesh>(Object))
 		{
-			return true;
+			if (Mesh->IsCompiling())
+			{
+				FStaticMeshCompilingManager::Get().FinishCompilation({Mesh});
+			}
+			// A mesh with no built render data is not the section rule's to judge; the validator reports it.
+			if (Mesh->GetRenderData())
+			{
+				Problem = AcReducedLodSections::Check(*Mesh);
+			}
+			if (Problem.IsEmpty())
+			{
+				Problem = AcAuthoredMeshTangents::Check(*Mesh);
+			}
+			return Problem.IsEmpty();
 		}
-		if (Mesh->IsCompiling())
+		if (UTexture2D* Texture = Cast<UTexture2D>(Object))
 		{
-			FStaticMeshCompilingManager::Get().FinishCompilation({Mesh});
+			FTextureCompilingManager::Get().FinishCompilation({Texture});
+			Problem = AcRenditionTextureCompression::Check(*Texture);
+			return Problem.IsEmpty();
 		}
-		// A mesh with no built render data is not the section rule's to judge; the validator reports it.
-		if (Mesh->GetRenderData())
-		{
-			Problem = AcReducedLodSections::Check(*Mesh);
-		}
-		if (Problem.IsEmpty())
-		{
-			Problem = AcAuthoredMeshTangents::Check(*Mesh);
-		}
-		return Problem.IsEmpty();
+		return true;
 	}, false);
 	return Problem;
 }

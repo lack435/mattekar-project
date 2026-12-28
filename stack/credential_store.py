@@ -843,14 +843,43 @@ def _lease_guard():
     return _file_lock(GUARD_FILE, "client-slot lock", "check for a stuck launch")
 
 
+def _machine_id():
+    """Windows MachineGuid (survives a PC rename), or None off Windows or when unreadable."""
+    if os.name != "nt":
+        return None
+    try:
+        import winreg
+        access = winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0, access
+        ) as key:
+            value, _ = winreg.QueryValueEx(key, "MachineGuid")
+    except OSError:
+        return None
+    text = str(value).strip().lower() if value else ""
+    return text or None
+
+
+def lease_on_this_machine(data):
+    """True when `data` was written by this machine, even if the PC was renamed."""
+    if not isinstance(data, dict):
+        return False
+    lease_mid = str(data.get("machine_id") or "").strip().lower()
+    if lease_mid:
+        local_mid = _machine_id()
+        if local_mid:
+            return lease_mid == local_mid
+    return data.get("host") == socket.gethostname()
+
+
 def _lease_live(data):
     """Is this lease still held? The client pid governs once we have one -- that
     is the whole point of the handoff. Before then the launcher pid does."""
     if not isinstance(data, dict):
         return False
-    if data.get("host") != socket.gethostname():
-        # Another machine wrote into a shared home directory. Its pids mean
-        # nothing here, so report rather than silently steal the slot.
+    if not lease_on_this_machine(data):
+        # Written under another computer name (or another machine sharing a home directory).
+        # Its pids cannot be checked here, so report rather than silently steal the slot.
         return True
     owner = "client" if data.get("client_pid") else "launcher"
     return _pid_matches(data.get(f"{owner}_pid"), data.get(f"{owner}_creation_time"))
@@ -925,7 +954,7 @@ def other_instance_leases():
         if instance == mine:
             continue
         data = _read_lease(lease_file(instance))
-        if data is not None and _lease_live(data) and data.get("host") == socket.gethostname():
+        if data is not None and _lease_live(data) and lease_on_this_machine(data):
             found[instance] = data
     return found
 
@@ -981,6 +1010,9 @@ def claim_client_lease(profile=None, account=None, what="launch_client",
                 "computer_name": os.environ.get("COMPUTERNAME") or socket.gethostname(),
                 "token": secrets.token_hex(16),
                 "claimed_at": int(time.time())}
+        machine_id = _machine_id()
+        if machine_id:
+            info["machine_id"] = machine_id
         if presentation_scopes:
             info["presentation_scopes"] = {
                 key: presentation_scopes[key]
@@ -1029,7 +1061,7 @@ def release_own_unbound_lease():
             return False
         if data.get("client_pid") is not None:
             return False
-        if data.get("host") != socket.gethostname():
+        if not lease_on_this_machine(data):
             return False
         if data.get("launcher_pid") != _launcher_pid():
             return False

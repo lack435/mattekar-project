@@ -343,6 +343,28 @@ written.
   - `feature/splash-text-layout` -- the Windows splash reads a
     `[WindowsSplashLayout.<SplashImage>]` section from the game ini (per-text rect,
     colour, alignment, or hidden). `DefaultGame.ini`'s `EdSplash` section uses it.
+  - `perf/9944-cloud-shadow-loop-earlyout` -- `VolumetricCloud.usf` skips shadow-ray samples
+    whose altitude lies outside the cloud layer before calling `UpdateMaterialCloudParam`.
+    Shader-only (`VolumetricCloud.usf`); recompiles cloud shaders.
+  - `feature/instance-culling-lod-fade` -- stateless GPU-scene instanced dithered LOD cross-fade
+    (`#9873`), off by default (`r.InstanceCulling.LODFadeRange 0`,
+    `r.InstanceCulling.LODFadeMaxWorldWidth 400`, `r.InstanceCulling.LODFadeLargeScreenSize 0`;
+    driven by `ac.Foliage.LodFade`, test channel default on).
+    Computes one signed fade factor per instance in `BuildInstanceDrawCommands.usf` (main-view
+    non-shadow passes only; shadows stay hard cut), carries it in `InstanceLODFadeBuffer`, and
+    applies `ClipLODTransition` in `LocalVertexFactory.ush` only on boundaries where all sections
+    of both neighbouring LODs have `DitheredLODTransition`. Changes `SceneManagement.h`,
+    `MeshBatch.h`, `StaticMeshBatch.h`, `MeshPassProcessor.h`, `InstanceCullingContext.h`,
+    `BuildInstanceDrawCommands.usf`, `InstanceCullingCommon.ush`, `LocalVertexFactory.ush`,
+    `NaniteCullingCommon.ush`, and `SceneData.ush`: rebuild Engine + Renderer + Editor (wide
+    header change) and recompile material/instance-culling shaders.
+  - `fix/9954-scaled-ism-cpu-lod` -- `FInstanceDataSceneProxy` tracks conservative
+    `(MinRadius, MaxRadius)` across world-scaled instances (`r.InstanceCulling.UseScaledGpuLodRadius`,
+    default 1) and feeds them into `ComputeLODForMeshes` and `ComputeInstancedLODFadeRangeForMeshes`
+    so scaled-up trees are not pinned at coarser LODs and scaled-down foliage receives both sides
+    of its fade band (`#9954`). Changes `InstanceDataSceneProxy.h/cpp`, `SceneManagement.h/cpp`,
+    `PrimitiveSceneInfo.h/cpp`, `SceneVisibility.cpp`, and `SceneCullingRenderer.cpp`: rebuild
+    Engine + Renderer + Editor.
   - `fix/uht-referenced-flag-race` -- UHT re-propagates a header's same-module
     `Referenced` export flag after parsing (`UhtHeaderFile.Resolve`, `InvalidCheck`), not
     only when reading its input cache. Headers parse concurrently and each `Read()`

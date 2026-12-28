@@ -121,7 +121,7 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 						NativeCreationRequestId = 0;
 					}
 					Model->SetOperationState(bUnknown ? EAcPreWorldOperationStatus::Indeterminate :
-						EAcPreWorldOperationStatus::Rejected, Update->Creation.Message);
+						EAcPreWorldOperationStatus::Rejected, Update->Creation.Message, true);
 				}
 			}
 			break;

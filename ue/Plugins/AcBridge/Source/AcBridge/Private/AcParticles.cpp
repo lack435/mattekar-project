@@ -62,6 +62,8 @@ UAcParticleComponent::UAcParticleComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+	// The domains move and turn bodies after the actors' own ticks: draw from where the part ends up this frame (#10017).
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 	SetMobility(EComponentMobility::Movable);
 }
 
@@ -131,6 +133,11 @@ void UAcParticleComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (!bManagedByProgram) { AdvanceForView(DeltaTime); }
+}
+
+void UAcParticleComponent::RedrawInPlace()
+{
+	if (!bManagedByProgram) { AdvanceForView(0.0f); }
 }
 
 void UAcParticleComponent::AdvanceManaged(float DeltaTime, bool bCellEligible, bool bExamination)
@@ -499,11 +506,18 @@ FTransform UAcParticleComponent::EvaluateSimulationTransform(const FParticle& Pa
 	const EAcParticleType Type = static_cast<EAcParticleType>(Spec.ParticleType);
 	const FVector Position = AcUtil::ParticleDisplacementAc(Type, Age, Particle.Offset, Particle.A, Particle.B, Particle.C);
 	const FTransform& ParentFrame = Spec.bParentLocal ? GetComponentTransform() : Particle.StartParentFrame;
+	FVector HookTurn = FVector::ZeroVector;
+	// An imploding particle has its hook scaled into its path, so it keeps retail's.
+	if (bHookTurnsWithPart && Spec.bParentLocal && Type != EAcParticleType::Implode)
+	{
+		const FVector Hook = AcParticlePrivate::AcVecToUe(AcUtil::ParticleHookOffsetAc(Spec));
+		HookTurn = ParentFrame.GetRotation().RotateVector(Hook) - Particle.StartParentFrame.GetRotation().RotateVector(Hook);
+	}
 	const FQuat WorldRotation = AcUtil::ParticleSimulationRotationUe(
 		Type, Age, ParentFrame.GetRotation(), Particle.C);
 
-	// The displacement is already in world axes. Only the origin follows parent-local motion.
-	return FTransform(WorldRotation, ParentFrame.GetLocation() + AcParticlePrivate::AcVecToUe(Position),
+	// The displacement is already in world axes. Only the origin, and the hook where asked, follows parent-local motion.
+	return FTransform(WorldRotation, ParentFrame.GetLocation() + HookTurn + AcParticlePrivate::AcVecToUe(Position),
 		FVector(FMath::Max(Scale, KINDA_SMALL_NUMBER)));
 }
 

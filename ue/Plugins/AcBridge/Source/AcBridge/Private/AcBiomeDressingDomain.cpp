@@ -50,7 +50,8 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/UObjectGlobals.h"
 
-static constexpr int32 MaximumActiveLandblocks = 256;
+/** What a frame gives to the ground cover of a place the player waits for out of sight of it. */
+static constexpr double SceneCoverSeconds = 0.004;
 
 // Short grass at night: the blades face the low moon head-on and never shadow each other, so
 // they read day-bright over dark ground. Scale their albedo tint toward this at full night.
@@ -840,6 +841,7 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			Regional->ClearVisible();
 		}
 	}
+	RemoveUncoveredLandblocks(Resident);
 	if (bPresentationValid && Presentation->bHavePlayerLandblock)
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsRadius);
@@ -847,6 +849,7 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			BiomeStreamingRadius(BiomeDressingQuality));
 	}
 	WantedLandblocks = Resident;
+	FollowClearings();
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsPrune);
 		TArray<uint32> Remove;
@@ -899,6 +902,8 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			PendingBlock.Reset();
 		}
 	}
+	const uint32 NearestTo = bPresentationValid && Presentation->bHavePlayerLandblock ? Presentation->PlayerLandblock : 0;
+	const bool bAwaited = Ctx.bCharacterScene && Ctx.bStreamsCovered;
 	if (PendingBlock && !bStartingCoveringHold && !Ctx.bStreamRests && !FAcAheadAllowance::IsSpent())
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsPending);
@@ -907,53 +912,24 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	if (!PendingBlock && !bStartingCoveringHold && !Ctx.bStreamRests && FAcAheadAllowance::HasRoomForStep())
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsScan);
-		TArray<uint32> OrderedResident = Resident.Array();
-		const uint32 PriorityLandblock = bPresentationValid && Presentation->bHavePlayerLandblock
-			? Presentation->PlayerLandblock : 0;
-		OrderedResident.Sort([PriorityLandblock](uint32 Left, uint32 Right)
+		StartNextBlock(Resident, NearestTo, *Ctx.World);
+	}
+	if (bAwaited && !Ctx.bStreamRests)
+	{
+		// The player waits for it, so one block follows the other within the frame, and the next is planned meanwhile.
+		const double Deadline = FPlatformTime::Seconds() + SceneCoverSeconds;
+		bool bAdvances = true;
+		while (bAdvances && FPlatformTime::Seconds() < Deadline)
 		{
-			if (PriorityLandblock != 0)
-			{
-				const int32 PriorityX = static_cast<int32>((PriorityLandblock >> 8) & 0xFFu);
-				const int32 PriorityY = static_cast<int32>(PriorityLandblock & 0xFFu);
-				const int32 LeftDistance = FMath::Abs(
-					static_cast<int32>((Left >> 8) & 0xFFu) - PriorityX) + FMath::Abs(
-					static_cast<int32>(Left & 0xFFu) - PriorityY);
-				const int32 RightDistance = FMath::Abs(
-					static_cast<int32>((Right >> 8) & 0xFFu) - PriorityX) + FMath::Abs(
-					static_cast<int32>(Right & 0xFFu) - PriorityY);
-				if (LeftDistance != RightDistance)
-				{
-					return LeftDistance < RightDistance;
-				}
-			}
-			return Left < Right;
-		});
-		for (uint32 Landblock : OrderedResident)
-		{
-			const bool bHasSparseBlock = Artifact->FindBlock(Landblock) != nullptr;
-			const bool bHasWorldBlock = HasCompactBlock(Landblock) || HasFamilyBlock(Landblock);
-			const FCommittedBlock* Existing = CommittedActors.Find(Landblock);
-			const bool bReplacingExisting = Existing && Existing->bNeedsRebuild;
-			if ((!bReplacingExisting && CommittedActors.Num() >= MaximumActiveLandblocks) ||
-				(Existing && !Existing->bNeedsRebuild) ||
-				FailedBlocks.Contains(Landblock) ||
-				(!bHasSparseBlock && !bHasWorldBlock))
-			{
-				continue;
-			}
-			// Plan only once the decoration meshes are resident: the plan's floor cutout takes each
-			// species' reach from them, lawn clumps included (#3082).
-			if (!EnsureDecorationReady(Landblock) || !EnsureBlockPlanReady(Landblock))
-			{
-				// Preserve nearest-block priority while the assets load or the planning worker finishes.
-				break;
-			}
-			if (StartBlock(Landblock, *Ctx.World))
+			bAdvances = PendingBlock ? !PendingBlock->bAwaitingResponseRegistration : StartNextBlock(Resident, NearestTo, *Ctx.World);
+			if (bAdvances && PendingBlock)
 			{
 				AdvancePendingBlock();
 			}
-			break;
+		}
+		if (PendingBlock)
+		{
+			PlanNextBlock(Resident, NearestTo);
 		}
 	}
 	{

@@ -52,6 +52,9 @@ assert not mel.get_material_expressions(material), 'Tree material graph did not 
 # Rebuild from opaque before adding the cutout or seasonal response below.
 material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_OPAQUE)
 material.set_editor_property('two_sided',True)
+# Foliage masters crossfade between LODs when GPU instance-culling fade is enabled (#9873).
+material.set_editor_property('dithered_lod_transition',
+    bool(record.get('lod',{}).get('dithered_transition', True)))
 mel.set_material_usage(material,unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
 if globals().get('TREE_NANITE',False):
     # A cooked game cannot add usages: without this flag the Nanite audit rejects the
@@ -197,9 +200,6 @@ if 'needle_atlas' in record:
         [('Color',color,''),('Atlas',sample,'RGBA')],-400,-100)
     material.set_editor_property('blend_mode',unreal.BlendMode.BLEND_MASKED)
     material.set_editor_property('opacity_mask_clip_value',.333)
-    # Assets that ask for it crossfade between LODs instead of popping.
-    material.set_editor_property('dithered_lod_transition',
-        bool(record.get('lod',{}).get('dithered_transition')))
     assert mel.connect_material_property(opacity,'',unreal.MaterialProperty.MP_OPACITY_MASK)
     assert mel.connect_material_property(surface_color,'',unreal.MaterialProperty.MP_BASE_COLOR)
     assert mel.connect_material_property(surface_color,'',unreal.MaterialProperty.MP_SUBSURFACE_COLOR)

@@ -4,12 +4,8 @@
 #include "AcInventoryDomain.h"
 #include "AcUiInventoryModel.h"
 #include "AcUiWindowManager.h"
-#include "AcWorldOverlayAnchor.h"
 #include "ac_bridge_protocol.h"
 
-#include "CollisionQueryParams.h"
-#include "Engine/World.h"
-#include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
 
 /** How long a take or a close waits for the game before it is given up. */
@@ -229,37 +225,4 @@ bool AcGamepadLoot::IsLootStep(const UAcUiWindowManager& Windows, const FAcUiEsc
 	// Open for another window too (a vendor), it does not close with the container, so it is closed itself.
 	return bClose && Step.Id == Inventory && Windows.DescribeDock(Inventory, Dock) && Dock.bOpenedByDocking &&
 		Dock.Guests.Num() == 1 && Dock.Guests[0] == Container;
-}
-
-TArray<uint32> AcGamepadLoot::FindBehindWalls(const UWorld& World, const AActor& Player,
-	const TMap<uint32, TWeakObjectPtr<AActor>>& Actors)
-{
-	// As far as the use button looks (AcCore::FindUseTarget), and a little for what moved since.
-	constexpr double ReachCm = 1600.0;
-	constexpr double EyeShare = 0.8;
-	const FVector From = Player.GetActorLocation();
-	const FVector Eyes = From + AcWorldOverlayAnchor::HeadOffset(Player) * EyeShare;
-	TArray<uint32> Hidden;
-	for (const TPair<uint32, TWeakObjectPtr<AActor>>& Each : Actors)
-	{
-		const AActor* Target = Each.Value.Get();
-		if (!Target || Target == &Player || FVector::DistSquared(From, Target->GetActorLocation()) > FMath::Square(ReachCm))
-		{
-			continue;
-		}
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(AcGamepadLootSight), /*bTraceComplex*/ true);
-		Params.AddIgnoredActor(&Player);
-		Params.AddIgnoredActor(Target);
-		// Over a step or a low table it is still in sight.
-		bool bSeen = false;
-		for (const double HeightCm : {20.0, 90.0})
-		{
-			bSeen |= !World.LineTraceTestByChannel(Eyes, Target->GetActorLocation() + FVector(0.0, 0.0, HeightCm), ECC_Camera, Params);
-		}
-		if (!bSeen)
-		{
-			Hidden.Add(Each.Key);
-		}
-	}
-	return Hidden;
 }

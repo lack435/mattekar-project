@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcCharacterSceneClearing.h"
 #include "AcWorldStreamerTypes.h"
 #include "Misc/Optional.h"
 #include "Templates/UniquePtr.h"
@@ -172,6 +173,8 @@ struct FAcPendingSceneBuild
 	TArray<TWeakObjectPtr<AActor>> Actors;
 	/** The block's building shells realized so far, for ShelterCeilingArt. */
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> BuildingShells;
+	/** In a landblock without baked ground cover, the footprints that reach into the next ones. */
+	TArray<FAcCharacterSceneClearing> Footprints;
 	int32 NextMeshCheckIndex = 0;
 	int32 NextPlacementIndex = 0;
 	bool bMeshPassSawPending = false;

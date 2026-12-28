@@ -188,4 +188,50 @@ bool FAcAmbientSchedulerRejectsMalformedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAmbientSchedulerWinterTest,
+	"Mattekar.Audio.AmbientScheduler.WinterKeepsSettlements",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAmbientSchedulerWinterTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	// A set that mixes a bed of wildlife with a smithy: Winter keeps the smithy alone, at its own pace and level.
+	FString Town = FixtureJson;
+	Town.ReplaceInline(TEXT("0x0A000002"), TEXT("0x0A00022C"));
+	FAcAmbientScheduler Scheduler;
+	FString Error;
+	TestTrue(TEXT("mixed set loads"), Scheduler.LoadDocument(Town, Error));
+	TestTrue(TEXT("mixed set is a settlement's"), Scheduler.HasSettlementSounds(0));
+
+	const auto Run = [&Scheduler](bool bWinter)
+	{
+		TArray<FAcAmbientPlayDecision> All;
+		Scheduler.Reset(12345u);
+		for (int32 Second = 0; Second < 60; ++Second)
+		{
+			TArray<FAcAmbientPlayDecision> Tick;
+			Scheduler.TickStb(0, Second, Tick, bWinter);
+			All.Append(Tick);
+		}
+		return All;
+	};
+	const TArray<FAcAmbientPlayDecision> Usual = Run(false).FilterByPredicate([](const FAcAmbientPlayDecision& Play)
+	{
+		return Play.SoundDid == 0x0A00022Cu;
+	});
+	const TArray<FAcAmbientPlayDecision> Winter = Run(true);
+	TestTrue(TEXT("the smithy sounds"), Winter.Num() > 0);
+	TestEqual(TEXT("as often as outside Winter"), Winter.Num(), Usual.Num());
+	for (const FAcAmbientPlayDecision& Play : Winter)
+	{
+		TestEqual(TEXT("only the smithy"), Play.SoundDid, 0x0A00022Cu);
+		TestEqual(TEXT("at its authored level"), Play.Volume, 0.375f);
+	}
+
+	TestTrue(TEXT("wild set loads"), Scheduler.LoadDocument(FixtureJson, Error));
+	TestFalse(TEXT("a wild set has no settlement sounds"), Scheduler.HasSettlementSounds(0));
+	TestEqual(TEXT("a winter wood stays silent"), Run(true).Num(), 0);
+	return true;
+}
+
 #endif

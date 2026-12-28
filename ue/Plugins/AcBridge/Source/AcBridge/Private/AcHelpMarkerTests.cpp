@@ -44,10 +44,12 @@ bool FAcHelpMarkerTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Native placement retained"), Part->GetComponentTransform().Equals(Source->GetComponentTransform()));
 				TestEqual(TEXT("No added gameplay collision"), Part->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
 				TestTrue(TEXT("Permanent public mesh"), Mesh->GetPathName().StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/HelpMarker/")));
-				TestEqual(TEXT("Four shipping LODs"), Mesh->GetNumLODs(), 4);
+				TestTrue(TEXT("Two to four shipping LODs (#9871)"), Mesh->GetNumLODs() >= 2 && Mesh->GetNumLODs() <= 4);
 				if (const FStaticMeshRenderData* Data = Mesh->GetRenderData())
 				{
 					const int32 Budgets[] = {18000, 6500, 2000, 600};
+					TestTrue(TEXT("Coarsest LOD removes over seventy-five percent"),
+						Data->LODResources.Last().GetNumTriangles() * 4 < Data->LODResources[0].GetNumTriangles());
 					for (int32 Level = 0; Level < Data->LODResources.Num() && Level < 4; ++Level)
 					{
 						const FStaticMeshLODResources& Lod = Data->LODResources[Level];

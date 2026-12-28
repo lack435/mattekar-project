@@ -180,7 +180,8 @@ bool FAcPreWorldNativeCreation::Randomize(EAcPreWorldCreationRandomScope Scope, 
 bool FAcPreWorldNativeCreation::RandomizeFirst(uint32 Heritage)
 {
 	const int32 HeritageCount = ClientRules.GetRandomHeritageCount(Rules.bAllowHeritageFourAndSanamar);
-	if (!Roll(EAcPreWorldCreationRandomScope::Character, Heritage <= static_cast<uint32>(HeritageCount) ? Heritage : 0, true))
+	const bool bDrawn = Heritage <= static_cast<uint32>(HeritageCount) && Rules.IsHeritageOffered(Heritage);
+	if (!Roll(EAcPreWorldCreationRandomScope::Character, bDrawn ? Heritage : 0, true))
 	{
 		return false;
 	}
@@ -189,15 +190,21 @@ bool FAcPreWorldNativeCreation::RandomizeFirst(uint32 Heritage)
 	return true;
 }
 
+uint32 FAcPreWorldNativeCreation::DrawHeritage() const
+{
+	const TArray<uint32> Offered = FindOfferedHeritages(
+		static_cast<uint32>(ClientRules.GetRandomHeritageCount(Rules.bAllowHeritageFourAndSanamar)));
+	return Offered.IsEmpty() ? 0u : Offered[FMath::RandHelper(Offered.Num())];
+}
+
 bool FAcPreWorldNativeCreation::Roll(EAcPreWorldCreationRandomScope Scope, uint32 Heritage, bool bMatched)
 {
 	AcCore::FCharacterCreation Next = Choice;
-	const int32 HeritageCount = ClientRules.GetRandomHeritageCount(Rules.bAllowHeritageFourAndSanamar);
 	bool bRolled = true;
 	switch (Scope)
 	{
 	case EAcPreWorldCreationRandomScope::Character:
-		Next.Heritage = Heritage ? Heritage : static_cast<uint32>(FMath::RandHelper(HeritageCount) + 1);
+		Next.Heritage = Heritage ? Heritage : DrawHeritage();
 		Next.Gender = static_cast<uint32>(FMath::RandHelper(2) + 1);
 		bRolled = Refit(Next, true, true);
 		if (bRolled)
@@ -209,7 +216,7 @@ bool FAcPreWorldNativeCreation::Roll(EAcPreWorldCreationRandomScope Scope, uint3
 		break;
 	case EAcPreWorldCreationRandomScope::Heritage:
 		// The current profession index applies to the new heritage, and its town is one of the heritage's own.
-		Next.Heritage = static_cast<uint32>(FMath::RandHelper(HeritageCount) + 1);
+		Next.Heritage = DrawHeritage();
 		bRolled = Refit(Next, true, true) && RandomizePrimaryStartingArea(Next);
 		break;
 	case EAcPreWorldCreationRandomScope::Profession:

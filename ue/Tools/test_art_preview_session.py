@@ -253,7 +253,12 @@ def run():
         assert selected.get_editor_property("forced_lod_model") == 3
         # The mesh's own MinLOD must not clamp an inspection of a finer level.
         assert selected.get_editor_property("override_min_lod") and selected.get_editor_property("min_lod") == 2
-        assert isinstance(retained, unreal.HierarchicalInstancedStaticMeshComponent)
+        gpu_instancing = unreal.SystemLibrary.get_console_variable_int_value("ac.Foliage.GpuInstancing") != 0
+        if gpu_instancing:
+            assert isinstance(retained, unreal.InstancedStaticMeshComponent)
+            assert not isinstance(retained, unreal.HierarchicalInstancedStaticMeshComponent)
+        else:
+            assert isinstance(retained, unreal.HierarchicalInstancedStaticMeshComponent)
         assert retained.get_editor_property("forced_lod_model") == 0
         assert source.static_mesh == mesh and source.get_material(0) == material
         assert source.get_collision_enabled() == collision

@@ -852,6 +852,16 @@ bool UAcBiomeDressingDomain::BuildBlockPlan(
 	{
 		return false;
 	}
+	if (!Input.Clearings.IsEmpty())
+	{
+		const auto IsCleared = [&Input](const FAcBiomeDressingPlacement& Placement)
+		{
+			return !AcCharacterSceneClearing::IsKept(Input.Clearings,
+				FVector2D(Placement.LocalXcm, -Placement.LocalYcm), Placement.PlacementKey.Bytes[5]);
+		};
+		Placements.RemoveAll(IsCleared);
+		CompactPlacements.RemoveAll(IsCleared);
+	}
 	constexpr int32 GrassMaskSide = 128;
 	if (Input.RegionalGrassExclusion.Num() == GrassMaskSide * GrassMaskSide)
 	{

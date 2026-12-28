@@ -185,8 +185,10 @@ struct FAcNativeFocusCommand
 	bool bHelpsOthers = false;
 	/** AimSourceId is to be given to the target, not used on it. */
 	bool bToGive = false;
-	/** Objects near the player with a wall between (AcGamepadLoot::FindBehindWalls). */
+	/** Objects near the player with a wall between (AcGamepadSight::FindBehindWalls). */
 	TArray<uint32> BehindWall;
+	/** All the player sees (AcGamepadSight::FindInSight); unset when nobody looked. */
+	TOptional<TArray<uint32>> InSight;
 };
 
 struct FAcNativeAnimationEmoteCommand

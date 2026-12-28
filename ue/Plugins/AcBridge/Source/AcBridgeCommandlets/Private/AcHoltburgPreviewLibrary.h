@@ -113,6 +113,13 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Mattekar|Art Import")
     static TArray<FString> VerifyMaterialShaderMaps(class UMaterialInterface* Material);
 
+	/**
+	 * Start compiling every shader the materials need and return at once, so a VerifyMaterialShaderMaps of each
+	 * then waits for work that runs side by side instead of one material after another.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mattekar|Art Import")
+	static void SubmitMaterialShaderMaps(const TArray<class UMaterialInterface*>& Materials);
+
 	/** Single-slot streaming density in cm per UV unit; zero if unavailable. */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Art Import")
 	static float GetMeshTextureDensity(const class UStaticMesh* Mesh);
@@ -180,17 +187,17 @@ public:
 
 	/**
 	 * A transient, collision-free instanced copy of Mesh at Transforms. ForcedLod -1 picks each
-	 * instance's level automatically, as the hierarchical foliage it previews does; a zero-based
-	 * ForcedLod draws exactly that level. The hierarchical proxy cannot force LOD0 (it reads a
-	 * positive ForcedLodModel as a zero-based index and 0 as automatic), so a forced copy is a
-	 * plain instanced component, which reads ForcedLodModel N as LOD N-1 like a static mesh (#4114),
-	 * with its MinLOD overridden to that level so the mesh's own MinLOD cannot clamp it coarser. A
-	 * level the mesh has not streamed in still draws the finest resident one.
+	 * instance's level automatically through AcInstancedLod::NewComponent (matching placed world art:
+	 * GPU-scene instanced when ac.Foliage.GpuInstancing is 1, hierarchical when 0); a zero-based
+	 * ForcedLod draws exactly that level on a plain instanced component (#4114), with its MinLOD
+	 * overridden to that level so the mesh's own MinLOD cannot clamp it coarser. Set bStaticMobility
+	 * when the preview never moves after creation and needs static-only rendering features such as
+	 * dithered LOD transitions. A level the mesh has not streamed in still draws the finest resident one.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Art Preview")
 	static class UInstancedStaticMeshComponent* CreateGrassPreview(
 		class UWorld* World, class UStaticMesh* Mesh, const TArray<FTransform>& Transforms,
-		bool bReplaceExisting = true, int32 ForcedLod = -1);
+		bool bReplaceExisting = true, int32 ForcedLod = -1, bool bStaticMobility = false);
 
 	/**
 	 * CreateGrassPreview for a copy of an existing placement: the component takes Frame (the source

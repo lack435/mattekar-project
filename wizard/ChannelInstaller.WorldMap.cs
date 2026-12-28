@@ -206,7 +206,7 @@ public sealed partial class ChannelInstaller
         string directory = Path.Combine(root, digest);
         CreateParents(gameDirectory, activePath, new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase));
         await DownloadFilesAsync(ComponentsBase(releaseBase), WorldMapFiles(manifest).ToArray(),
-            directory, DefaultWorkers, ct, seed);
+            directory, DefaultWorkers, ct, seed, countDownload: true);
         string pack = Path.Combine(directory, manifest.Pack.Path);
         string identity = Path.Combine(directory, manifest.Identity.Path);
         await MapArtifactDownloader.ValidateIdentityBindingAsync(new MapArtifactManifest

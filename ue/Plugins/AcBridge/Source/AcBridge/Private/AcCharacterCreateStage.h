@@ -14,6 +14,7 @@
 
 class UAcCharacterCreateChoices;
 class UAcCharacterCreateRail;
+class UAcCharacterScreenLoading;
 class UAcUiButton;
 class UAcUiTabStrip;
 class UBorder;
@@ -53,7 +54,6 @@ struct FAcCharacterCreateView
 	EAcCharacterCreateStep Step = EAcCharacterCreateStep::Heritage;
 	/** A panel with no title has no heading line. */
 	FText LeftTitle;
-	FText LeftNote;
 	FText RightTitle;
 	/** The game's own words for the choice: on the right, except beside the attributes, where they go under the list. */
 	FText Lore;
@@ -73,6 +73,8 @@ struct FAcCharacterCreateView
 	/** Beside the name: an error, or what the player waits for. Usually empty. */
 	FText Status;
 	bool bStatusIsError = false;
+	/** What the scene is still waiting for; empty once it stands. */
+	FText OnTheWay;
 };
 
 /**
@@ -102,6 +104,7 @@ public:
 	UAcCharacterCreateChoices& GetProfessions() const { return *Professions; }
 	UAcCharacterCreateChoices& GetTowns() const { return *Towns; }
 	UAcCharacterCreateSkills& GetSkills() const { return *Skills; }
+	UAcCharacterScreenLoading& GetLoading() const { return *Loading; }
 	UAcCharacterCreateUnspent& GetUnspent() const { return *Unspent; }
 	/** The skill the right panel is about. */
 	void ShowSkill(const FText& Name, const FAcCharacterCreateSkillWords& Words);
@@ -166,7 +169,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidget> LeftHeading = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UWidget> RightHeading = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LeftTitle = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> LeftNote = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> RightTitle = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiTabStrip> Genders = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> ChoiceScroll = nullptr;
@@ -193,6 +195,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> EverybodysSkills = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> MapHolder = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcCharacterCreateUnspent> Unspent = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcCharacterScreenLoading> Loading = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> LeftActions = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> LeftActionRow = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> RightActions = nullptr;

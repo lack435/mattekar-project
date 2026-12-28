@@ -1,6 +1,8 @@
 #include "AcPreWorldNativeCreation.h"
 #include "AcPreWorldMatchedLook.h"
 
+#include "AcCore/AcHeritagePage.h"
+
 #include "Containers/StringConv.h"
 #include "HAL/PlatformTime.h"
 
@@ -24,12 +26,18 @@ bool FAcPreWorldNativeCreation::Open(const FString& Directory, bool bAllowExpans
 	{
 		return false;
 	}
+	Rules.WithheldHeritages = AcCore::ReadWithheldHeritages(std::filesystem::path(*Directory));
+	const TArray<uint32> Offered = FindOfferedHeritages(MAX_uint32);
+	if (Offered.IsEmpty())
+	{
+		return false;
+	}
 	Generation = FPlatformTime::Cycles64();
 	if (!Generation)
 	{
 		Generation = 1;
 	}
-	Choice.Heritage = Tables.CharacterGeneration.Heritages.begin()->first;
+	Choice.Heritage = Offered[0];
 	Choice.Gender = 1;
 	Choice.Template = 0;
 	Choice.SkinShade = 0.5;
@@ -41,6 +49,19 @@ bool FAcPreWorldNativeCreation::Open(const FString& Directory, bool bAllowExpans
 	StateGeneration = 1;
 	BuildCatalog();
 	return true;
+}
+
+TArray<uint32> FAcPreWorldNativeCreation::FindOfferedHeritages(uint32 Last) const
+{
+	TArray<uint32> Offered;
+	for (const auto& [Id, Heritage] : Tables.CharacterGeneration.Heritages)
+	{
+		if (Id <= Last && !Heritage.Genders.empty() && Rules.IsHeritageOffered(Id))
+		{
+			Offered.Add(Id);
+		}
+	}
+	return Offered;
 }
 
 bool FAcPreWorldNativeCreation::Refit(AcCore::FCharacterCreation& InOutChoice, bool bResetBuild,

@@ -221,7 +221,7 @@ public:
 		TFunctionRef<bool(uint32)> WasDrawn);
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
 	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0, bool bHelpsOthers = false,
-		bool bToGive = false, TArray<uint32> BehindWall = {});
+		bool bToGive = false, TArray<uint32> BehindWall = {}, TOptional<TArray<uint32>> InSight = {});
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	bool QueryWorldName(uint32 ObjectId, FAcNativeWorldName& Out) const;
@@ -691,7 +691,7 @@ private:
 	void ObserveCharacterCreation(const uint8* Data, size_t Size);
 	FString CharacterCreationFailureText(uint32 Result) const;
 	FString ReadLocalizedCharacterMessage(uint32 TableKey, const char* Token, const FString& Fallback) const;
-	FString CharacterLoginFailureText(uint32 Result) const;
+	FString CharacterLoginFailureText(uint32 Result, bool bWasPlaying = false) const;
 	static FString AddAccountInUseAdvice(FString Reason);
 	void ObserveCharacterLoginError(const uint8* Data, size_t Size, bool bLoggingOff);
 	void FinishCharacterCreation(FAcNativeSessionUpdate::FCharacterMutationResult::EState Result, const FString& Message);
@@ -1170,6 +1170,10 @@ private:
 	TArray<double> UnansweredUses;
 	/** Where the player broke off the walk to UsePickedId. Transport thread. */
 	std::optional<AcCore::FObjectPosition> FocusUseBrokenOffAt;
+	/** Transport thread: who the player has seen since they began to go through the targets with a gamepad (#10019), so that
+	 *  one passing behind a pillar on the way keeps its place. */
+	TSet<uint32> TargetsSeen;
+	TOptional<double> LastTargetStepAt;
 	AcCore::ECombatMode AutoTargetMode = AcCore::ECombatMode::Unknown; // UpdateMutex
 	TOptional<double> LastDefendedAttackTime; // UpdateMutex
 	bool bCombatAutoTargetPending = false; // UpdateMutex

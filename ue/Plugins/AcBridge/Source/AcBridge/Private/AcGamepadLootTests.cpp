@@ -283,43 +283,4 @@ bool FAcGamepadLootOnePressTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadLootSightTest, "Mattekar.Input.Gamepad.LootBehindWalls",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FAcGamepadLootSightTest::RunTest(const FString&)
-{
-	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
-	if (!TestNotNull(TEXT("a world"), World))
-	{
-		return false;
-	}
-	ON_SCOPE_EXIT { World->DestroyWorld(false); };
-	const auto AddBox = [World](const FVector& At, const FVector& Extent)
-	{
-		AActor* Actor = World->SpawnActor<AActor>();
-		UBoxComponent* Box = NewObject<UBoxComponent>(Actor);
-		Actor->SetRootComponent(Box);
-		Box->SetBoxExtent(Extent);
-		Box->SetWorldLocation(At);
-		Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-		Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-		Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
-		Box->RegisterComponent();
-		return Actor;
-	};
-	const FVector Body(20.0, 20.0, 10.0);
-	const AActor* Player = AddBox(FVector::ZeroVector, Body);
-	TMap<uint32, TWeakObjectPtr<AActor>> Corpses;
-	Corpses.Add(1, AddBox(FVector(400.0, 0.0, 0.0), Body));
-	Corpses.Add(2, AddBox(FVector(-400.0, 0.0, 0.0), Body));
-	Corpses.Add(3, AddBox(FVector(0.0, 400.0, 0.0), Body));
-	Corpses.Add(4, AddBox(FVector(-2000.0, 0.0, 0.0), Body));
-	AddBox(FVector(-200.0, 0.0, 150.0), FVector(10.0, 200.0, 150.0));
-	AddBox(FVector(0.0, 200.0, 30.0), FVector(200.0, 10.0, 30.0));
-	const TArray<uint32> Hidden = AcGamepadLoot::FindBehindWalls(*World, *Player, Corpses);
-	TestTrue(TEXT("only the near one behind the wall is hidden, not one behind a low ledge"),
-		Hidden.Num() == 1 && Hidden[0] == 2);
-	return true;
-}
-
 #endif // WITH_DEV_AUTOMATION_TESTS

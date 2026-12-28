@@ -191,7 +191,7 @@ void UAcSettingsWidget::RebuildGamepadRows()
 		"Puts the sticks and every button on this page back to their defaults. Your keys stay as they are.");
 	const int32 FirstRow = SettingsRows->GetChildrenCount();
 	AddVertical(SettingsRows, MakeBody(WidgetTree, TEXT("GamepadButtonsNote"), NSLOCTEXT("MattekarSettings", "GamepadButtonsNote",
-		"Pick a button to change it. A button does one thing: giving it a new action takes it from the old one. Start always opens this menu."),
+		"Pick a button to change it. A button does one thing: giving it a new action takes it from the old one. Start always opens this menu. With the attack button held, D-pad up and down change the attack's height, left and right its power or accuracy."),
 		true));
 	ResetGamepadButton = MakeActionButton(TEXT("ResetGamepad"),
 		NSLOCTEXT("MattekarSettings", "ResetGamepad", "Reset Gamepad to Defaults"));

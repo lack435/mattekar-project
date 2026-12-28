@@ -6,6 +6,7 @@
 #include "AcCharacterLookDomain.h"
 #include "AcCharacterSceneDomain.h"
 #include "AcCharacterSceneFigure.h"
+#include "AcCharacterSceneFraming.h"
 #include "AcCharacterSceneSpots.h"
 #include "AcCharacterScreens.h"
 #include "AcCore/AcStartingGear.h"
@@ -60,7 +61,7 @@ bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 	{
 		return false;
 	}
-	Scene->SetCloseUp(CreationCloseUp);
+	Scene->SetCloseUp(CreationZoom->GetCloseness());
 	static constexpr float TurnsPerSecond = 9.0f;
 	const float Turned = FMath::Abs(CreationTurn) < 0.1f ? CreationTurn : CreationTurn * (1.0f - FMath::Exp(-Dt * TurnsPerSecond));
 	Scene->TurnFigure(Turned);
@@ -86,6 +87,8 @@ bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 	Signature = HashCreationDress(State.TextureOverrides, Signature);
 	Signature = HashCreationDress(State.PaletteShifts, Signature);
 	Signature = HashCreationDress(State.Palettes, Signature);
+	const float Scale = NativeCreation ? NativeCreation->GetBodyScale() : 1.0f;
+	Signature = HashCombineFast(Signature, GetTypeHash(Scale));
 	// The pages about what the character can do show the weapon, the first two ready with it; the others the clothes.
 	static constexpr int32 ProfessionPage = 1;
 	static constexpr int32 SkillsPage = 2;
@@ -116,6 +119,7 @@ bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 	Look.Body.PaletteShifts = State.PaletteShifts;
 	Look.Body.Palettes = State.Palettes;
 	Look.Body.Signature = Signature;
+	Look.Scale = Scale;
 	Stance.bMirrored = ArmCreationFigure(Arms, Look);
 	Scene->ShowLook(Place, Heritage, MoveTemp(Look), Stance);
 	return true;
@@ -156,8 +160,9 @@ void UAcPreWorldDomain::LeaveCreationScene()
 	CreationSceneSignature = 0;
 	CreationPlacesWanted = 0;
 	CreationTurn = 0.0f;
+	CreationZoom->Close();
 	if (UAcCharacterSceneDomain* Scene = Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr)
 	{
-		Scene->SetCloseUp(0.0f);
+		Scene->SetCloseUp(AcCharacterSceneFraming::Usual);
 	}
 }

@@ -237,6 +237,8 @@ void UAcChatDomain::SyncTabsFromProfile()
 		}
 	}
 	ResolveTabWindows(DetachedEntries);
+	// #10035: a profile from before the numbers has its windows numbered in list order; the next edit saves them.
+	AcChatTabs::NumberWindows(Tabs, DetachedTabIds);
 	NormalizeSessionState();
 	// Windows no longer some tab's (or gone) close now; new ones open on the in-world tick.
 	TArray<FString> Open;
@@ -702,6 +704,17 @@ FText UAcChatDomain::WhyCannotDetachTab(const FString& TabId) const
 		: LOCTEXT("AlreadyOwnWindow", "This tab is already its own window.");
 }
 
+FString UAcChatDomain::MakeNewTabId() const
+{
+	const UAcUiWindowManager* WindowManager = GetWindowManager();
+	FRandomStream Random(static_cast<int32>(FPlatformTime::Cycles()));
+	return AcChatTabs::MakeTabId(Random, [this, WindowManager](const FString& Candidate)
+	{
+		return IndexOfTab(Candidate) != INDEX_NONE ||
+			(WindowManager != nullptr && WindowManager->GetLayoutProfiles().IsChatTabIdTaken(Candidate));
+	});
+}
+
 FString UAcChatDomain::AddTab()
 {
 	CancelTabDrag();
@@ -709,13 +722,7 @@ FString UAcChatDomain::AddTab()
 	{
 		return FString();
 	}
-	const UAcUiWindowManager* WindowManager = GetWindowManager();
-	FRandomStream Random(static_cast<int32>(FPlatformTime::Cycles()));
-	const FString Id = AcChatTabs::MakeTabId(Random, [this, WindowManager](const FString& Candidate)
-	{
-		return IndexOfTab(Candidate) != INDEX_NONE ||
-			(WindowManager != nullptr && WindowManager->GetLayoutProfiles().IsChatTabIdTaken(Candidate));
-	});
+	const FString Id = MakeNewTabId();
 	if (Id.IsEmpty())
 	{
 		return FString();

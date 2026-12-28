@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcCharacterSceneGrounds.h"
+#include "AcCharacterSceneLandmarks.h"
 #include "AcCharacterScenePipelines.h"
 #include "AcCharacterScenePlaces.h"
 #include "AcCharacterSceneSpots.h"
@@ -35,6 +36,8 @@ struct FAcCharacterSceneState : IAcPresentationFrameProvider
 	/** The spot asked for last, and since when. */
 	const FAcCharacterSceneSpot* Wanted = nullptr;
 	double WantedSeconds = 0.0;
+	/** Since when the one before it was. */
+	double WantedBeforeSeconds = 0.0;
 	/** Since when a figure or place asked for is not the one shown; 0 while they are. */
 	double BehindSeconds = 0.0;
 	/** Every place that is up or building; its shown one is Spot. */
@@ -76,6 +79,8 @@ struct FAcCharacterSceneState : IAcPresentationFrameProvider
 	FAcHoldAssetPacer AssetPacer;
 	FAcCharacterSceneWorldLights WorldLights;
 	FAcCharacterSceneLampShadows LampShadows;
+	/** Which spot each heritage has in the world being played. */
+	FAcCharacterSceneLandmarks Landmarks;
 	/** Spots framed from the console (TrySpot). */
 	TArray<TUniquePtr<FAcCharacterSceneSpot>> Tried;
 	TUniquePtr<AcBridgeFrame> Frame;

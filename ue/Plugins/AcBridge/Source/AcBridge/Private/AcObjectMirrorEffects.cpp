@@ -66,6 +66,19 @@ namespace AcEffectsDomainPrivate
 		const FName CookedName(*FString::Printf(TEXT("bone_%02d"), PartIndex));
 		return Mesh->GetBoneIndex(CookedName) != INDEX_NONE ? CookedName : NAME_None;
 	}
+
+	FAcSetupEmitterMount ResolveSetupEmitterMount(AActor& Actor, const FAcEmitterSpec& Spec)
+	{
+		const ASkeletalMeshActor* Skeletal = Cast<ASkeletalMeshActor>(&Actor);
+		USkeletalMeshComponent* Rig = Skeletal ? Skeletal->GetSkeletalMeshComponent() : nullptr;
+		// Only a record with the raw hook offset can hang from the part; the baked one is measured from the root.
+		const FName Bone = Spec.bHasPartOffset ? ResolvePartAttachmentBone(Rig, Spec.PartIndex) : NAME_None;
+		if (Bone != NAME_None)
+		{
+			return {Rig, Bone, FTransform::Identity};
+		}
+		return {Actor.GetRootComponent(), NAME_None, AcUtil::ParticleSetupPartFrameUe(Spec)};
+	}
 }
 
 namespace
@@ -1026,15 +1039,14 @@ void UAcEffectsDomain::AttachParticleEmitters(AActor* Actor, uint32 SetupId,
 		}
 		const FAcParticleVisual* Visual = Assets->ResolveParticleVisual(Spec.GfxId, Mesh, 0, Spec.EmitterInfoId);
 		if (!Visual) { continue; }
-		// Runtime setup emitters retain their recovered part placement at the actor root.
-		// Stable live-part attachment across rig replacement remains a separate refinement.
-		const FTransform ParentPartRelativeToMount = AcUtil::ParticleSetupPartFrameUe(Spec);
-		USceneComponent* Mount = Actor->GetRootComponent();
+		const AcEffectsDomainPrivate::FAcSetupEmitterMount Mount =
+			AcEffectsDomainPrivate::ResolveSetupEmitterMount(*Actor, Spec);
 		UAcParticleComponent* Emitter = NewObject<UAcParticleComponent>(Actor);
 		Emitter->SetDrawPolicy(Assets->GetParticleDrawPolicy(Spec.GfxId), Assets);
-		Emitter->AttachToComponent(Mount, FAttachmentTransformRules::KeepRelativeTransform);
+		Emitter->AttachToComponent(Mount.Parent, FAttachmentTransformRules::KeepRelativeTransform, Mount.Bone);
+		Emitter->SetHookTurnsWithPart(true);
 		Emitter->RegisterComponent();
-		Emitter->InitEmitter(Spec, *Visual, ParentPartRelativeToMount);
+		Emitter->InitEmitter(Spec, *Visual, Mount.PartRelative);
 		if (OutComponents != nullptr) { OutComponents->Add(Emitter); }
 	}
 }

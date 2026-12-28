@@ -72,6 +72,8 @@ private:
 	bool ApplySessionEvent(const struct FAcNativeParticleEvent& Event,
 		const TSharedPtr<class FAcNativePresentationAudit, ESPMode::ThreadSafe>& Audit, double Now);
 	void SetSessionDriven();
+	/** UAcParticleComponent::SetHookTurnsWithPart, for every emitter running now. */
+	void SetHooksTurnWithParts(bool bTurn);
 	void SampleNativeOwner(const AcObject& Object, uint32 OwnerSerial, FAcNativeParticleOwner& Out) const;
 	void VisitOriginalViewCards(const FVector& Camera, TFunctionRef<bool(uint32)> IsVisibleCell,
 		TFunctionRef<void(uint32, const FAcParticleCard&)> Visit) const;

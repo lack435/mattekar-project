@@ -261,6 +261,13 @@ bool FAcCloudPhaseProfileTest::RunTest(const FString& Parameters)
 		Blizzard.BaseAlbedo.R > Storm.BaseAlbedo.R + 0.25f &&
 		Blizzard.MultiScatterContribution > Storm.MultiScatterContribution + 0.10f);
 
+	// The places behind character select keep their open sky in any weather (#9988).
+	const FCloudVisualProfile SceneInStorm = ResolveCloudProfile(MakeSceneSky(StormIn));
+	const FCloudVisualProfile SceneInBlizzard = ResolveCloudProfile(MakeSceneSky(BlizzardIn));
+	TestEqual(TEXT("A storm leaves a scene's sky open"), SceneInStorm.Coverage, SceneCloudCover);
+	TestEqual(TEXT("so does a blizzard"), SceneInBlizzard.Coverage, SceneCloudCover);
+	TestEqual(TEXT("with the same clouds"), SceneInBlizzard.Density, SceneInStorm.Density);
+
 	// Desert dust warms albedo; volcanic ash darkens and adds plume anvil.
 	FCloudPhaseInput DustIn;
 	DustIn.AuthoredCoverage = 0.35f;

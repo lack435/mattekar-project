@@ -1,5 +1,6 @@
 #include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
+#include "AcQuietVolcanicGround.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -63,6 +64,16 @@ void UAcAssetLibrary::LoadNonVolcanicTerrainVariants()
 {
 	LoadRegionVariants(SplatMaterial, TEXT("NoVolcanic"), true, NonVolcanicTerrainVariants);
 	LoadRegionVariants(SplatMaterial, TEXT("Common"), false, CommonTerrainVariants);
+	QuietTerrainVariants.Reset();
+	for (const TObjectPtr<UMaterialInterface>& Full : SurfaceShaderVariants)
+	{
+		const FSoftObjectPath Path = Full && SplatMaterial && Full->GetMaterial() == SplatMaterial->GetMaterial()
+			? AcQuietVolcanicGround::FindVariantPath(FSoftObjectPath(Full)) : FSoftObjectPath();
+		if (Path.IsValid())
+		{
+			QuietTerrainVariants.Add(LoadObject<UMaterialInterface>(nullptr, *Path.ToString()));
+		}
+	}
 }
 
 void UAcAssetLibrary::RequestEntryPipelines(uint8 Tier)

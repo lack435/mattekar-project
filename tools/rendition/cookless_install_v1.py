@@ -35,6 +35,7 @@ from tools.rendition import biome_town_wear_tier_v1 as biome_town_wear
 from tools.rendition import meshrep_cache_v1 as meshrep_cache
 from tools.rendition import production_pack_v1 as production
 from tools.rendition import install_record_v1 as install_record, strict_json
+from tools.rendition import dat_overlay_v1
 from tools.rendition import dat_source_v1 as dat_source
 from tools.rendition.combined_install_v1 import build_combined_catalog
 from tools.rendition.cookless_export_cache_v1 import _output_stats, _python_closure_fingerprint
@@ -522,7 +523,9 @@ def activate_in_place(repo: Path, content_root: Path, scoped_base: Path,
     if source_record is not None:
         content_id = _prepare_local_set(
             repo, content_root, base_id, cache_root, source_record["key"], **extra_kwargs)
-        dat_source.register_slot(base_root.parent / "Local", source_record, make_default=make_default)
+        local_root = base_root.parent / "Local"
+        dat_overlay_v1.write_prepared_records(local_root / source_record["key"], source_record)
+        dat_source.register_slot(local_root, source_record, make_default=make_default)
         return content_id
     if cache_root is None:
         return _prepare_local_set(repo, content_root, base_id, **extra_kwargs)

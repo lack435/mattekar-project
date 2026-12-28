@@ -1,8 +1,10 @@
 #include "AcLobbyStage.h"
 
+#include "AcCharacterFigureTurn.h"
 #include "AcCharacterScreenScrim.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcPreWorldScreenInternal.h"
+#include "AcProjectLinks.h"
 #include "AcTextStyle.h"
 #include "AcUiBrandImage.h"
 
@@ -150,6 +152,8 @@ void UAcLobbyStage::Build(UWidgetTree& InTree, UOverlay& Frame)
 	// Filled, its content centred in it: a centred overlay slot would move by its margins whole.
 	AcLobbyStageAdd(*Layer, *TabsSlot, HAlign_Fill, VAlign_Top);
 
+	Links = NewObject<UAcProjectLinks>(this);
+	Links->Build(InTree, *Layer, TEXT("Lobby"));
 	UHorizontalBox* StampRow = InTree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("LobbyStageStampRow"));
 	StampRow->SetVisibility(ESlateVisibility::HitTestInvisible);
 	BuildStamp = AcPreWorldScreenPrivate::AddBuildStamp(InTree, *StampRow, TEXT("LobbyStageBuildStamp"));
@@ -217,6 +221,12 @@ void UAcLobbyStage::PresentStatus(const FAcLobbyStatusMessage& InStatus, bool bI
 		PagesStatus->SetText(Status.ToFlatText());
 	}
 	bStatusQuiet = bInQuiet;
+}
+
+bool UAcLobbyStage::IsOverPanels(const FVector2D& ScreenPosition, bool bStatusHasPanel) const
+{
+	const UWidget* StatusPanel = bStatusHasPanel && GetStatusOpacity() > 0.0f ? StatusBlock.Get() : nullptr;
+	return FAcCharacterFigureTurn::IsOverAny({ListBox.Get(), PagesBox.Get(), StatusPanel}, ScreenPosition);
 }
 
 float UAcLobbyStage::GetStatusOpacity() const
@@ -301,8 +311,10 @@ void UAcLobbyStage::PlaceParts(const FVector2D& ViewSize)
 	Place(*TabsSlot, FMargin(Edge, TabsTop, FMath::Max(Edge, Width - 2.0f * TabsCentre + Edge), 0.0f));
 	const bool bTabsMeetList = TabsCentre + TabsHalf + BesideTabs > ListLeft;
 	ListBox->SetWidthOverride(Columns.PanelWidth);
-	// Clear of the build stamp in the corner under it.
-	Place(*ListBox, FMargin(0.0f, bTabsMeetList ? UnderTabs : Edge, Edge, Edge + 10.0f));
+	Links->Place(Edge, *BuildStamp);
+	// Clear of Mattekar's own links in the corner under it.
+	const float LinksClearance = Links->FindClearance(Edge, *BuildStamp);
+	Place(*ListBox, FMargin(0.0f, bTabsMeetList ? UnderTabs : Edge, Edge, LinksClearance));
 
 	// The corner's name gives up its words, then itself, to the tabs.
 	const float CornerRoom = TabsCentre - TabsHalf - BesideTabs - Edge;
@@ -313,7 +325,7 @@ void UAcLobbyStage::PlaceParts(const FVector2D& ViewSize)
 
 	const float Bottom = Columns.bLifted ? Edge + static_cast<float>(Utilities.Y) + GroupGap : Edge;
 	Place(*UtilityColumn, FMargin(Edge, 0.0f, 0.0f, Edge));
-	Place(*BuildStamp->GetParent(), FMargin(0.0f, 0.0f, Edge, Edge * 0.35f));
+	Place(*BuildStamp->GetParent(), FMargin(0.0f, 0.0f, Edge, StampFootFor(Edge)));
 	CentreWidth = Columns.CentreWidth;
 	StatusScrollMaxHeight = FMath::Clamp(Height * 0.22f, 110.0f, 220.0f);
 	CentreBox->SetWidthOverride(Columns.CentreWidth);
@@ -347,8 +359,9 @@ void UAcLobbyStage::PlaceParts(const FVector2D& ViewSize)
 	const float PagesWide = FMath::Min(1320.0f, Width - Edge * 2.0f);
 	PagesBox->SetWidthOverride(PagesWide);
 	Place(*PagesBox, FMargin(FMath::Clamp(Centre - PagesWide * 0.5f, Edge, Width - Edge - PagesWide), UnderTabs, 0.0f,
-		Edge + static_cast<float>(Utilities.Y) + GroupGap));
-	Place(*PagesStatus, FMargin(Edge + static_cast<float>(Utilities.X) + 20.0f, 0.0f, Edge, Edge + 8.0f));
+		FMath::Max(Edge + static_cast<float>(Utilities.Y) + GroupGap, LinksClearance)));
+	Place(*PagesStatus, FMargin(Edge + static_cast<float>(Utilities.X) + 20.0f, 0.0f,
+		Edge + static_cast<float>(Links->GetRow().GetDesiredSize().X) + 20.0f, Edge + 8.0f));
 }
 
 float UAcLobbyStage::GetHeadCover() const

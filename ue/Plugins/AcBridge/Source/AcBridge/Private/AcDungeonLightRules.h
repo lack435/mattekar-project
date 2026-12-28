@@ -8,6 +8,7 @@
 #include "Templates/Function.h"
 
 struct FAcEnvCell;
+struct FAcDungeonFrameBay;
 namespace AcDarkChamber { class FChamberSurvey; }
 
 /**
@@ -52,6 +53,8 @@ enum class ESelector : uint8
 	 * of the same cells, if any, wins.
 	 */
 	FinishRoom,
+	/** Brackets at the foot and open adits, a lowering chain under the cap. */
+	MineShaft,
 	/** A single raised lid shared by the earthen one-bay room and its doorway returns. */
 	VaultedEarthChamber,
 };
@@ -93,6 +96,7 @@ struct FRuleSet
 	FString Name;
 	bool bRetailLightsFirst = false;
 	TArray<FRule> Rules;
+	TSharedPtr<const TArray<FAcDungeonFrameBay>> ShaftBays;
 };
 
 /** A recipe's Lighting text, into OutRules (whose Name, the set's, names its finish rooms' prefab). Empty text is no

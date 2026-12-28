@@ -49,6 +49,7 @@ internal sealed class DatContainer : IDisposable
     private readonly ConcurrentDictionary<uint, object> Cache = new();
     private readonly SafeFileHandle? OverlayHandle;
     private readonly Dictionary<uint, long> OverlayOffsets = new();
+    private readonly HashSet<uint> PurgedIds = new();
     private readonly DatEntry? InstalledIterationRecord;
     private readonly uint HighestAppliedIteration;
 
@@ -88,12 +89,11 @@ internal sealed class DatContainer : IDisposable
 
     private void ApplyOverlay(Dictionary<uint, DatOverlay.Record> records)
     {
-        var purged = new HashSet<uint>();
         foreach (var (id, record) in records.OrderBy(pair => pair.Key))
         {
             if (record.IsPurged)
             {
-                purged.Add(id);
+                PurgedIds.Add(id);
                 Entries.Remove(id);
                 continue;
             }
@@ -104,9 +104,9 @@ internal sealed class DatContainer : IDisposable
             Entries[id] = new DatEntry(id, 0, record.Size, record.IsCompressed, 0, 0, record.Iteration);
             OverlayOffsets[id] = record.PayloadOffset;
         }
-        if (purged.Count != 0)
+        if (PurgedIds.Count != 0)
         {
-            DirectoryWalkIds.RemoveAll(purged.Contains);
+            DirectoryWalkIds.RemoveAll(PurgedIds.Contains);
         }
     }
 
@@ -160,6 +160,9 @@ internal sealed class DatContainer : IDisposable
     }
 
     public bool Contains(uint id) => Entries.ContainsKey(id);
+
+    /// <summary>Whether the server's overlay deleted this record, as opposed to the DAT never having it.</summary>
+    public bool IsPurged(uint id) => PurgedIds.Contains(id);
 
     public bool TryGetEntry(uint id, out DatEntry entry) => Entries.TryGetValue(id, out entry);
 

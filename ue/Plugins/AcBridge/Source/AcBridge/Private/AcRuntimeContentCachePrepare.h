@@ -94,6 +94,10 @@ namespace AcRuntimeContentCachePrivate
 	// raster, camera collision, distance fields and Lumen cards consume the same prepared geometry.
 	void ApplyBuildingSurfacePolicy(bool bBuildingSource, FPreparedBoundMesh& Prepared);
 
+	// A glowing surface closed around one of its fixture's own lights (a brazier's flame) stops casting shadows, or it
+	// swallows that light (#10022). LightPositions are the fixture's local lights in the mesh's space.
+	void ApplyOwnLightShadowPolicy(TConstArrayView<FVector3f> LightPositions, FPreparedBoundMesh& Prepared);
+
 	// Clamp a texture whose every use in this mesh is a masked section with UVs inside the unit
 	// square (a cut-out card: a tree slice, a leaf, a sign). Wrapping would let bilinear and
 	// anisotropic taps at the quad's edge read the texture's opposite edge, and an opaque border

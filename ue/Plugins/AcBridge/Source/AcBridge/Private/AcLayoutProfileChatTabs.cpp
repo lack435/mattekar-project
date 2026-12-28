@@ -14,6 +14,19 @@ static bool AcLayoutIsChatTabIdCharacter(TCHAR Char)
 		(Char >= TEXT('0') && Char <= TEXT('9')) || Char == TEXT('_') || Char == TEXT('-');
 }
 
+/** `floatingWindow` as read: a whole number from 1 to MaxFloatingChatWindows. */
+static bool AcLayoutReadFloatingWindow(const TSharedPtr<FJsonValue>& Value, int32& OutNumber)
+{
+	double Number = 0.0;
+	if (!Value.IsValid() || Value->Type != EJson::Number || !Value->TryGetNumber(Number) || Number < 1.0 ||
+		Number > AcLayoutProfileFormat::MaxFloatingChatWindows || Number != FMath::FloorToDouble(Number))
+	{
+		return false;
+	}
+	OutNumber = static_cast<int32>(Number);
+	return true;
+}
+
 FAcLayoutChatTab FAcLayoutChatTab::Clone() const
 {
 	FAcLayoutChatTab Copy = *this;
@@ -138,6 +151,11 @@ bool AcLayoutProfileFormat::ParseChatTabs(const TSharedPtr<FJsonValue>& Value, T
 				// Not a bool: kept as an unknown field, and the tab shows none.
 				Tab.bShowTimestamps = FieldValue->AsBool();
 			}
+			else if (int32 Number = 0; Field.Key == TEXT("floatingWindow") && AcLayoutReadFloatingWindow(FieldValue, Number))
+			{
+				// Not a whole number 1-4: kept as an unknown field, and the tab has none.
+				Tab.FloatingWindow = Number;
+			}
 			else if (Field.Key == TEXT("filters"))
 			{
 				const TArray<TSharedPtr<FJsonValue>>* Keys = nullptr;
@@ -210,6 +228,10 @@ TSharedRef<FJsonValue> AcLayoutProfileFormat::ChatTabsToJson(TConstArrayView<FAc
 		if (Tab.bShowTimestamps)
 		{
 			Object->SetBoolField(TEXT("timestamps"), true);
+		}
+		if (Tab.FloatingWindow != 0)
+		{
+			Object->SetNumberField(TEXT("floatingWindow"), Tab.FloatingWindow);
 		}
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Tab.Extra->Values)
 		{

@@ -15,6 +15,7 @@
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldPresentationPolicy.h"
+#include "AcProjectLinks.h"
 #include "AcTextStyle.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiCheckBox.h"
@@ -146,6 +147,17 @@ FString UAcPreWorldScreen::GetFocusedControlName() const
 		if (!Name.IsEmpty())
 		{
 			return Name;
+		}
+	}
+	if (SelectStage)
+	{
+		const UAcProjectLinks& Links = SelectStage->GetLinks();
+		for (const UAcUiButton* Link : {&Links.GetWebsite(), &Links.GetDiscord()})
+		{
+			if (Link->HasKeyboardFocus())
+			{
+				return Link->GetName();
+			}
 		}
 	}
 	for (const UWidget* Widget :

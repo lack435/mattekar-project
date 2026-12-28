@@ -5,11 +5,18 @@
 
 #include "AcMusicRenderer.h"
 
-// The insect's high harp glint: a D two octaves and a fifth up, or an octave lower where a
-// score's key lifts the root past the harp's reach (its highest recording is D5, MIDI 74).
+// A cue's high tone, an octave lower where a score's key lifts it past its instrument's reach:
+// the eight semitones over its highest recording that FAcMusicSampleBank::Find allows.
+static int32 GetToneInReach(int32 RootMidi, int32 Tone, int32 HighestRecordingMidi)
+{
+	return RootMidi + Tone <= HighestRecordingMidi + 8 ? Tone : Tone - 12;
+}
+
+// The insect's high harp glint: a D two octaves and a fifth up (the harp's highest recording is
+// D5, MIDI 74).
 static int32 GetInsectHarpTone(int32 RootMidi)
 {
-	return RootMidi + 31 <= 74 + 8 ? 31 : 19;
+	return GetToneInReach(RootMidi, 31, 74);
 }
 
 void FAcMusicRenderer::AddCreatureCue(EAcMusicCreature Family, uint64 Bar, int32 Eighth, float GainScale)
@@ -140,7 +147,8 @@ void FAcMusicRenderer::AddVirindiCue(uint64 Bar, int32 Eighth, float GainScale)
 	{
 		const int32 Glass = GlassTones[Span & 3u];
 		const int32 Tone = bDarkMode && Glass % 12 == 2 ? Glass - 1 : Glass;
-		AddVoice(ETimbre::WineGlass, Tone, 0.026f * GainScale, 6.0f, Side, false, ELayer::Creature);
+		// The glass's highest recording is D6 (MIDI 86).
+		AddVoice(ETimbre::WineGlass, GetToneInReach(ScoreParameters.RootMidi, Tone, 86), 0.026f * GainScale, 6.0f, Side, false, ELayer::Creature);
 	}
 	if (Eighth == 0 && Bar % 8 == 4)
 	{

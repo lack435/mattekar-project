@@ -39,7 +39,7 @@ def build():
             vertex_color_encoding=u.AcPreviewVertexColorEncoding.AUTHORED)
         if not mesh or mesh.get_material(0) != finish:
             raise RuntimeError(f"Invalid harvest mesh or finish for {name}")
-        counts = set_reduced_lods(mesh, ((1, 1), (.5, .13), (.2, .045)))
+        counts = set_reduced_lods(mesh, ((1, 1), (.5, .13), (.2, .045)), preserve_surfaces=True)
         if not u.EditorAssetLibrary.save_loaded_asset(mesh, only_if_is_dirty=False):
             raise RuntimeError(f"Cannot save {name}")
         print("HARVEST_SAVED", name, "triangles", counts)

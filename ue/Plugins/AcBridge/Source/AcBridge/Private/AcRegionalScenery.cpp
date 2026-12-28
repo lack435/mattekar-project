@@ -9,6 +9,7 @@
 #include "AcBiomeDressingMaterial.h"
 #include "AcCanyonRelief.h"
 #include "AcDungeonAmbientChannels.h"
+#include "AcQuietVolcanicGround.h"
 #include "AcRegionalSceneryData.h"
 #include "AcSeasonCollisionGuard.h"
 #include "AcTerrainGroundCoverage.h"
@@ -481,7 +482,7 @@ void UAcRegionalScenerySubsystem::RestoreGround(uint32 Landblock, const FGroundB
 		{
 			Original->SetScalarParameterValue(TEXT("TundraBedrockStrength"), OriginalBedrock);
 		}
-		Surface->SetMaterial(0, Original);
+		AcQuietVolcanicGround::SetMaterial(*Surface, *Original);
 	}
 }
 
@@ -727,6 +728,10 @@ void UAcRegionalScenerySubsystem::UpdateGround(UAcWorldStreamer& Streamer, const
 #if WITH_EDITOR
 	RequestGroundEarly(Streamer, Resident);
 #endif
+	if (!QuietGround)
+	{
+		QuietGround = MakeShared<FAcQuietGroundLoads>();
+	}
 	const FIntVector Origin = GetWorld()->OriginLocation;
 	const bool bRebased = Origin != LastOrigin;
 	for (auto It = Ground.CreateIterator(); It; ++It)
@@ -765,7 +770,10 @@ void UAcRegionalScenerySubsystem::UpdateGround(UAcWorldStreamer& Streamer, const
 		{
 			if (bRebased)
 			{
-				Current->SetVectorParameterValue(TEXT("FrameOffset"), RegionFrameOffset(Origin, Region->MaterialOriginCm));
+				AcQuietVolcanicGround::Write(*Surface, [Offset = RegionFrameOffset(Origin, Region->MaterialOriginCm)](UMaterialInstanceDynamic& Material)
+				{
+					Material.SetVectorParameterValue(TEXT("FrameOffset"), Offset);
+				});
 			}
 			continue;
 		}
@@ -791,7 +799,12 @@ void UAcRegionalScenerySubsystem::UpdateGround(UAcWorldStreamer& Streamer, const
 		{
 			Parent = Region->TerrainVariants.FindRef(Current->Parent);
 		}
-		if (Parent && IsGroundMaterialReady(*Parent, *Surface))
+		UMaterialInterface* Quiet = nullptr;
+		if (Parent && Surface->GetNumMaterials() > AcQuietVolcanicGround::QuietSlot && !QuietGround->IsLoaded(*Parent, Quiet))
+		{
+			continue;
+		}
+		if (Parent && IsGroundMaterialReady(*Parent, *Surface) && (!Quiet || IsGroundMaterialReady(*Quiet, *Surface)))
 		{
 			UMaterialInstanceDynamic* Applied = UMaterialInstanceDynamic::Create(Parent, Surface);
 			Applied->CopyInterpParameters(Current);
@@ -841,7 +854,7 @@ void UAcRegionalScenerySubsystem::UpdateGround(UAcWorldStreamer& Streamer, const
 			{
 				Surface->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
 			}
-			Surface->SetMaterial(0, Applied);
+			AcQuietVolcanicGround::SetMaterial(*Surface, *Applied);
 			Ground.Add(Word, {Region, Secondary, Surface, Applied, bSetRigidShadows});
 			OriginalGround.Add(Word, Current);
 		}

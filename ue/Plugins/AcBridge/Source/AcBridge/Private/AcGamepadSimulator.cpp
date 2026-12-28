@@ -87,6 +87,10 @@ public:
 		{
 			SendButton(Key, false);
 		}
+		for (const FKey& Key : TArray<FKey>(HeldKeyboard.Array()))
+		{
+			SendKeyboardKey(Key, false);
+		}
 		if (UAcBridgeInput* Input = FindInput())
 		{
 			Input->SetDiagnosticPlatformFocusOverride(false);
@@ -173,7 +177,16 @@ private:
 		FString Value;
 		if (Step.StartsWith(TEXT("+")) || Step.StartsWith(TEXT("-")))
 		{
-			SendButton(ButtonNames().FindRef(Step.Mid(1)), Step[0] == TEXT('+'));
+			const FKey* const Button = ButtonNames().Find(Step.Mid(1));
+			FString Keyboard = Step.Mid(1);
+			if (Keyboard.RemoveFromStart(TEXT("key:")))
+			{
+				SendKeyboardKey(FKey(FName(Keyboard)), Step[0] == TEXT('+'));
+			}
+			else if (Button)
+			{
+				SendButton(*Button, Step[0] == TEXT('+'));
+			}
 		}
 		else if (Step.Split(TEXT("="), &Name, &Value))
 		{
@@ -238,6 +251,26 @@ private:
 			Held.Remove(Key);
 			FSlateApplication::Get().OnControllerButtonReleased(Key.GetFName(), Devices.GetPrimaryPlatformUser(),
 				Devices.GetDefaultInputDevice(), false);
+		}
+	}
+
+	/** For the same way by keyboard, to compare a stick with (#10021). */
+	void SendKeyboardKey(const FKey& Key, bool bDown)
+	{
+		if (!Key.IsValid() || Key.IsGamepadKey() || HeldKeyboard.Contains(Key) == bDown)
+		{
+			return;
+		}
+		const FKeyEvent Event(Key, FModifierKeysState(), FSlateApplication::Get().GetUserIndexForKeyboard(), false, 0, 0);
+		if (bDown)
+		{
+			HeldKeyboard.Add(Key);
+			FSlateApplication::Get().ProcessKeyDownEvent(Event);
+		}
+		else
+		{
+			HeldKeyboard.Remove(Key);
+			FSlateApplication::Get().ProcessKeyUpEvent(Event);
 		}
 	}
 
@@ -316,6 +349,7 @@ private:
 	FAcSimulatedStick Left;
 	FAcSimulatedStick Right;
 	TSet<FKey> Held;
+	TSet<FKey> HeldKeyboard;
 	TWeakObjectPtr<UWorld> World;
 	TSharedPtr<SWidget> Readout;
 	TSharedPtr<STextBlock> ReadoutText;
@@ -332,7 +366,7 @@ private:
 static FAutoConsoleCommandWithWorldAndArgs CmdGamepadSimulate(
 	TEXT("ac.Gamepad.Sim"),
 	TEXT("Play a gamepad from steps run in order: ls=X/Y and rs=X/Y set a stick, +A and -A press and let go (A B X Y LB RB ")
-	TEXT("LT RT L3 R3 Up Down Left Right Back Start), to=X/Y moves the window cursor to a share of the view (0 to 1) with the left stick, focus=0 and focus=1 stop and start passing for a window in front (#9732), wait=SECONDS. No steps: let go of everything."),
+	TEXT("LT RT L3 R3 Up Down Left Right Back Start), +key:W and -key:W a keyboard key, to=X/Y moves the window cursor to a share of the view (0 to 1) with the left stick, focus=0 and focus=1 stop and start passing for a window in front (#9732), wait=SECONDS. No steps: let go of everything."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
 	{
 		static FAcGamepadSimulator Simulator;

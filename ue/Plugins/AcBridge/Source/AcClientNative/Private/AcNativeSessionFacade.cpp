@@ -111,9 +111,10 @@ EAcNativeGameplayResult FAcNativeSession::RequestSelectionKey(uint32 RetailActio
 }
 
 EAcNativeGameplayResult FAcNativeSession::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId,
-	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall)
+	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall, TOptional<TArray<uint32>> InSight)
 {
-	return Worker ? Worker->RequestFocusAction(Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall)) : EAcNativeGameplayResult::Unavailable;
+	return Worker ? Worker->RequestFocusAction(
+			Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall), MoveTemp(InSight)) : EAcNativeGameplayResult::Unavailable;
 }
 
 bool FAcNativeSession::ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName,

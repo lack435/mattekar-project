@@ -6,6 +6,7 @@
 #include "AcBiomeGroundFields.h"
 #include "AcBiomeMesoCullPlanner.h"
 #include "AcBiomeSurfaceResponse.h"
+#include "AcCharacterSceneClearing.h"
 #include "AcDomain.h"
 #include "AcEnvironmentSpatialService.h"
 #include "AcPresentationFrame.h"
@@ -289,6 +290,7 @@ private:
 		/** Old visible block kept intact until the replacement reveals, and restored if the swap fails (#8219). */
 		TUniquePtr<FCommittedBlock> ReplacedBlock;
 		TArray<FGroupPlan> Groups;
+		TArray<FAcCharacterSceneClearing> Clearings;
 		TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Components;
 		TArray<FMesoInstance> MesoInstances;
 		int32 GroupIndex = 0;
@@ -334,11 +336,14 @@ private:
 		EAcBiomeDressingQuality Quality = EAcBiomeDressingQuality::High;
 		bool bRemasteredOnlyAdmitted = false;
 		bool bMesoProfileEnabled = true;
+		/** Ground a character scene keeps free of plants; empty in the world. */
+		TArray<FAcCharacterSceneClearing> Clearings;
 	};
 	struct FBlockPlanResult
 	{
 		uint32 Landblock = 0;
 		uint64 Generation = 0;
+		TArray<FAcCharacterSceneClearing> Clearings;
 		TArray<FGroupPlan> Groups;
 		FString Error;
 		bool bSucceeded = false;
@@ -379,6 +384,8 @@ private:
 		TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> MesoComponents;
 		TArray<FPendingBlock::FMesoInstance> MesoInstances;
 		TArray<FResponseGroup> ResponseGroups;
+		/** What it was planned with. */
+		TArray<FAcCharacterSceneClearing> Clearings;
 		uint64 StreamGeneration = 0;
 		uint64 ResponseStreamGeneration = 0;
 		uint64 AppliedCullGeneration = 0;
@@ -392,7 +399,16 @@ private:
 		bool bMesoRegistrationPending = false;
 	};
 
+	static constexpr int32 MaximumActiveLandblocks = 256;
 	bool EnsureBlockPlanReady(uint32 Landblock);
+	/** A block with other clearings than its scene has now is built again, the old one shown till then. */
+	void FollowClearings();
+	/** The nearest wanted block to NearestTo (0: the lowest) that has cover still to be built; not the one being built. */
+	TOptional<uint32> FindNextBlock(const TSet<uint32>& Resident, uint32 NearestTo) const;
+	/** Whether that block was begun: its meshes are loaded and its plan is made. */
+	bool StartNextBlock(const TSet<uint32>& Resident, uint32 NearestTo, UWorld& World);
+	/** Has it planned, to begin as soon as the one being built is done. */
+	void PlanNextBlock(const TSet<uint32>& Resident, uint32 NearestTo);
 	/** Remastered compact coverage exists for the block (either world artifact). */
 	bool HasCompactBlock(uint32 Landblock) const;
 	/** World family dressing exists for the block (Remastered art admitted). */
@@ -462,6 +478,10 @@ private:
 	void ApplySmallCoverDistanceScaleIfChanged();
 	float AppliedSmallCoverDistanceScale = -1.0f;
 	void CollectResidentLandblocks(TSet<uint32>& OutLandblocks) const;
+	/** The ground of a landblock its plants keep free: a character scene's, and newer objects standing over its edge. */
+	TArray<FAcCharacterSceneClearing> FindClearings(uint32 Landblock) const;
+	/** Drop landblocks whose land the installed world set was not baked from (AcWorldSet::CoversLandblock). */
+	void RemoveUncoveredLandblocks(TSet<uint32>& Landblocks) const;
 	/** Drop resident landblocks outside the biome streaming radius around the player's block, or a character scene's places
 	 *  (the caldera keeps at least a five-block radius under Remastered). AcBiomeDressingResidency.cpp. */
 	void FilterResidentLandblocksToBiomeRadius(

@@ -58,6 +58,10 @@ namespace AcCore
 		uint32_t JustClosedCorpse = 0;
 		/** True for a corpse the player cannot see, which the use button leaves alone (FindUseTarget). */
 		std::function<bool(uint32_t)> IsBehindWall;
+		/** FindStanceTarget: whether the player sees the object, on screen and with no wall between. Unset: not known. */
+		std::function<bool(uint32_t)> IsInSight;
+		/** The step follows another one closely: it goes on from a selection out of sight. */
+		bool bStepsOn = false;
 		/** Meters the walk looks out to when that is less than the radar's. */
 		std::optional<float> Reach;
 	};
@@ -78,6 +82,9 @@ namespace AcCore
 	 *  already opened after everything else, and a step from one of them goes to one still to be opened. With no monster
 	 *  to fight, Previous goes to JustClosedCorpse first. Ordered as the selection keys are; a step from anything that is
 	 *  not such a target starts at the nearest. Nothing when none is in radar range.
+	 *  With IsInSight, those in sight come before all others, and in peace the monsters in sight are among them, a few
+	 *  meters farther than they are so that someone to talk to just as near comes first. A step from a selection out of
+	 *  sight starts at the nearest in sight, unless bStepsOn. A lock (Reach) and a spell that helps others don't ask.
 	 *  bHelpsOthers: the spell to be cast helps others, so in the magic stance the players come first, near to far,
 	 *  and the monsters after them. Without it no player who can't be attacked is a target in a combat stance. */
 	AC_CORE_API std::optional<uint32_t> FindStanceTarget(const FShadowState& World, ETargetStep Step,

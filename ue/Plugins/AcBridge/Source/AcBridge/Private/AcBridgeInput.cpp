@@ -142,6 +142,10 @@ void UAcBridgeInput::ReleaseHeldInput(uint32 RetainedNativeMovement, bool bRetai
 	bRequestedAttackHeld = false;
 	bAttackKeyHeld = bRetainNativeAttack;
 	bMouseLook = false;
+	bMouseLeftWorldHeld = false;
+	bMouseRunActive = false;
+	bMouseLeftParticipatedInRun = false;
+	bLookUsedForMouseRun = false;
 	bOriginalViewAlternateLook = false;
 #if WITH_EDITOR
 	bDiagnosticOriginalViewMouseLook = false;
@@ -910,6 +914,7 @@ void UAcBridgeInput::Tick()
 	// Player-controller input callbacks for this tick have run. Resolve shared chords before the domains consume presses.
 	DispatchDeferredStanceBindings();
 	ReconcileActivePhysicalState();
+	ReconcileWorldInterruptions();
 	ReleaseGamepadBindingsHeldByUi();
 	// The character autopilot (#2892 P2) drives through every suppression below: it is scripted
 	// capture, usually under the free camera (which blocks the player's input) and without focus.
@@ -999,7 +1004,8 @@ void UAcBridgeInput::Tick()
 	ApplyLookStick(DeltaSeconds);
 
 	UAcLobbyDomain* Lobby = Writer ? nullptr : NativeLobby.Get();
-	uint32 Mask = ButtonMask | (Lobby ? TakeDecalMovementButtons() : 0u);
+	SyncMouseRunState();
+	uint32 Mask = ComposeMovementButtonMask(ButtonMask | (Lobby ? TakeDecalMovementButtons() : 0u));
 	FNativeMovementTap Tap = Lobby ? TakeNativeMovementTaps() : FNativeMovementTap{};
 	uint32 Flags = AC_INPUT_ENABLED;
 	float Heading = 0.0f;

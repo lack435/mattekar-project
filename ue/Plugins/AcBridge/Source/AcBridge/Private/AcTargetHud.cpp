@@ -9,8 +9,6 @@
 #include "AcInventoryHelpers.h"
 #include "AcMagicDomain.h"
 #include "AcMagicModel.h"
-#include "AcPlayerOptionCatalog.h"
-#include "AcSettingsDomain.h"
 #include "AcServerFeatures.h"
 #include "AcTargetAppraisalContent.h"
 #include "AcTextStyle.h"
@@ -62,8 +60,6 @@ static constexpr float GAcTargetFrameWidth = 320.0f;
 static constexpr float GAcTargetAccentWidth = 3.0f;
 /** The gap between the name and the level's framed box; the name keeps the same room on its other side. */
 static constexpr float GAcTargetLevelGap = 6.0f;
-/** The gap the Details keep above the world tooltip's zone, and above the viewport's bottom edge. */
-static constexpr float GAcTargetDetailsClearance = 8.0f;
 /**
  * #7487: the Examine glyph, a magnifier before the name as retail's examine button (the HUD glyph set,
  * ue/SourceArt/Mattekar/UI/MenuBarIcons), drawn this many layout units square.
@@ -166,21 +162,6 @@ bool AcTargetHud::FDetailsState::OnTick(double Now)
 	// The answer may still come late (OnAppraisal ends the wait then); until it does, say none came.
 	Wait = EDetailsWait::NoAnswer;
 	return true;
-}
-
-float AcTargetHud::ComputeDetailsRoom(double DetailsTop, double DetailsLeft, double DetailsRight, double ViewportHeight,
-	const FBox2D& TooltipZone)
-{
-	double Bottom = ViewportHeight - GAcTargetDetailsClearance;
-	// Only Details that would run into the tooltip's zone stop above it: they span its columns and start above
-	// its top. Beside it, or already below its top, they take the room to the bottom edge.
-	const bool bSpansTooltip = TooltipZone.bIsValid && DetailsLeft < TooltipZone.Max.X && DetailsRight > TooltipZone.Min.X;
-	if (bSpansTooltip && DetailsTop < TooltipZone.Min.Y)
-	{
-		Bottom = FMath::Min(Bottom, TooltipZone.Min.Y - GAcTargetDetailsClearance);
-	}
-	// Short of a few lines they overlap what is below (the world tooltip draws over the frame).
-	return FMath::Max(static_cast<float>(Bottom - DetailsTop), MinimumDetailsHeight);
 }
 
 AcTargetHud::FGroundTakeOffer AcTargetHud::MakeGroundTakeOffer(int32 StackCount)
@@ -454,19 +435,7 @@ void UAcTargetHudWidget::NativeDestruct()
 void UAcTargetHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	// The frame moved with no change of size (an Edit HUD drag): the details' room changes with its place.
-	if (DetailsBox && AreDetailsShown())
-	{
-		const FGeometry& Painted = DetailsBox->GetCachedGeometry();
-		const FVector2D PaintedAt = MyGeometry.AbsoluteToLocal(Painted.GetAbsolutePosition());
-		// Or the world tooltip moved into or out of its corner (its anchor or Display World Tooltips changed).
-		if ((!Painted.GetLocalSize().IsNearlyZero() &&
-			(!FMath::IsNearlyEqual(PaintedAt.Y, DetailsTop, 0.5) || !FMath::IsNearlyEqual(PaintedAt.X, DetailsLeft, 0.5))) ||
-			IsWorldTooltipInCorner() != bSettledClearOfTooltip)
-		{
-			RequestLayoutSettle();
-		}
-	}
+	CheckDetailsRoom(MyGeometry);
 	const double PlatformNow = FPlatformTime::Seconds();
 	const UWorld* World = GetWorld();
 	const UAcBridgeSubsystem* Subsystem = World != nullptr ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
@@ -818,23 +787,6 @@ void UAcTargetHudWidget::RefreshDetailsToggle()
 	DetailsToggleButton->SetAccessibleLabel(bOpen ? LOCTEXT("HideDetails", "Hide Details") : LOCTEXT("ShowDetails", "Show Details"));
 }
 
-bool UAcTargetHudWidget::IsWorldTooltipInCorner() const
-{
-	if (UMattekarPlayerSettings::Get()->GetWorldTooltipAnchor() != EAcWorldTooltipAnchor::BottomRight)
-	{
-		return false;
-	}
-	// The world tooltip domain hides the tooltip with the player option off (AcWorldTooltipDomain's tick).
-	bool bDisplayWorldTooltips = true;
-	const UWorld* World = GetWorld();
-	const UAcBridgeSubsystem* Subsystem = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
-	if (const UAcSettingsDomain* Settings = Subsystem ? Subsystem->GetDomain<UAcSettingsDomain>() : nullptr)
-	{
-		Settings->ReadPlayerOption(AcPlayerOptionCatalog::DisplayWorldTooltipsOptionId, bDisplayWorldTooltips);
-	}
-	return bDisplayWorldTooltips;
-}
-
 void UAcTargetHudWidget::SetExaminePreviewFigure(UMaterialInterface* Figure)
 {
 	if (!ExaminePreviewBox || !ExaminePreviewImage || !Figure)
@@ -1112,59 +1064,6 @@ void UAcTargetHudWidget::ApplyAppraisal(const FAcUiAppraisal& Appraisal)
 		BoundModel->SetLiveAppraisalIid(bShowDetails && bMatchesSelection && Appraisal.bHasCreature ? Appraisal.Iid : 0);
 	}
 	RefreshDetailsToggle();
-}
-
-bool UAcTargetHudWidget::NativeSettleMeasure()
-{
-	FGeometry Root;
-	FGeometry Box;
-	if (!DetailsBox || !AreDetailsShown() ||
-		!WidgetTree || !WidgetTree->RootWidget || !FindSettleGeometry(*WidgetTree->RootWidget, Root) ||
-		!FindSettleGeometry(*DetailsBox, Box))
-	{
-		return false;
-	}
-	const FVector2D Viewport(Root.GetLocalSize());
-	if (Viewport.X <= 1.0 || Viewport.Y <= 1.0)
-	{
-		return false;
-	}
-	// #7487: the world tooltip's corner is avoided only while it shows there (Bottom Right, world tooltips on); At
-	// Cursor, Off and the option off leave the whole height to the Details.
-	bSettledClearOfTooltip = IsWorldTooltipInCorner();
-	FBox2D TooltipZone(ForceInit);
-	if (!bSettledClearOfTooltip || !AcUiHudZones::FindReservedRect(TEXT("WorldTooltip"), Viewport, TooltipZone))
-	{
-		TooltipZone = FBox2D(ForceInit);
-	}
-	// The lines wrap at the body's width in this paint, not their last paint's (a frame late).
-	FGeometry BodyGeometry;
-	bool bChanged = DetailsBody && FindSettleGeometry(*DetailsBody, BodyGeometry) &&
-		DetailsBody->SetFillWidth(static_cast<float>(BodyGeometry.GetLocalSize().X));
-	const FVector2D TopLeft = Root.AbsoluteToLocal(Box.GetAbsolutePosition());
-	DetailsTop = TopLeft.Y;
-	DetailsLeft = TopLeft.X;
-	// The columns are the whole plate's, so the tooltip never covers its edge.
-	FGeometry Plate;
-	const FGeometry& Columns = AppraisalDetailsPanel && FindSettleGeometry(*AppraisalDetailsPanel, Plate) ? Plate : Box;
-	const double ColumnsLeft = Root.AbsoluteToLocal(Columns.GetAbsolutePosition()).X;
-	const double ColumnsRight = Root.AbsoluteToLocal(Columns.GetAbsolutePosition() + Columns.GetAbsoluteSize()).X;
-	const float Room = AcTargetHud::ComputeDetailsRoom(DetailsTop, ColumnsLeft, ColumnsRight, Viewport.Y, TooltipZone);
-	if (!FMath::IsNearlyEqual(DetailsBox->GetMaxDesiredHeight(), Room, 0.5f))
-	{
-		DetailsBox->SetMaxDesiredHeight(Room);
-		bChanged = true;
-	}
-	// #8701: the preview behind the lines shares their room; on a cramped screen it shrinks rather than push the
-	// plate past it (into the world tooltip's corner or off the screen).
-	const float PreviewEdge = FMath::Min(ExaminePreviewEdge, Room);
-	if (ExaminePreviewBox && !FMath::IsNearlyEqual(ExaminePreviewBox->GetHeightOverride(), PreviewEdge, 0.5f))
-	{
-		ExaminePreviewBox->SetWidthOverride(PreviewEdge);
-		ExaminePreviewBox->SetHeightOverride(PreviewEdge);
-		bChanged = true;
-	}
-	return bChanged;
 }
 
 TSharedRef<SWidget> UAcTargetHudWidget::RebuildWidget()

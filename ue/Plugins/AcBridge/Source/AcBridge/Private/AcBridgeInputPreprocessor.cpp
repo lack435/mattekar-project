@@ -342,7 +342,8 @@ bool FAcGameInputPreprocessor::HandleKeyDownEvent(FSlateApplication& SlateApp, c
 	{
 		return true;
 	}
-	if (In->HandleGamepadAttackHeightPress(Event.GetKey(), Event.IsRepeat()))
+	if (In->HandleGamepadAttackHeightPress(Event.GetKey(), Event.IsRepeat()) ||
+		In->HandleGamepadAttackPowerPress(Event.GetKey(), Event.IsRepeat()))
 	{
 		return true;
 	}
@@ -372,7 +373,7 @@ bool FAcGameInputPreprocessor::HandleKeyUpEvent(FSlateApplication& SlateApp, con
 			return true;
 		}
 		if (In->GamepadTabWheel.Release(Event.GetKey()) || In->GamepadSpellWalk.Release(Event.GetKey()) ||
-			In->GamepadSpellPlacer.Release(Event.GetKey()))
+			In->GamepadPowerWalk.Release(Event.GetKey()) || In->GamepadSpellPlacer.Release(Event.GetKey()))
 		{
 			return true;
 		}
@@ -513,6 +514,8 @@ bool FAcGameInputPreprocessor::HandleMouseButtonDownEvent(FSlateApplication& Sla
 	{
 		In->DeviceTracker.NoteKey(Event.GetEffectingButton());
 	}
+	const FKey Button = Event.GetEffectingButton();
+	UAcBridgeInput* LookInput = Owner.Get();
 	if (IsPressKeptFromWorld(Event))
 	{
 		return false;
@@ -521,8 +524,6 @@ bool FAcGameInputPreprocessor::HandleMouseButtonDownEvent(FSlateApplication& Sla
 	{
 		return true;
 	}
-	const FKey Button = Event.GetEffectingButton();
-	UAcBridgeInput* LookInput = Owner.Get();
 	if (Button == EKeys::RightMouseButton && LookInput != nullptr && LookInput->IsMouseLookButton(Button))
 	{
 		// #3699: a look held on another button owns the gesture and its capture; the viewport's own right-button
@@ -562,11 +563,11 @@ bool FAcGameInputPreprocessor::HandleMouseButtonDownEvent(FSlateApplication& Sla
 	// FSceneViewport only forwards mouse-button events to game input for buttons
 	// the capture covers -- an LMB action never fires. The preprocessor sees
 	// every click regardless of capture. Selection waits for a non-drag release.
-	else if (Event.GetEffectingButton() == EKeys::LeftMouseButton)
+	else if (Button == EKeys::LeftMouseButton)
 	{
 		if (UAcBridgeInput* In = Owner.Get())
 		{
-			In->NotifyViewportPointerDown(Event);
+			return In->NotifyViewportPointerDown(Event);
 		}
 	}
 	return false;
@@ -582,7 +583,8 @@ bool FAcGameInputPreprocessor::HandleMouseButtonDoubleClickEvent(FSlateApplicati
 	{
 		In->DeviceTracker.NoteKey(Event.GetEffectingButton());
 	}
-	if (AcInputActionCatalog::IsAuxiliaryMouseButton(Event.GetEffectingButton()))
+	const FKey Button = Event.GetEffectingButton();
+	if (AcInputActionCatalog::IsAuxiliaryMouseButton(Button))
 	{
 		return HandleMouseButtonDownEvent(SlateApp, Event);
 	}
@@ -594,11 +596,11 @@ bool FAcGameInputPreprocessor::HandleMouseButtonDoubleClickEvent(FSlateApplicati
 	// Slate surfaces as THIS event instead of a second button-down -- so a real
 	// double-click never reaches button-down. Start the same pending gesture:
 	// dragging the second press must not fire use before its release.
-	if (Event.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (Button == EKeys::LeftMouseButton)
 	{
 		if (UAcBridgeInput* In = Owner.Get())
 		{
-			In->NotifyViewportPointerDown(Event);
+			return In->NotifyViewportPointerDown(Event);
 		}
 	}
 	return false;

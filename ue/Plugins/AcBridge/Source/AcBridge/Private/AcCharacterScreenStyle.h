@@ -44,6 +44,8 @@ namespace AcCharacterScreenStyle
 	inline constexpr int32 PrimaryLabelSize = 22;
 	/** Text sizes, before the player's Text Scale. */
 	inline constexpr int32 NameSize = 42;
+	/** What is on its way, over the figure. */
+	inline constexpr int32 LoadingSize = 30;
 	inline constexpr int32 HeadingSize = 22;
 	inline constexpr int32 RowNameSize = 19;
 	inline constexpr int32 BodySize = 17;
@@ -63,6 +65,8 @@ namespace AcCharacterScreenStyle
 
 	/** The margin for a view of this size, in layout units. */
 	float MarginFor(const FVector2D& ViewSize);
+	/** The build stamp's own margin from the view's foot, for that margin. */
+	inline constexpr float StampFootFor(float Edge) { return Edge * 0.35f; }
 	/** The side panel's width for a view of this size at the player's Text Scale. */
 	float PanelWidthFor(const FVector2D& ViewSize);
 

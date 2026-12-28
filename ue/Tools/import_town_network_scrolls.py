@@ -44,6 +44,7 @@ def import_painting(path, name, portrait=False):
     # so a streamed painting would stay at a blurred low mip.
     texture.srgb, texture.never_stream = True, True
     texture.compression_settings = unreal.TextureCompressionSettings.TC_DEFAULT
+    texture.power_of_two_mode = unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO
     texture.mip_gen_settings = unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP
     # A portrait's canvas quad is mapped on UVs 1..2 (the retail material wraps); a scroll's name panel on 0..1.
     address = unreal.TextureAddress.TA_WRAP if portrait else unreal.TextureAddress.TA_CLAMP

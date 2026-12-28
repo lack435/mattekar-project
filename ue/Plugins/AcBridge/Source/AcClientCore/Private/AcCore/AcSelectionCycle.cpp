@@ -34,7 +34,7 @@ namespace AcCore
 	static constexpr float FarScore = 73728.0f;
 
 	enum class ECandidateKind : uint8_t { Item, Compass, Monster, Player, UnopenedCorpse, Interactable, Anyone, Anything,
-		Corpse, InteractableOrUnopenedCorpse, AnyoneOrCorpse };
+		Corpse, InteractableOrUnopenedCorpse, AnyoneOrCorpse, InteractableOrUnopenedCorpseOrMonster, AnyoneOrCorpseOrMonster };
 
 	struct FSelectionKey
 	{
@@ -176,6 +176,12 @@ namespace AcCore
 		return World.GetFellowship().HasMember(Id);
 	}
 
+	/** A monster to a player at peace, whom hostile players are not: a crowd of them never stands in front of a vendor. */
+	static bool IsPeacefulMonster(const FPublicWeenieDesc& Player, const FPublicWeenieDesc& Target)
+	{
+		return IsAttackable(Player, Target) && !(Target.DescriptionFlags & (VendorFlag | PlayerFlag)) && IsShowableOnRadar(Target);
+	}
+
 	// SelectNext's per-kind test.
 	static bool IsOfKind(const FShadowState& World, const FPublicWeenieDesc& Player, uint32_t Id,
 		const FShadowObject& Object, ECandidateKind Kind, const std::function<bool(uint32_t)>& IsCorpseOpened)
@@ -214,6 +220,12 @@ namespace AcCore
 		case ECandidateKind::AnyoneOrCorpse:
 			return IsOfKind(World, Player, Id, Object, ECandidateKind::Anyone, IsCorpseOpened) ||
 				IsOfKind(World, Player, Id, Object, ECandidateKind::Corpse, IsCorpseOpened);
+		case ECandidateKind::InteractableOrUnopenedCorpseOrMonster:
+			return IsOfKind(World, Player, Id, Object, ECandidateKind::InteractableOrUnopenedCorpse, IsCorpseOpened) ||
+				IsPeacefulMonster(Player, Description);
+		case ECandidateKind::AnyoneOrCorpseOrMonster:
+			return IsOfKind(World, Player, Id, Object, ECandidateKind::AnyoneOrCorpse, IsCorpseOpened) ||
+				IsPeacefulMonster(Player, Description);
 		case ECandidateKind::Anyone:
 			return IsOfKind(World, Player, Id, Object, ECandidateKind::Player, IsCorpseOpened) ||
 				IsOfKind(World, Player, Id, Object, ECandidateKind::Interactable, IsCorpseOpened);
@@ -232,13 +244,20 @@ namespace AcCore
 			Context.IsCorpseOpened(Id);
 	}
 
-	/** Score, with a gamepad's opened corpses after everything else. */
-	static float ScoreAs(const FSelectionKeyContext& Context, ECandidateKind Kind, uint32_t Id, const FShadowObject& Object)
+	/** Score, with a gamepad's targets out of sight after those in sight, and its opened corpses after everything else. */
+	static float ScoreAs(const FPublicWeenieDesc& Player, const FSelectionKeyContext& Context, ECandidateKind Kind,
+		uint32_t Id, const FShadowObject& Object)
 	{
-		constexpr float OpenedCorpseScore = 1000.0f;
-		const bool bLast = (Kind == ECandidateKind::Corpse || Kind == ECandidateKind::AnyoneOrCorpse) &&
-			IsOpenedCorpse(Context, Id, Object);
-		return Score(Context.Player, Object.Description.Physics.Position) + (bLast ? OpenedCorpseScore : 0.0f);
+		constexpr float OutOfSightScore = 1000.0f;
+		constexpr float OpenedCorpseScore = 2000.0f;
+		constexpr float PeacefulMonsterScore = 4.0f;
+		const bool bWithMonsters = Kind == ECandidateKind::InteractableOrUnopenedCorpseOrMonster ||
+			Kind == ECandidateKind::AnyoneOrCorpseOrMonster;
+		const bool bLast = (Kind == ECandidateKind::Corpse || Kind == ECandidateKind::AnyoneOrCorpse ||
+			Kind == ECandidateKind::AnyoneOrCorpseOrMonster) && IsOpenedCorpse(Context, Id, Object);
+		return Score(Context.Player, Object.Description.Physics.Position) + (bLast ? OpenedCorpseScore : 0.0f) +
+			(Context.IsInSight && !Context.IsInSight(Id) ? OutOfSightScore : 0.0f) +
+			(bWithMonsters && IsPeacefulMonster(Player, Object.Description.Weenie) ? PeacefulMonsterScore : 0.0f);
 	}
 
 	// CPlayerSystem::SelectNext. bBackward steps nearer, else farther; bFromEnds starts from the nearest
@@ -258,7 +277,7 @@ namespace AcCore
 		const FShadowObject* ReferenceObject = Reference ? FindPlaced(World, Reference) : nullptr;
 		if (!bFromEnds && ReferenceObject)
 		{
-			ReferenceKey.Score = ScoreAs(Context, Kind, Reference, *ReferenceObject);
+			ReferenceKey.Score = ScoreAs(Player, Context, Kind, Reference, *ReferenceObject);
 		}
 		else
 		{
@@ -278,7 +297,7 @@ namespace AcCore
 			{
 				continue;
 			}
-			const FSelectionKey Candidate{ScoreAs(Context, Kind, Id, Object), Id};
+			const FSelectionKey Candidate{ScoreAs(Player, Context, Kind, Id, Object), Id};
 			if (bBackward ? IsFarther(ReferenceKey, Candidate) && IsFarther(Candidate, Best)
 				: IsFarther(Candidate, ReferenceKey) && IsFarther(Best, Candidate))
 			{
@@ -414,6 +433,12 @@ namespace AcCore
 	std::optional<uint32_t> FindStanceTarget(const FShadowState& World, ETargetStep Step,
 		const FSelectionKeyContext& Context, bool bHelpsOthers)
 	{
+		if (Context.IsInSight && (Context.Reach || (bHelpsOthers && GetPlayerCombatMode(World) == ECombatMode::Magic)))
+		{
+			FSelectionKeyContext Blind = Context;
+			Blind.IsInSight = {};
+			return FindStanceTarget(World, Step, Blind, bHelpsOthers);
+		}
 		const auto PlayerObject = World.GetObjects().find(World.GetPlayerId());
 		if (PlayerObject == World.GetObjects().end())
 		{
@@ -441,11 +466,21 @@ namespace AcCore
 			return Context.JustClosedCorpse;
 		}
 		const FShadowObject* Selected = Context.Selection ? FindPlaced(World, Context.Selection) : nullptr;
+		const FPublicWeenieDesc& Player = PlayerObject->second.Description.Weenie;
+		const auto IsUnseen = [&Context](uint32_t Id) { return Context.IsInSight && !Context.IsInSight(Id); };
+		const auto IsFarOrUnseen = [&](uint32_t Id) { return IsFarCorpse(Id) || IsUnseen(Id); };
+		// In peace a monster out of sight is no target.
+		const auto IsLeftOut = [&](uint32_t Id)
+		{
+			const FShadowObject* Object = !bFighting && IsUnseen(Id) ? FindPlaced(World, Id) : nullptr;
+			return IsFarCorpse(Id) || (Object && IsPeacefulMonster(Player, Object->Description.Weenie));
+		};
 		const auto StepAmong = [&](ECandidateKind Kind)
 		{
 			const bool bFromSelection = Step != ETargetStep::Nearest && Selected &&
-				IsOfKind(World, PlayerObject->second.Description.Weenie, Context.Selection, *Selected, Kind, Context.IsCorpseOpened);
-			return Cycle(World, Context, Kind, !bFromSelection ? 0 : Step == ETargetStep::Next ? 1 : -1, false, IsFarCorpse);
+				IsOfKind(World, Player, Context.Selection, *Selected, Kind, Context.IsCorpseOpened) &&
+				(!IsUnseen(Context.Selection) || Context.bStepsOn || !Cycle(World, Context, Kind, 0, false, IsFarOrUnseen));
+			return Cycle(World, Context, Kind, !bFromSelection ? 0 : Step == ETargetStep::Next ? 1 : -1, false, IsLeftOut);
 		};
 		if (bFighting)
 		{
@@ -459,7 +494,9 @@ namespace AcCore
 		if (Selected && Step != ETargetStep::Nearest && IsOpenedCorpse(Context, Context.Selection, *Selected))
 		{
 			// Done with this one: on to what is new, not to the next one done with.
-			if (const std::optional<uint32_t> Fresh = Cycle(World, Context, ECandidateKind::UnopenedCorpse, 0, false, IsFarCorpse))
+			const std::optional<uint32_t> Fresh = Cycle(World, Context, ECandidateKind::UnopenedCorpse, 0, false, IsFarCorpse);
+			if (Fresh && (bFighting || !IsUnseen(*Fresh) ||
+				!Cycle(World, Context, ECandidateKind::AnyoneOrCorpseOrMonster, 0, false, IsFarOrUnseen)))
 			{
 				return Fresh;
 			}
@@ -470,13 +507,23 @@ namespace AcCore
 		}
 		if (Step == ETargetStep::Nearest)
 		{
+			if (Context.IsInSight)
+			{
+				std::optional<uint32_t> Seen = Cycle(
+					World, Context, ECandidateKind::InteractableOrUnopenedCorpseOrMonster, 0, false, IsFarOrUnseen);
+				Seen = Seen ? Seen : Cycle(World, Context, ECandidateKind::Player, 0, false, IsUnseen);
+				if (Seen)
+				{
+					return Seen;
+				}
+			}
 			// A crowd of players never stands in front of the vendor.
 			if (const std::optional<uint32_t> Found = StepAmong(ECandidateKind::InteractableOrUnopenedCorpse))
 			{
 				return Found;
 			}
 		}
-		return StepAmong(ECandidateKind::AnyoneOrCorpse);
+		return StepAmong(Context.IsInSight ? ECandidateKind::AnyoneOrCorpseOrMonster : ECandidateKind::AnyoneOrCorpse);
 	}
 
 	bool IsPlaced(const FShadowState& World, uint32_t Id)

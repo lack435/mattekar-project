@@ -9,6 +9,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from authored_roof_weather import STONE, compose_exterior
 from material_graph_edit import batch, quiet, require_no_play_session
+import section_preserving_lods
 
 SOURCE = Path(__file__).resolve().parents[1] / 'SourceArt/Mattekar/Rendition/WorldArt/HelpMarker'
 ROOT = '/Game/Mattekar/Rendition/WorldArt/HelpMarker'
@@ -177,13 +178,8 @@ def mesh(finish, manifest):
     settings.recompute_normals = settings.recompute_tangents = settings.generate_lightmap_u_vs = False
     settings.use_full_precision_u_vs = True
     editor.set_lod_build_settings(value, 0, settings)
-    reduction = unreal.StaticMeshReductionOptions()
-    reduction.auto_compute_lod_screen_size = False
-    reduction.reduction_settings = [unreal.StaticMeshReductionSettings(percent_triangles=ratio, screen_size=screen)
-        for ratio, screen in zip(manifest['lod_ratios'], manifest['screen_sizes'])]
-    if editor.set_lods(value, reduction) != 4:
-        raise RuntimeError('Cannot build the four help-marker LODs')
-    editor.set_lod_screen_sizes(value, manifest['screen_sizes'])
+    levels = list(zip(manifest['lod_ratios'], manifest['screen_sizes']))
+    section_preserving_lods.build(value, levels, preserve_surfaces=True)
     editor.remove_collisions(value)
     value.set_editor_property('has_navigation_data', False)
     value.set_editor_property('lod_for_collision', unreal.AcAuthoredMeshCollisionLibrary.get_wanted_collision_lod(value))
@@ -196,7 +192,8 @@ def build():
     manifest = payload()
     finish = material({name: texture(name, filename) for name, filename in TEXTURES})
     geometry = mesh(finish, manifest)
-    print('HELP_MARKER_SAVED', geometry.get_path_name(), [geometry.get_num_triangles(i) for i in range(4)])
+    print('HELP_MARKER_SAVED', geometry.get_path_name(),
+          [geometry.get_num_triangles(i) for i in range(geometry.get_num_lods())])
 
 
 if __name__ == '__main__':

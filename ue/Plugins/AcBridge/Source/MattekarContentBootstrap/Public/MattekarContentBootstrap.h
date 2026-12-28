@@ -72,9 +72,10 @@ class MATTEKARCONTENTBOOTSTRAP_API FMattekarContentBootstrap
 {
 public:
 	static const FMattekarLocalBootstrapSnapshot& GetSnapshot();
-	// Select a prepared zero-container Local set on the game thread after DDD negotiation.
+	// Select a prepared zero-container Local set on the game thread after DDD negotiation. IsEarlierSlotUsable is
+	// asked about a slot (its root folder) prepared before the server's latest records.
 	static bool SelectSessionSource(const FString& DatDirectory, const FString& OverlayDirectory,
-		bool& bOutChanged, FString& OutError);
+		const TFunction<bool(const FString&)>& IsEarlierSlotUsable, bool& bOutChanged, FString& OutError);
 	// Return the prepared base slot key without changing the selected Local set.
 	static FString FindPreparedBaseSourceKey(const FString& DatDirectory, bool& bOutHasSourceIndex);
 	/** Installed Base/Local root: always the project Content tree, shared by editor and packaged

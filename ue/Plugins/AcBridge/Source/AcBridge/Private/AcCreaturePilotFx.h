@@ -53,17 +53,28 @@ struct FAcCreaturePilotDustPoint
 	float RadiusCm = 10.0f;
 };
 
+/** Bind-space outlets for the Water Golem's streams (fx-7 bindings.water_rims). */
+struct FAcCreaturePilotWaterRim
+{
+	FName Bone = NAME_None;
+	FVector Center = FVector::ZeroVector;
+	float RadiusCm = 15.0f;
+	float SloshHz = 1.0f;
+};
+
 /** Floating-joint binding presentation style (fx-7 bindings.style). */
 enum class EAcCreatureBindingStyle : uint8
 {
 	Stone = 0,
 	Magma = 1,
 	Crystal = 2,
+	Water = 3,
 };
 
 /** Floating-construct polish (fx-7 bindings): fractured-stone joints with recessed glow and dust (Stone),
- *  viscous flowing molten-magma bridges binding floating basalt pieces together (Magma), or optical
- *  prismatic diffraction rays and ground-projected rainbow caustics (Crystal). */
+ *  viscous flowing molten-magma bridges binding floating basalt pieces together (Magma), optical
+ *  prismatic diffraction rays and ground-projected rainbow caustics (Crystal), or
+ *  flowing water and spray carried by the rig (Water). */
 struct FAcCreaturePilotBindings
 {
 	EAcCreatureBindingStyle Style = EAcCreatureBindingStyle::Stone;
@@ -77,6 +88,7 @@ struct FAcCreaturePilotBindings
 	int32 PebbleCount = 0;
 	TArray<FAcCreaturePilotBindingLink> Links;
 	TArray<FAcCreaturePilotDustPoint> DustPoints;
+	TArray<FAcCreaturePilotWaterRim> WaterRims;
 };
 
 /**
@@ -110,6 +122,7 @@ struct FAcCreaturePilotFx
 	static constexpr float MaxGlowWaveSpeed = 2.0f;
 	static constexpr float MaxMagmaFlow = 2.0f;
 	static constexpr float MaxCrystalOptical = 2.0f;
+	static constexpr float MaxWaterOptical = 2.0f;
 	static constexpr float MaxWetFlowSpeed = 2.0f;
 	static constexpr float MaxWetDarkening = 0.6f;
 	static constexpr int32 MaxBindingLinks = 16;
@@ -122,6 +135,11 @@ struct FAcCreaturePilotFx
 	static constexpr int32 MaxBindingPebblesPerLink = 16;
 	static constexpr float MinDustRadiusCm = 1.0f;
 	static constexpr float MaxDustRadiusCm = 80.0f;
+	static constexpr int32 MaxWaterRims = 8;
+	static constexpr float MinWaterRadiusCm = 1.0f;
+	static constexpr float MaxWaterRadiusCm = 80.0f;
+	static constexpr float MinWaterSloshHz = 0.3f;
+	static constexpr float MaxWaterSloshHz = 3.0f;
 	float FurSwayCm = 0.0f;
 	float MarkingGlow = 0.0f;
 	float Translucency = 0.0f;
@@ -131,6 +149,7 @@ struct FAcCreaturePilotFx
 	float GlowWaveSpeed = 0.0f;
 	float MagmaFlow = 0.0f;
 	float CrystalOptical = 0.0f;
+	float WaterOptical = 0.0f;
 	float WetStrength = 0.0f;
 	float WetFlowSpeed = 0.0f;
 	float WetDarkening = 0.0f;

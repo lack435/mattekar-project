@@ -72,7 +72,7 @@ FString FAcNativeSessionWorker::AddAccountInUseAdvice(FString Reason)
 	return Reason + TEXT(" If you just quit, wait a few seconds, then press Play again.");
 }
 
-FString FAcNativeSessionWorker::CharacterLoginFailureText(uint32 Result) const
+FString FAcNativeSessionWorker::CharacterLoginFailureText(uint32 Result, bool bWasPlaying) const
 {
 	if (Result == AcCore::CharacterErrorCharacterInWorld)
 	{
@@ -110,6 +110,7 @@ FString FAcNativeSessionWorker::CharacterLoginFailureText(uint32 Result) const
 	};
 	const FString Fallback = Result == AcCore::CharacterErrorAccountInUse
 		? TEXT("This account is already logged in. Close its other session and try again.")
+		: bWasPlaying ? FString::Printf(TEXT("The server gave error %u."), Result)
 		: FString::Printf(TEXT("The server refused the character login (error %u)."), Result);
 	if (!Result || Result > UE_ARRAY_COUNT(Messages) || !Messages[Result - 1])
 	{
@@ -121,7 +122,7 @@ FString FAcNativeSessionWorker::CharacterLoginFailureText(uint32 Result) const
 		Text = Fallback; // The end-of-retail DATs hold another row's token as the text of error 11.
 	}
 	// Repeated presses keep this refusal going, so say that waiting is what helps (#9464).
-	return Result == AcCore::CharacterErrorAccountInUse ? AddAccountInUseAdvice(Text) : Text;
+	return Result == AcCore::CharacterErrorAccountInUse && !bWasPlaying ? AddAccountInUseAdvice(Text) : Text;
 }
 
 void FAcNativeSessionWorker::ObserveCharacterLoginError(const uint8* Data, size_t Size, bool bLoggingOff)

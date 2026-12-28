@@ -1720,6 +1720,10 @@
       "weenie_class_id": 36830,
       "corpse_appearance": "8bba2fd09b221f0f93dea0a7c9d0ed9a5415dc40",
       "corpse_scale": 1.0
+    },
+    {
+      "setup_id": "0x020007E6",
+      "directory": "golem-water"
     }
   ]
 }

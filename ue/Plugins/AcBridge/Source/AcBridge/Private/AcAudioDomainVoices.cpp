@@ -370,9 +370,9 @@ UAcAudioDomain::EVoiceDisposition UAcAudioDomain::RouteVoice(
 		++CertificationBoundaryEscaped;
 	}
 	// On Winter ground the Winter bed is Remastered's ambience (ADR 0062, #7941): the region's terrain ambience
-	// is mode-scoped while it plays. Original View never sees Winter.
+	// is mode-scoped while it plays, except a settlement's own sounds (#10010). Original View never sees Winter.
 	const bool bWinterReplacedAmbience = bWinterBedOwnsAmbience && !Voice.bOriginalView &&
-		(Voice.Flags & AC_SOUND_AMBIENT) != 0u;
+		(Voice.Flags & AC_SOUND_AMBIENT) != 0u && !FAcAmbientScheduler::IsSettlementSound(Voice.SoundId);
 	if (BoundaryDisposition == EAcAudioBoundaryDisposition::ModeScopedDiscard ||
 		AcWeatherAudio::IsReplacedRetailWeather(Voice.SoundId, Voice.Flags, Voice.bOriginalView) || bWinterReplacedAmbience)
 	{

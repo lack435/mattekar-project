@@ -1,4 +1,5 @@
 #include "AcHoltburgCommonStones.h"
+#include "AcCharacterSceneClearing.h"
 #include "AcInstancedLod.h"
 #include "AcTownDecorationAssets.h"
 #include "AcHoltburgStoneLayout.h"
@@ -15,7 +16,18 @@ static void LeaveLumenScene(UInstancedStaticMeshComponent& Mesh)
     Mesh.SetAffectDynamicIndirectLighting(false);
 }
 
-UInstancedStaticMeshComponent* AddHoltburgCommonStones(AActor& Owner, uint32 Word, bool bVisible)
+static void AddKept(UInstancedStaticMeshComponent& Mesh, const TArray<FTransform>& Instances,
+    const TArray<FAcCharacterSceneClearing>& Clearings)
+{
+    Mesh.AddInstances(Clearings.IsEmpty() ? Instances : Instances.FilterByPredicate([&Clearings](const FTransform& Instance)
+    {
+        const FVector Place = Instance.GetLocation();
+        return AcCharacterSceneClearing::IsKept(Clearings, FVector2D(Place), static_cast<uint8>(GetTypeHash(Place)));
+    }), false, false, false);
+}
+
+UInstancedStaticMeshComponent* AddHoltburgCommonStones(AActor& Owner, uint32 Word, bool bVisible,
+    const TArray<FAcCharacterSceneClearing>& Clearings)
 {
     if (Word != 0xA9B4) { return nullptr; }
     auto* Layout = AcTownDecorationAssets::Resolve<UAcHoltburgStoneLayout>(
@@ -35,14 +47,15 @@ UInstancedStaticMeshComponent* AddHoltburgCommonStones(AActor& Owner, uint32 Wor
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Mesh->SetVisibility(bVisible);
     LeaveLumenScene(*Mesh);
-    Mesh->AddInstances(Layout->Instances, false, false, false);
+    AddKept(*Mesh, Layout->Instances, Clearings);
     Owner.AddInstanceComponent(Mesh);
     AcInstancedLod::MatchComponentSwaps(*Mesh);
     Mesh->RegisterComponent();
     return Mesh;
 }
 
-UInstancedStaticMeshComponent* AddHoltburgContact(AActor& Owner, uint32 Word, bool bGrass)
+UInstancedStaticMeshComponent* AddHoltburgContact(AActor& Owner, uint32 Word, bool bGrass,
+    const TArray<FAcCharacterSceneClearing>& Clearings)
 {
     if (Word != 0xA9B4) { return nullptr; }
     const TCHAR* LayoutPath = bGrass ?
@@ -67,7 +80,7 @@ UInstancedStaticMeshComponent* AddHoltburgContact(AActor& Owner, uint32 Word, bo
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Mesh->SetCastShadow(!bGrass);
     LeaveLumenScene(*Mesh);
-    Mesh->AddInstances(Layout->Instances, false, false, false);
+    AddKept(*Mesh, Layout->Instances, Clearings);
     Owner.AddInstanceComponent(Mesh);
     AcInstancedLod::MatchComponentSwaps(*Mesh);
     Mesh->RegisterComponent();

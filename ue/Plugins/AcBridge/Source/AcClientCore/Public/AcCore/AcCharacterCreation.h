@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -69,10 +70,13 @@ namespace AcCore
 		std::vector<uint32_t> AdminClassIds;
 		/** The last heritage the server creates, whatever else the DAT lists. */
 		uint32_t LastHeritage = (std::numeric_limits<uint32_t>::max)();
+		/** The heritages the server's own DATs show no button for (ReadWithheldHeritages). */
+		std::set<uint32_t> WithheldHeritages;
 
 		bool IsHeritageOffered(uint32_t Heritage) const
 		{
-			return Heritage != 0 && Heritage <= LastHeritage && (Heritage != 4 || bAllowHeritageFourAndSanamar);
+			return Heritage != 0 && Heritage <= LastHeritage && (Heritage != 4 || bAllowHeritageFourAndSanamar) &&
+				WithheldHeritages.count(Heritage) == 0;
 		}
 	};
 

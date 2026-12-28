@@ -827,8 +827,7 @@ public partial class MainWindow : Window
             using HttpClient http = ChannelInstaller.CreateHttpClient();
             ChannelInstaller installer = new(http);
             // Queued, not waited for: the download's workers never block on the window.
-            installer.Progress += (done, total, label) =>
-                Dispatcher.InvokeAsync(() => OnDownloadProgress(done, total, label));
+            installer.Progress += progress => Dispatcher.InvokeAsync(() => OnDownloadProgress(progress));
             installer.Note += line => Dispatcher.InvokeAsync(() => Log($"[wizard] {line}"));
 
             byte[] publicKey = ChannelInstaller.TrustedKey(baseUri, trustKey);
@@ -1018,14 +1017,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnDownloadProgress(long done, long total, string label)
+    internal void OnDownloadProgress(DownloadProgress progress)
     {
         if (_processing) return;
-        Bar.Value = total > 0 ? 100.0 * done / total : 0;
-        PhaseText.Text = $"Downloading Mattekar: {label} ({done / (1 << 20):N0} of {total / (1 << 20):N0} MB)";
+        Bar.Value = progress.Percent;
+        PhaseText.Text = $"Downloading Mattekar: {progress.Describe()}";
         EtaText.Text = "";
         if (_opts.Auto)
-            Log($"[wizard] download: {label} ({done / (1 << 20)}/{total / (1 << 20)} MB)");
+            Log($"[wizard] download: {progress.Describe()}");
     }
 
     internal void BeginProcessing(string? passLabel, bool includesMap = false, DatSlotRequest? slot = null)

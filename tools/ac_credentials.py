@@ -22,6 +22,7 @@ Secrets go to the Windows Credential Manager; the non-secret index is a plain
 JSON file. See stack/credential_store.py for why they are split.
 """
 import argparse
+from datetime import datetime, timezone
 import getpass
 import os
 import sys
@@ -197,23 +198,45 @@ def cmd_import(args):
     return 0
 
 
+def _format_claimed_at(ts):
+    if isinstance(ts, (int, float)) and ts > 0:
+        return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    return "unknown time"
+
+
 def cmd_slot(args):
     """Show or clear this checkout's client slot (one per bridge instance)."""
     held = cs.client_lease_holder()
     if not held:
         print("client slot: free")
         return 0
+    same_machine = cs.lease_on_this_machine(held)
+    claimed = _format_claimed_at(held.get("claimed_at"))
+    computer = held.get("computer_name") or held.get("host") or "unknown"
     print(f"client slot: HELD by profile={held.get('profile')} "
           f"account={held.get('account')}")
     print(f"  client pid   : {held.get('client_pid')}")
     print(f"  launcher pid : {held.get('launcher_pid')}")
-    print(f"  host         : {held.get('host')}  what={held.get('what')}")
+    print(f"  host         : {held.get('host')}  what={held.get('what')}  claimed={claimed}")
     print(f"  lease file   : {cs.lease_file(cs._current_instance())}")
     if not args.release:
-        print("\nA held slot makes launch_client refuse, so it cannot close a live "
-              "character.\nIf the client is really gone, clear it with:  "
-              "py tools\\ac_credentials.py slot --release")
+        if not same_machine:
+            print(f"\nThe lease was written under another computer name ({computer}, claimed {claimed}), "
+                  "so this PC cannot tell whether its client still runs.\n"
+                  "If you know it is gone (for example after renaming this PC), clear it with:  "
+                  "py tools\\ac_credentials.py slot --release --force")
+        else:
+            print("\nA held slot makes launch_client refuse, so it cannot close a live "
+                  "character.\nIf the client is really gone, clear it with:  "
+                  "py tools\\ac_credentials.py slot --release")
         return 0
+    if not same_machine and not args.force:
+        print(f"\nrefusing: the lease was written under another computer name "
+              f"({computer}, claimed {claimed}), so this PC cannot tell whether "
+              "its client still runs. Pass --force if you know that client is gone "
+              "(for example after renaming this PC).",
+              file=sys.stderr)
+        return 1
     if held.get("client_pid") and not args.force:
         print(f"\nrefusing: the lease names a LIVE client pid "
               f"({held.get('client_pid')}). Close that client first (or use "

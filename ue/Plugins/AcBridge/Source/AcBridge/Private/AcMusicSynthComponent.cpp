@@ -91,8 +91,17 @@ UAcMusicSynthComponent::UAcMusicSynthComponent(const FObjectInitializer& ObjectI
 
 void UAcMusicSynthComponent::SetParameters(const FAcMusicParameters& Parameters)
 {
-	FScopeLock Lock(&SharedState->Mutex);
-	SharedState->Parameters = Parameters;
+	FAcMusicDiagnostics Diagnostics{};
+	{
+		FScopeLock Lock(&SharedState->Mutex);
+		SharedState->Parameters = Parameters;
+		if (SharedState->Diagnostics.MissingNoteCount == 0)
+		{
+			return;
+		}
+		Diagnostics = SharedState->Diagnostics;
+	}
+	LogAcMusicMissingNotes(Diagnostics, LoggedMissingNotes);
 }
 
 void UAcMusicSynthComponent::OnRegister()

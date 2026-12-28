@@ -140,6 +140,17 @@ bool UAcStaticParticleComponent::ApplyAnimationHook(const AcCore::FDatAnimationH
 	return true;
 }
 
+void UAcStaticParticleComponent::SetHooksTurnWithParts(bool bTurn)
+{
+	for (const TPair<uint32, FAcStaticParticleEmitter>& Entry : Emitters)
+	{
+		if (UAcParticleComponent* Component = Entry.Value.Component.Get(); IsValid(Component))
+		{
+			Component->SetHookTurnsWithPart(bTurn);
+		}
+	}
+}
+
 void UAcStaticParticleComponent::SampleNativeOwner(const AcObject& Object, uint32 OwnerSerial,
 	FAcNativeParticleOwner& Out) const
 {

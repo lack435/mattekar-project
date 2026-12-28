@@ -444,6 +444,14 @@ public:
 	 * HUD row (ResolvePanelZ).
 	 */
 	static void LiftPanel(UAcHudPanel& Panel, bool bLifted);
+	/** #10037: draw a HUD panel over the other HUD rows for now (AcUiZBands::HudRaised), or back in its own. */
+	static void RaiseHudPanel(UAcHudPanel& Panel, bool bRaised);
+	/**
+	 * #10037: the frames of the HUD panels shown now but Panel, in layout units: Chat and its popped-out windows, the
+	 * bars, the vitals. Neither windows nor the world tooltip, which comes and goes with the pointer (its zone is
+	 * AcUiHudZones').
+	 */
+	void GatherOtherHudFrames(const UAcHudPanel& Panel, TArray<FBox2D>& OutFrames) const;
 
 	//~ Stacking
 	/** The open windows, bottom first; the last one paints on top. */

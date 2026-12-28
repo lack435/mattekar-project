@@ -152,7 +152,7 @@ void UAcFarTerrainDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	const int32 WindowRadius = AcGroundWindow::GetRadius();
 	const int32 FarRadius = AcGroundWindow::GetFarRadius();
 	if (Ctx.WorldPresentation().bSuppressOverworld || !Presentation.bHavePlayerLandblock ||
-		FarRadius <= WindowRadius || !EnsureRig(*Ctx.World))
+		!AcGroundWindow::HasFarGround() || !EnsureRig(*Ctx.World))
 	{
 		SetVisible(false);
 		return;
@@ -213,13 +213,13 @@ void UAcFarTerrainDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	{
 		PrepareCrossing(Presentation.PlayerAcLocalOrigin, Regional);
 	}
-	ApplyTone(WindowRadius, FarRadius);
+	ApplyTone(AcGroundWindow::GetShownRadius(), FarRadius);
 	SetVisible(true);
 }
 
 bool UAcFarTerrainDomain::IsSettled() const
 {
-	return bRigFailed || AcGroundWindow::GetFarRadius() <= AcGroundWindow::GetRadius() ||
+	return bRigFailed || !AcGroundWindow::HasFarGround() ||
 		(PendingTiles.IsEmpty() && Streamer && BuiltPlayerX >= 0 && BuiltSceneRevision == AcGroundWindow::GetSceneRevision() &&
 			BuiltResidencyRevision == Streamer->GetResidencyRevision());
 }
@@ -362,7 +362,7 @@ void UAcFarTerrainDomain::CollectChangedTiles(int32 PlayerX, int32 PlayerY, int3
 	{
 		const int32 PlaceX = (Place.Landblock >> 8) & 0xFF;
 		const int32 PlaceY = Place.Landblock & 0xFF;
-		Views.Add({FBlockRect::Around(PlaceX, PlaceY, WindowRadius), FBlockRect::Around(PlaceX, PlaceY, FarRadius)});
+		Views.Add({FBlockRect::Around(PlaceX, PlaceY, AcGroundWindow::GetRadius(Place)), FBlockRect::Around(PlaceX, PlaceY, FarRadius)});
 	}
 	if (Views.IsEmpty())
 	{
@@ -773,7 +773,8 @@ void UAcFarTerrainDomain::ApplyTone(int32 WindowRadius, int32 FarRadius)
 	// Quantize WeatherFogStrength slightly so smooth fog transitions do not spam all tile MIDs every frame.
 	Tone.WeatherFogStrength = FMath::RoundToFloat(Tone.WeatherFogStrength * 64.0f) / 64.0f;
 	Tone.FadeStartCm = (WindowRadius + 0.5f) * BlockCm;
-	Tone.FadeEndCm = (FarRadius + 0.5f) * BlockCm;
+	// A wide place of a scene may reach past the far terrain that a narrower one beside it needs.
+	Tone.FadeEndCm = (FMath::Max(FarRadius, WindowRadius + 1) + 0.5f) * BlockCm;
 	Tone.SeasonWinter = Season ? Season->GetWinterWeight() : 0.0f;
 	Tone.SeasonSpring = Season ? Season->GetSpringWeight() : 0.0f;
 	Tone.SeasonAutumn = Season ? Season->GetAutumnWeight() : 0.0f;

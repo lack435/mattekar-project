@@ -396,7 +396,7 @@ def reattach(mesh, record):
                            'installed, rebake with bake_tree_impostors.py'
                            % (mesh.get_name(), baked[:12], current[:12]))
         return False
-    install(mesh, dithered=bool(record.get('lod', {}).get('dithered_transition')))
+    install(mesh, dithered=bool(record.get('lod', {}).get('dithered_transition', True)))
     return True
 
 

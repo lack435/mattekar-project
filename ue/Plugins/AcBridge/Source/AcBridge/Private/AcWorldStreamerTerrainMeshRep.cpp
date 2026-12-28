@@ -14,6 +14,8 @@
 
 #include "AcWorldStreamerTerrainMeshRep.h"
 
+#include "AcQuietVolcanicGround.h"
+
 #include "AcAssetLibrary.h"
 #include "AcDistanceFieldRebuild.h"
 #include "AcMeshTextureDensity.h"
@@ -523,6 +525,7 @@ namespace AcTerrainMeshRep
 		const TArray<FVector2D>& UVs,
 		const TArray<FLinearColor>& Colors,
 		const TArray<int32>& Triangles,
+		uint64 QuietCells,
 		FMeshDescription& OutDescription,
 		FString& OutError)
 	{
@@ -558,6 +561,12 @@ namespace AcTerrainMeshRep
 		}
 		const FPolygonGroupID Group = OutDescription.CreatePolygonGroup();
 		OutSlotNames[Group] = TEXT("terrain");
+		FPolygonGroupID QuietGroup = Group;
+		if (QuietCells != 0)
+		{
+			QuietGroup = OutDescription.CreatePolygonGroup();
+			OutSlotNames[QuietGroup] = TEXT("terrain_quiet");
+		}
 
 		for (int32 Offset = 0; Offset + 2 < Triangles.Num(); Offset += 3)
 		{
@@ -610,7 +619,9 @@ namespace AcTerrainMeshRep
 				OutUvs.Set(Instance, 0, FVector2f(UVs[Index]));
 				Triangle.Add(Instance);
 			}
-			OutDescription.CreateTriangle(Group, Triangle);
+			const FVector2D Centroid = (UVs[Triangles[Offset]] + UVs[Triangles[Offset + 1]] + UVs[Triangles[Offset + 2]]) / 3.0;
+			OutDescription.CreateTriangle(
+				AcQuietVolcanicGround::Contains(QuietCells, Centroid) ? QuietGroup : Group, Triangle);
 		}
 		if (OutDescription.Triangles().Num() == 0)
 		{
@@ -633,14 +644,14 @@ namespace AcTerrainMeshRep
 		Out.Error.Reset();
 		Out.bHasLod1 = false;
 		Out.Lod1ScreenSize = Lod1ScreenSize;
-		if (!PopulateTerrainMeshDescription(Positions, Normals, UVs, Colors, Triangles, Out.Lod0, Out.Error))
+		if (!PopulateTerrainMeshDescription(Positions, Normals, UVs, Colors, Triangles, Out.QuietCells, Out.Lod0, Out.Error))
 		{
 			return false;
 		}
 		Out.bHasLod1 = CoarseLod1 != nullptr && Lod1ScreenSize > 0.0f &&
 			PopulateTerrainMeshDescription(
 				CoarseLod1->Positions, CoarseLod1->Normals, CoarseLod1->UVs,
-				CoarseLod1->Colors, CoarseLod1->Triangles, Out.Lod1, Out.Error);
+				CoarseLod1->Colors, CoarseLod1->Triangles, Out.QuietCells, Out.Lod1, Out.Error);
 		return true;
 	}
 
@@ -666,13 +677,60 @@ namespace AcTerrainMeshRep
 		return BuildTerrainStaticMeshFromDescriptions(Owner, Descriptions, ProjectedRepeatCentimeters, OutError);
 	}
 
+	void PrepareTerrainRenderData(FTerrainMeshDescriptions& InOut)
+	{
+		TArray<const FMeshDescription*, TInlineAllocator<2>> Levels{&InOut.Lod0};
+		if (InOut.bHasLod1) { Levels.Add(&InOut.Lod1); }
+		AcHoltburgDetailMesh::FRenderData Prepared = AcHoltburgDetailMesh::BuildRenderData(Levels, InOut.QuietCells != 0 ? 2 : 1);
+		if (!Prepared.IsValid()) { return; } // the game thread builds from the descriptions instead
+		if (InOut.bHasLod1)
+		{
+			Prepared.Mesh->ScreenSize[0] = FPerPlatformFloat(2.0f);
+			Prepared.Mesh->ScreenSize[1] = FPerPlatformFloat(InOut.Lod1ScreenSize);
+		}
+		AcHoltburgDetailMesh::CookCollision(Prepared, Levels.Num() - 1);
+		AcHoltburgDetailMesh::UploadBuffers(Prepared);
+		InOut.Prepared = MoveTemp(Prepared);
+		InOut.Lod0 = FMeshDescription();
+		InOut.Lod1 = FMeshDescription();
+	}
+
+	static UStaticMesh* CreatePreparedTerrainMesh(const UObject* Owner, FTerrainMeshDescriptions& In, float ProjectedRepeatCentimeters)
+	{
+		if (ProjectedRepeatCentimeters > 0.0f)
+		{
+			for (FMeshUVChannelInfo& Density : In.Prepared.UVChannels)
+			{
+				Density = AcMeshTextureDensity::Projected(ProjectedRepeatCentimeters);
+			}
+		}
+		UMaterialInterface* const NoMaterials[] = {nullptr, nullptr}; // the component wears the block's own splat
+		const FName SlotNames[] = {TEXT("terrain"), TEXT("terrain_quiet")};
+		const int32 SlotCount = In.QuietCells != 0 ? 2 : 1;
+		UStaticMesh* const Mesh = AcHoltburgDetailMesh::Create(FAcRuntimeStaticMesh::RuntimeMeshOuter(Owner), MoveTemp(In.Prepared),
+			MakeArrayView(NoMaterials, SlotCount), /*bRayTracing=*/true, MakeArrayView(SlotNames, SlotCount));
+		if (Mesh)
+		{
+			Mesh->LODForCollision = In.bHasLod1 ? 1 : 0;
+			Mesh->GetBodySetup()->CollisionTraceFlag = CTF_UseComplexAsSimple;
+			Mesh->GetBodySetup()->bDoubleSidedGeometry = true;
+		}
+		return Mesh;
+	}
+
 	UStaticMesh* BuildTerrainStaticMeshFromDescriptions(
 		const UObject* Owner,
-		const FTerrainMeshDescriptions& In,
+		FTerrainMeshDescriptions& In,
 		float ProjectedRepeatCentimeters,
 		FString& OutError)
 	{
 		OutError.Reset();
+		if (In.Prepared.IsValid())
+		{
+			UStaticMesh* const Prepared = CreatePreparedTerrainMesh(Owner, In, ProjectedRepeatCentimeters);
+			if (!Prepared) { OutError = TEXT("terrain static mesh could not take its prepared render data"); }
+			return Prepared;
+		}
 		const FMeshDescription& Description = In.Lod0;
 		const bool bHasLod1 = In.bHasLod1;
 		const float Lod1ScreenSize = In.Lod1ScreenSize;
@@ -695,7 +753,18 @@ namespace AcTerrainMeshRep
 			AcMeshTextureDensity::Accumulate(Description, INDEX_NONE, WeightedDensity, Weight);
 			StaticMaterial.UVChannelData = AcMeshTextureDensity::Measured(WeightedDensity, Weight);
 		}
-		Mesh->GetStaticMaterials().Add(MoveTemp(StaticMaterial));
+		if (In.QuietCells != 0)
+		{
+			FStaticMaterial QuietMaterial = StaticMaterial;
+			QuietMaterial.MaterialSlotName = TEXT("terrain_quiet");
+			QuietMaterial.ImportedMaterialSlotName = TEXT("terrain_quiet");
+			Mesh->GetStaticMaterials().Add(MoveTemp(StaticMaterial));
+			Mesh->GetStaticMaterials().Add(MoveTemp(QuietMaterial));
+		}
+		else
+		{
+			Mesh->GetStaticMaterials().Add(MoveTemp(StaticMaterial));
+		}
 
 		UStaticMesh::FBuildMeshDescriptionsParams Params;
 		Params.bMarkPackageDirty = false;

@@ -3,6 +3,7 @@
 
 #include "AcLobbyScreen.h"
 
+#include "AcCharacterSceneDomain.h"
 #include "AcShellGamepad.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiDropdown.h"
@@ -22,6 +23,8 @@ public:
 
 	UUserWidget& GetShellWidget() override { return Screen; }
 	void RestoreGamepadFocus() override { Screen.FocusPadPage(); }
+	/** The other pages' lists keep the stick. */
+	bool TurnsFigure() const override { return Screen.GetPage() == EAcLobbyPage::Play && Screen.FindSceneToTurn(); }
 
 	TArray<FAcGamepadHint> GetGamepadHints() const override
 	{
@@ -34,6 +37,10 @@ public:
 			Hints.Add({EKeys::Gamepad_FaceButton_Right, LOCTEXT("PadBack", "Back")});
 		}
 		Hints.Add({EKeys::Gamepad_LeftShoulder, LOCTEXT("PadPage", "Page"), EKeys::Gamepad_RightShoulder});
+		if (TurnsFigure())
+		{
+			Hints.Add({EKeys::Gamepad_Right2D, LOCTEXT("PadTurn", "Turn")});
+		}
 		Hints.Add({EKeys::Gamepad_Special_Right, LOCTEXT("PadMenu", "Menu")});
 		return Hints;
 	}
@@ -72,6 +79,15 @@ void UAcLobbyScreen::StopPad()
 	{
 		AcShellGamepad::Unregister(*PadShell);
 		PadShell.Reset();
+	}
+}
+
+void UAcLobbyScreen::TickPad(float DeltaSeconds)
+{
+	const float Stick = PadShell && PadShell->TurnsFigure() ? static_cast<float>(AcShellGamepad::GetFigureStick().X) : 0.0f;
+	if (UAcCharacterSceneDomain* Scene = Stick != 0.0f ? FindSceneToTurn() : nullptr)
+	{
+		Scene->TurnFigure(FAcCharacterFigureTurn::FindStickDegrees(Stick, DeltaSeconds));
 	}
 }
 

@@ -6,7 +6,6 @@
 #include "HAL/Platform.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
-#include "Math/Vector2D.h"
 
 /**
  * The light on a face in the creator's close-up, where the player compares it with the skin swatches: set against the
@@ -46,18 +45,25 @@ struct FAcCharacterSceneSpot
 	uint16 Landblock = 0;
 	double X = 0.0;
 	double Y = 0.0;
+	/** The landblock whose buildings or objects are what is seen behind the figure, which a world may have lost; 0 where
+	 *  that grows from the land. */
+	uint16 Landmark = 0;
 	/** The Unreal yaw the camera looks along, in degrees. */
 	double CameraYaw = 0.0;
-	/** Camera pitch in degrees, its height over the figure's feet and its distance, in centimetres. */
-	double CameraPitch = -1.6;
-	double CameraHeight = 105.0;
-	double CameraDistance = 942.0;
-	/** The view across a 16:9 screen, for the whole figure. A landmark takes a wider view than a street does; the wider the
-	 *  view, the nearer the camera for a figure as tall. */
-	double FieldOfView = 28.0;
-	/** Where the figure must be smaller, to stand clear of large text, the lens widens up to this and then the camera
-	 *  steps back: behind it may be a wall. */
+	/** Where the camera stands in the usual frame (AcCharacterSceneFraming): its height over the figure's feet, low so that
+	 *  the place stands tall behind, and its distance, in centimetres. The frame sets the pitch and the lens: the farther
+	 *  off, the longer the lens and the larger what is behind the figure. */
+	double CameraHeight = 40.0;
+	double CameraDistance = 700.0;
+	/** The same for the whole figure, from about its chest. */
+	double FullHeight = 120.0;
+	double FullDistance = 850.0;
+	/** Where large text leaves the figure less of the view, the lens widens up to this and then the camera steps back:
+	 *  behind it may be a wall. */
 	double WidestView = 60.0;
+	/** How many landblocks round it hold buildings and trees that show from here (#9988). The far terrain draws the rest,
+	 *  and where a wall or a slope closes the view more would only cost time and memory. */
+	int32 SceneryRadius = 1;
 	/** The fraction of the day held. */
 	float DayPhase = 0.0f;
 	/** How far the figure is turned off the camera, in degrees: positive toward the camera's right. */
@@ -83,31 +89,17 @@ struct FAcCharacterSceneSpot
 	float HazeDensity = 0.005f;
 };
 
-/** Where the camera stands before a figure: its distance, its height over the feet, its pitch, and how wide it sees. */
-struct FAcCharacterSceneView
-{
-	double Distance = 0.0;
-	double Height = 0.0;
-	double Pitch = 0.0;
-	double FieldOfView = 0.0;
-};
-
 namespace AcCharacterSceneSpots
 {
-	/** Half the height that View takes in at one centimetre; every screen keeps it, a wider one sees more to the sides. */
-	double FindHalfHeight(const FAcCharacterSceneView& View);
-	/** Spot's view as the camera comes in: Closeness 0 is the whole figure, 1 the face of Heritage's body (0: a person's).
-	 *  Covered is how much of the view's height the screen covers, from the top (X) and from the bottom up (Y): the whole
-	 *  figure stands between the two, high hair and all, smaller if it must. */
-	FAcCharacterSceneView FindView(const FAcCharacterSceneSpot& Spot, uint32 Heritage, double Closeness,
-		const FVector2f& Covered = FVector2f::ZeroVector);
 	/** The middle of a level square field, HalfSizeCm each way along the axes, that lies wholly behind a figure at
 	 *  FigurePlace for a camera looking along CameraYaw. */
 	FVector FindFieldBehind(const FVector& FigurePlace, double CameraYaw, double HalfSizeCm);
 	/** Spot's camera view for AcGroundWindow frustum checks (landblock, absolute Unreal cm, camera yaw). */
-	AcGroundWindow::FScenePlace FindScenePlace(const FAcCharacterSceneSpot& Spot);
+	AcGroundWindow::FScenePlace FindScenePlace(const FAcCharacterSceneSpot& Spot, double AspectRatio = 16.0 / 9.0);
 	/** Heritage's spot, or the Aluvian one for a heritage that has none yet, or for 0 (unknown). */
 	const FAcCharacterSceneSpot& Find(uint32 Heritage);
+	/** Where Heritage stands in a world without its landmark (FAcCharacterSceneLandmarks); null for one with no such spot. */
+	const FAcCharacterSceneSpot* FindPlainer(uint32 Heritage);
 	/** The heritage whose spot is the starting town Name; 0 for a town with none. */
 	uint32 FindTown(const FString& Name);
 	/** Every heritage with a spot, in the order a player choosing among them is likely to need them: Heritage, then its

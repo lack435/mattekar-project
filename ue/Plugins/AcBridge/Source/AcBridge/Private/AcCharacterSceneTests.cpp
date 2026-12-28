@@ -4,7 +4,9 @@
 
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterLookDomain.h"
+#include "AcCharacterSceneClearing.h"
 #include "AcCharacterSceneFigure.h"
+#include "AcCharacterSceneFraming.h"
 #include "AcCharacterSceneGestures.h"
 #include "AcCharacterSceneGrounds.h"
 #include "AcCharacterSceneLights.h"
@@ -21,6 +23,7 @@
 #include "AcLastPlayedLook.h"
 #include "AcLobbyStore.h"
 #include "AcRegionalScenery.h"
+#include "AcUiPresentation.h"
 #include "AcUploadedMeshComponent.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
@@ -149,39 +152,6 @@ bool FAcCharacterSceneShowLookTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneCloseUpTest,
-	"Mattekar.UI.PreWorld.CharacterScene.CloseUpKeepsTheHeadInView",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FAcCharacterSceneCloseUpTest::RunTest(const FString&)
-{
-	const FAcCharacterSceneSpot& Spot = AcCharacterSceneSpots::Find(1);
-	const FAcCharacterSceneView Whole = AcCharacterSceneSpots::FindView(Spot, 1, 0.0);
-	TestEqual(TEXT("not close: the spot's own distance"), Whole.Distance, Spot.CameraDistance, 0.01);
-	TestEqual(TEXT("and height"), Whole.Height, Spot.CameraHeight, 0.01);
-	const auto Check = [this, &Spot](uint32 Heritage, float Covered)
-	{
-		const FAcCharacterSceneView Near = AcCharacterSceneSpots::FindView(Spot, Heritage, 1.0, FVector2f(0.0f, Covered));
-		TestEqual(TEXT("up close the camera is level with the face, whatever covers the feet"), Near.Pitch, 0.0, 0.01);
-		double Last = MAX_dbl;
-		for (int32 Step = 0; Step <= 10; ++Step)
-		{
-			const FAcCharacterSceneView View = AcCharacterSceneSpots::FindView(Spot, Heritage, 0.1 * Step, FVector2f(0.0f, Covered));
-			TestTrue(TEXT("the camera only comes nearer"), View.Distance < Last);
-			Last = View.Distance;
-			const double Middle = View.Height + FMath::Tan(FMath::DegreesToRadians(View.Pitch)) * View.Distance;
-			TestTrue(FString::Printf(TEXT("heritage %u's face is in the view at %d of 10"), Heritage, Step),
-				FMath::Abs(Near.Height - Middle) < AcCharacterSceneSpots::FindHalfHeight(View) * View.Distance);
-		}
-	};
-	for (const uint32 Heritage : {0u, 1u, 6u, 12u, 13u})
-	{
-		Check(Heritage, 0.0f);
-	}
-	Check(1u, 0.3f);
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneMeteringTest,
 	"Mattekar.UI.PreWorld.CharacterScene.DarkSkinTakesMoreLight",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -207,55 +177,6 @@ bool FAcCharacterSceneMeteringTest::RunTest(const FString&)
 	TestEqual(TEXT("up close dark skin takes the plain light"), Meter(0xFF503828u, 0u, 1.0f), 1.0f);
 	TestTrue(TEXT("black skin has a most"), Meter(0xFF000000u, 0u) < 3.0f);
 	TestEqual(TEXT("a body without a palette takes the plain light"), UAcCharacterSceneLights::MeterFigure(FAcComposedLook(), 0.0f), 1.0f);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneFootCoverTest,
-	"Mattekar.UI.PreWorld.CharacterScene.FeetStandOverTheName",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FAcCharacterSceneFootCoverTest::RunTest(const FString&)
-{
-	// How far down the view something Height centimetres over the feet is.
-	const auto FindDown = [](const FAcCharacterSceneView& View, double Height)
-	{
-		const double Under = FMath::Atan((View.Height - Height) / View.Distance) + FMath::DegreesToRadians(View.Pitch);
-		return 0.5 + 0.5 * FMath::Tan(Under) / AcCharacterSceneSpots::FindHalfHeight(View);
-	};
-	for (const uint32 Heritage : AcCharacterSceneSpots::ListNearest(1, false))
-	{
-		// Character select at the usual text size: the server's name over the figure leaves the spot's own framing alone.
-		const FAcCharacterSceneView Usual =
-			AcCharacterSceneSpots::FindView(AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(0.0f, 0.213f));
-		const FAcCharacterSceneView Named =
-			AcCharacterSceneSpots::FindView(AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(0.023f, 0.213f));
-		TestTrue(FString::Printf(TEXT("heritage %u stands as its spot has it (%.1f, %.2f; %.1f, %.2f)"), Heritage,
-			Usual.Distance, Usual.Pitch, Named.Distance, Named.Pitch),
-			FMath::IsNearlyEqual(Usual.Distance, Named.Distance, 0.001) && FMath::IsNearlyEqual(Usual.Pitch, Named.Pitch, 0.001) &&
-			FMath::IsNearlyEqual(Usual.FieldOfView, Named.FieldOfView, 0.001));
-		for (const float Covered : {0.0f, 0.2f, 0.3f, 0.4f, 0.55f})
-		{
-			const FAcCharacterSceneView View =
-				AcCharacterSceneSpots::FindView(AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(0.0f, Covered));
-			TestTrue(FString::Printf(TEXT("heritage %u's feet are over a cover of %.1f"), Heritage, Covered),
-				FindDown(View, 0.0) <= 1.0 - FMath::Min(Covered, 0.45f) + 0.001);
-			TestTrue(FString::Printf(TEXT("and the head is in the view (%.2f)"), FindDown(View, 185.0)), FindDown(View, 185.0) > 0.07);
-			const FAcCharacterSceneView Barely = AcCharacterSceneSpots::FindView(
-				AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(0.0001f, FMath::Min(Covered, 0.45f)));
-			TestTrue(TEXT("the camera goes over to the creator's framing without a jump"),
-				FMath::Abs(Barely.Distance / View.Distance - 1.0) < 0.005 && FMath::Abs(Barely.Pitch - View.Pitch) < 0.05);
-			// Under the creator's line of steps, high hair and all: those who stand taller too.
-			const double Tall = 198.0 * (Heritage == 13u ? 2.0 : Heritage == 12u ? 1.45 : 1.0);
-			for (const float Line : {0.09f, 0.14f, 0.3f})
-			{
-				const FAcCharacterSceneView Under = AcCharacterSceneSpots::FindView(
-					AcCharacterSceneSpots::Find(Heritage), Heritage, 0.0, FVector2f(Line, Covered));
-				TestTrue(FString::Printf(TEXT("heritage %u's head is under a line at %.2f (%.3f)"), Heritage, Line, FindDown(Under, Tall)),
-					FindDown(Under, Tall) >= Line);
-				TestTrue(TEXT("and its feet still over the cover"), FindDown(Under, 0.0) <= 1.0 - Covered + 0.005);
-			}
-		}
-	}
 	return true;
 }
 
@@ -432,18 +353,51 @@ bool FAcCharacterSceneWindowTest::RunTest(const FString&)
 	return true;
 }
 
+// A wide place of a scene beside a narrow one: far terrain that ends inside the wide window still goes on past the
+// narrow one, and a radius asked for goes for every place, its ground prepared ahead too.
+static bool CheckPlacesOfTwoWidths(FAutomationTestBase& Test)
+{
+	IConsoleVariable* FarRadius = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.FarTerrainRadius"));
+	IConsoleVariable* AskedRadius = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.CharacterScene.Radius"));
+	if (!Test.TestNotNull(TEXT("the far radius setting"), FarRadius) || !Test.TestNotNull(TEXT("the scene radius setting"), AskedRadius))
+	{
+		return false;
+	}
+	const int32 SavedFar = FarRadius->GetInt();
+	const int32 SavedAsked = AskedRadius->GetInt();
+	ON_SCOPE_EXIT
+	{
+		FarRadius->Set(SavedFar, ECVF_SetByCode);
+		AskedRadius->Set(SavedAsked, ECVF_SetByCode);
+	};
+	FAcCharacterSceneGrounds::FPlanInput Plan;
+	Plan.SceneRadius = 5;
+	const TArray<const FAcCharacterSceneSpot*> Wanted = {&AcCharacterSceneSpots::Find(5)};
+	Plan.WantedPlaces = Wanted;
+	FarRadius->Set(3, ECVF_SetByCode);
+	AskedRadius->Set(-1, ECVF_SetByCode);
+	Test.TestTrue(TEXT("the narrow place has far terrain"), AcGroundWindow::HasFarGround());
+	Test.TestEqual(TEXT("ground is prepared as far as its place needs"), FAcCharacterSceneGrounds::PlanAreas(Plan)[0].Radius, 1);
+	AskedRadius->Set(5, ECVF_SetByCode);
+	Test.TestFalse(TEXT("none past two wide ones"), AcGroundWindow::HasFarGround());
+	Test.TestEqual(TEXT("or as far as is asked for"), FAcCharacterSceneGrounds::PlanAreas(Plan)[0].Radius, 5);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneViewTest,
 	"Mattekar.UI.PreWorld.CharacterScene.OnlyWhatTheCameraSees",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FAcCharacterSceneViewTest::RunTest(const FString&)
 {
+	const TOptional<float> PriorScale = AcUiPresentation::GetTextScaleOverride();
 	ON_SCOPE_EXIT
 	{
 		AcGroundWindow::ClearScene();
+		AcUiPresentation::SetTextScaleOverride(PriorScale);
 	};
 	AcGroundWindow::ClearScene();
-	TestTrue(TEXT("the player's window keeps every block"), AcGroundWindow::WantsPlacements(0x1010));
+	TestTrue(TEXT("the player's window keeps every block"), AcGroundWindow::WantsLandblock(0x1010));
 	TestTrue(TEXT("and room"), AcGroundWindow::WantsRoom(0x1010, FVector2D(5.0, 5.0)));
 
 	// The middle of block 0x1010, the camera looking east (+X). North is -Y in Unreal, the low byte in a landblock.
@@ -452,14 +406,14 @@ bool FAcCharacterSceneViewTest::RunTest(const FString&)
 		return AcGroundWindow::FScenePlace{0x1010, FVector(16.5 * 19200.0, -16.5 * 19200.0, 0.0), Yaw};
 	};
 	AcGroundWindow::SetScene(1, {Place(0.0)});
-	TestTrue(TEXT("its own block"), AcGroundWindow::WantsPlacements(0x1010));
+	TestTrue(TEXT("its own block"), AcGroundWindow::WantsLandblock(0x1010));
 	for (const uint32 Seen : {0x1110u, 0x1111u, 0x110Fu})
 	{
-		TestTrue(FString::Printf(TEXT("0x%04X is ahead"), Seen), AcGroundWindow::WantsPlacements(Seen));
+		TestTrue(FString::Printf(TEXT("0x%04X is ahead"), Seen), AcGroundWindow::WantsLandblock(Seen));
 	}
 	for (const uint32 Hidden : {0x0F10u, 0x0F11u, 0x0F0Fu})
 	{
-		TestFalse(FString::Printf(TEXT("0x%04X is behind"), Hidden), AcGroundWindow::WantsPlacements(Hidden));
+		TestFalse(FString::Printf(TEXT("0x%04X is behind"), Hidden), AcGroundWindow::WantsLandblock(Hidden));
 	}
 	TestTrue(TEXT("a room ahead"), AcGroundWindow::WantsRoom(0x1010, FVector2D(150.0, 96.0)));
 	TestFalse(TEXT("a room behind"), AcGroundWindow::WantsRoom(0x1010, FVector2D(20.0, 96.0)));
@@ -467,9 +421,121 @@ bool FAcCharacterSceneViewTest::RunTest(const FString&)
 
 	// Looking north, what was to the side is ahead.
 	AcGroundWindow::SetScene(1, {Place(-90.0)});
-	TestTrue(TEXT("looking north, the north block"), AcGroundWindow::WantsPlacements(0x1011));
-	TestFalse(TEXT("and not the south one"), AcGroundWindow::WantsPlacements(0x100F));
+	TestTrue(TEXT("looking north, the north block"), AcGroundWindow::WantsLandblock(0x1011));
+	TestFalse(TEXT("and not the south one"), AcGroundWindow::WantsLandblock(0x100F));
 	TestTrue(TEXT("and the room to the north"), AcGroundWindow::WantsRoom(0x1010, FVector2D(100.0, 185.0)));
+
+	// A second place ten blocks east that also looks east. Its west side lies in the first one's far view, and neither
+	// place streams it for that: it is behind the second and too far from the first.
+	AcGroundWindow::FScenePlace East = Place(0.0);
+	East.Landblock = 0x1A10;
+	East.FigureCm.X += 10.0 * 19200.0;
+	AcGroundWindow::SetScene(1, {Place(0.0), East});
+	TestFalse(TEXT("behind one place, far off in another's view"), AcGroundWindow::WantsLandblock(0x1910));
+	TestFalse(TEXT("nor its rooms"), AcGroundWindow::WantsRoom(0x1910, FVector2D(20.0, 96.0)));
+	TestTrue(TEXT("each keeps what is ahead of it"),
+		AcGroundWindow::WantsLandblock(0x1110) && AcGroundWindow::WantsLandblock(0x1B10));
+
+	// With a wide window the far blocks bring their buildings and trees, but no furnished rooms.
+	AcGroundWindow::SetScene(5, {Place(0.0)});
+	TestTrue(TEXT("the skyline five blocks off"), AcGroundWindow::WantsLandblock(0x1510));
+	TestTrue(TEXT("a room 200 m ahead"), AcGroundWindow::WantsRoom(0x1110, FVector2D(104.0, 96.0)));
+	TestFalse(TEXT("a room 400 m ahead"), AcGroundWindow::WantsRoom(0x1210, FVector2D(112.0, 96.0)));
+
+	// A place that a wall closes in keeps its narrow window beside one that sees far.
+	AcGroundWindow::FScenePlace Walled = East;
+	Walled.MostRadius = 1;
+	AcGroundWindow::SetScene(5, {Place(0.0), Walled});
+	TSet<uint32> Streamed;
+	AcGroundWindow::ForEachLandblock(0x1010, [&Streamed](uint32 Block, int32) { Streamed.Add(Block); });
+	TestTrue(TEXT("both windows are streamed"), Streamed.Contains(0x1510) && Streamed.Contains(0x1B10));
+	TestFalse(TEXT("the walled one no wider"), Streamed.Contains(0x1C10) || AcGroundWindow::WantsLandblock(0x1C10));
+	if (!CheckPlacesOfTwoWidths(*this))
+	{
+		return false;
+	}
+
+	constexpr int64 GiB = 1024LL * 1024 * 1024;
+	TestEqual(TEXT("a PC with room draws the skyline"), AcGroundWindow::ChooseSceneRadius(-1, 12 * GiB, 32 * GiB), 5);
+	TestEqual(TEXT("an 8 GB card draws less of it"), AcGroundWindow::ChooseSceneRadius(-1, 8 * GiB, 32 * GiB), 3);
+	TestEqual(TEXT("so does a PC with 16 GB"), AcGroundWindow::ChooseSceneRadius(-1, 12 * GiB, 16 * GiB), 3);
+	TestEqual(TEXT("what is asked for goes first"), AcGroundWindow::ChooseSceneRadius(1, 12 * GiB, 32 * GiB), 1);
+
+	using namespace AcCharacterSceneFraming;
+	// Whatever covers the screen and however wide it is, nothing past a place's half view may be in the picture.
+	AcUiPresentation::SetTextScaleOverride(1.5f);
+	for (const double AspectRatio : {4.0 / 3.0, 16.0 / 9.0, 21.5 / 9.0, 32.0 / 9.0})
+	{
+		// How far off the middle character select's panel moves the figure, over half the view's height.
+		double Beside = 0.0;
+		for (const double Height : {720.0, 1080.0})
+		{
+			const FVector2D Size(Height * AspectRatio, Height);
+			const double Centre = AcCharacterScreenStyle::FindColumns(Size, FVector2D::ZeroVector).Centre;
+			Beside = FMath::Max(Beside, FMath::Abs(0.5 * Size.X - Centre) / (0.5 * Height));
+		}
+		for (uint32 Heritage = 1; Heritage <= 13; ++Heritage)
+		{
+			const FAcCharacterSceneSpot& Spot = AcCharacterSceneSpots::Find(Heritage);
+			const AcGroundWindow::FScenePlace ScenePlace = AcCharacterSceneSpots::FindScenePlace(Spot, AspectRatio);
+			const double Kept = ScenePlace.HalfView;
+			double Widest = 0.0;
+			double Farthest = 0.0;
+			AcGroundWindow::SetScene(1, {ScenePlace});
+			const TArray<FAcCharacterSceneClearing> Clearings = AcCharacterSceneClearing::FindIn(Spot.Landblock);
+			if (!TestEqual(TEXT("a place has one clearing"), Clearings.Num(), 1))
+			{
+				continue;
+			}
+			const FAcCharacterSceneClearing& Clearing = Clearings[0];
+			float MostPlants = 0.0f;
+			bool bSeesAll = true;
+			for (const FVector2f& Covered : {FVector2f::ZeroVector, FVector2f(0.2f, 0.3f), FVector2f(0.3f, 0.45f)})
+			{
+				// The smallest and the largest body, from the whole figure to its face. An Olthoi is never over its model's size.
+				// Holtburg stands in for a place that a world has lost, so any people may stand there.
+				for (const double Size : {0.6, 1.0, Heritage < 12 ? 1.3 : 1.0})
+				{
+					const uint32 Body = Heritage == 1 && Size == 1.0 ? 13u : Heritage;
+					for (float Closeness = FullFigure; Closeness <= Face + 0.01f; Closeness += 0.1f)
+					{
+						// As far off as it is while it comes to the place; it ends nearer, through the same lens.
+						FAcCharacterSceneFrame Frame = FindFrame(Spot, Body, Size, FindShares(Closeness), Covered);
+						Frame.Step(MostSteps);
+						const FAcCharacterSceneView View = FindView(Frame);
+						Farthest = FMath::Max(Farthest, View.Distance);
+						Widest = FMath::Max(Widest, FMath::RadiansToDegrees(FMath::Atan(FindHalfHeight(View) * AspectRatio)));
+						// The camera steps to the figure's side by as much, to either one.
+						const FVector2D Aside = Clearing.Ahead.GetRotated(90.0) * (FindHalfHeight(View) * Beside);
+						for (const double Side : {-1.0, 1.0})
+						{
+							const FVector2D Eye = Clearing.Figure + (Aside * Side - Clearing.Ahead) * View.Distance;
+							MostPlants = FMath::Max(MostPlants, Clearing.FindShare(Eye));
+							// What stands at either edge of the picture is streamed, from right before the camera on.
+							const FVector2D FromFigure = Eye - Clearing.Figure;
+							for (const double Edge : {-1.0, 1.0})
+							{
+								const FVector2D Along = Clearing.Ahead +
+									Clearing.Ahead.GetRotated(90.0) * (Edge * FindHalfHeight(View) * AspectRatio);
+								for (const double Way : {1.0, 500.0, 20000.0})
+								{
+									const FVector2D Seen = FVector2D(ScenePlace.FigureCm) + FromFigure + Along * Way;
+									bSeesAll &= AcGroundWindow::MaySee(FBox2D(Seen - 0.5, Seen + 0.5));
+								}
+							}
+						}
+					}
+				}
+			}
+			TestTrue(FString::Printf(TEXT("place %u at %.2f sees %.1f degrees to a side, keeps %.1f"), Heritage, AspectRatio, Widest, Kept),
+				Kept > Widest);
+			TestTrue(FString::Printf(TEXT("place %u keeps plants from all %.0f cm to its camera"), Heritage, Farthest),
+				ScenePlace.ClearCm > Farthest);
+			TestTrue(FString::Printf(TEXT("place %u at %.2f streams all that its camera sees"), Heritage, AspectRatio), bSeesAll);
+			TestEqual(FString::Printf(TEXT("place %u at %.2f has no plants where its camera stands"), Heritage, AspectRatio),
+				MostPlants, 0.0f);
+		}
+	}
 	return true;
 }
 
@@ -550,6 +616,56 @@ bool FAcCharacterScenePlacesTest::RunTest(const FString&)
 	TestTrue(TEXT("ready, it stands"), Places.IsStanding(Shoushi) && Places.GetShown() == Holtburg);
 	Places.GoTo(Shoushi, true);
 	TestTrue(TEXT("and is gone to at once"), Places.GetShown() == Shoushi && Places.IsStanding(Holtburg));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterScenePlaceGoesDarkTest,
+	"Mattekar.UI.PreWorld.CharacterScene.PlaceLeftGoesDarkAtOnce",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterScenePlaceGoesDarkTest::RunTest(const FString&)
+{
+	const FAcCharacterSceneSpot* Holtburg = &AcCharacterSceneSpots::Find(1);
+	const FAcCharacterSceneSpot* Yaraq = &AcCharacterSceneSpots::Find(2);
+	const FAcCharacterSceneSpot* Shoushi = &AcCharacterSceneSpots::Find(3);
+	FAcCharacterScenePlaces Places;
+	Places.Show(Holtburg);
+	Places.Want({Holtburg, Yaraq, Shoushi});
+	Places.BuildNext(Yaraq);
+	Places.FinishAhead();
+	TestFalse(TEXT("the place shown stays lit"), Places.GoesDarkFor(Holtburg, 0.0));
+	TestFalse(TEXT("one that stands is gone to without the dark"), Places.GoesDarkFor(Yaraq, 0.0));
+
+	double Veil = 0.0;
+	const auto Pass = [&Places, &Veil](const FAcCharacterSceneSpot* Asked, int32 Frames)
+	{
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			Veil = FAcCharacterScenePlaces::AdvanceVeil(Veil, Places.GoesDarkFor(Asked, Veil), 1.0 / 60.0);
+		}
+	};
+	Pass(Shoushi, 6);
+	TestTrue(TEXT("one still to be built: a tenth of a second shows it"), FMath::SmoothStep(0.0, 1.0, Veil) > 0.15);
+	Pass(Shoushi, 30);
+	TestEqual(TEXT("and then the figure stands in the dark"), Veil, 1.0);
+	Places.BuildNext(Shoushi);
+	Places.FinishAhead();
+	Pass(Shoushi, 30);
+	TestEqual(TEXT("built, but its figure not dressed: the place left does not come back"), Veil, 1.0);
+	Pass(Yaraq, 30);
+	TestEqual(TEXT("nor for another choice"), Veil, 1.0);
+	Pass(Holtburg, 120);
+	TestEqual(TEXT("chosen again, it comes up"), Veil, 0.0);
+
+	TestFalse(TEXT("one choice is answered at once"), FAcCharacterScenePlaces::MayBeInPassing(0.0, 10.0, 10.0));
+	TestTrue(TEXT("one close after another waits for a third"), FAcCharacterScenePlaces::MayBeInPassing(10.0, 10.2, 10.3));
+	TestFalse(TEXT("and comes when none does"), FAcCharacterScenePlaces::MayBeInPassing(10.0, 10.2, 10.5));
+
+	for (uint32 Heritage = 1; Heritage <= 13; ++Heritage)
+	{
+		TestFalse(FString::Printf(TEXT("heritage %u's place has a name"), Heritage),
+			FAcCharacterScenePlaces::FindName(AcCharacterSceneSpots::Find(Heritage)).IsEmpty());
+	}
 	return true;
 }
 
@@ -774,6 +890,13 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 			TestEqual(TEXT("server list keeps entry at medium priority"), OnList[0].Priority, EPSOPrecachePriority::Medium);
 			TestEqual(TEXT("wanted place follows at medium priority"), OnList[1].Priority, EPSOPrecachePriority::Medium);
 			TestTrue(TEXT("scene place carries its camera view to skip behind-camera grounds"), OnList[1].View.IsSet());
+		}
+		Returning.AspectRatio = 32.0 / 9.0;
+		const TArray<FAcCharacterSceneGrounds::FArea> OnWideList = FAcCharacterSceneGrounds::PlanAreas(Returning);
+		if (OnList.Num() == 2 && TestEqual(TEXT("a wide screen plans as many"), OnWideList.Num(), 2))
+		{
+			TestTrue(TEXT("and looks for grounds farther to the sides"),
+				OnWideList[1].View->HalfView > OnList[1].View->HalfView);
 		}
 		Returning.bBeforeList = false;
 		const TArray<FAcCharacterSceneGrounds::FArea> AtSelect = FAcCharacterSceneGrounds::PlanAreas(Returning);

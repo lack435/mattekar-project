@@ -9,6 +9,7 @@
 
 #include "AcLobbyStage.generated.h"
 
+class UAcProjectLinks;
 class UBorder;
 class UHorizontalBox;
 class UOverlay;
@@ -77,6 +78,8 @@ public:
 	/** 1, down to 0 as it leaves. */
 	float GetPresence() const;
 
+	/** ScreenPosition is on the servers' panel, another page's, or the status where it has a panel of its own. */
+	bool IsOverPanels(const FVector2D& ScreenPosition, bool bStatusHasPanel) const;
 	float GetFigureFraction() const { return FigureFraction; }
 	float GetHeadCover() const;
 	float GetFootCover() const { return FootCover; }
@@ -116,6 +119,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UBorder> PagesPanel = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PagesStatus = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BuildStamp = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcProjectLinks> Links = nullptr;
 
 	TOptional<EAcLobbyStageLook> Look;
 	FAcLobbyStatusMessage Status;

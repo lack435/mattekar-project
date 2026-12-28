@@ -21,9 +21,10 @@ or profession change refits dependent choices to that heritage's tables.
 Cancel discards an unsent draft and returns to the same native roster.
 No retail process or retail operation mailbox is involved.
 The preview composes the gender's base appearance, face and hair choices,
-then the selected shirt, trousers, footwear and headgear from the installed
-clothing records. Clothing palette-template ranges use their authored
-offsets, and the shade samples the selected palette set with the same
+then the selected headgear, trousers, shirt and footwear, in that order,
+from the installed clothing records; a later garment covers an earlier
+one. Clothing palette-template ranges use their authored offsets, and
+the shade samples the selected palette set with the same
 endpoint rule as face and hair.
 
 `ClothingTable::BuildObjDesc` (`0x5A89B0`) first looks for a body entry for

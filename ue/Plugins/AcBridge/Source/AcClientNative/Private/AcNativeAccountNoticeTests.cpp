@@ -101,6 +101,9 @@ bool FAcNativeAccountNoticeTest::RunTest(const FString& Parameters)
 		const bool bEnds = Error != 5u && Error != 11u && Error != 13u;
 		TestEqual(FString::Printf(TEXT("character error %u ends a session in the world as retail does"), Error),
 			Update.Phase == EAcNativeSessionPhase::Closing && Update.Error == EAcNativeSessionError::ConnectionLost, bEnds);
+		TestEqual(TEXT("the lobby is told why a session in the world ended"), !Update.ErrorText.IsEmpty(), bEnds);
+		TestFalse(TEXT("a player thrown out of the world is not told to wait and press Play"),
+			Update.ErrorText.Contains(TEXT("If you just quit")));
 	}
 	for (const int32 Seconds : {0, -1, 120})
 	{

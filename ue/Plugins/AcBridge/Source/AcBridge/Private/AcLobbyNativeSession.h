@@ -25,6 +25,8 @@ struct FAcNativeLobbySession
 	FString CustomDatFolderName;
 	bool bQuitAfterClose = false;
 	bool bEnterRequested = false;
+	// #10007: ac.Native.Login defaulted to ACE because the server was not saved in the lobby.
+	bool bUnsavedDefaultAceLogin = false;
 	// -MattekarNativeDecal: the developer attaches a plugin host by hand, so the lobby starts none.
 	bool bManualDecalHost = false;
 	// The plugin host was started (or found running) for the current world entry; one start per entry.

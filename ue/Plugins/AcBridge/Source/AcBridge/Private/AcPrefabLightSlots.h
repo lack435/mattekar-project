@@ -36,15 +36,16 @@ enum class EAcLightSlotKind : uint8
 	MineBracketLantern,
 	MineHoistLantern,
 	QuartzPocket,
+	MineBankLantern,
 };
 
 inline bool IsMineLantern(EAcLightSlotKind Kind)
 {
 	return Kind == EAcLightSlotKind::MineLantern || Kind == EAcLightSlotKind::MineBracketLantern ||
-		Kind == EAcLightSlotKind::MineHoistLantern;
+		Kind == EAcLightSlotKind::MineHoistLantern || Kind == EAcLightSlotKind::MineBankLantern;
 }
 
-/** Only the full wick contributes a light. The others dress already lit runs. */
+/** Only Full counts toward room coverage. Low casts a local pool. Out leaves a dark cage. */
 enum class EAcLanternWick : uint8 { Full, Low, Out };
 inline const FVector AcMineWickOffset(0., 0., -36.);
 

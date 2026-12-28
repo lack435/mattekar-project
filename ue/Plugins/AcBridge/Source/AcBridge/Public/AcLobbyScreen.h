@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcCharacterFigureTurn.h"
 #include "AcEscapeDismissable.h"
 #include "AcLobbyStatus.h"
 #include "Blueprint/UserWidget.h"
@@ -85,6 +86,10 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
@@ -100,6 +105,7 @@ private:
 	void StartPad();
 	void StopPad();
 	void FocusPadPage();
+	void TickPad(float DeltaSeconds);
 	bool HandlePadKey(const FKeyEvent& KeyEvent);
 	TSharedPtr<class IAcGamepadShell> PadShell;
 
@@ -132,6 +138,12 @@ private:
 	/** With ac.CharacterScreens on: moves the controls onto Stage, over the last character's place (#9476). */
 	void DressForScene();
 	void DressPlayForScene();
+	/** The scene, while the character last played stands in it for the player to turn; null else. */
+	class UAcCharacterSceneDomain* FindSceneToTurn() const;
+	/** The scene is open there, with no panel over it: a drag from it turns the figure. */
+	bool MayTurnFigureFrom(const FVector2D& ScreenPosition) const;
+	/** Ends a drag under way and lets the pointer go: the page or the scene it began on is no longer there. */
+	void StopTurningFigure();
 	void TickScene(const FVector2D& ViewSize, float DeltaSeconds);
 	/** The pages' inner panels, flat on Stage's one panel; again after a presentation change. */
 	void PaintStagePanels();
@@ -365,6 +377,7 @@ private:
 	float EndingSeconds = 0.0f;
 	bool bPlayWasReady = false;
 	bool bLeavingOverScene = false;
+	FAcCharacterFigureTurn FigureTurn;
 	bool bStackServersRows = false;
 	float AppliedPlayOptionsMaxHeight = -1.0f;
 };

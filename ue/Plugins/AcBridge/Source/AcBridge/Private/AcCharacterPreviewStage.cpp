@@ -351,9 +351,12 @@ void UAcCharacterPreviewStage::Update(UWorld& World, UAcBridgeSubsystem& Subsyst
 			AttachEmitters(*Effects);
 		}
 	}
+	// Retail's barber room draws the figure at size 1 before a fixed camera, which a larger one would leave.
+	const double Scale = BarberEnvironmentSetupId ? 1.0 : FigureScale;
 	if (Actor != nullptr)
 	{
 		Actor->SetActorRotation(FRotator(0.0, YawDegrees, 0.0));
+		Actor->SetActorScale3D(FVector(Scale));
 	}
 	UpdateBarberEnvironment(World, Subsystem, Origin);
 	if (Capture && BarberEnvironmentSetupId && Framing == EAcCharacterPreviewFraming::Face)
@@ -405,17 +408,23 @@ void UAcCharacterPreviewStage::Update(UWorld& World, UAcBridgeSubsystem& Subsyst
 	else if (Capture != nullptr)
 	{
 		// The camera stands on +X looking back along -X, so the screen's right is world -Y.
-		const FVector PanOffset(0.0, -PanHorizontal, PanVertical);
+		const FVector PanOffset = FVector(0.0, -PanHorizontal, PanVertical) * Scale;
+		const double ViewDistance = Distance * Scale;
 		// A tall view frames its top square as a square view would and shows what is below in the rest: the face
 		// stays where the face framing puts it and the body continues under it. The field of view is horizontal,
 		// so the view spans this much across at the camera's distance.
-		const double Across = 2.0 * Distance * FMath::Tan(FMath::DegreesToRadians(AC_PREWORLD_PREVIEW_FOV_DEGREES * 0.5));
+		const double Across = 2.0 * ViewDistance * FMath::Tan(FMath::DegreesToRadians(AC_PREWORLD_PREVIEW_FOV_DEGREES * 0.5));
 		const double TallRatio = Target && Target->SizeX > 0
 			? static_cast<double>(Target->SizeY) / static_cast<double>(Target->SizeX) : 1.0;
 		const FVector TallDrop(0.0, 0.0, -0.5 * Across * FMath::Max(TallRatio - 1.0, 0.0));
-		const FVector LookTarget =
-			AcCharacterPreview::FocusPoint(Actor, Origin, Framing, FramedHeritage) + PanOffset + TallDrop;
-		const FVector CameraLocation = LookTarget + FVector(Distance, 0.0, 0.0);
+		FVector Focus = AcCharacterPreview::FocusPoint(Actor, Origin, Framing, FramedHeritage);
+		if (Framing == EAcCharacterPreviewFraming::Face)
+		{
+			// A face's height is given for a figure of size 1; the body's focus comes from the figure as it stands.
+			Focus = Origin + (Focus - Origin) * Scale;
+		}
+		const FVector LookTarget = Focus + PanOffset + TallDrop;
+		const FVector CameraLocation = LookTarget + FVector(ViewDistance, 0.0, 0.0);
 		Capture->SetActorLocationAndRotation(CameraLocation,
 			FRotationMatrix::MakeFromX(LookTarget - CameraLocation).Rotator());
 	}
@@ -439,7 +448,7 @@ void UAcCharacterPreviewStage::Update(UWorld& World, UAcBridgeSubsystem& Subsyst
 	}
 	// Capture on a change only: the camera, the figure's turn or dress, or the target's size. A change keeps it
 	// capturing a moment longer while the figure's textures stream in.
-	const FString CaptureKey = FString::Printf(TEXT("%.2f|%.2f|%.2f|%.2f|%d|%dx%d|%llu|%u|%d"), YawDegrees, Distance,
+	const FString CaptureKey = FString::Printf(TEXT("%.2f|%.2f|%.2f|%.2f|%.2f|%d|%dx%d|%llu|%u|%d"), YawDegrees, Distance, Scale,
 		PanHorizontal, PanVertical, static_cast<int32>(Framing), Target ? Target->SizeX : 0, Target ? Target->SizeY : 0,
 		static_cast<unsigned long long>(AppliedGeneration), AppliedBodyRevision, Actor != nullptr ? 1 : 0);
 	if (CaptureKey != CapturedKey)
@@ -460,9 +469,9 @@ void UAcCharacterPreviewStage::Update(UWorld& World, UAcBridgeSubsystem& Subsyst
 	// The figure's own particle emitters (an Umbraen's shadow crown, an Undead's flame) keep moving after a change
 	// settles: while any runs, capture at a modest rate so they stay alive without a scene render every frame.
 	bool bEmittersRunning = false;
+	TArray<UAcParticleComponent*> Emitters;
 	if (Actor != nullptr)
 	{
-		TArray<UAcParticleComponent*> Emitters;
 		Actor->GetComponents<UAcParticleComponent>(Emitters, true);
 		for (UAcParticleComponent* Emitter : Emitters)
 		{
@@ -486,6 +495,14 @@ void UAcCharacterPreviewStage::Update(UWorld& World, UAcBridgeSubsystem& Subsyst
 	{
 		SettleSecondsLeft -= Dt;
 		EmitterCaptureSecondsLeft = EmitterCaptureSeconds;
+		// Emitters tick after this: without it an eye's glow trails a turned head by a frame (#10017).
+		for (UAcParticleComponent* Emitter : Emitters)
+		{
+			if (Emitter && Emitter->IsComponentTickEnabled())
+			{
+				Emitter->RedrawInPlace();
+			}
+		}
 		// The capture shows this stage's figure alone, never another stage's. Gathered for every capture: a
 		// particle makes its geometry when it is first born, after the figure was dressed.
 		CaptureComponent->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;

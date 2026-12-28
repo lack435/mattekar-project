@@ -9,6 +9,7 @@
 #include "AcLobbyServerStatus.h"
 #include "AcNativeDatDirectory.h"
 #include "AcPreWorldArt.h"
+#include "AcProjectLinks.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "Blueprint/WidgetTree.h"
@@ -241,6 +242,7 @@ void UAcLobbyScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	UpdateResponsivePlayLayout();
 	RefreshStatus();
 	TickScene(FVector2D(MyGeometry.GetLocalSize()), InDeltaTime);
+	TickPad(InDeltaTime);
 }
 
 void UAcLobbyScreen::UpdateResponsivePlayLayout()
@@ -927,6 +929,7 @@ void UAcLobbyScreen::ShowPage(EAcLobbyPage InPage)
 {
 	const int32 Index = FMath::Clamp(static_cast<int32>(InPage), 0, static_cast<int32>(EAcLobbyPage::Count) - 1);
 	Page = static_cast<EAcLobbyPage>(Index);
+	StopTurningFigure();
 	if (Tabs && Tabs->GetSelectedIndex() != Index)
 	{
 		Tabs->SetSelectedIndex(Index);
@@ -1187,19 +1190,11 @@ void UAcLobbyScreen::HandlePlay()
 	}
 }
 
-static void AcLobbyOpenLink(const FString& Url)
-{
-	if (AcLobbyStore::IsOfferableLink(Url))
-	{
-		FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
-	}
-}
-
 void UAcLobbyScreen::HandlePlayWebsite()
 {
 	if (const FAcLobbyServer* Server = Domain ? Domain->GetState().FindServer(PlayServerId) : nullptr)
 	{
-		AcLobbyOpenLink(Server->WebsiteUrl);
+		AcWebLink::Open(Server->WebsiteUrl);
 	}
 }
 
@@ -1207,7 +1202,7 @@ void UAcLobbyScreen::HandlePlayDiscord()
 {
 	if (const FAcLobbyServer* Server = Domain ? Domain->GetState().FindServer(PlayServerId) : nullptr)
 	{
-		AcLobbyOpenLink(Server->DiscordUrl);
+		AcWebLink::Open(Server->DiscordUrl);
 	}
 }
 
@@ -1245,7 +1240,7 @@ void UAcLobbyScreen::HandleBrowseWebsite()
 {
 	if (Domain && Domain->GetDirectory().IsValidIndex(BrowseIndex))
 	{
-		AcLobbyOpenLink(Domain->GetDirectory()[BrowseIndex].WebsiteUrl);
+		AcWebLink::Open(Domain->GetDirectory()[BrowseIndex].WebsiteUrl);
 	}
 }
 
@@ -1253,7 +1248,7 @@ void UAcLobbyScreen::HandleBrowseDiscord()
 {
 	if (Domain && Domain->GetDirectory().IsValidIndex(BrowseIndex))
 	{
-		AcLobbyOpenLink(Domain->GetDirectory()[BrowseIndex].DiscordUrl);
+		AcWebLink::Open(Domain->GetDirectory()[BrowseIndex].DiscordUrl);
 	}
 }
 

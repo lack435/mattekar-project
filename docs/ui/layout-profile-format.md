@@ -69,8 +69,9 @@ in [0, 1]); a value is kept and written back exactly as read, and the game appli
 | `scale` | 1 | clamped to 0.75-1.5 and rounded to a step of 0.05; drawn scaled about the slot's alignment point (the centre of a saved place, the zone's corner for an element in its zone), then moved the least that keeps it on the viewport | steps of 0.05; 1 removes the field |
 | `opacity` | 1 | clamped to 0.25-1.0 and rounded to a step of 0.05; multiplies everything the element draws, so a panel fill ends at `ac.Ui.PanelOpacity` times it | steps of 0.05; 1 removes the field |
 
-They apply to HUD elements only (never a window). `visible: false` is ignored for Chat and its tab
-windows (`Chat`, `Chat.<tab id>`), the notifications and the world tooltip, and `scale` for an
+They apply to HUD elements only (never a window). `visible: false` applies to Chat and its tab windows
+(`Chat`, `Chat.<tab id>`) too since #8565: a hidden one still takes its lines. It is ignored for the notifications and
+the world tooltip, and `scale` for an
 element with a free resize (Chat, the user's Q6(a) on #2304); a slot bar keeps its `scale` beside its
 `size` (#2528). Placement and the layout check use the scaled size. A setter is copy-on-write like a move (the first change copies the entry the
 element followed).
@@ -204,7 +205,8 @@ session) is written. A reset (`inherits: false`, no entries) docks every context
 ## Chat tabs
 
 ADR 0046 P3's Chat tabs, within version 1. Chat's strip shows the list and the player edits it
-there: a tab's right-click menu adds, renames, moves, filters, pops out, returns and removes tabs,
+there: the strip's "+" button adds a tab or a window (#10035), a tab's right-click menu adds, renames, moves, filters,
+pops out, returns and removes tabs,
 a tab dragged out of a strip is its own window, and a tab dropped on any chat window's strip docks
 there (P3-27c: every chat window is a group of tabs). Edits made by tooling (`ac_ui`) last the
 session only and are never written. A fragment of `panels`:
@@ -234,6 +236,7 @@ strip shows Tells then Trade.
 | `tabs[].window` | string, optional | The id of the main tab of the window this tab is docked in (P3-27c). Absent: the tab is on the Chat window's strip, or is a window's main tab. |
 | `tabs[].countUnread` | bool, optional | Whether the tab counts unread lines (#2621): its strip tab shows the count and the tell mark while another tab is on view. Written once the player chooses, from the tab's menu ("Show unread lines" / "Hide unread lines"), even when the choice matches the default. Absent: every tab counts but `Combat` (a tab players rarely watch would gather hundreds). A value that is not a bool is kept as an unknown field and reads as absent. Turned back on, a tab counts lines from then on. |
 | `tabs[].timestamps` | bool, optional | Whether the tab shows each line's local arrival time before it (`5:06:07 `, Original View's form, muted; #7805). Set from the tab's menu ("Show timestamps" / "Hide timestamps"); written only while on. Absent or not a bool: off. Turned on, a tab stamps the lines that arrive from then on; centre-screen lines are never stamped. Separate from Options' Display Timestamps, which is Original View's. |
+| `tabs[].floatingWindow` | whole number 1-4, optional | The Toggle Chat Window key (`ui.floating_chat.<n>`) that owns the window this tab is in (#10035). No two tabs share one: the first in the list keeps it. A tab keeps its number when it returns to the Chat window (its key pops it out again) and when any other tab goes. Absent: none; a window none of whose tabs has a number gives its main tab the lowest free one, in list order, as the list is read and after every edit (a fifth window has none). It is written with the next edit that changes the list, or at once where a later read would number the windows otherwise. Any other value is kept as an unknown field and reads as absent. |
 
 A tab's other fields are kept and written back. Adding, removing, renaming, reordering,
 refiltering or docking tabs changes the `Chat` entry, which copies on write like a move.

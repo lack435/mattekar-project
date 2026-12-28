@@ -9,6 +9,9 @@ Two things make a rebake cheap (issue #7822):
   copied from that bake instead of rebuilt, so a DAT patch that touches a few landblocks
   rebuilds only the chunks that read them. The bake is deterministic, so a reused chunk is the
   same bytes a rebuild would write.
+- A chunk that has to be rebuilt still takes its unchanged landblocks from the earlier bake
+  (`EarlierBlocks`, #10013): each block has a key of its own, over the same inputs as the chunk
+  key but for that block alone.
 - Several chunks are in flight at once on the shared pool. One chunk at a time left the
   workers idle while the slowest blocks of each chunk finished and while the parent wrote the
   chunk file and measured its compressed size.
@@ -38,6 +41,7 @@ CONTROL_REACH = 1
 # Chunks built at once on the shared pool (see the module docstring).
 CHUNKS_IN_FLIGHT = 3
 KEY_DOMAIN = b"MattekarWorldTierChunkKeyV1\0"
+BLOCK_KEY_DOMAIN = b"MattekarWorldTierBlockKeyV1\0"
 
 
 @dataclass(frozen=True)
@@ -72,14 +76,25 @@ def reach(targets, distance: int) -> list[int]:
 
 
 def chunk_key(producer: Producer, inputs, targets) -> str:
+    return input_keys(producer, inputs, targets, blocks=False)[0]
+
+
+def input_keys(producer: Producer, inputs, targets, *, blocks: bool) -> tuple[str, dict[int, bytes]]:
+    """The chunk's key and, when asked, a key for each block it builds from a task."""
     tasks, failed = producer.region_tasks(inputs, targets)
-    digest = hashlib.sha256(KEY_DOMAIN)
     recipe = producer.recipe(inputs)
-    digest.update(struct.pack("<I", len(recipe)) + recipe)
     # A failed footprint target still writes its surface frames from its source block.
     incomplete = [inputs.source.blocks[word] for word in sorted(failed)]
-    pickle.Pickler(_DigestWriter(digest), protocol=5).dump((list(targets), tasks, incomplete))
-    control = inputs.control
+    chunk = _inputs_digest(KEY_DOMAIN, recipe, (list(targets), tasks, incomplete), inputs.control, targets)
+    return chunk.hexdigest(), {
+        task[0]: _inputs_digest(BLOCK_KEY_DOMAIN, recipe, task, inputs.control, (task[0],)).digest()
+        for task in tasks} if blocks else {}
+
+
+def _inputs_digest(domain: bytes, recipe: bytes, built_from, control, targets):
+    digest = hashlib.sha256(domain)
+    digest.update(struct.pack("<I", len(recipe)) + recipe)
+    pickle.Pickler(_DigestWriter(digest), protocol=5).dump(built_from)
     view = memoryview(control.data)
     for word in reach(targets, CONTROL_REACH):
         entry = control.entries.get(word)
@@ -88,7 +103,71 @@ def chunk_key(producer: Producer, inputs, targets) -> str:
             continue
         digest.update(struct.pack("<HB4sI", word, entry.kind, entry.uniform, entry.compressed_length))
         digest.update(view[entry.payload_offset:entry.payload_offset + entry.compressed_length])
-    return digest.hexdigest()
+    return digest
+
+
+class EarlierBlocks:
+    """The landblocks of an earlier bake of one tier, offered by the input keys it recorded.
+
+    `stored_rows` is the producer's reader: a chunk's bytes -> {word: the row its builder returns}
+    for every intact complete block. `previous` is the earlier set's directory, or None; a set
+    without a key file offers nothing. This bake's own keys are collected for `write`."""
+
+    FILE_PREFIX = "block-keys-"
+    MAGIC = b"MKBK\x01\0\0\0"
+    ENTRY = struct.Struct("<I32s")
+
+    def __init__(self, tier, stored_rows: Callable, previous: Path | None):
+        self.tier = tier
+        self.stored_rows = stored_rows
+        self.directory = None if previous is None else Path(previous) / tier.DIRECTORY_NAME
+        self.earlier = {} if previous is None else self._read(self._path(previous))
+        self.keys: dict[int, bytes] = {}
+        self.reused = 0
+        self._lock = threading.Lock()
+
+    def _path(self, directory: Path) -> Path:
+        return Path(directory) / f"{self.FILE_PREFIX}{self.tier.DIRECTORY_NAME}.bin"
+
+    def _read(self, path: Path) -> dict[int, bytes]:
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return {}
+        body = data[len(self.MAGIC):]
+        if data[:len(self.MAGIC)] != self.MAGIC or len(body) % self.ENTRY.size:
+            print(f"[{self.tier.DIRECTORY_NAME}] {path} is not a block key file; every block of a changed "
+                  "chunk is rebuilt", flush=True)
+            return {}
+        return dict(self.ENTRY.iter_unpack(body))
+
+    def write(self, directory: Path) -> None:
+        self._path(directory).write_bytes(
+            self.MAGIC + b"".join(self.ENTRY.pack(word, key) for word, key in sorted(self.keys.items())))
+
+    def rows(self, name: str, keys: dict[int, bytes]) -> dict[int, tuple]:
+        """The built rows of the chunk's blocks whose inputs are the earlier bake's."""
+        same = {word for word, key in keys.items() if self.earlier.get(word) == key}
+        if not same:
+            return {}
+        try:
+            stored = self.stored_rows((self.directory / name).read_bytes())
+        except (OSError, struct.error):  # missing or cut short: build the blocks
+            return {}
+        rows = {word: row for word, row in stored.items() if word in same}
+        with self._lock:
+            self.reused += len(rows)
+        return rows
+
+
+def submit_block(executor, build_block: Callable, task, earlier_rows: dict[int, tuple] | None):
+    """A future for the task's row: already done when an earlier bake holds it."""
+    row = (earlier_rows or {}).get(task[0])
+    if row is None:
+        return executor.submit(build_block, task)
+    future: concurrent.futures.Future = concurrent.futures.Future()
+    future.set_result(row)
+    return future
 
 
 class ChunkJournal:
@@ -181,14 +260,20 @@ def prepare_directory(tier, tier_directory: Path, wanted: set[str]) -> None:
 
 
 def write_chunks(producer: Producer, inputs, tier_directory: Path, *, chunk_side: int,
-                 pool_size: int, workers: int | None, reuse=None, placed=None):
+                 pool_size: int, workers: int | None, reuse=None, placed=None,
+                 blocks: EarlierBlocks | None = None):
     """Write every chunk of the world at `chunk_side` into `tier_directory` (not its marker).
 
     `reuse(name, key, destination)` may place an earlier bake's chunk with that key at
     `destination` and return True. `placed(name, key, path)` is told of every chunk once it is
     in the tier directory, built (on a driver thread) or reused, so a failed bake can resume
-    from it. Returns (built reports by origin, keys by chunk name, the
-    names reused)."""
+    from it. `blocks` supplies the unchanged landblocks of a chunk that is rebuilt, and collects
+    every block's key. Returns (built reports by origin, keys by chunk name, the
+    names reused).
+
+    `pool_size` is the pool to start with. Without an explicit `workers` a pool that memory kept
+    small grows once the memory is free again: one that started beside a test suite otherwise
+    kept its single worker for the whole world (90 minutes instead of about 5)."""
     from tools.biome import compact_coverage_v1 as compact
 
     tier = producer.tier
@@ -201,15 +286,17 @@ def write_chunks(producer: Producer, inputs, tier_directory: Path, *, chunk_side
     scratch = tier_directory.parent / f".{tier_directory.name}.bake.tmp"
     shutil.rmtree(scratch, ignore_errors=True)
     keys: dict[str, str] = {}
+    block_keys: dict[int, dict[int, bytes]] = {}
     reused: list[str] = []
     reports: dict[int, dict] = {}
     total = len(origins)
 
-    def build(origin, executor):
+    def build(origin, executor, pool_size):
         output = scratch / f"{origin:04X}"
+        options = {} if blocks is None else {"earlier_rows": blocks.rows(names[origin], block_keys.pop(origin))}
         report = producer.build_region(inputs, output, origin_word=origin, side=chunk_side,
                                        workers=workers, write_report=False,
-                                       pool=(executor, pool_size), tier_chunk=True)
+                                       pool=(executor, pool_size), tier_chunk=True, **options)
         os.replace(output / producer.artifact_name, tier_directory / names[origin])
         shutil.rmtree(output, ignore_errors=True)
         # Here rather than when the parent collects the chunk: a failure elsewhere must not
@@ -227,9 +314,13 @@ def write_chunks(producer: Producer, inputs, tier_directory: Path, *, chunk_side
     from tools.rendition import process_speed
     process_speed.run_at_full_speed()
     print(f"[{producer.label}] {total} chunks on {pool_size} workers, {process_speed.describe_speed()}", flush=True)
+    full_size = compact.full_worker_count() if workers is None else pool_size
+    if pool_size < full_size:
+        print(f"[{producer.label}] free memory holds {pool_size} of {full_size} workers; the pool grows "
+              "when more is free", flush=True)
+    executor = compact.block_pool(inputs, pool_size, producer.worker_init)
     try:
-        with compact.block_pool(inputs, pool_size, producer.worker_init) as executor, \
-                concurrent.futures.ThreadPoolExecutor(CHUNKS_IN_FLIGHT) as drivers:
+        with concurrent.futures.ThreadPoolExecutor(CHUNKS_IN_FLIGHT) as drivers:
             running: dict[concurrent.futures.Future, int] = {}
 
             def collect(block):
@@ -246,18 +337,34 @@ def write_chunks(producer: Producer, inputs, tier_directory: Path, *, chunk_side
             try:
                 for origin in origins:
                     name = names[origin]
-                    keys[name] = chunk_key(producer, inputs, compact.region_words(origin, chunk_side))
+                    keys[name], of_blocks = input_keys(
+                        producer, inputs, compact.region_words(origin, chunk_side), blocks=blocks is not None)
+                    if blocks is not None:
+                        blocks.keys.update(of_blocks)
                     if reuse is not None and reuse(name, keys[name], tier_directory / name):
                         reused.append(name)
                         progress(origin, "reused")
                         if placed is not None:
                             placed(name, keys[name], tier_directory / name)
                         continue
+                    if blocks is not None:
+                        block_keys[origin] = of_blocks
                     # Keep at most a few chunks queued behind the running ones, so a failure
                     # stops the bake promptly and the keys stay ahead of the pool.
                     while len(running) >= CHUNKS_IN_FLIGHT * 2:
                         collect(True)
-                    running[drivers.submit(build, origin, executor)] = origin
+                    # Restarting the pool idles it while its last chunks finish, so only for at
+                    # least twice the workers. The free memory alone must hold them: workers
+                    # that have just started have not taken theirs yet.
+                    if min(full_size, compact.worker_room()) >= pool_size * 2:
+                        while running:
+                            collect(True)
+                        executor.shutdown()
+                        # Measured again: the old workers' memory is free now.
+                        pool_size = compact.default_worker_count()
+                        executor = compact.block_pool(inputs, pool_size, producer.worker_init)
+                        print(f"[{producer.label}] pool restarted with {pool_size} workers", flush=True)
+                    running[drivers.submit(build, origin, executor, pool_size)] = origin
                     collect(False)
                 while running:
                     collect(True)
@@ -266,5 +373,6 @@ def write_chunks(producer: Producer, inputs, tier_directory: Path, *, chunk_side
                     future.cancel()
                 raise
     finally:
+        executor.shutdown()
         shutil.rmtree(scratch, ignore_errors=True)
     return [reports[origin] for origin in origins if origin in reports], keys, reused

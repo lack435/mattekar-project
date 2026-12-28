@@ -93,6 +93,7 @@ internal static partial class DatReaderSelfTest
             }
 
             Overlay(Check, directory, path, plain);
+            RoomsOfDeletedInfo(Check, directory);
             BiomeSourceMissing(Check, directory);
             OriginalViewSceneryMissingDegradeTable(Check, directory);
             SurfaceTextureFallback(Check, directory);
@@ -312,6 +313,43 @@ internal static partial class DatReaderSelfTest
             check(dat.ReadBytes(0x01000001).SequenceEqual(new byte[] { 1, 2, 3 }) && dat.Contains(0x04000001),
                 "without an overlay the DAT reads as installed");
         }
+    }
+
+    // #10038: the rooms a block keeps when it has an info record, when a DAT never had one, and when an overlay deleted it.
+    private static void RoomsOfDeletedInfo(Action<bool, string> check, string directory)
+    {
+        const uint Emptied = 0x1111;
+        const uint NoInfo = 0x2222;
+        var info = new byte[16]; // ID, room count, then no objects and no buildings.
+        BinaryPrimitives.WriteUInt32LittleEndian(info, (Emptied << 16) | 0xFFFE);
+        BinaryPrimitives.WriteUInt32LittleEndian(info.AsSpan(4), 2);
+        var cell = new SyntheticDat();
+        File.WriteAllBytes(Path.Combine(directory, "client_cell_1.dat"), cell.Build(cell.Node(entries: new[]
+        {
+            cell.Entry((Emptied << 16) | 0x0100, new byte[] { 1 }),
+            cell.Entry((Emptied << 16) | 0xFFFE, info),
+            cell.Entry((NoInfo << 16) | 0x0100, new byte[] { 1 }),
+        })));
+        var overlay = Path.Combine(directory, "deleted-info");
+        Directory.CreateDirectory(overlay);
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(overlay, "client_cell_1.ovl"))))
+        {
+            writer.Write(0x4F444B4Du);
+            writer.Write(1u);
+            writer.Write((byte)2); // purged
+            writer.Write((Emptied << 16) | 0xFFFE);
+            writer.Write(1204u);
+            writer.Write((byte)0);
+            writer.Write(0u);
+        }
+        Dats.Open(directory, loadCell: true);
+        check(EnvCells.RealCellCutoff(Emptied) == 0x0102 && EnvCells.RealCellCutoff(NoInfo) is null,
+            "a block keeps the rooms its info record counts, and all of them when the DAT has no such record");
+        Dats.Cell!.Dispose();
+        Dats.Open(directory, loadCell: true, overlay);
+        check(EnvCells.RealCellCutoff(Emptied) == 0x0100 && EnvCells.RealCellCutoff(NoInfo) is null,
+            "a block whose info record an overlay deleted keeps no rooms");
+        Dats.Cell!.Dispose();
     }
 
     private static void Geometry(Action<bool, string> check)

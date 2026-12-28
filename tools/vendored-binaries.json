@@ -255,12 +255,12 @@
   "binaries": [
     {
       "path": "tools/tilth/tilth.exe",
-      "version": "v0.18.0-lack.3",
-      "upstream": "https://github.com/lack435/tilth/releases/tag/v0.18.0-lack.3",
+      "version": "v0.18.0-lack.4",
+      "upstream": "https://github.com/lack435/tilth/releases/tag/v0.18.0-lack.4",
       "asset": "tilth-x86_64-pc-windows-msvc.zip",
-      "sha256": "ea31a25d78387ed0c07216d5d0f76d8b92ca0005275d3ea096f310dd3b10e12b",
-      "size": 43722752,
-      "notes": "Code-intelligence MCP server, built from the lack435 fork (Unreal C++ support, Perforce diff, .p4ignore). Windows-only by design. Release archive: 7191632 bytes, SHA-256 b64131649a93575774db0bd989cdd4e71e1a25730b772c548a120185f3a668de. See tools/tilth/README.md."
+      "sha256": "4d774f264d45e6f49a43ae496578008d004cd21c80dc7bc3471a87f1b47ce475",
+      "size": 44033536,
+      "notes": "Code-intelligence MCP server, built from the lack435 fork (Unreal C++ support, Perforce diff, .p4ignore). Windows-only by design. Release archive: 7310084 bytes, SHA-256 56365aef188a5792b2d0be390c7aa62a5d61ea0dcf9d7e51ce49b7db9d2838e7. See tools/tilth/README.md."
     },
     {
       "path": "tools/cross-review/cross-review.exe",

@@ -520,8 +520,18 @@ bool UAcBridgeInput::RequestAttackPower(float Power)
 {
 	if (UsesNativeGameplayInput())
 	{
-		return FMath::IsFinite(Power) && Power >= 0.0f && Power <= 1.0f &&
-			RequestNativeCombat({EAcNativeCombatInputKind::Power, 0, Power});
+		if (!FMath::IsFinite(Power) || Power < 0.0f || Power > 1.0f)
+		{
+			return false;
+		}
+		if (!RequestNativeCombat({EAcNativeCombatInputKind::Power, 0, Power}))
+		{
+			return false;
+		}
+		// Moved some other way while a gamepad holds an attack: its next step goes on from there.
+		GamepadAttackPower = Power;
+		bGamepadSetPower = IsGamepadAttackHeld();
+		return true;
 	}
 	return Writer != nullptr && FMath::IsFinite(Power) && Power >= 0.0f && Power <= 1.0f &&
 		Writer->RequestAttackPower(Power);
@@ -534,6 +544,12 @@ void UAcBridgeInput::SetCombatAttackHeld(int32 Height, bool bHeld)
 
 bool UAcBridgeInput::RequestNativeCombat(const FAcNativeCombatInput& Input)
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (CombatForTest)
+	{
+		return CombatForTest(Input);
+	}
+#endif
 	UAcLobbyDomain* Lobby = NativeLobby.Get();
 	const EAcNativeGameplayResult Result = Lobby ? Lobby->RequestNativeCombat(Input) :
 		EAcNativeGameplayResult::Unavailable;

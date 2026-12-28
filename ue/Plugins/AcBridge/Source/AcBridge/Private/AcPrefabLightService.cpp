@@ -854,11 +854,14 @@ void UAcPrefabLightService::Resolve(FRoomState& State, double NowSeconds)
 		 Room->Name == TEXT("gray-compact-three-way") ||
 		 Room->Slots.ContainsByPredicate([](const FAcLightSlot& Slot) { return Slot.bRecessedQuartz; }) ||
 		 (Room->Name.StartsWith(TEXT("warm-")) && Room->Name != TEXT("warm-bend")));
-	if (bNeedsPassage || Room->Slots.ContainsByPredicate([](const FAcLightSlot& Slot) { return Slot.bCeilingQuartz; }))
+	const bool bNeedsBank = Room->Prefab == TEXT("Mines") && Room->Name == TEXT("mine-shoring");
+	if (bNeedsBank || bNeedsPassage || Room->Slots.ContainsByPredicate([](const FAcLightSlot& Slot) { return Slot.bCeilingQuartz; }))
 	{
 		State.bHadExcavatedVault = HasExcavatedVault(*Anchor);
-		if (!State.bHadExcavatedVault.GetValue() && bNeedsPassage)
+		if (!State.bHadExcavatedVault.GetValue() && (bNeedsPassage || bNeedsBank))
 		{
+			// A spent wick still draws the housing. Wait for the bank.
+			if (bNeedsBank) { FittedRoom.Slots.Reset(); }
 			FittedRoom.Minimum = 0;
 			FittedRoom.GloomyMinimum = 0;
 		}
@@ -906,9 +909,9 @@ void UAcPrefabLightService::Resolve(FRoomState& State, double NowSeconds)
 	{
 		const FAcLightSlot& Slot = Room->Slots[Index];
 		Summary += FString::Printf(TEXT(" %s=%s"), *Slot.Id, AcPrefabLightSlots::StateName(State.Resolution.States[Index]));
-		// A spent lantern is visible but stays suppressed for coverage and neighbouring rooms.
-		const bool bSpent = Slot.Wick != EAcLanternWick::Full && State.Resolution.States[Index] == EAcLightSlotState::Suppressed;
-		const bool bGhost = State.Resolution.States[Index] != EAcLightSlotState::Lit && !bSpent;
+		// A low or spent wick dresses a retail-lit run without claiming room coverage.
+		const bool bDressing = Slot.Wick != EAcLanternWick::Full && State.Resolution.States[Index] == EAcLightSlotState::Suppressed;
+		const bool bGhost = State.Resolution.States[Index] != EAcLightSlotState::Lit && !bDressing;
 		if (bGhost && !bShowUnlitSlots) { continue; }
 		Wanted.Add(Slot.Id);
 		TWeakObjectPtr<UAcPrefabLightSlotComponent>* Existing = State.Placed.Find(Slot.Id);

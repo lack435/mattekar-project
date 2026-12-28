@@ -27,6 +27,16 @@ double AcHoldPacing::GetSceneBudgetScale(bool bCovered)
 	return GetBudgetScale() * (bCovered ? CoveredSceneScale : 1.0);
 }
 
+double AcHoldPacing::GetSceneLoadScale(bool bCovered)
+{
+	return GetBudgetScale() * (bCovered ? CoveredLoadScale : 1.0);
+}
+
+double AcHoldPacing::GetCacheCommitScale(bool bSceneCovered, double HoldScale)
+{
+	return bSceneCovered ? FMath::Max(HoldScale, GetBudgetScale() * CoveredCacheScale) : HoldScale;
+}
+
 double AcHoldPacing::ScaleSeconds(double Seconds, double Scale)
 {
 	return Seconds * FMath::Max(1.0, Scale);

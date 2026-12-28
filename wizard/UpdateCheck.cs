@@ -23,7 +23,11 @@ internal sealed record WorldComponentCandidate(DatWorldInput Input, string Sourc
     IReadOnlyList<WorldComponentEntry> Entries, string Owner);
 
 internal sealed record WorldComponentOffer(string Version, Uri BaseUri,
-    IReadOnlyList<WorldComponentCandidate> Candidates);
+    IReadOnlyList<WorldComponentCandidate> Candidates)
+{
+    /// <summary>The DAT source of every installed input, or null when they are not all known.</summary>
+    public IReadOnlySet<string>? SourcesInUse { get; init; }
+}
 
 /// <summary>
 /// ADR 0047 launch-time check (`MattekarSetup --check-update`, run by the front door): decide,
@@ -150,10 +154,13 @@ public static class UpdateCheck
         var defaultFolder = PlayerDatFolders.Default(settings.DatFolders)
             ?? new(PlayerDatFolders.LegacyId, "Existing DAT folder", settings.DatDirectory!);
         IReadOnlyList<PlayerDatFolder> folders = settings.DatFolders ?? [defaultFolder];
-        IEnumerable<DatWorldInput> inputs = DatFolderSlots.IsPrepared(tools)
+        bool prepared = DatFolderSlots.IsPrepared(tools);
+        IEnumerable<DatWorldInput> inputs = prepared
             ? DatFolderSlots.WorldInputs(root, tools, folders, defaultFolder.Id)
             : [new(defaultFolder.Path, MapSourceIdentityProcess.LastServerOverlay(PlayerLayout.CacheDirectory(root)))];
         List<WorldComponentCandidate> candidates = [];
+        // Before slots are prepared only the last server's patched DATs are checked, not the DATs under them.
+        HashSet<string>? sources = prepared ? new(StringComparer.Ordinal) : null;
         foreach (DatWorldInput input in inputs.Distinct())
         {
             try
@@ -161,6 +168,7 @@ public static class UpdateCheck
                 string source = input.PreparedSourceIdentity
                     ?? await observeWorldSource(tools, input.DatDirectory, input.Overlay, ct);
                 ct.ThrowIfCancellationRequested();
+                sources?.Add(source);
                 WorldComponentEntry[] changed = catalog.Where(entry => entry.SourceIdentity == source
                     && ChannelInstaller.ReadActiveWorldComponentDigest(gameDirectory, entry) != entry.ManifestSha256).ToArray();
                 if (changed.Length > 0)
@@ -170,10 +178,10 @@ public static class UpdateCheck
             }
             catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception))
             {
-                continue;
+                sources = null;
             }
         }
-        return candidates.Count == 0 ? null : new(current, baseUri, candidates);
+        return candidates.Count == 0 ? null : new(current, baseUri, candidates) { SourcesInUse = sources };
     }
 
     private static Task<string> ObserveWorldSourceAsync(string tools, string datDirectory, string? overlay,

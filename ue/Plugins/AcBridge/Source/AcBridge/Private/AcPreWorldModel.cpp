@@ -179,14 +179,15 @@ void UAcPreWorldModel::ClearCreationDraft()
 
 void UAcPreWorldModel::SetOperationState(
 	EAcPreWorldOperationStatus InStatus,
-	const FString& InMessage)
+	const FString& InMessage, bool bInCreationAnswer)
 {
 	if (OperationStatus == InStatus &&
-		OperationStatusMessage == InMessage)
+		OperationStatusMessage == InMessage && bCreationAnswer == bInCreationAnswer)
 	{
 		return;
 	}
 	OperationStatus = InStatus;
+	bCreationAnswer = bInCreationAnswer;
 	OperationStatusMessage = InMessage;
 	OnPreWorldChanged.Broadcast();
 }

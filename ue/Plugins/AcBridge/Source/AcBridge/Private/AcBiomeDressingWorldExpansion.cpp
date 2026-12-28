@@ -98,10 +98,79 @@ bool UAcBiomeDressingDomain::HasFamilyBlock(uint32 Landblock) const
 		FamilyDressingArtifact->HasBlock(Landblock);
 }
 
+TArray<FAcCharacterSceneClearing> UAcBiomeDressingDomain::FindClearings(uint32 Landblock) const
+{
+	TArray<FAcCharacterSceneClearing> Clearings = AcCharacterSceneClearing::FindIn(Landblock);
+	if (Streamer)
+	{
+		Streamer->AppendUncoveredFootprints(Landblock, Clearings);
+	}
+	return Clearings;
+}
+
+void UAcBiomeDressingDomain::FollowClearings()
+{
+	for (TPair<uint32, FCommittedBlock>& Pair : CommittedActors)
+	{
+		Pair.Value.bNeedsRebuild |= Pair.Value.bRevealed && Pair.Value.Clearings != FindClearings(Pair.Key);
+	}
+}
+
+TOptional<uint32> UAcBiomeDressingDomain::FindNextBlock(const TSet<uint32>& Resident, uint32 NearestTo) const
+{
+	const auto DistanceTo = [NearestTo](uint32 Landblock)
+	{
+		return NearestTo == 0 ? 0 : FMath::Abs(static_cast<int32>((Landblock >> 8) & 0xFFu) - static_cast<int32>((NearestTo >> 8) & 0xFFu)) +
+			FMath::Abs(static_cast<int32>(Landblock & 0xFFu) - static_cast<int32>(NearestTo & 0xFFu));
+	};
+	TOptional<uint32> Next;
+	for (const uint32 Landblock : Resident)
+	{
+		if (Next && MakeTuple(DistanceTo(*Next), *Next) < MakeTuple(DistanceTo(Landblock), Landblock))
+		{
+			continue;
+		}
+		const FCommittedBlock* Existing = CommittedActors.Find(Landblock);
+		const bool bReplacingExisting = Existing && Existing->bNeedsRebuild;
+		if ((bReplacingExisting || (!Existing && CommittedActors.Num() < MaximumActiveLandblocks)) &&
+			(!PendingBlock || PendingBlock->Landblock != Landblock) && !FailedBlocks.Contains(Landblock) &&
+			(Artifact->FindBlock(Landblock) || HasCompactBlock(Landblock) || HasFamilyBlock(Landblock)))
+		{
+			Next = Landblock;
+		}
+	}
+	return Next;
+}
+
+bool UAcBiomeDressingDomain::StartNextBlock(const TSet<uint32>& Resident, uint32 NearestTo, UWorld& World)
+{
+	// Plan only once the decoration meshes are resident: the plan's floor cutout takes each
+	// species' reach from them, lawn clumps included (#3082). Until then no farther block goes first.
+	const TOptional<uint32> Next = FindNextBlock(Resident, NearestTo);
+	if (!Next || !EnsureDecorationReady(*Next) || !EnsureBlockPlanReady(*Next))
+	{
+		return false;
+	}
+	if (StartBlock(*Next, World))
+	{
+		AdvancePendingBlock();
+	}
+	return true;
+}
+
+void UAcBiomeDressingDomain::PlanNextBlock(const TSet<uint32>& Resident, uint32 NearestTo)
+{
+	if (const TOptional<uint32> Next = FindNextBlock(Resident, NearestTo); Next && EnsureDecorationReady(*Next))
+	{
+		EnsureBlockPlanReady(*Next);
+	}
+}
+
 bool UAcBiomeDressingDomain::EnsureBlockPlanReady(uint32 Landblock)
 {
+	TArray<FAcCharacterSceneClearing> Clearings = FindClearings(Landblock);
 	if (ReadyBlockPlan.IsSet() && ReadyBlockPlan->Landblock == Landblock &&
-		ReadyBlockPlan->Generation == BlockPlanGeneration)
+		ReadyBlockPlan->Generation == BlockPlanGeneration && ReadyBlockPlan->Clearings == Clearings)
 	{
 		return true;
 	}
@@ -113,7 +182,7 @@ bool UAcBiomeDressingDomain::EnsureBlockPlanReady(uint32 Landblock)
 			return false;
 		}
 		FBlockPlanResult Result = PendingBlockPlan.Consume();
-		if (Result.Landblock == Landblock && Result.Generation == BlockPlanGeneration)
+		if (Result.Landblock == Landblock && Result.Generation == BlockPlanGeneration && Result.Clearings == Clearings)
 		{
 			ReadyBlockPlan.Emplace(MoveTemp(Result));
 			return true;
@@ -166,6 +235,7 @@ bool UAcBiomeDressingDomain::EnsureBlockPlanReady(uint32 Landblock)
 	Input.TownWear = bRemasteredOnlyAdmitted && Streamer ? Streamer->GetTownWear() : nullptr;
 	Input.bRemasteredOnlyAdmitted = bRemasteredOnlyAdmitted;
 	Input.bMesoProfileEnabled = bMesoProfileEnabled;
+	Input.Clearings = MoveTemp(Clearings);
 	// The block's own cut and its neighbours': an edge tuft can lean over a floor across the edge.
 	const int32 BlockX = static_cast<int32>((Landblock >> 8) & 0xFF), BlockY = static_cast<int32>(Landblock & 0xFF);
 	for (int32 DX = -1; DX <= 1 && Streamer; ++DX)
@@ -185,6 +255,7 @@ bool UAcBiomeDressingDomain::EnsureBlockPlanReady(uint32 Landblock)
 		FBlockPlanResult Result;
 		Result.Landblock = Input.Landblock;
 		Result.Generation = Input.Generation;
+		Result.Clearings = Input.Clearings;
 		Result.bSucceeded = BuildBlockPlan(Input, Result.Groups, Result.Error);
 		return Result;
 	});

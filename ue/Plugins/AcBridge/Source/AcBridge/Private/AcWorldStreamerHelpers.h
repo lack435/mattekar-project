@@ -129,6 +129,8 @@ namespace AcWorldStreamerPrivate
 	/** Whether a block needs the terrain variant that carries the obsidian plains surface. TypePlane is the
 	 *  block's terrain types with any neighbour gutter its texture filters across. */
 	bool ShowsObsidianGround(uint32 LandblockWord, const TArray<uint8>& TypePlane);
+	/** Whether the plains can dress any terrain type in the block, not only their own. */
+	bool IsObsidianRimBlock(uint32 LandblockWord);
 	constexpr int32 VolcanicThermalLightVisibleBudget = 8;
 	constexpr int32 VolcanicThermalLightShadowBudget = 2;
 	constexpr float VolcanicThermalLightMinCoverage = 0.62f;

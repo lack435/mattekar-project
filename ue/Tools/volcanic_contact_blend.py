@@ -26,6 +26,8 @@ float KernelSum = 0;
 {
     [unroll] for (int X = -3; X <= 3; ++X)
     {
+        // These six taps lie outside the kernel wherever the deposit sits in its grid cell.
+        if ((abs(X) == 3 && abs(Y) == 3) || (X == -3 && Y == -2) || (X == -2 && Y == -3)) continue;
         // Offset onto texel centres in the shipped 1.5 m source grid.
         float2 Sample = Grid + float2(X, Y) * 1200.0 + 375.0;
         float2 Delta = (Sample - Deposit) / 3600.0;

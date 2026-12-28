@@ -47,9 +47,6 @@
 
 #include <filesystem>
 
-static TAutoConsoleVariable<int32> CVarSceneRadius(TEXT("ac.CharacterScene.Radius"), 1,
-	TEXT("Landblocks streamed each side of the character scene's (#9476), 0 to 3. The far terrain draws the rest."));
-
 static TAutoConsoleVariable<int32> CVarSceneAheadMemory(TEXT("ac.CharacterScene.AheadMemoryMB"), 6144,
 	TEXT("Physical memory that must be free for the character scene (#9476) to make another place ready ahead of being\n")
 	TEXT("asked for; with less than half of it free, the places kept are let go. 0 makes none ready."));
@@ -62,11 +59,7 @@ static constexpr uint32 ScenePlayerId = 0x5FFFFFFFu;
 
 /** About how long the camera takes to come in or step back. */
 static constexpr float CloseUpSeconds = 0.32f;
-/** The camera is never quite still: how far it wanders to each side, in centimetres, the figure held in place. */
-static constexpr double DriftRightCm = 6.0;
-static constexpr double DriftUpCm = 1.6;
-/** A place comes up with the camera this share farther off. */
-static constexpr double ArrivalStep = 0.05;
+/** How long it takes as a place comes up. */
 static constexpr float ArrivalSeconds = 0.8f;
 /** Entering the world the camera moves in by this share of its distance, slowly enough to last the wait. */
 static constexpr double EnterStep = 0.16;
@@ -91,8 +84,6 @@ static constexpr double LongestDressingSeconds = 10.0;
 static constexpr double ShortestBuildSeconds = 0.15;
 /** The frame held over a cut stays for the first few of the new view; the fade hides the rest. */
 static constexpr double SettleSeconds = 0.06;
-/** A place not whole yet is out of sight, the figure alone in the view, and takes this long to come up around it. */
-static constexpr double VeilSeconds = 0.9;
 /** The figure is dressed before its place takes up building, for this long at most. */
 static constexpr double LongestFigureFirstSeconds = 3.0;
 /** A place shown stands this long before another is made ready beside it. */
@@ -144,15 +135,16 @@ void UAcCharacterSceneDomain::OnBridgeLost()
 
 void UAcCharacterSceneDomain::Show(uint32 Heritage)
 {
-	const FAcCharacterSceneSpot& Spot = AcCharacterSceneSpots::Find(Heritage);
 	if (!State)
 	{
 		return;
 	}
+	const FAcCharacterSceneSpot& Spot = State->Landmarks.Find(Heritage, AcResolveSessionDatDirectory(Subsystem));
 	const double Now = FPlatformTime::Seconds();
 	if (State->Wanted != &Spot)
 	{
 		State->Wanted = &Spot;
+		State->WantedBeforeSeconds = State->WantedSeconds;
 		State->WantedSeconds = Now;
 	}
 	// One nobody has seen gives way at once.
@@ -193,7 +185,8 @@ void UAcCharacterSceneDomain::GoToPlace(const FAcCharacterSceneSpot& Spot)
 	Scene.bPlaceWhole = bStands;
 	Scene.WholeSeconds = Scene.PlaceSeconds = Now;
 	Scene.StreamedSeconds = 0.0;
-	Scene.Veil = bStands ? 0.0 : 1.0;
+	// Gone to out of the dark, it comes up from there: one chosen in passing does not flash.
+	Scene.Veil = bStands ? Scene.Veil : 1.0;
 	Scene.bHaveGround = false;
 	SampleLight();
 }
@@ -238,10 +231,11 @@ void UAcCharacterSceneDomain::WantPlaces(TConstArrayView<uint32> Heritages, int3
 	{
 		return;
 	}
+	const FString DatDirectory = AcResolveSessionDatDirectory(Subsystem);
 	TArray<const FAcCharacterSceneSpot*> Spots;
 	for (const uint32 Heritage : Heritages)
 	{
-		Spots.Add(&AcCharacterSceneSpots::Find(Heritage));
+		Spots.Add(&State->Landmarks.Find(Heritage, DatDirectory));
 	}
 	State->Places.Want(Spots, AheadCount);
 }
@@ -329,8 +323,19 @@ bool UAcCharacterSceneDomain::IsPlaceInView() const
 
 bool UAcCharacterSceneDomain::IsOnTheWay() const
 {
-	return bDrawn && State && State->BehindSeconds > 0.0 && (State->Step == ESceneStep::Empty ||
-		FPlatformTime::Seconds() - State->BehindSeconds > OnTheWaySeconds);
+	// In the dark the new figure may stand already: its place is still on the way, out of sight or, on a card with room
+	// for one, where the last one was.
+	const bool bBuilds = State && !State->bPlaceWhole && State->Step != ESceneStep::Empty && !State->bLeaving;
+	return bDrawn && State && (GoesDark() || bBuilds || (State->BehindSeconds > 0.0 && (State->Step == ESceneStep::Empty ||
+		FPlatformTime::Seconds() - State->BehindSeconds > OnTheWaySeconds)));
+}
+
+FText UAcCharacterSceneDomain::FindPlaceOnTheWay() const
+{
+	// A server with its own world may have built something else there.
+	const bool bNamed = bDrawn && State && State->Spot && State->Wanted && !UsesOtherDats() &&
+		(GoesDark() || !State->bPlaceWhole);
+	return bNamed ? FAcCharacterScenePlaces::FindName(*State->Wanted) : FText::GetEmpty();
 }
 
 bool UAcCharacterSceneDomain::IsFigureLeaving() const
@@ -508,6 +513,8 @@ void UAcCharacterSceneDomain::FollowServerList()
 		LookHeritage = 0;
 		bHasLook = false;
 		DressFigure(0, {}, FAcCharacterSceneStance());
+		// Whoever stood on the screen before goes at once: the large title comes where they stand.
+		State->bFigureLeaves = Figure->IsShown();
 		return;
 	}
 	State->EntryLandblock = !Last->Look.Place.bDungeon ? Last->Look.Place.CellId >> 16 : 0u;
@@ -540,38 +547,6 @@ bool UAcCharacterSceneDomain::IsBeforeList() const
 	// From character select back to the list the place stays; after the world there is none, and it is built once idle.
 	return Phase == EAcLobbyPhase::Idle || Phase == EAcLobbyPhase::LoggingIn || Phase == EAcLobbyPhase::Ready ||
 		(Phase == EAcLobbyPhase::ClientEnding && bShown && State && !State->bLeaving);
-}
-
-bool UAcCharacterSceneDomain::UsesOtherDats() const
-{
-	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
-	if (!Lobby)
-	{
-		return false;
-	}
-	if (const FString* SessionDats = Lobby->FindNativeSessionDatDirectory())
-	{
-		return FAcCharacterSceneGrounds::UsesOtherDatDirectory(State->DatDirectory, *SessionDats);
-	}
-	if (!IsBeforeList())
-	{
-		return false;
-	}
-	const FAcLobbyState& LobbyState = Lobby->GetState();
-	const FAcLobbyServer* Server = LobbyState.FindServer(LobbyState.LastServerId);
-	// An empty DatFolderId means the default DAT folder; still resolve and compare it so a scene
-	// left over from a custom-DAT session never prewarms grounds for a default-folder server.
-	const FString FolderId = Server ? Server->DatFolderId : FString();
-	if (!State->bCheckedServerDats || State->CheckedServerDatFolderId != FolderId ||
-		State->CheckedServerDatDirectory != State->DatDirectory)
-	{
-		State->bCheckedServerDats = true;
-		State->CheckedServerDatFolderId = FolderId;
-		State->CheckedServerDatDirectory = State->DatDirectory;
-		const FString ServerDats = AcResolveNativeDatDirectory(FolderId);
-		State->bServerUsesOtherDats = FAcCharacterSceneGrounds::UsesOtherDatDirectory(State->DatDirectory, ServerDats);
-	}
-	return State->bServerUsesOtherDats;
 }
 
 TArray<uint32> UAcCharacterSceneDomain::FindLastHeritages()
@@ -805,11 +780,12 @@ const FAcFrameContextV2* UAcCharacterSceneDomain::BeginFrame(const FAcFrameConte
 		Streamer = Subsystem ? Subsystem->GetDomain<UAcWorldStreamer>() : nullptr;
 	}
 	TArray<AcGroundWindow::FScenePlace, TInlineAllocator<6>> Places;
+	const double AspectRatio = AcCharacterSceneCamera::FindAspectRatio(*Session.World);
 	for (const FAcCharacterSceneSpot* Place : State->Places.GetAll())
 	{
-		Places.Add(AcCharacterSceneSpots::FindScenePlace(*Place));
+		Places.Add(AcCharacterSceneSpots::FindScenePlace(*Place, AspectRatio));
 	}
-	AcGroundWindow::SetScene(FMath::Clamp(CVarSceneRadius.GetValueOnGameThread(), 0, 3), Places);
+	AcGroundWindow::SetScene(AcGroundWindow::FindSceneRadius(), Places);
 	if (!bDrawn)
 	{
 		bDrawn = true;
@@ -818,7 +794,8 @@ const FAcFrameContextV2* UAcCharacterSceneDomain::BeginFrame(const FAcFrameConte
 	PublishFrame(Session);
 	// What a place made ready ahead loads shows as a longer frame of the one the player looks at (#9552).
 	State->AssetPacer.Tick(!State->bPlaceWhole || State->Places.IsBuildingAhead(),
-		AcHoldPacing::GetSceneBudgetScale(State->Context.bStreamsCovered), State->bPlaceWhole);
+		AcHoldPacing::GetSceneLoadScale(State->Context.bStreamsCovered),
+		State->bPlaceWhole && !State->Context.bStreamsCovered);
 	return &State->Context;
 }
 
@@ -958,14 +935,27 @@ void UAcCharacterSceneDomain::PublishFrame(const FAcFrameContextV2& Session)
 	Context.bStreamsAhead = State->Places.IsBuildingAhead() && !State->Places.IsBuilding(State->Wanted);
 	// The figure needs little, and is there for the player while its place is built.
 	const bool bDressing = Figure && !Figure->IsNextWhole();
+	if (!bDressing && State->DressingSeconds > 0.0)
+	{
+		UE_LOG(LogAcBridge, Verbose, TEXT("Character scene: a figure dressed in %.0f ms"),
+			(FPlatformTime::Seconds() - State->DressingSeconds) * 1000.0);
+	}
 	State->DressingSeconds = !bDressing ? 0.0 : State->DressingSeconds > 0.0 ? State->DressingSeconds : FPlatformTime::Seconds();
 	const bool bFigureFirst = bDressing && !State->bPlaceWhole &&
 		FPlatformTime::Seconds() - State->DressingSeconds < LongestFigureFirstSeconds;
+	Context.bStreamClears = State->bClearing;
 	Context.bStreamRests = State->bClearing || bFigureFirst || (Context.bStreamsAhead && IsRestingForPlayer());
 	// With the place out of sight and nobody at the controls, little in motion is disturbed; the server list has things to click.
-	Context.bStreamsCovered = !State->bPlaceWhole && !IsBeforeList() &&
-		(State->Step == ESceneStep::Empty || !IsRestingForPlayer());
+	// Where characters are picked and made the player waits for it, whatever else they do.
+	Context.bStreamsCovered = GoesDark() || (!State->bPlaceWhole && (IsPicking() || (!IsBeforeList() &&
+		(State->Step == ESceneStep::Empty || !IsRestingForPlayer()))));
 	Context.PresentationProvider.Provider = State.Get();
+}
+
+double UAcCharacterSceneDomain::FindShownSize() const
+{
+	const FAcComposedLook* const Look = Figure ? Figure->GetShownLook() : nullptr;
+	return Look ? Look->Scale : 1.0;
 }
 
 bool UAcCharacterSceneDomain::FindFigurePlace(FTransform& OutPlace) const
@@ -1014,6 +1004,11 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 		Figure->Update(World, *Subsystem, Place, Camera ? Camera->GetActorLocation() : Place.GetLocation(), State->Spot->FigureTurn,
 			State->Step != ESceneStep::Empty && bInPlace && !IsShowingLook() && !State->bLeaving,
 			bInPlace && (State->Step == ESceneStep::Empty || (IsShowingLook() && Figure->IsShown() && !State->bFigureLeaves)));
+		if (State->Step == ESceneStep::Empty && Figure->IsWhole())
+		{
+			// Taken there and then, with no fade: whoever was to go has gone.
+			State->bFigureLeaves = false;
+		}
 		if (Figure->IsWhole())
 		{
 			ShownHeritage = LookHeritage;
@@ -1025,20 +1020,21 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 		// The player is choosing skin, eyes and hair: the place's own light turns toward white, and up close to the
 		// light that shows a skin as its swatch does.
 		FAcCharacterSceneSpot Spot = *State->Spot;
+		const float FaceShare = FMath::Clamp(CameraShares.Z, 0.0f, 1.0f);
 		const bool bDarkSkin = ShownHeritage == UmbraenHeritage || ShownHeritage == PenumbraenHeritage;
 		Spot.KeyColor = FMath::Lerp(Spot.KeyColor, FLinearColor::White, IsShowingLook() ? CreatorKeyWhite : 0.0f);
-		Spot.KeyColor = FMath::Lerp(Spot.KeyColor, Spot.Face.KeyColor, CameraCloseUp);
-		Spot.KeyScale = FMath::Lerp(Spot.KeyScale, bDarkSkin ? Spot.KeyScale : Spot.Face.KeyScale, CameraCloseUp);
-		Spot.FillColor = FMath::Lerp(Spot.FillColor, Spot.Face.FillColor, CameraCloseUp);
-		Spot.FillScale = FMath::Lerp(Spot.FillScale, Spot.Face.FillScale, CameraCloseUp);
-		Spot.RimScale = FMath::Lerp(Spot.RimScale, Spot.Face.RimScale, CameraCloseUp);
+		Spot.KeyColor = FMath::Lerp(Spot.KeyColor, Spot.Face.KeyColor, FaceShare);
+		Spot.KeyScale = FMath::Lerp(Spot.KeyScale, bDarkSkin ? Spot.KeyScale : Spot.Face.KeyScale, FaceShare);
+		Spot.FillColor = FMath::Lerp(Spot.FillColor, Spot.Face.FillColor, FaceShare);
+		Spot.FillScale = FMath::Lerp(Spot.FillScale, Spot.Face.FillScale, FaceShare);
+		Spot.RimScale = FMath::Lerp(Spot.RimScale, Spot.Face.RimScale, FaceShare);
 		if (bDarkSkin)
 		{
-			Spot.FillScale = FMath::Lerp(State->Spot->FillScale, DarkSkinFill, CameraCloseUp);
+			Spot.FillScale = FMath::Lerp(State->Spot->FillScale, DarkSkinFill, FaceShare);
 			Spot.RimScale = DarkSkinRim;
 		}
 		const FAcComposedLook* Look = Figure->GetShownLook();
-		const float Metering = Look ? UAcCharacterSceneLights::MeterFigure(*Look, CameraCloseUp) : 1.0f;
+		const float Metering = Look ? UAcCharacterSceneLights::MeterFigure(*Look, FaceShare) : 1.0f;
 		Lights->Update(World, Place.GetLocation(), Spot, FMath::Clamp(GetFigureTurn() / FMath::Abs(State->Spot->FigureTurn), -1.0, 1.0), Metering,
 			Figure->GetStance().bShadowed, UAcLightingController::GetGlowExposureCompensation());
 	}
@@ -1055,13 +1051,6 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 		if (Figure) { Figure->AppendActors(FigureActors); }
 		State->WorldLights.Update(World, *Camera, Lights ? Lights->GetRig() : nullptr, FigureActors, FPlatformTime::Seconds());
 	}
-}
-
-/** Half the height of what Spot's view takes in at the figure, in centimetres. */
-static double FindViewReach(const FAcCharacterSceneSpot& Spot, uint32 Heritage, double Closeness, const FVector2f& Covered)
-{
-	const FAcCharacterSceneView View = AcCharacterSceneSpots::FindView(Spot, Heritage, Closeness, Covered);
-	return View.Distance * AcCharacterSceneSpots::FindHalfHeight(View);
 }
 
 void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
@@ -1119,7 +1108,8 @@ void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
 	{
 		// Nobody saw it hidden while nobody stood before it, but on the server list.
 		Scene.Veil = Scene.Step == ESceneStep::Empty && !IsBeforeList() ? 0.0
-			: FMath::Max(0.0, Scene.Veil - FMath::Min(static_cast<double>(DeltaSeconds), LongestFadeStepSeconds) / VeilSeconds);
+			: FAcCharacterScenePlaces::AdvanceVeil(
+				Scene.Veil, GoesDark(), FMath::Min(static_cast<double>(DeltaSeconds), LongestFadeStepSeconds));
 	}
 	CompileGroundsAhead();
 	switch (Scene.Step)
@@ -1154,7 +1144,8 @@ void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
 			Enter(ESceneStep::Settling);
 			break;
 		}
-		if (Figure && !Figure->IsNextWhole())
+		if (Figure && (!Figure->IsNextWhole() ||
+			FAcCharacterScenePlaces::MayBeInPassing(Scene.WantedBeforeSeconds, Scene.WantedSeconds, Now)))
 		{
 			// Another was chosen meanwhile, and only the last one counts: what shows is what is held.
 			Enter(ESceneStep::Fading);
@@ -1170,12 +1161,13 @@ void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
 			// Else another figure stands in the place shown until its own can come up behind it.
 			if (MayGoToPlace(bSettled))
 			{
-				const double Before = FindViewReach(*Scene.Spot, ShownHeritage, CameraCloseUp, CameraCover) * (1.0 + CameraStep);
+				const double Before = AcCharacterSceneFraming::FindReach(*Scene.Spot, ShownHeritage, FindShownSize(), CameraShares, CameraCover) * (1.0 + CameraStep);
 				GoToPlace(*Scene.Wanted);
 				// The camera moves in on whoever is new. One who stays keeps their size while the place changes.
 				CameraArrival = bFigureStays ? CameraArrival : 1.0f;
 				CameraStep = bFigureStays ? static_cast<float>(FMath::Clamp(
-					Before / FindViewReach(*Scene.Spot, ShownHeritage, CameraCloseUp, CameraCover), 0.6, 1.1) - 1.0) : 0.0f;
+					Before / AcCharacterSceneFraming::FindReach(*Scene.Spot, ShownHeritage, FindShownSize(), CameraShares, CameraCover),
+					0.6, 1.0 + AcCharacterSceneFraming::MostStayStep) - 1.0) : 0.0f;
 				CameraArrivalRate = bFigureStays ? CameraArrivalRate : 0.0f;
 				CameraStepRate = 0.0f;
 				UE_LOG(LogAcBridge, Log, TEXT("Character scene: over to 0x%04X, %s"), Scene.Spot->Landblock,
@@ -1253,6 +1245,10 @@ void UAcCharacterSceneDomain::BeginChange(bool bSettled)
 		return;
 	}
 	const bool bLeaves = Scene.bFigureLeaves && Figure && Figure->IsShown();
+	if (!bLeaves && FAcCharacterScenePlaces::MayBeInPassing(Scene.WantedBeforeSeconds, Scene.WantedSeconds, FPlatformTime::Seconds()))
+	{
+		return;
+	}
 	const bool bGoes = MayGoToPlace(bSettled);
 	if (!bLeaves && !bGoes && Scene.Wanted != Scene.Spot && !HasRoomAhead())
 	{
@@ -1335,7 +1331,8 @@ void UAcCharacterSceneDomain::CompileGroundsAhead()
 	Plan.EntryLandblock = FollowedGid > 0 ? Scene.EntryLandblock : 0u;
 	Plan.EntryRadius = AcGroundWindow::GetPlayerRadius();
 	Plan.ShownHeritage = Scene.Spot->Heritage;
-	Plan.SceneRadius = FMath::Clamp(CVarSceneRadius.GetValueOnGameThread(), 0, 3);
+	Plan.SceneRadius = AcGroundWindow::FindSceneRadius();
+	Plan.AspectRatio = AcCharacterSceneCamera::FindAspectRatio(*Subsystem->GetWorld());
 	Plan.WantedPlaces = Scene.Places.GetWanted();
 	Plan.bBeforeList = bBeforeList;
 	Plan.bUsesOtherDats = UsesOtherDats();
@@ -1406,7 +1403,8 @@ void UAcCharacterSceneDomain::PlaceCamera(UWorld& World)
 		}
 	}
 	const FAcCharacterSceneSpot& Spot = *State->Spot;
-	FMath::CriticallyDampedSmoothing(CameraCloseUp, CameraCloseUpRate, CloseUp, 0.0f, World.GetDeltaSeconds(), CloseUpSeconds);
+	FMath::CriticallyDampedSmoothing(CameraShares, CameraSharesRate, AcCharacterSceneFraming::FindShares(CloseUp),
+		FVector3f::ZeroVector, World.GetDeltaSeconds(), CloseUpSeconds);
 	const bool bStill = UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion();
 	FMath::CriticallyDampedSmoothing(CameraArrival, CameraArrivalRate, 0.0f, 0.0f, World.GetDeltaSeconds(), ArrivalSeconds);
 	FMath::CriticallyDampedSmoothing(CameraStep, CameraStepRate, 0.0f, 0.0f, World.GetDeltaSeconds(), ArrivalSeconds);
@@ -1414,32 +1412,18 @@ void UAcCharacterSceneDomain::PlaceCamera(UWorld& World)
 		CameraEntry, CameraEntryRate, State->bLeaving ? 1.0f : 0.0f, 0.0f, World.GetDeltaSeconds(), EnterSeconds);
 	FMath::CriticallyDampedSmoothing(
 		CameraCover, CameraCoverRate, Cover, FVector2f::ZeroVector, World.GetDeltaSeconds(), CloseUpSeconds);
-	FAcCharacterSceneView View = AcCharacterSceneSpots::FindView(Spot, ShownHeritage, CameraCloseUp, CameraCover);
+	FAcCharacterSceneFrame Frame = AcCharacterSceneFraming::FindFrame(Spot, ShownHeritage, FindShownSize(), CameraShares, CameraCover);
 	if (!bStill)
 	{
-		View.Distance *= (1.0 + CameraStep) * (1.0 + ArrivalStep * CameraArrival) * (1.0 - EnterStep * CameraEntry);
+		Frame.Step((1.0 + CameraStep) * (1.0 + AcCharacterSceneFraming::ArrivalStep * CameraArrival) * (1.0 - EnterStep * CameraEntry));
 	}
-	// Two slow swings each way that do not repeat together, less of them the closer the camera is.
-	const double Now = World.GetTimeSeconds();
-	const double Sway = bStill ? 0.0 : View.Distance / Spot.CameraDistance;
-	const double DriftRight = Sway * DriftRightCm * (0.65 * FMath::Sin(Now * 0.21) + 0.35 * FMath::Sin(Now * 0.47));
-	const double DriftUp = Sway * DriftUpCm * FMath::Sin(Now * 0.33);
-	const FRotator Look(View.Pitch - FMath::RadiansToDegrees(DriftUp / View.Distance),
-		Spot.CameraYaw - FMath::RadiansToDegrees(DriftRight / View.Distance), 0.0);
-	FVector2D Size(16.0, 9.0);
-	if (const UGameViewportClient* Viewport = World.GetGameViewport())
+	if (Streamer)
 	{
-		Viewport->GetViewportSize(Size);
+		AcCharacterSceneCamera::KeepOverGround(Frame, Spot, State->GroundCm, FigureFraction, World, *Streamer);
 	}
-	const double Aspect = Size.X > 0.0 && Size.Y > 0.0 ? Size.X / Size.Y : 16.0 / 9.0;
-	const double HalfWidth = AcCharacterSceneSpots::FindHalfHeight(View) * Aspect;
-	const FRotationMatrix Level(FRotator(0.0, Spot.CameraYaw, 0.0));
-	// The camera steps to the figure's side rather than turning, so the figure stands clear of the panels.
-	const FVector Place = Feet.GetLocation() - Level.GetUnitAxis(EAxis::X) * View.Distance +
-		Level.GetUnitAxis(EAxis::Y) * ((1.0 - 2.0 * FigureFraction) * HalfWidth * View.Distance + DriftRight) +
-		FVector(0.0, 0.0, View.Height + DriftUp);
-	Camera->GetCameraComponent()->SetFieldOfView(static_cast<float>(View.FieldOfView));
-	Camera->SetActorLocationAndRotation(Place, Look);
+	const FAcCharacterSceneView View = AcCharacterSceneFraming::FindView(Frame);
+	AcCharacterSceneCamera::Place(*Camera, Feet.GetLocation(), Spot.CameraYaw, View, FigureFraction,
+		bStill ? 0.0 : View.Distance / Spot.CameraDistance);
 	AcCharacterSceneCamera::HideOtherGround(*Controller, Spot.Landblock, *Subsystem);
 	if (Controller->GetViewTarget() != Camera)
 	{
@@ -1455,7 +1439,10 @@ void UAcCharacterSceneDomain::Release()
 		return;
 	}
 	bDrawn = false;
-	CloseUp = CameraCloseUp = CameraCloseUpRate = 0.0f;
+	State->Landmarks.Forget();
+	CloseUp = AcCharacterSceneFraming::Usual;
+	CameraShares = AcCharacterSceneFraming::FindShares(CloseUp);
+	CameraSharesRate = FVector3f::ZeroVector;
 	CameraArrival = CameraArrivalRate = CameraStep = CameraStepRate = 0.0f;
 	CameraEntry = CameraEntryRate = 0.0f;
 	State->bLeaving = State->bKeepsLatest = State->bFigureLeaves = State->bFigureFades = false;

@@ -207,14 +207,15 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestSelectionKey(uint32 Retai
 }
 
 EAcNativeGameplayResult FAcNativeSessionWorker::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId,
-	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall)
+	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall, TOptional<TArray<uint32>> InSight)
 {
 	FScopeLock Lock(&UpdateMutex);
 	if (bCloseRequested.load() || Update.Phase != EAcNativeSessionPhase::InWorld)
 	{
 		return EAcNativeGameplayResult::Unavailable;
 	}
-	return GameplayCommands.Enqueue(FAcNativeFocusCommand{Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall)});
+	return GameplayCommands.Enqueue(
+		FAcNativeFocusCommand{Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall), MoveTemp(InSight)});
 }
 
 // Transport thread, under UpdateMutex.
@@ -277,6 +278,18 @@ void FAcNativeSessionWorker::ApplyFocusAction(const FAcNativeFocusCommand& Comma
 			if (Action == EAcNativeFocusAction::NextLockTarget || Action == EAcNativeFocusAction::PreviousLockTarget)
 			{
 				Context.Reach = AcNativeLockOnReachMeters;
+			}
+			if (Command.InSight)
+			{
+				constexpr double GoesOnSeconds = 3.0;
+				Context.bStepsOn = LastTargetStepAt && Now < *LastTargetStepAt + GoesOnSeconds;
+				LastTargetStepAt = Now;
+				if (!Context.bStepsOn || Action == EAcNativeFocusAction::NearestTarget)
+				{
+					TargetsSeen.Reset();
+				}
+				TargetsSeen.Append(*Command.InSight);
+				Context.IsInSight = [this](uint32 ObjectId) { return TargetsSeen.Contains(ObjectId); };
 			}
 			const AcCore::ETargetStep Step = Action == EAcNativeFocusAction::NearestTarget
 				? AcCore::ETargetStep::Nearest : bNext ? AcCore::ETargetStep::Next : AcCore::ETargetStep::Previous;

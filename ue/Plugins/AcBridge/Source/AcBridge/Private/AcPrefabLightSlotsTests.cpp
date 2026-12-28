@@ -482,6 +482,42 @@ bool FAcMineLanternTest::RunTest(const FString&)
 	WorkLight.Mount.SetLocation(FVector(0., 0., 210.));
 	TestTrue(TEXT("Accessible wick and room for the backplate"), WorkLight.LightLocation().Z < 180. &&
 		WorkLight.PrefabClearance().IsInside(FVector(0., -52., 210.)));
+	FAcLightRoom Entrance;
+	Entrance.Minimum = 1;
+	Entrance.bRetailLightsFirst = true;
+	Entrance.Slots.Add_GetRef(WorkLight).Id = TEXT("bank-door");
+	const TArray<FVector> AcrossBank{WorkLight.LightLocation() + FVector(570., 0., 0.)};
+	Entrance.FitMineLanterns(0x105, AcrossBank, {});
+	TestTrue(TEXT("A distant light leaves a working doorway wick"), Entrance.Slots[0].Wick == EAcLanternWick::Full &&
+		AcPrefabLightSlots::Resolve(Entrance, AcrossBank, {}).States[0] == EAcLightSlotState::Lit);
+	const TArray<FBox> Obstruction{WorkLight.PrefabClearance()};
+	TestTrue(TEXT("Door lamp still clears scenery"),
+		AcPrefabLightSlots::Resolve(Entrance, AcrossBank, Obstruction).States[0] == EAcLightSlotState::Blocked);
+	const TArray<FVector> ByDoor{WorkLight.LightLocation() + FVector(150., 0., 0.)};
+	Entrance.FitMineLanterns(0x105, ByDoor, {});
+	TestTrue(TEXT("A nearby retail flame takes the doorway back"),
+		AcPrefabLightSlots::Resolve(Entrance, ByDoor, {}).States[0] == EAcLightSlotState::Suppressed);
+	FAcLightRoom Bend;
+	Bend.Minimum = 1;
+	Bend.bRetailLightsFirst = true;
+	FAcLightSlot& Bracket = Bend.Slots.Add_GetRef(WorkLight);
+	Bracket.Id = TEXT("outer-bend");
+	Bracket.CoversCm = 335.f;
+	const TArray<FVector> AroundCorner{Bracket.LightLocation() + FVector(310., 215., 0.)};
+	FAcLightSlot& Turn = Bend.Slots.AddDefaulted_GetRef();
+	Turn.Id = TEXT("turn");
+	Turn.Mount.SetLocation(FVector(140., 0., 155.));
+	Turn.Clearance = FBox(FVector(-20., 0., -90.), FVector(20., 45., 80.));
+	Bend.FitMineLanterns(0x105, AroundCorner, {});
+	TestTrue(TEXT("A torch beyond the bend leaves the approach lamp lit"),
+		AcPrefabLightSlots::Resolve(Bend, AroundCorner, {}).States[0] == EAcLightSlotState::Lit);
+	Bend.FitMineLanterns(0x105, ByDoor, {});
+	TestTrue(TEXT("A torch on the same arm takes the lamp's place"),
+		AcPrefabLightSlots::Resolve(Bend, ByDoor, {}).States[0] == EAcLightSlotState::Suppressed);
+	Bend.FitMineLanterns(0x105, {}, Obstruction);
+	const FAcLightSlotResolution Fallback = AcPrefabLightSlots::Resolve(Bend, {}, Obstruction);
+	TestTrue(TEXT("A blocked bracket leaves the other torch seat available"),
+		Fallback.States[0] == EAcLightSlotState::Blocked && Fallback.States[1] == EAcLightSlotState::Lit);
 	Mount.SetStringField(TEXT("kind"), TEXT("mine_hoist"));
 	if (!TestTrue(TEXT("Read hoist"), AcPrefabLightSlots::ReadSlot(Mount, WorkLight, Error, false))) { return false; }
 	WorkLight.Mount.SetLocation(FVector(0., 0., 375.));
@@ -527,14 +563,14 @@ bool FAcMineLanternTest::RunTest(const FString&)
 		bSawLow |= Spare == EAcLanternWick::Low;
 		TestTrue(TEXT("No housing beside the flame"), Room.Slots[0].Wick == EAcLanternWick::Full);
 		const FAcLightSlotResolution Lit = AcPrefabLightSlots::Resolve(Room, Lights, {}, false, Held);
-		TestTrue(TEXT("A late torch owns the only light"), Lit.LightCount == 1 && Lit.States[1] == EAcLightSlotState::Suppressed);
+		TestTrue(TEXT("Only the late torch counts toward coverage"), Lit.LightCount == 1 && Lit.States[1] == EAcLightSlotState::Suppressed);
 		Room.FitMineLanterns(Cell, Lights, Crates);
 		TestTrue(TEXT("No spent lantern through a prop"), Room.Slots[1].Wick == EAcLanternWick::Full);
 		Room.FitMineLanterns(Cell, {}, {});
 		TestTrue(TEXT("An empty cut gets a working lantern"),
 			Room.Slots[1].Wick == EAcLanternWick::Full && AcPrefabLightSlots::Resolve(Room, {}, {}).States[2] == EAcLightSlotState::NotNeeded);
 	}
-	TestTrue(TEXT("Both spent wick states occur"), bSawCold && bSawLow);
+	TestTrue(TEXT("Both low and extinguished wicks occur"), bSawCold && bSawLow);
 	TestTrue(TEXT("Blocked hangers fall back to torch"), AcPrefabLightSlots::Resolve(Room, {}, Crates).States[2] == EAcLightSlotState::Lit);
 	return true;
 }

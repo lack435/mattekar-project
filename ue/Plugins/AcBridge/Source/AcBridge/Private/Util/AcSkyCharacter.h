@@ -225,6 +225,23 @@ namespace AcSkyCharacter
 		return Out;
 	}
 
+	/** How much cloud the places behind character select have: broken, with open sky between (#9988). */
+	constexpr float SceneCloudCover = 0.3f;
+
+	/** Weather for those places: the same open sky whatever the season and climate bring down. Ash hangs as in play. */
+	inline FCloudPhaseInput MakeSceneSky(FCloudPhaseInput Weather)
+	{
+		Weather.AuthoredCoverage = SceneCloudCover;
+		Weather.bDriftAllowed = false;
+		Weather.bCloudyKind = false;
+		Weather.bStormCapable = false;
+		Weather.RainIntensity = 0.0f;
+		Weather.SnowIntensity = 0.0f;
+		Weather.BlizzardBlend = 0.0f;
+		Weather.DustActivity = 0.0f;
+		return Weather;
+	}
+
 	inline FCloudVisualProfile ResolveCloudProfile(const FCloudPhaseInput& In)
 	{
 		const float Type = Clamp01(In.TypeAmount);

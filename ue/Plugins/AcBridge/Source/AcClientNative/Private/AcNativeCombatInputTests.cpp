@@ -471,6 +471,54 @@ bool FAcNativePluginPowerKeepsSliderTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeHeldAttackPowerTest, "Mattekar.NativeCore.Combat.HeldAttackPower",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #10020: the slider set while an attack is held is that attack's power, whether its charge is past it or still short.
+bool FAcNativeHeldAttackPowerTest::RunTest(const FString&)
+{
+	using EInput = EAcNativeCombatInputKind;
+	FStanceAttackFixture Fixture;
+	if (!TestTrue(TEXT("melee fixture initializes"), Fixture.Initialize() && Fixture.Confirm(AcCore::ECombatMode::Melee)))
+	{
+		return false;
+	}
+	Fixture.Motion.PendingActionCount = 0;
+	const auto SetPower = [&Fixture](float Power, bool bSetsHeldAttack, double Now)
+	{
+		FAcNativeCombatInput Input{EInput::Power, 0, Power};
+		Input.bSetsHeldAttack = bSetsHeldAttack;
+		Fixture.Combat.ApplyInput(Input, Fixture.World, Fixture.Motion, Fixture.Selection, Now);
+	};
+	const auto Attack = [&](float Slider, float Power, double Held, double Start)
+	{
+		SetPower(Slider, false, Start);
+		Fixture.Input(EInput::Press, Start);
+		Fixture.Advance(Start, 0);
+		SetPower(Power, true, Start + Held);
+		Fixture.Input(EInput::Release, Start + Held);
+	};
+	const auto IsSentAt = [&Fixture](float Power, double Now)
+	{
+		return Fixture.Advance(Now, 0).Bytes ==
+			AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, {Fixture.Target, AC_ATK_HEIGHT_LOW, Power});
+	};
+	Fixture.Advance(10.0, 0);
+	Attack(0.5f, 0.25f, 0.8, 10.0);
+	TestEqual(TEXT("the meter shows what the attack goes at"),
+		Fixture.Combat.MakeBar(AcCore::ECombatMode::Melee, 10.8, 0, std::nullopt).charge_power, 0.25f);
+	TestTrue(TEXT("charged past the new value, it goes at that value"), IsSentAt(0.25f, 10.8));
+	TestTrue(TEXT("the server commences the swing"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 2, 0x01B8}));
+	TestTrue(TEXT("and completes it"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 3, 0x01A7, 0}));
+
+	Attack(0.25f, 0.75f, 0.4, 20.0);
+	TestTrue(TEXT("short of the new value, it builds on"), Fixture.Advance(20.6, 0).Bytes.empty());
+	TestTrue(TEXT("and goes there"), IsSentAt(0.75f, 20.8));
+	TestEqual(TEXT("the slider stays"),
+		Fixture.Combat.MakeBar(AcCore::ECombatMode::Melee, 20.8, 0, std::nullopt).desired_power, 0.75f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeAbortAutomaticAttackTest,"Mattekar.NativeCore.Combat.AbortAutomaticAttack",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

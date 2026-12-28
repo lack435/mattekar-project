@@ -94,6 +94,23 @@ bool FAcChatEntryToggleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Another entry also keeps held Tab repeats"), Fixture.Domain->HandleChatActionKeyDown(Repeat));
 	TestTrue(TEXT("The other entry retains focus"), OtherEntry->HasKeyboardFocus());
 	TestFalse(TEXT("Focus on another text field does not count as chat"), Fixture.Domain->IsChatEntryFocused());
+
+	// #10035: a chat window's key, bound to one that types.
+	FAcInputBindingSet Numbered = Classic;
+	FAcInputChord Chord;
+	Chord.Key = EKeys::J;
+	TestTrue(TEXT("Window 2 takes a key"), Numbered.ReplaceConflictAndAssign(TEXT("ui.floating_chat.2"),
+		EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary, Chord) && Input->ApplyCommittedBindings(Numbered));
+	FAcBridgeInputTestAccess::SetBoundForKeyMatching(*Input, true);
+	const FKeyEvent WindowKey(EKeys::J, FModifierKeysState(), Slate.GetUserIndexForKeyboard(), false, 0, 0);
+	const auto HasWindow = [&Fixture]() { return Fixture.Domain->FindNumberedTab(2) != nullptr; };
+	TestTrue(TEXT("Typed in another field, it stays that field's"),
+		!Fixture.Domain->HandleChatActionKeyDown(WindowKey) && !HasWindow());
+	Slate.SetKeyboardFocus(Viewport);
+	TestTrue(TEXT("The chat entry takes the keyboard"), Chat.ToggleEntryForKey() && Chat.ChatEntry->HasKeyboardFocus());
+	TestTrue(TEXT("Typed in chat, it stays chat's"), !Fixture.Domain->HandleChatActionKeyDown(WindowKey) && !HasWindow());
+	Slate.SetKeyboardFocus(Viewport);
+	TestTrue(TEXT("In the game it makes its window"), Fixture.Domain->HandleChatActionKeyDown(WindowKey) && HasWindow());
 	return true;
 }
 

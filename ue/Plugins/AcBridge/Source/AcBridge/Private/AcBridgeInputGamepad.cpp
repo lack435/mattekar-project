@@ -6,6 +6,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcGamepadCrossDomain.h"
 #include "AcGamepadLoot.h"
+#include "AcGamepadSight.h"
 #include "AcInventoryDomain.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeSession.h"
@@ -20,6 +21,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
+#include "InputActionValue.h"
 #include "Kit/AcOnScreenKeyboard.h"
 #include "Kit/AcUiConfirmation.h"
 #include "Kit/AcUiContextMenu.h"
@@ -410,6 +412,53 @@ bool UAcBridgeInput::HandleGamepadAttackHeightPress(const FKey& Key, bool bRepea
 	return true;
 }
 
+bool UAcBridgeInput::HandleGamepadAttackPowerPress(const FKey& Key, bool bRepeat)
+{
+	if (bRepeat)
+	{
+		return GamepadPowerWalk.IsTaken(Key);
+	}
+	// A release it never heard is no longer awaited.
+	GamepadPowerWalk.Release(Key);
+	const bool bMore = Key == EKeys::Gamepad_DPad_Right;
+	if ((!bMore && Key != EKeys::Gamepad_DPad_Left) || GamepadCursor.IsOn() || !IsGamepadAttackHeld())
+	{
+		return false;
+	}
+	// At the slider's ends too: the button's own action would open a window in the middle of an attack.
+	GamepadPowerWalk.Press(Key, bMore);
+	return true;
+}
+
+void UAcBridgeInput::StepGamepadAttackPower(float SliderPower, float DeltaSeconds)
+{
+	if (!IsGamepadAttackHeld() || GamepadCursor.IsOn() || IsAnyGamepadWheelOpen())
+	{
+		GamepadPowerWalk.LetGo();
+		bGamepadSetPower = false;
+	}
+	if (!bGamepadSetPower)
+	{
+		GamepadAttackPower = SliderPower;
+	}
+	if (const TOptional<FAcGamepadSpellWalk::FStep> Step = GamepadPowerWalk.TakeStep(DeltaSeconds))
+	{
+		const float Change = Step->bNext ? AcInputActionCatalog::CombatPowerKeyStep : -AcInputActionCatalog::CombatPowerKeyStep;
+		const float Power = FMath::Clamp(GamepadAttackPower + Change, 0.0f, 1.0f);
+		// A press at the end counts as well: it holds the attack to the slider when its charge is past it.
+		if (Step->bPressed || Power != GamepadAttackPower)
+		{
+			FAcNativeCombatInput Input{EAcNativeCombatInputKind::Power, 0, Power};
+			Input.bSetsHeldAttack = true;
+			if (RequestNativeCombat(Input))
+			{
+				GamepadAttackPower = Power;
+				bGamepadSetPower = true;
+			}
+		}
+	}
+}
+
 bool UAcBridgeInput::CanUseGamepadCursor() const
 {
 	if (!AcGamepad::IsEnabled() || !UsesNativeGameplayInput() || bOriginalViewBindings || bApplicationInactive ||
@@ -622,16 +671,33 @@ bool UAcBridgeInput::DispatchGamepadBinding(FName ActionId)
 				const UAcBridgeSubsystem* Bridge = CurrentWorld ? CurrentWorld->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
 				const UAcGamepadCrossDomain* Spells = Bridge ? Bridge->GetDomain<UAcGamepadCrossDomain>() : nullptr;
 				const UAcObjectMirror* Mirror = Bridge ? Bridge->GetDomain<UAcObjectMirror>() : nullptr;
-				if (const AActor* Player = Mirror && Focus.Value == EAcNativeFocusAction::Use
-					? Mirror->FindMirroredActor(Bridge->GetLastPublishedPlayerId()) : nullptr)
+				TOptional<TArray<uint32>> InSight;
+				if (const AActor* Player = Mirror ? Mirror->FindMirroredActor(Bridge->GetLastPublishedPlayerId()) : nullptr)
 				{
-					BehindWall = AcGamepadLoot::FindBehindWalls(*CurrentWorld, *Player, Mirror->GetMirroredActors());
+					const APlayerController* Controller = CurrentWorld->GetFirstPlayerController();
+					if (Focus.Value == EAcNativeFocusAction::Use)
+					{
+						BehindWall = AcGamepadSight::FindBehindWalls(*CurrentWorld, *Player, Mirror->GetMirroredActors());
+					}
+					else if (Controller && !bLockedOn)
+					{
+						int32 Width = 0;
+						int32 Height = 0;
+						Controller->GetViewportSize(Width, Height);
+						InSight = AcGamepadSight::FindInSight(*CurrentWorld, *Player, Mirror->GetMirroredActors(),
+							[Controller, Width, Height](const FVector& Point)
+							{
+								FVector2D Pixels;
+								return Controller->ProjectWorldLocationToScreen(Point, Pixels) && Pixels.X >= 0.0 &&
+									Pixels.Y >= 0.0 && Pixels.X < Width && Pixels.Y < Height;
+							});
+					}
 				}
 				Lobby->RequestNativeFocusAction(bLockedOn && Focus.Value == EAcNativeFocusAction::NextTarget
 					? EAcNativeFocusAction::NextLockTarget
 					: bLockedOn && Focus.Value == EAcNativeFocusAction::PreviousTarget
 					? EAcNativeFocusAction::PreviousLockTarget : Focus.Value, 0u,
-					Spells && Spells->IsHelpingOthers(), /*bToGive=*/false, MoveTemp(BehindWall));
+					Spells && Spells->IsHelpingOthers(), /*bToGive=*/false, MoveTemp(BehindWall), MoveTemp(InSight));
 			}
 			return true;
 		}

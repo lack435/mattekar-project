@@ -670,6 +670,13 @@ internal sealed class FixtureHandler : HttpMessageHandler
     /// range support does. By default a Range request is answered with 206 and its slice.</summary>
     public bool IgnoreRange { get; init; }
 
+    /// <summary>Answer a bounded range request wrongly: "flip" damages its last byte, "short" says it
+    /// is another range, "fail" is HTTP 500. Whole-object requests are answered as usual.</summary>
+    public string? BoundedRangeFault { get; set; }
+
+    /// <summary>The bytes bounded range requests were answered with.</summary>
+    public long BoundedRangeBytes;
+
     /// <summary>Drop the connection (the body read fails) the first time a transfer of an object
     /// reaches each of these stored offsets, by SHA-256.</summary>
     public Dictionary<string, Queue<long>> Drops { get; init; } = new(StringComparer.Ordinal);
@@ -759,6 +766,24 @@ internal sealed class FixtureHandler : HttpMessageHandler
             };
             long? from = request.Headers.Range?.Ranges.FirstOrDefault()?.From;
             Ranges.Enqueue((sha, from));
+            if (!IgnoreRange && request.Headers.Range?.Ranges.FirstOrDefault()?.To is long to)
+            {
+                byte[] part = body[(int)from!.Value..(int)(to + 1)];
+                Interlocked.Add(ref BoundedRangeBytes, part.Length);
+                if (BoundedRangeFault == "flip")
+                {
+                    part[^1] ^= 0xff;
+                }
+                HttpResponseMessage answer = new(BoundedRangeFault == "fail"
+                    ? HttpStatusCode.InternalServerError : HttpStatusCode.PartialContent)
+                {
+                    Content = new ByteArrayContent(part),
+                    RequestMessage = request,
+                };
+                answer.Content.Headers.ContentRange = new ContentRangeHeaderValue(
+                    from.Value + (BoundedRangeFault == "short" ? 1 : 0), to, body.Length);
+                return answer;
+            }
             long start = IgnoreRange ? 0 : from ?? 0;
             int dropAt = int.MaxValue;
             lock (_flightLock)

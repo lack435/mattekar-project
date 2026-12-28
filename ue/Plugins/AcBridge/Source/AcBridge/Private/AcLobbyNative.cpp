@@ -285,6 +285,7 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 	Native->Update = {};
 	Native->AdvanceSessionEpoch();
 	Native->bEnterRequested = false;
+	Native->bUnsavedDefaultAceLogin = false;
 	// -MattekarNativeDecal opens the endpoint for a plugin host the developer attaches by hand
 	// (re/wire/native-decal-actions.md); the endpoint takes one host, so the lobby starts none.
 	Native->bManualDecalHost = FParse::Param(FCommandLine::Get(), TEXT("MattekarNativeDecal"));
@@ -578,7 +579,14 @@ bool UAcLobbyDomain::SyncNativeSession()
 			Native->Update.bLogoffConfirmed ? 1u : 0u, static_cast<uint32>(Native->Update.Error),
 			Native->Update.WorldEntrySequence);
 		FGenericCrashContext::SetGameData(TEXT("Mattekar.NativeSessionEnd"), EndState);
+#if !UE_BUILD_SHIPPING
+		const TCHAR* UnsavedTimeoutHint = DescribeUnsavedLoginTimeoutHint(
+			bFailed, Native->bUnsavedDefaultAceLogin, Native->Update.Error);
+		UE_LOG(LogAcUi, Log, TEXT("Native session teardown begin: %s%s"), *EndState, UnsavedTimeoutHint);
+#else
 		UE_LOG(LogAcUi, Log, TEXT("Native session teardown begin: %s"), *EndState);
+#endif
+		Native->bUnsavedDefaultAceLogin = false;
 		Native->LauncherCharacter.Reset();
 		Native->DecalHost.Release(FPlatformTime::Seconds());
 		SetStatus(!Native->LocalContentStatus.IsEmpty() ? Native->LocalContentStatus
@@ -714,7 +722,63 @@ static void ReadDeveloperProfileIndex(const FString& RequestedProfile, FString& 
 	(*Entry)->TryGetStringField(TEXT("server"), OutServer);
 }
 
-bool UAcLobbyDomain::PlayDeveloperProfile(const FString& RequestedProfile, bool bEnterCharacter)
+bool UAcLobbyDomain::ParseDeveloperLoginArgs(const TArray<FString>& Args, FAcDeveloperLoginArgs& OutArgs)
+{
+	OutArgs = {};
+	int32 End = Args.Num();
+	EAcLobbyEmulator ParsedEmulator = EAcLobbyEmulator::Ace;
+	if (End > 0 && AcLobbyStore::ParseEmulator(Args[End - 1], ParsedEmulator))
+	{
+		OutArgs.ExplicitEmulator = ParsedEmulator;
+		--End;
+	}
+	if (End > 0 && Args[End - 1].Equals(TEXT("enter"), ESearchCase::IgnoreCase))
+	{
+		OutArgs.bEnterCharacter = true;
+		--End;
+	}
+	if (End > 1)
+	{
+		return false;
+	}
+	if (End == 1)
+	{
+		OutArgs.Profile = Args[0];
+	}
+	return true;
+}
+
+UAcLobbyDomain::FAcDeveloperLoginEmulator UAcLobbyDomain::ResolveDeveloperLoginEmulator(
+	TOptional<EAcLobbyEmulator> ExplicitEmulator, const FAcLobbyServer* SavedServer, bool bKnownClassicGdl)
+{
+	if (ExplicitEmulator.IsSet())
+	{
+		return {ExplicitEmulator.GetValue(), TEXT("explicit argument"), false};
+	}
+	if (SavedServer)
+	{
+		return {SavedServer->Emulator, TEXT("saved in the lobby"), false};
+	}
+	if (bKnownClassicGdl)
+	{
+		return {EAcLobbyEmulator::Gdle, TEXT("detected by server status check"), false};
+	}
+	return {EAcLobbyEmulator::Ace, TEXT("server not saved in the lobby"), true};
+}
+
+const TCHAR* UAcLobbyDomain::DescribeUnsavedLoginTimeoutHint(bool bFailed, bool bUnsavedDefaultAceLogin,
+	EAcNativeSessionError Error)
+{
+	if (bFailed && bUnsavedDefaultAceLogin &&
+		(Error == EAcNativeSessionError::NoServerResponse || Error == EAcNativeSessionError::LoginTimeout))
+	{
+		return TEXT(" (server not saved in the lobby, defaulted to ACE; a GDLE server needs its type, e.g. ac.Native.Login [profile] [enter] gdle)");
+	}
+	return TEXT("");
+}
+
+bool UAcLobbyDomain::PlayDeveloperProfile(const FString& RequestedProfile, bool bEnterCharacter,
+	TOptional<EAcLobbyEmulator> ExplicitEmulator)
 {
 	if (!IsNativeBackend() || Phase != EAcLobbyPhase::Idle)
 	{
@@ -771,13 +835,17 @@ bool UAcLobbyDomain::PlayDeveloperProfile(const FString& RequestedProfile, bool 
 		return false;
 	}
 	const FAcLobbyServer* SavedServer = State.FindServerAt(Host, Port);
+	const FAcDeveloperLoginEmulator Resolved = ResolveDeveloperLoginEmulator(
+		ExplicitEmulator, SavedServer, IsKnownClassicGdl(Host, Port));
+	UE_LOG(LogAcUi, Log, TEXT("Native login to %s:%d as %s (%s)"),
+		*Host, Port, AcLobbyStore::EmulatorKey(Resolved.Emulator), Resolved.Source);
 	// Load Decal as a player's Play has it.
 	if (!StartNative(Host, static_cast<uint16>(Port), Account, Password, IsDecalInstalled(),
-		ResolveLoginDatFolder(Host, static_cast<uint16>(Port)),
-		SavedServer ? SavedServer->Emulator : EAcLobbyEmulator::Ace))
+		ResolveLoginDatFolder(Host, static_cast<uint16>(Port)), Resolved.Emulator))
 	{
 		return false;
 	}
+	Native->bUnsavedDefaultAceLogin = Resolved.bUnsavedDefaultAce;
 	if (bEnterCharacter)
 	{
 		// As a launcher's -user does: one entry attempt from the first roster, so an unattended run

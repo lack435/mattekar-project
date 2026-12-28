@@ -14,6 +14,7 @@ from tools.rendition import activation_v1 as activation
 from tools.rendition import cookless_content_pack_v1 as pack
 from tools.rendition import cookless_install_v1 as cookless_install
 from tools.rendition import cookless_missing_exports_v1 as missing_exports
+from tools.rendition import dat_overlay_v1
 from tools.rendition import dat_source_v1 as dat_source
 from tools.rendition import production_pack_v1 as production
 from tools.rendition import strict_json
@@ -34,21 +35,23 @@ def refresh(repo: Path, content_root: Path) -> list[dict]:
     for slot in index["slots"]:
         key, dat = dat_source.require_slot_key(slot["key"]), slot["dat"]
         result = {"key": key, "dat": dat}
+        hint = _prepare_hint(dat, slot.get("overlay"))
         try:
             result["status"] = _refresh_slot(repo, content_root, local_root / key, key, dat, base_id)
             if result["status"] == "stale_exports":
                 result["warning"] = (f"custom-DAT slot {key} ({dat}) works but holds content from before an "
-                                     f"export step changed; {_prepare_hint(dat)}")
+                                     f"export step changed; {hint}")
         except (OSError, ValueError, KeyError, RuntimeError) as error:
             result["status"] = "unusable"
             result["warning"] = (f"custom-DAT slot {key} ({dat}) does not match this checkout and could not be "
-                                 f"rebuilt: {error}. A session on it will be refused; {_prepare_hint(dat)}")
+                                 f"rebuilt: {error}. A session on it will be refused; {hint}")
         results.append(result)
     return results
 
 
-def _prepare_hint(dat: str) -> str:
-    return f'close the editor and run `py tools\\dev_custom_world.py prepare --dat "{dat}"`'
+def _prepare_hint(dat: str, overlay: str | None) -> str:
+    patches = f' --server-overlay "{overlay}"' if overlay else ""
+    return f'close the editor and run `py tools\\dev_custom_world.py prepare --dat "{dat}"{patches}`'
 
 
 def _slot_mismatch(slot_root: Path, base_id: str) -> str | None:
@@ -94,6 +97,14 @@ def _refresh_slot(repo: Path, content_root: Path, slot_root: Path, key: str, dat
         raise production.ProductionPackError(
             f"{mismatch}, and its export cache is incomplete or was modified ({', '.join(altered)})")
     print(f"[custom world] rebuilding slot {key}: {mismatch}", flush=True)
+    # The slot keeps the overlay records it was prepared from: its content is the same, on a new Base.
+    records = slot_root / dat_overlay_v1.PREPARED_RECORDS_NAME
+    prepared = records.read_bytes() if records.is_file() else None
     activation.reset_repair_required(slot_root)
     cookless_install._prepare_local_set(repo, content_root, base_id, cache, key)
+    if prepared is not None:
+        try:
+            records.write_bytes(prepared)
+        except OSError as error:
+            print(f"[custom world] the server's changed places will draw from the DATs: {error}", flush=True)
     return "rebuilt"

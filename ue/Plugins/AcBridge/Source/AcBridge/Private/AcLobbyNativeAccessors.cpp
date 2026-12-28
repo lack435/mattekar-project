@@ -179,10 +179,11 @@ EAcNativeGameplayResult UAcLobbyDomain::RequestNativeSelectionKey(uint32 RetailA
 }
 
 EAcNativeGameplayResult UAcLobbyDomain::RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId,
-	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall)
+	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall, TOptional<TArray<uint32>> InSight)
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
-		? Native->Session->RequestFocusAction(Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall)) : EAcNativeGameplayResult::Unavailable;
+		? Native->Session->RequestFocusAction(
+			Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall), MoveTemp(InSight)) : EAcNativeGameplayResult::Unavailable;
 }
 
 EAcNativeGameplayResult UAcLobbyDomain::RequestNativeAnimationEmote(uint32 Command)

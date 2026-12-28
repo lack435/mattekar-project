@@ -917,9 +917,10 @@ struct FAcUiModelTestAccess
 	}
 
 	/** Set the pre-world operation's state and message, as the domain does for a request. */
-	static void SetPreWorldOperation(UAcPreWorldModel& Model, EAcPreWorldOperationStatus Status, const FString& Message)
+	static void SetPreWorldOperation(UAcPreWorldModel& Model, EAcPreWorldOperationStatus Status, const FString& Message,
+		bool bCreationAnswer = false)
 	{
-		Model.SetOperationState(Status, Message);
+		Model.SetOperationState(Status, Message, bCreationAnswer);
 	}
 
 	/** Drive UAcPreWorldDomain::TickNative with an in-flight deletion request id for native presentation tests. */

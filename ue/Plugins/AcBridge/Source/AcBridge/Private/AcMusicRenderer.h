@@ -5,6 +5,7 @@
 #include "AcMusicParameters.h"
 #include "AcMusicReverb.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Templates/SharedPointer.h"
 
 class FAcMusicSampleBank;
@@ -66,6 +67,10 @@ float GetAcTavernLevelDb(int32 StatementBar, int32 Eighth);
 // Vissidal harp note of theme Theme still sounding there, the notes ringing past their written
 // length included.
 bool IsAcVissidalSparkleClear(int32 Theme, int32 ThemeStep, bool bAnswerHalf, bool bDark, int32 Tone);
+
+// Logs the missing notes whose instrument and pitch are not in InOutLogged yet. Never from the audio
+// thread, which only keeps them.
+void LogAcMusicMissingNotes(const FAcMusicDiagnostics& Diagnostics, TSet<uint32>& InOutLogged);
 
 // Audio-thread-owned, allocation-free score and stereo synthesizer. All timing is
 // derived from rendered frames; regional meter changes preserve the sample clock.
@@ -168,6 +173,8 @@ private:
 	};
 	void AdvanceScore();
 	void BeginRegionTransition(int32 EighthsRemaining);
+	// Counts a note no recording covers, and keeps each instrument and pitch once for the log.
+	void CountMissingSample(EAcMusicSampleInstrument Instrument, int32 MidiNote);
 	void AddAmbientScore(uint64 Bar, int32 Eighth);
 	void AddGrasslandScore(uint64 Bar, int32 Eighth);
 	void AddForestScore(uint64 Bar, int32 Eighth);
@@ -538,6 +545,10 @@ private:
 	float Peak = 0.0f;
 	float DryPeak = 0.0f;
 	uint64 MissingSamples = 0;
+	FAcMusicMissingNote MissingNotes[FAcMusicDiagnostics::MaxMissingNotes]{};
+	int32 MissingNoteCount = 0;
+	// The part of the score now adding voices, named in the log of a note without a recording.
+	const TCHAR* ScorePart = TEXT("ambient score");
 	uint64 LateStreams = 0;
 	FAcMusicStream* Stream = nullptr;
 	bool bDarkMode = false;

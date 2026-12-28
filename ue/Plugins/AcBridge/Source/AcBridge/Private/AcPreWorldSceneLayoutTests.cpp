@@ -191,6 +191,14 @@ bool FAcPreWorldSceneLayoutKeyboardTest::RunTest(const FString&)
 	};
 	Expect(TEXT("Down past the usable rows: Create"), EKeys::Down, TEXT("PreWorldCreate"));
 	Expect(TEXT("Down: Delete"), EKeys::Down, TEXT("PreWorldDelete"));
+	Expect(TEXT("Down: Mattekar's website"), EKeys::Down, TEXT("PreWorldProjectWebsite"));
+	Expect(TEXT("Right: its Discord"), EKeys::Right, TEXT("PreWorldProjectDiscord"));
+	Expect(TEXT("the last of them"), EKeys::Down, TEXT("PreWorldProjectDiscord"));
+	Expect(TEXT("Left"), EKeys::Left, TEXT("PreWorldProjectWebsite"));
+	Expect(TEXT("Left: Enter World"), EKeys::Left, TEXT("PreWorldEnter"));
+	Expect(TEXT("Right: the selected character"), EKeys::Right, TEXT("PreWorldRosterRow0"));
+	Expect(TEXT("Down to the buttons again"), EKeys::Down, TEXT("PreWorldCreate"));
+	Expect(TEXT("Down"), EKeys::Down, TEXT("PreWorldDelete"));
 	Expect(TEXT("Up"), EKeys::Up, TEXT("PreWorldCreate"));
 	Expect(TEXT("Up: the selected character"), EKeys::Up, TEXT("PreWorldRosterRow0"));
 	Expect(TEXT("Left: Enter World"), EKeys::Left, TEXT("PreWorldEnter"));
@@ -227,8 +235,11 @@ bool FAcPreWorldSceneLayoutKeyboardTest::RunTest(const FString&)
 		TestEqual(What, Screen->GetFocusedControlName(), FString(Focused));
 	};
 	Hold(TEXT("a held Up stops at the first character"), EKeys::Gamepad_DPad_Up, TEXT("PreWorldRosterRow0"));
-	Expect(TEXT("a new press goes round to the last button"), EKeys::Gamepad_DPad_Up, TEXT("PreWorldDelete"));
-	Hold(TEXT("a held Down stops there"), EKeys::Gamepad_DPad_Down, TEXT("PreWorldDelete"));
+	Expect(TEXT("a new press goes round to the foot of the column"), EKeys::Gamepad_DPad_Up, TEXT("PreWorldProjectWebsite"));
+	Hold(TEXT("a held Down stops there"), EKeys::Gamepad_DPad_Down, TEXT("PreWorldProjectWebsite"));
+	Expect(TEXT("Up from it: the buttons under the list"), EKeys::Gamepad_DPad_Up, TEXT("PreWorldDelete"));
+	Expect(TEXT("and down again"), EKeys::Gamepad_DPad_Down, TEXT("PreWorldProjectWebsite"));
+	Expect(TEXT("Right: Discord"), EKeys::Gamepad_DPad_Right, TEXT("PreWorldProjectDiscord"));
 	Expect(TEXT("a new press goes round to the first character"), EKeys::Gamepad_DPad_Down, TEXT("PreWorldRosterRow0"));
 	return true;
 }
@@ -292,10 +303,12 @@ bool FAcPreWorldSceneLayoutFitTest::RunTest(const FString&)
 			const FSlateRect Create = RectOf(*Screen, TEXT("PreWorldCreate"));
 			const FSlateRect Under = RectOf(*Screen, Centre);
 			const FSlateRect Quiet = RectOf(*Screen, TEXT("PreWorldSelectQuietActions"));
+			const FSlateRect Links = RectOf(*Screen, TEXT("PreWorldProjectLinks"));
 			const FSlateRect View(0.0f, 0.0f, Case.Pixels.X + 0.5f, Case.Pixels.Y + 0.5f);
 			for (const TPair<const TCHAR*, FSlateRect>& Part : {TPair<const TCHAR*, FSlateRect>(TEXT("the list"), List),
 				TPair<const TCHAR*, FSlateRect>(TEXT("Create"), Create), TPair<const TCHAR*, FSlateRect>(Centre, Under),
-				TPair<const TCHAR*, FSlateRect>(TEXT("the quiet actions"), Quiet)})
+				TPair<const TCHAR*, FSlateRect>(TEXT("the quiet actions"), Quiet),
+				TPair<const TCHAR*, FSlateRect>(TEXT("Mattekar's links"), Links)})
 			{
 				TestTrue(FString::Printf(TEXT("%s%s: %s is laid out within the view (%s)"), *Prefix, When, Part.Key,
 					*Part.Value.ToString()), Part.Value.GetSize().X > 1.0f && FSlateRect::IsRectangleContained(View, Part.Value));
@@ -304,6 +317,11 @@ bool FAcPreWorldSceneLayoutFitTest::RunTest(const FString&)
 				!FSlateRect::DoRectanglesIntersect(Under, Quiet));
 			TestTrue(FString::Printf(TEXT("%s%s: and of the list"), *Prefix, When),
 				!FSlateRect::DoRectanglesIntersect(Under, List));
+			for (const FSlateRect& Part : {List, Under, RectOf(*Screen, TEXT("PreWorldSelectUtilities"))})
+			{
+				TestFalse(FString::Printf(TEXT("%s%s: Mattekar's links (%s) are clear of the rest (%s)"), *Prefix, When,
+					*Links.ToString(), *Part.ToString()), FSlateRect::DoRectanglesIntersect(Links, Part));
+			}
 			TestTrue(FString::Printf(TEXT("%s%s: Create is in the list's panel"), *Prefix, When),
 				FSlateRect::IsRectangleContained(List, Create));
 		};
@@ -348,11 +366,95 @@ bool FAcPreWorldSceneLayoutFitTest::RunTest(const FString&)
 			const FSlateRect View(0.0f, 0.0f, Case.Pixels.X + 0.5f, Case.Pixels.Y + 0.5f);
 			TestEqual(Prefix + TEXT("Create is in the middle"), (Create.Left + Create.Right) * 0.5f, Case.Pixels.X * 0.5f, 2.0f);
 			TestTrue(Prefix + TEXT("within the view"), FSlateRect::IsRectangleContained(View, Create));
+			TestFalse(Prefix + TEXT("clear of Mattekar's links"),
+				FSlateRect::DoRectanglesIntersect(Create, RectOf(*Screen, TEXT("PreWorldProjectLinks"))));
 			TestTrue(Prefix + TEXT("clear of the first steps, which are too"), !FSlateRect::DoRectanglesIntersect(Create, Tip) &&
 				(Tip.GetSize().X <= 1.0f || FSlateRect::IsRectangleContained(View, Tip)));
 			PublishMany(Model, 1);
 		}});
 		AcUiSettleTests::CheckSteps(*this, *Screen, Paint, Steps);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldSceneLayoutLoadingTest,
+	"Mattekar.UI.PreWorld.SceneLayout.LoadingLine",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldSceneLayoutLoadingTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldSceneLayoutTests;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted layout is not checked"));
+		return true;
+	}
+	ExpectNoPlayerFocus(*this);
+	const FScreensOn On;
+	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetTextScaleOverride(PriorTextScale); };
+	for (const float TextScale : {1.0f, 1.5f})
+	{
+		AcUiPresentation::SetTextScaleOverride(TextScale);
+		FHudLayoutTestViewport Viewport;
+		UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+		if (!Screen)
+		{
+			return false;
+		}
+		ON_SCOPE_EXIT { Screen->RemoveFromParent(); };
+		UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+		PublishMany(*Domain->GetModel(), 2);
+		Screen->SetPreWorldDomain(Domain);
+		const FIntPoint Pixels(1920, 1080);
+		FFramePainter Painter(Pixels);
+		TArray<FColor> Frame;
+		const auto Run = [&](int32 Frames)
+		{
+			for (int32 Index = 0; Index < Frames; ++Index)
+			{
+				FAcPreWorldScreenTestAccess::Tick(*Screen);
+			}
+			for (int32 Paint = 0; Paint < 2; ++Paint)
+			{
+				Painter.Paint(Viewport, Frame);
+				FAcPreWorldScreenTestAccess::Tick(*Screen);
+			}
+			Painter.Paint(Viewport, Frame);
+		};
+		// Under: the parts below the figure it must stand clear of.
+		const auto Check = [&](const TCHAR* When, const TCHAR* Line, const TCHAR* Box, TConstArrayView<const TCHAR*> Under)
+		{
+			const FString Prefix = FString::Printf(TEXT("%s, Text Scale %.1f: "), When, TextScale);
+			Run(60);
+			const FSlateRect Before = RectOf(*Screen, Under[0]);
+			FAcPreWorldScreenTestAccess::SayOnTheWay(*Screen, INVTEXT("Loading Somewhere Far"));
+			Run(20);
+			TestFalse(Prefix + TEXT("a place that takes a few tenths of a second says nothing"), IsShown(*Screen, Box));
+			Run(60);
+			TestTrue(Prefix + TEXT("a longer one does"), IsShown(*Screen, Box));
+			const FSlateRect Words = RectOf(*Screen, Line);
+			const FSlateRect View(0.0f, 0.0f, Pixels.X + 0.5f, Pixels.Y + 0.5f);
+			TestTrue(FString::Printf(TEXT("%sin the view's lower part (%s)"), *Prefix, *Words.ToString()),
+				Words.GetSize().X > 1.0f && FSlateRect::IsRectangleContained(View, Words) && Words.Top > Pixels.Y * 0.5f);
+			for (const TCHAR* Name : Under)
+			{
+				const FSlateRect Part = RectOf(*Screen, Name);
+				TestTrue(FString::Printf(TEXT("%sover %s (%s)"), *Prefix, Name, *Part.ToString()),
+					Part.GetSize().X > 1.0f && Words.Bottom <= Part.Top);
+			}
+			const FSlateRect After = RectOf(*Screen, Under[0]);
+			TestEqual(Prefix + TEXT("centred on them"), (Words.Left + Words.Right) * 0.5f, (After.Left + After.Right) * 0.5f, 2.0f);
+			TestEqual(Prefix + TEXT("and it moves nothing"), After.Top, Before.Top, 0.5f);
+			FAcPreWorldScreenTestAccess::SayOnTheWay(*Screen, FText::GetEmpty());
+			Run(30);
+			TestFalse(Prefix + TEXT("it leaves once the place stands"), IsShown(*Screen, Box));
+		};
+		Check(TEXT("select"), TEXT("PreWorldSelectLoading"), TEXT("PreWorldSelectLoadingBox"),
+			{TEXT("PreWorldSelectNameRow"), TEXT("PreWorldEnter")});
+		OpenCreation(*Domain->GetModel());
+		Check(TEXT("the creator"), TEXT("PreWorldCreateLoading"), TEXT("PreWorldCreateLoadingBox"),
+			{TEXT("PreWorldCreateViewBar"), TEXT("CreationName")});
 	}
 	return true;
 }

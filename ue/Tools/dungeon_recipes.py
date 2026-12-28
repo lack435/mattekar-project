@@ -694,9 +694,12 @@ def mines_passage_lights():
                  "yaw": side * 12, "covers_cm": 375}
                 for side, name in ((1, "right-plate"), (-1, "left-plate"))]
 
-    # Both arms share a single torch across from the curved bank. A visible
-    # fixture in either arm counts, including one around the corner.
+    # Hang the lamp on the long outside wall where it can reach both arms.
+    # A torch beyond the bend can be visible to the room but hidden from
+    # the approach. Keep the two torch seats as clearance fallbacks.
     elbow = citadel_room("mine-elbow", 0x0111, (0, 1), finishes, [
+        {"id": "outer-bend", "kind": "mine_bracket", "location": [-215, 119, 205],
+         "yaw": 180, "covers_cm": 335},
         citadel_torch("turn", -75, 162, 155, 180),
         citadel_torch("opposite", 162, -45, 155, 90, priority=1),
     ])
@@ -714,7 +717,39 @@ def mines_passage_lights():
     # StoneAndTimber shares both cuts. Tomb also uses this same descent.
     straight["finish_cells"][0]["without"] = ["0x08000167"]
     descent["finish_cells"][0]["without"] = ["0x08000167", "0x080004EA"]
-    return [elbow, straight, descent]
+    # The wider excavation flares to 2.67 m either side at shoulder
+    # height. Sink the bracket plate into that bank, clear of the ties.
+    def bracket(name, x, y, z, yaw):
+        return {"id": name, "kind": "mine_bracket", "location": [x, y, z],
+                "yaw": yaw, "covers_cm": 485}
+
+    # The middle facet owns both joints. One bracket on the broad outer
+    # bank suffices unless retail already lights the bend from any part.
+    curve = citadel_room("mine-curve", 0x00FF, (2, 0, 1), finishes, [
+        bracket("outer-curve", -92, 61, 199, 41.6)])
+    # StoneAndTimber owns the first mouth and Tomb uses the middle.
+    for part in curve["finish_cells"]:
+        part["without"] = ["0x08000167", "0x080004EA"]
+    wide = citadel_room("mine-wide", 0x0129, (0,), finishes, [
+        bracket("west", -214, 0, 199, -90), bracket("east", 214, 0, 199, 90)])
+    grade = citadel_room("mine-wide-grade", 0x012A, (0,), (0x135, 0x136, 0x137, 0x138, 0xDF), [
+        bracket("east", 214, 0, -101, 90), bracket("west", -214, 0, -101, -90)])
+    forks = [citadel_room(f"mine-fork-{shape:x}", shape, (0,), finishes, [
+        bracket("back", 0, -214, 199, 0)]) for shape in (0x0181, 0x0183)]
+    mouth = citadel_room("mine-taper", 0x017F, (4,), (0x135, 0x136, 0x137, 0x138, 0x139), [
+        bracket("east", 214, -273, 199, 90), bracket("west", -214, -273, 199, -90)])
+    turn = citadel_room("mine-wide-turn", 0x0125, (0,), finishes, [
+        bracket("outside", -177, -174, 199, 23)])
+    crossing = citadel_room("mine-wide-crossing", 0x0126, (0,), finishes, [
+        bracket("corner", 314, -314, 199, 45), bracket("opposite", -314, 314, 199, -135)])
+    # The brackets are nearly nine metres apart. One pool misses the
+    # opposing pair of exits. Both still yield to retail lights and props.
+    crossing["minimum"] = 2
+    # These cuts also carry both Earthen palettes. Their light rooms
+    # have first claim unless the selectors are explicitly disjoint.
+    for room in (wide, grade, mouth, turn, crossing, *forks):
+        room["finish_cells"][0]["without"] = ["0x0800017A", "0x08000245"]
+    return [elbow, curve, straight, descent, wide, grade, mouth, turn, crossing, *forks]
 
 
 def mine_gallery_light(name, shape, wall):
@@ -747,7 +782,7 @@ MINES = {
     "frame_finish": MINES_ROOT + "M_MineFrame",
     "bank_finish": MINES_ROOT + "M_BankedEarth",
     "passage_corner": MINES_ROOT + "SM_MineCorner",
-    "passage_door_frame": CITADEL + "SM_door_frame",
+    "passage_door_frame": MINES_ROOT + "SM_PassageDoorFrame",
     "retaining_boards": MINES_ROOT + "SM_RetainingBoards",
     "ramp_cleats": MINES_ROOT + "SM_RampCleats",
     "bank_scree": MINES_ROOT + "SM_BankScree",
@@ -767,12 +802,28 @@ MINES = {
         (0x00CA0000, 0, 0x0800041C, True, True),
         (0x016D0000, 0, 0x0800041C, True, True),  # Raised return over the diagonal wall.
     ],
+    # Follow the wall lifts from a foot to a shared lid or a walled upper storey.
+    "shaft_bays": [
+        *((shape << 16, 0x08000134, 0x0800013B, False) for shape in (0x53, 0x56, 0x59)),
+        *((shape << 16, 0x08000134, 0, False) for shape in (0x55, 0x64)),
+        *((shape << 16, 0x080004E8, 0x0800041C, True) for shape in (0x54, 0x5A, 0x63)),
+    ],
     # Straights, slopes, returns, tees and crossings. Match both wall courses,
     # tread and lid together since the passage shapes recur in other kits.
     "passage_bays": [
         (shape, 0x08000138, 0x08000135, 0x08000136, 0x08000137)
-        for shape in (0x01070000, 0x01080000, 0x01110000, 0x01110001,
-                      0x01100000, 0x01100001, 0x00EC0000, 0x00EC0001, 0x00EC0002)
+        for shape in (0x00FF0000, 0x00FF0001, 0x00FF0002,
+                      0x01070000, 0x01080000, 0x01110000, 0x01110001,
+                      0x01100000, 0x01100001, 0x00EC0000, 0x00EC0001, 0x00EC0002, 0x017F0003)
+    ],
+    # Broad vaulted corridors, with a separate arm at each opening. The
+    # square end of the reducer uses the supported hall section above.
+    "splayed_bays": [
+        ((shape << 16) | part, 0x08000138, 0x08000135, 0x08000136, 0x08000137)
+        for shape, parts in ((0x0129, (0,)), (0x012A, (0,)), (0x0125, range(3)),
+                             (0x0126, range(5)), (0x0181, range(4)), (0x0183, range(4)),
+                             (0x017F, (0, 1, 2, 4)))
+        for part in parts
     ],
     "lighting": {
         "schema": "mattekar.dungeon-light-rules.v1",
@@ -780,6 +831,25 @@ MINES = {
         "rules": [
             mine_gallery_light("mine-gallery", "0x00D80000", wall=True),
             mine_gallery_light("mine-gallery-interior", "0x00650000", wall=False),
+            {
+                "id": "mine-shaft", "selector": "mine_shaft", "minimum": 2,
+                "slots": [
+                    {"id": "foot-door", "kind": "mine_bracket", "location": [436, -202, 210],
+                     "yaw": 90, "covers_cm": 550},
+                    {"id": "foot-passage", "kind": "mine_bracket", "location": [-436, 202, 210],
+                     "yaw": -90, "covers_cm": 550},
+                    {"id": "lip", "kind": "mine_bracket", "location": [-436, -202, 210],
+                     "yaw": -90, "covers_cm": 550},
+                    # Local to the underside of the corner bearing, with the pulley centred over the ring.
+                    {"id": "corner", "kind": "mine_hoist", "location": [-16, 0, -200],
+                     "yaw": 0, "covers_cm": 650},
+                    {"id": "cap", "kind": "mine_hoist", "location": [-14, -7, -245],
+                     "yaw": 27, "covers_cm": 650},
+                    # Between the retail corner frames, clear of both crossing doors.
+                    {"id": "cap-wall", "kind": "mine_bracket", "location": [0, -455, 210],
+                     "priority": 10, "yaw": 0, "covers_cm": 550},
+                ],
+            },
             {
                 # The two posts flanking a square corner share one oil lantern.
                 "id": "mine-gallery-corner", "selector": "finish_room", "minimum": 1, "visible_lights_only": True,
@@ -873,8 +943,15 @@ def write(recipe):
     # Resize the typed property to get native structs without exposing them to Blueprint.
     bays = asset.get_editor_property("FrameBays")
     layouts = [(*bay, 0, 0) for bay in recipe.get("frame_bays", [])]
+    first_shaft = len(layouts)
+    layouts.extend((shape, wall, deck, upper, False, 0, 0)
+                   for shape, wall, deck, upper in recipe.get("shaft_bays", []))
+    after_shaft = len(layouts)
     layouts.extend((shape, wall, deck, False, False, upper_wall, roof)
                    for shape, wall, deck, upper_wall, roof in recipe.get("passage_bays", []))
+    first_splayed = len(layouts)
+    layouts.extend((shape, wall, deck, False, False, upper_wall, roof)
+                   for shape, wall, deck, upper_wall, roof in recipe.get("splayed_bays", []))
     bays.resize(len(layouts))
     for index, (shape, wall, deck, upper, flat_roof, upper_wall, roof) in enumerate(layouts):
         bay = bays[index]
@@ -883,6 +960,8 @@ def write(recipe):
         bay.set_editor_property("Deck", deck)
         bay.set_editor_property("bUpper", upper)
         bay.set_editor_property("bFlatRoof", flat_roof)
+        bay.set_editor_property("bShaft", first_shaft <= index < after_shaft)
+        bay.set_editor_property("bSplayed", index >= first_splayed)
         bay.set_editor_property("UpperWall", upper_wall)
         bay.set_editor_property("Roof", roof)
         bays[index] = bay

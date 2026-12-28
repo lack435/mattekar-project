@@ -136,7 +136,7 @@ bool UAcEffectsDomain::FNativePresentationKey::Matches(const FNativePresentation
 		bVisible == Other.bVisible && bAccepted == Other.bAccepted &&
 		bWeaponElements == Other.bWeaponElements && bSpellEffects == Other.bSpellEffects &&
 		bCreatureEffects == Other.bCreatureEffects &&
-		bGlowCardsShown == Other.bGlowCardsShown &&
+		bGlowCardsShown == Other.bGlowCardsShown && CameraDissolve == Other.CameraDissolve &&
 		ViewSettings.bValid == Other.ViewSettings.bValid &&
 		ViewSettings.bForceHighest == Other.ViewSettings.bForceHighest &&
 		ViewSettings.FixedLevel == Other.ViewSettings.FixedLevel &&
@@ -351,6 +351,10 @@ void UAcEffectsDomain::TickNativeParticles(const FAcFrameContextV2& Ctx, bool bV
 	NextKey.bSpellEffects = bSpellEffectsOn;
 	NextKey.bCreatureEffects = bCreatureEffectsOn;
 	NextKey.bGlowCardsShown = bGlowCardsShown;
+	for (const TPair<uint32, float>& Held : CameraDissolveHold)
+	{
+		NextKey.CameraDissolve += Held.Value;
+	}
 	NextKey.BridgeEpoch = Ctx.BridgeEpoch;
 	NextKey.Viewer = Viewer;
 	NextKey.AirVelocity = AirborneParticleWind;
@@ -490,6 +494,9 @@ void UAcEffectsDomain::TickNativeParticles(const FAcFrameContextV2& Ctx, bool bV
 				const FAcEmitterSpec* Spec = Programs && !AirborneParticleWind.IsNearlyZero() ?
 					Programs->EmitterInfos.Find(Emitter.Census.info_id) : nullptr;
 				const bool bAirborne = Spec && AcUtil::IsAirborneEmitter(*Spec);
+				const FAcParticleSetupProgram* BodySetup = Programs ? Programs->Setups.Find(Emitter.Census.pose.setup_id) : nullptr;
+				const float BodyOpacity = BodyEffectOpacity(OwnerPair.Key, Emitter.ScriptId,
+					BodySetup ? BodySetup->DefaultScript : 0);
 				for (const AcParticleVisualState& State : Emitter.States)
 				{
 					if (!FAcNativeParticleState::IsDrawnRow(State)) { continue; }
@@ -565,7 +572,7 @@ void UAcEffectsDomain::TickNativeParticles(const FAcFrameContextV2& Ctx, bool bV
 						Slot.GfxId = State.base_gfx_id;
 						Slot.SelectedGfxId = SelectedGfx;
 					}
-					Primitive->Present(Unfaced, SortCenter, Facing, &Viewer, State.material_alpha, &ViewCenter);
+					Primitive->Present(Unfaced, SortCenter, Facing, &Viewer, State.material_alpha * BodyOpacity, &ViewCenter);
 					Slot.FollowActor = bFollow ? FollowActor : nullptr;
 					if (bFollow)
 					{
@@ -573,7 +580,7 @@ void UAcEffectsDomain::TickNativeParticles(const FAcFrameContextV2& Ctx, bool bV
 						Slot.ChildInRoot = ChildInRoot;
 						Slot.SortCenter = SortCenter;
 						Slot.Facing = Facing;
-						Slot.Alpha = State.material_alpha;
+						Slot.Alpha = State.material_alpha * BodyOpacity;
 						FollowedNativeParticles.Add(Key);
 					}
 					Used.Add(Key);

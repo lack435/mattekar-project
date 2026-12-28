@@ -7,6 +7,8 @@
 #include "AcPreWorldModel.h"
 #include "AcPreWorldScreen.h"
 #include "AcAppearanceEditor.h"
+#include "AcCharacterCreateStage.h"
+#include "AcCharacterScreenLoading.h"
 #include "AcCharacterSelectStage.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -45,6 +47,10 @@ struct FAcPreWorldScreenTestAccess
 	static void Tick(UAcPreWorldScreen& Screen) { Screen.NativeTick(Screen.GetCachedGeometry(), 1.0f / 60.0f); }
 	/** What a model change runs. */
 	static void Refresh(UAcPreWorldScreen& Screen) { Screen.Refresh(); }
+	static bool MayTurnFigureFrom(const UAcPreWorldScreen& Screen, const FVector2D& Position)
+	{
+		return Screen.MayTurnFigureFrom(Position);
+	}
 	static float SelectFigureFraction(const UAcPreWorldScreen& Screen)
 	{
 		return Screen.SelectStage ? Screen.SelectStage->GetFigureFraction() : 0.0f;
@@ -56,6 +62,11 @@ struct FAcPreWorldScreenTestAccess
 	static float SelectFootCover(const UAcPreWorldScreen& Screen)
 	{
 		return Screen.SelectStage ? Screen.SelectStage->GetFootCover() : 0.0f;
+	}
+	/** What the stage up says of a place on its way, as the scene has it; the next model change clears it. */
+	static void SayOnTheWay(UAcPreWorldScreen& Screen, const FText& Words)
+	{
+		(Screen.CreateStage->IsShown() ? Screen.CreateStage->GetLoading() : Screen.SelectStage->GetLoading()).Say(Words);
 	}
 	/** The rows the creator's panels show of these. */
 	static TArray<FAcPreWorldCreationChoiceRow> ShortenCreateRows(const TArray<FAcPreWorldCreationChoiceRow>& Rows, uint32 Heritage)

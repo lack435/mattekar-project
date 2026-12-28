@@ -331,7 +331,7 @@ private:
 	/** Sends Edit to the native session; unset when another backend runs. */
 	TOptional<bool> SendNativeFavorite(const FAcNativeFavoriteEdit& Edit) const;
 	/** #3698: melee and missile's power keys, while the combat bar shows. */
-	void HandleCombatKeys(const FAcUiActionBarState& Bar);
+	void HandleCombatKeys(const FAcUiActionBarState& Bar, float DeltaSeconds);
 	/** Give the bar its slots' key labels when the committed bindings (or the bar) changed. */
 	void RefreshHotkeyLabels();
 	bool PublishFavoriteEdit(uint32 Op, int64 SpellId, int32 Position);

@@ -77,6 +77,11 @@ bool UAcWorldStreamer::CanRenderOutdoorTerrain(uint32 Word)
 	return FindRenderTerrain(Word) || Assets->CanResolveLandblockMesh(Word);
 }
 
+void UAcWorldStreamer::LoadPreparedOverlay(const FString& SlotRoot)
+{
+	State().PreparedOverlay.Load(SlotRoot);
+}
+
 void UAcWorldStreamer::PrepareDatOutdoorBlock(uint32 Word)
 {
 	if (!State().WorldDatOverlayGeneration || State().CheckedDatOutdoorBlocks.Contains(Word))
@@ -95,7 +100,8 @@ void UAcWorldStreamer::PrepareDatOutdoorBlock(uint32 Word)
 	std::vector<uint8> InfoBytes;
 	const AcCore::EDatOverlayRecord HeightsOverlay = AcCore::ReadWorldDatOverlayRecord(HeightsId, HeightsBytes);
 	const AcCore::EDatOverlayRecord InfoOverlay = AcCore::ReadWorldDatOverlayRecord(InfoId, InfoBytes);
-	const bool bPatched = HeightsOverlay != AcCore::EDatOverlayRecord::Absent || InfoOverlay != AcCore::EDatOverlayRecord::Absent;
+	// Prepared content stands for a patched block whose records are still the ones it was prepared from (#10013).
+	const bool bPatched = !State().PreparedOverlay.IsLandblockPrepared(Word);
 	if (!bPatched && State().WorldTerrain.Contains(Word))
 	{
 		return;
@@ -263,7 +269,8 @@ void UAcWorldStreamer::RefreshDatOutdoorOverlay(const AcCore::FDatOverlayChanges
 	TSet<uint32> Changed;
 	for (uint32 Id : Changes.Ids)
 	{
-		if ((Id & 0xFFFFu) >= DatLandblockInfo)
+		// A room the content was prepared from takes its block's floor cuts with it.
+		if ((Id & 0xFFFFu) >= DatLandblockInfo || State().PreparedOverlay.IsCellRecordListed(Id))
 		{
 			Changed.Add(Id >> 16);
 		}

@@ -31,6 +31,11 @@ bool UAcWorldStreamer::IsStreamingSettled() const
 		Key.bIndoors, Key.bInEnvCell, Key.bPortalBulk, Key.bTeleportActive));
 }
 
+const TCHAR* UAcWorldStreamer::GetUnsettledStream() const
+{
+	return IsStreamingSettled() ? TEXT("nothing") : State().UnsettledStream ? State().UnsettledStream : TEXT("a_pass");
+}
+
 bool UAcWorldStreamer::IsRetiring() const
 {
 	return State().IsRetirementPending();
@@ -142,14 +147,15 @@ static void RunStreamStatus(const TArray<FString>&, UWorld* World, FOutputDevice
 {
 	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
 	const UAcWorldStreamer* Streamer = Bridge ? Bridge->GetDomain<UAcWorldStreamer>() : nullptr;
-	if (!Streamer || !Bridge->IsBridgeConnected())
+	if (!Streamer)
 	{
 		Output.Log(TEXT("AC_STREAM connected=0 settled=0"));
 		return;
 	}
-	Output.Logf(TEXT("AC_STREAM connected=1 settled=%d terrain=%d scene=%d scenery=%d envcells=%d"),
-		Streamer->IsStreamingSettled() ? 1 : 0, Streamer->GetTerrainActorCount(), Streamer->GetSceneActorCount(),
-		Streamer->GetSceneryActorCount(), Streamer->GetEnvCellActorCount());
+	// The character screens' scene streams with no bridge connected.
+	Output.Logf(TEXT("AC_STREAM connected=%d settled=%d terrain=%d scene=%d scenery=%d envcells=%d waits=%s"),
+		Bridge->IsBridgeConnected() ? 1 : 0, Streamer->IsStreamingSettled() ? 1 : 0, Streamer->GetTerrainActorCount(),
+		Streamer->GetSceneActorCount(), Streamer->GetSceneryActorCount(), Streamer->GetEnvCellActorCount(), Streamer->GetUnsettledStream());
 }
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice GAcStreamStatusCommand(
@@ -166,6 +172,26 @@ void UAcWorldStreamer::ResetStreamedResidencyRetention()
 	State().bLastTouchPassComplete = false;
 	State().StreamedTouchRetainedFrames = 0;
 	State().StreamSteadyKey = {};
+}
+
+bool UAcWorldStreamer::TakesNewTerrainMesh(uint32 Word, uint64 MeshGeneration)
+{
+	uint64* Applied = State().TerrainContextualMeshGenerations.Find(Word);
+	if (Applied && *Applied == MeshGeneration)
+	{
+		return false;
+	}
+	if (!FindRenderTerrain(Word))
+	{
+		return true;
+	}
+	// Built from the world's own data, it wears no catalog mesh and stands as it is. Left behind, it would keep
+	// streaming from ever settling (#9989).
+	if (Applied)
+	{
+		*Applied = MeshGeneration;
+	}
+	return false;
 }
 
 FAcStreamSteadyKey UAcWorldStreamer::MakeStreamSteadyKey(uint32 PlayerLandblock,
@@ -195,22 +221,33 @@ bool UAcWorldStreamer::IsStreamRealizationSettled(const FAcStreamSteadyKey& Key,
 	bool bHavePlayerLandblock, const TSet<uint32>& DesiredTerrain, const TSet<uint32>& DesiredScene,
 	const TSet<uint32>& DesiredScenery, const TSet<uint32>& DesiredEnvCells) const
 {
+	return !FindUnsettledStream(Key, bHavePlayerLandblock, DesiredTerrain, DesiredScene, DesiredScenery, DesiredEnvCells);
+}
+
+const TCHAR* UAcWorldStreamer::FindUnsettledStream(const FAcStreamSteadyKey& Key,
+	bool bHavePlayerLandblock, const TSet<uint32>& DesiredTerrain, const TSet<uint32>& DesiredScene,
+	const TSet<uint32>& DesiredScenery, const TSet<uint32>& DesiredEnvCells) const
+{
 	using AcWorldStreamerPrivate::AreStreamedGenerationsCurrent;
 	using AcWorldStreamerPrivate::ContainsEveryDesiredKey;
-	return bHavePlayerLandblock && !Key.bPortalBulk && !Key.bTeleportActive &&
-		State().UnresolvableTerrain.IsEmpty() && State().bLastTouchPassComplete &&
-		State().PendingSceneBuilds.IsEmpty() && State().PendingSceneryBuilds.IsEmpty() &&
-		State().PendingEnvCellBuilds.IsEmpty() && !State().IsRetirementPending() && State().bSceneryRetirementComplete &&
-		State().bEnvCellRetirementComplete &&
-		ContainsEveryDesiredKey(DesiredTerrain, State().TerrainActors) &&
-		ContainsEveryDesiredKey(DesiredScene, State().SceneActors) &&
-		ContainsEveryDesiredKey(DesiredScenery, State().SceneryActors) &&
-		ContainsEveryDesiredKey(DesiredEnvCells, State().EnvCellActors) &&
-		AreStreamedGenerationsCurrent(State().TerrainContextualMeshGenerations, Key.ContextualMeshGeneration) &&
-		AreStreamedGenerationsCurrent(State().SceneSetupMeshGenerations, Key.SetupMeshGeneration) &&
-		AreStreamedGenerationsCurrent(State().ScenerySetupMeshGenerations, Key.SetupMeshGeneration) &&
-		AreStreamedGenerationsCurrent(State().EnvCellSetupMeshGenerations, Key.SetupMeshGeneration) &&
-		AreStreamedGenerationsCurrent(State().EnvCellContextualMeshGenerations, Key.ContextualMeshGeneration);
+	const FAcWorldStreamerState& Now = State();
+	return !bHavePlayerLandblock || Key.bPortalBulk || Key.bTeleportActive ? TEXT("travel")
+		: !Now.UnresolvableTerrain.IsEmpty() ? TEXT("unresolvable_terrain")
+		: !Now.bLastTouchPassComplete ? TEXT("residency_touch")
+		: !Now.PendingSceneBuilds.IsEmpty() ? TEXT("scene_builds")
+		: !Now.PendingSceneryBuilds.IsEmpty() ? TEXT("scenery_builds")
+		: !Now.PendingEnvCellBuilds.IsEmpty() ? TEXT("room_builds")
+		: Now.IsRetirementPending() || !Now.bSceneryRetirementComplete || !Now.bEnvCellRetirementComplete ? TEXT("retirement")
+		: !ContainsEveryDesiredKey(DesiredTerrain, Now.TerrainActors) ? TEXT("terrain")
+		: !ContainsEveryDesiredKey(DesiredScene, Now.SceneActors) ? TEXT("scene")
+		: !ContainsEveryDesiredKey(DesiredScenery, Now.SceneryActors) ? TEXT("scenery")
+		: !ContainsEveryDesiredKey(DesiredEnvCells, Now.EnvCellActors) ? TEXT("rooms")
+		: !AreStreamedGenerationsCurrent(Now.TerrainContextualMeshGenerations, Key.ContextualMeshGeneration) ? TEXT("terrain_meshes")
+		: !AreStreamedGenerationsCurrent(Now.SceneSetupMeshGenerations, Key.SetupMeshGeneration) ? TEXT("scene_meshes")
+		: !AreStreamedGenerationsCurrent(Now.ScenerySetupMeshGenerations, Key.SetupMeshGeneration) ? TEXT("scenery_meshes")
+		: !AreStreamedGenerationsCurrent(Now.EnvCellSetupMeshGenerations, Key.SetupMeshGeneration) ||
+			!AreStreamedGenerationsCurrent(Now.EnvCellContextualMeshGenerations, Key.ContextualMeshGeneration) ? TEXT("room_meshes")
+		: nullptr;
 }
 
 bool FAcStreamSteadyKey::Matches(const FAcStreamSteadyKey& Other) const

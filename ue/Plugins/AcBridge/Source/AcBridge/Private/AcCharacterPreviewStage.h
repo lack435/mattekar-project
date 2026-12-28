@@ -135,6 +135,11 @@ public:
 	/** The Original View barber uses its DAT room and retail camera. Zero restores ordinary stage framing. */
 	void SetBarberEnvironment(uint32 SetupId);
 	/**
+	 * The size the figure's people have in the world. The camera stands off in proportion, so the picture is the same
+	 * and only the figure's effects, placed for the true size, move (#10017). Original View's barber room keeps 1.
+	 */
+	void SetFigureScale(float InScale) { FigureScale = InScale > 0.0f ? InScale : 1.0f; }
+	/**
 	 * The size the preview is presented at in screen pixels: the target's width follows Width
 	 * (AcPreWorldPreviewTargetEdge) and its height the presented proportion. A view taller than it is wide frames its
 	 * top square as a square view would and shows the body below in the rest.
@@ -255,6 +260,7 @@ private:
 	uint32 AppliedBarberEnvironmentSetupId = 0u;
 	float YawDegrees = DefaultYawDegrees;
 	float Distance = DefaultDistance;
+	float FigureScale = 1.0f;
 	float PanHorizontal = 0.0f;
 	float PanVertical = 0.0f;
 	EAcCharacterPreviewFraming Framing = EAcCharacterPreviewFraming::Body;

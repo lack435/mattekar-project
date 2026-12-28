@@ -95,7 +95,7 @@ def main(argv):
             # Put the promoted crown chain back first (the card replaced its last LOD),
             # so a switch-size or append/replace change starts from the accepted LODs.
             build_lods(mesh, needle_cards='needle_atlas' in record)
-        tree_impostor.install(mesh, dithered=bool(record.get('lod', {}).get('dithered_transition')),
+        tree_impostor.install(mesh, dithered=bool(record.get('lod', {}).get('dithered_transition', True)),
                               screen_size=screen, replace_last='--append' not in argv)
         done.append(mesh.get_name())
     unreal.log('IMPOSTOR_BAKE_ALL PASS ' + ' '.join(done))

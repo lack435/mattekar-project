@@ -5,6 +5,8 @@
 
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
+#include "AcPendingTerrainBuild.h"
+#include "AcQuietVolcanicGround.h"
 #include "AcBakedTerrainReader.h"
 #include "AcWaterOwnershipService.h"
 #include "AcRegionalScenery.h"
@@ -170,6 +172,11 @@ float UAcWorldStreamer::SampleAutumnWoodland(uint32 LandblockWord, const FVector
 float UAcWorldStreamer::SampleWinterCover(uint32 LandblockWord, const FVector& AcLocalOrigin) const
 {
 	return AcSeasonClamp01(SampleWinterLoad(LandblockWord, AcLocalOrigin));
+}
+
+float UAcWorldStreamer::SampleWinterGroundCover(uint32 LandblockWord, const FVector& AcLocalOrigin) const
+{
+	return UsesDatOutdoorTerrain(LandblockWord) ? 0.0f : SampleWinterCover(LandblockWord, AcLocalOrigin);
 }
 
 float UAcWorldStreamer::SampleWinterLoad(uint32 LandblockWord, const FVector& AcLocalOrigin) const
@@ -626,49 +633,6 @@ bool UAcWorldStreamer::GatherTerrainCarveCells(uint32 LandblockWord,
 	return bCellsRead;
 }
 
-// SpawnTerrainGenerated's bOutPending (#8357): non-null lets a volcanic block fill its subdivided
-// mesh descriptions on a worker; it returns null with *bOutPending set until they are ready, then
-// spawns the actor on a later call. Null builds synchronously (the debug neighbourhood spawn).
-// One generated block between its game-thread preparation and its actor: the geometry, control
-// planes and (volcanic) subdivided mesh, and the mesh descriptions filled from them. A volcanic
-// block's subdivided LOD0 took ~160 ms to fill (#8357), so a streamed one fills on a worker and
-// the block spawns on a later tick; the worker reads and writes only this struct.
-struct FAcPendingTerrainBuild
-{
-	AcTerrainMeshRep::FTerrainLandblockGeometry Geometry;
-	TArray<FVector> SubPos;
-	TArray<FVector> SubNrm;
-	TArray<FVector2D> SubUV;
-	TArray<FLinearColor> SubCol;
-	TArray<int32> SubTris;
-	bool bSubdividedLava = false;
-	bool bHasSplatControl = false;
-	bool bPadded = false;
-	int32 ControlPadding = 1;
-	TArray<uint8> ThermalIdx;
-	TArray<uint8> ThermalWt;
-	int32 ThermalControlRes = 0;
-	// Held alive by UAcWorldStreamer::PendingTerrainTextures while the build is pending.
-	TObjectPtr<UTexture2D> IdxTex = nullptr;
-	TObjectPtr<UTexture2D> WtTex = nullptr;
-	AcTerrainMeshRep::FTerrainMeshDescriptions Descriptions;
-	bool bDescriptionsFilled = false;
-	TFuture<void> Fill;
-
-	void FillDescriptions()
-	{
-		bDescriptionsFilled = AcTerrainMeshRep::PopulateTerrainMeshDescriptions(
-			bSubdividedLava ? SubPos : Geometry.Positions,
-			bSubdividedLava ? SubNrm : Geometry.Normals,
-			bSubdividedLava ? SubUV : Geometry.UVs,
-			bSubdividedLava ? SubCol : Geometry.Colors,
-			bSubdividedLava ? SubTris : Geometry.Triangles,
-			bSubdividedLava ? &Geometry : nullptr,
-			bSubdividedLava ? 1.65f : 0.0f,
-			Descriptions);
-	}
-};
-
 // Drops the pending builds of blocks Keep no longer holds (null: every one, as terrain resets).
 // A fill still running is handed to TerrainMeshRepTasks so teardown accounts for it; it writes
 // only its own shared struct, which frees with the last reference.
@@ -788,6 +752,8 @@ AActor* UAcWorldStreamer::SpawnTerrainGenerated(uint32 LandblockWord, bool* bOut
 				WtTex = MakeControlTexture(Planes.TextureSize, Planes.WtRgba.GetData(), 4, /*nearest*/ false);
 				State().TerrainRoadPresence.Add(LandblockWord, Planes.bHasRoad);
 				State().TerrainObsidianPresence.Add(LandblockWord, Planes.bShowsObsidian);
+				Build->Descriptions.QuietCells = VolcanicEnvelopeForSubdiv && AcQuietVolcanicGround::IsSplitEnabled()
+					? Planes.QuietCells : 0;
 				bPadded = Planes.bPadded;
 				ThermalIdx = MoveTemp(Planes.Idx);
 				ThermalWt = MoveTemp(Planes.Wt);
@@ -811,7 +777,7 @@ AActor* UAcWorldStreamer::SpawnTerrainGenerated(uint32 LandblockWord, bool* bOut
 		if (bSubdividedLava && bOutPending)
 		{
 			// The fill touches no UObject; the shared struct outlives a drop or teardown.
-			Build->Fill = Async(EAsyncExecution::ThreadPool, [Build]() { Build->FillDescriptions(); });
+			Build->Fill = Async(EAsyncExecution::ThreadPool, [Build]() { Build->FillDescriptions(); AcTerrainMeshRep::PrepareTerrainRenderData(Build->Descriptions); });
 			if (Build->IdxTex) { PendingTerrainTextures.Add(Build->IdxTex); }
 			if (Build->WtTex) { PendingTerrainTextures.Add(Build->WtTex); }
 			State().PendingTerrainBuilds.Add(LandblockWord, Build);
@@ -1052,7 +1018,7 @@ void UAcWorldStreamer::BindGeneratedTerrainSplatMaterial(uint32 LandblockWord, i
 				SampleWinterShelter(LbX * AridM, LbY * AridM), SampleWinterShelter((LbX + 1) * AridM, LbY * AridM),
 				SampleWinterShelter(LbX * AridM, (LbY + 1) * AridM),
 				SampleWinterShelter((LbX + 1) * AridM, (LbY + 1) * AridM)));
-			TerrainComponent->SetMaterial(0, MID);
+			AcQuietVolcanicGround::SetMaterial(*TerrainComponent, *MID);
 			// Physical road paving is added by the near-player paving window (TickRoadPaving),
 			// not on stream-in, so a region crossing never instances a whole block at once.
 		}

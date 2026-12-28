@@ -9,6 +9,7 @@
 #include "AcGameThreadStallWatch.h"
 #include "AcCharacterScreens.h"
 #include "AcGamepad.h"
+#include "AcInstancedLod.h"
 #include "AcCrowdMenu.h"
 #include "AcInputActionCatalog.h"
 #include "AcLobbyDomain.h"
@@ -82,6 +83,7 @@ public:
 		AcUpscalerDebugViewGuard::Startup();
 		AcSeason::ApplyAvailabilityStartupDefault();
 		AcCharacterScreens::ApplyStartupDefault();
+		AcInstancedLod::ApplyLodFadeStartupDefault();
 		AcGamepad::ApplyStartupDefault();
 		AcShadowCasterRefresh::Startup();
 		AcAutomationWorldReclaim::Startup();

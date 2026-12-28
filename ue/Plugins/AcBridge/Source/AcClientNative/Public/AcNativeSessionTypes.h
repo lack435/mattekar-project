@@ -323,6 +323,8 @@ struct FAcNativeCombatInput
 	uint32 Height = 0;
 	float Power = 0.0f;
 	double StanceAttackPressedAt = 0.0;
+	/** Power only: an attack being held goes at it, even when its charge is past it already. */
+	bool bSetsHeldAttack = false;
 };
 
 struct FAcNativeInventoryResult

@@ -1,8 +1,10 @@
 #pragma once
 
+#include "AcCharacterSceneClearing.h"
 #include "AcEnvCellPortals.h"
 #include "AcEnvCellRoomOverlap.h"
 #include "AcLandblockObjectCells.h"
+#include "AcPreparedOverlay.h"
 #include "AcRetailBuildingShells.h"
 #include "AcTownWearArtifact.h"
 #include "AcWeatherExemptionAudit.h"
@@ -172,6 +174,7 @@ struct FAcWorldStreamerState
 	TMap<uint32, TSharedPtr<FAcDatMesh>> DatRooms;
 	TMap<uint32, TSharedPtr<AcCore::FDatEnvironment>> DatRoomEnvironments;
 	uint64 WorldDatOverlayGeneration = 0;
+	FAcPreparedOverlay PreparedOverlay;
 	uint64 DatRoomPortalOverlayGeneration = 0;
 	uint64 DatRoomGeometryRevision = 0;
 	uint64 PendingDungeonMapGeneration = 0;
@@ -251,6 +254,8 @@ struct FAcWorldStreamerState
 	 *  next tick skips the pass while those inputs repeat (the stationary case), up to the
 	 *  keep-alive retention bound, which forces a full pass and re-derives everything. */
 	FAcStreamSteadyKey StreamSteadyKey;
+	/** What the last full pass still waited for (FindUnsettledStream). */
+	const TCHAR* UnsettledStream = nullptr;
 	/** The inputs the last volcanic thermal-light refresh ran with; an identical set leaves the
 	 *  rendered pool exactly as it is. The candidate revision is bumped at every mutation of
 	 *  VolcanicThermalLightCandidatesAc. */
@@ -282,6 +287,10 @@ struct FAcWorldStreamerState
 	TMap<uint32, TWeakObjectPtr<AActor>> SceneryActors;
 	TMap<uint32, FAcPendingSceneryBuild> PendingSceneryBuilds;
 	TMap<uint32, uint64> ScenerySetupMeshGenerations;
+	/** The ground each scenery block was built with kept free of plants, behind character select; none in the world. */
+	TMap<uint32, TArray<FAcCharacterSceneClearing>> SceneryClearings;
+	/** Objects of landblocks without baked ground cover that reach into the next ones, from their own corner (#10013). */
+	TMap<uint32, TArray<FAcCharacterSceneClearing>> UncoveredFootprints;
 	int32 NextTravelSpawnSystem = 0;
 	FAcPortalLayerUse PortalLayerUse;
 	/** Destination whose complete desired terrain/scene/scenery/EnvCell window was observed realized

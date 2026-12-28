@@ -10,12 +10,12 @@
 #if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorldAndArgs GAcCharacterSceneShowCommand(TEXT("ac.CharacterScene.Show"),
 	TEXT("Show a heritage's scene behind character select (#9476): ac.CharacterScene.Show <heritage>; no argument hides it.\n")
-	TEXT("With <landblock hex> <x> <y> <yaw> <pitch> <height> <distance> <day phase> [turn] [day group] [field of view] it is drawn from there instead."),
+	TEXT("With <landblock hex> <x> <y> <yaw> <height> <distance> <full height> <full distance> <day phase> [turn] [day group] it is drawn from there instead."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
 		UAcCharacterSceneDomain* Scene = Bridge ? Bridge->GetDomain<UAcCharacterSceneDomain>() : nullptr;
-		if (Scene && Args.Num() >= 9)
+		if (Scene && Args.Num() >= 10)
 		{
 			// With that heritage's own lights.
 			FAcCharacterSceneSpot Spot = AcCharacterSceneSpots::Find(static_cast<uint32>(FCString::Atoi(*Args[0])));
@@ -23,13 +23,13 @@ static FAutoConsoleCommandWithWorldAndArgs GAcCharacterSceneShowCommand(TEXT("ac
 			Spot.X = FCString::Atod(*Args[2]);
 			Spot.Y = FCString::Atod(*Args[3]);
 			Spot.CameraYaw = FCString::Atod(*Args[4]);
-			Spot.CameraPitch = FCString::Atod(*Args[5]);
-			Spot.CameraHeight = FCString::Atod(*Args[6]);
-			Spot.CameraDistance = FCString::Atod(*Args[7]);
-			Spot.DayPhase = FCString::Atof(*Args[8]);
-			Spot.FigureTurn = Args.IsValidIndex(9) ? FCString::Atod(*Args[9]) : Spot.FigureTurn;
-			Spot.DayGroup = Args.IsValidIndex(10) ? static_cast<uint32>(FCString::Atoi(*Args[10])) : Spot.DayGroup;
-			Spot.FieldOfView = Args.IsValidIndex(11) ? FCString::Atod(*Args[11]) : Spot.FieldOfView;
+			Spot.CameraHeight = FCString::Atod(*Args[5]);
+			Spot.CameraDistance = FCString::Atod(*Args[6]);
+			Spot.FullHeight = FCString::Atod(*Args[7]);
+			Spot.FullDistance = FCString::Atod(*Args[8]);
+			Spot.DayPhase = FCString::Atof(*Args[9]);
+			Spot.FigureTurn = Args.IsValidIndex(10) ? FCString::Atod(*Args[10]) : Spot.FigureTurn;
+			Spot.DayGroup = Args.IsValidIndex(11) ? static_cast<uint32>(FCString::Atoi(*Args[11])) : Spot.DayGroup;
 			Scene->TrySpot(Spot);
 		}
 		else if (Scene && !Args.IsEmpty())
@@ -65,7 +65,7 @@ static FAutoConsoleCommandWithWorldAndArgs GAcCharacterSceneGestureCommand(TEXT(
 	}));
 
 static FAutoConsoleCommandWithWorldAndArgs GAcCharacterSceneCloseUpCommand(TEXT("ac.CharacterScene.CloseUp"),
-	TEXT("How near the character scene's camera stands: ac.CharacterScene.CloseUp <0 whole figure .. 1 face>."),
+	TEXT("How near the character scene's camera stands: ac.CharacterScene.CloseUp <0 whole figure, 0.4 as a scene opens, 1 face>."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;

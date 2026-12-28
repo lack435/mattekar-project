@@ -260,7 +260,7 @@ bool FAcCharacterCreateRefusalTest::RunTest(const FString& Parameters)
 	Name->OnTextChanged.Broadcast(FText::FromString(TEXT("Taken")));
 	Click(*Screen, TEXT("CreationSubmit"));
 	const FString Refusal = TEXT("The name you have selected is already in use.");
-	const auto Refuse = [&] { FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Rejected, Refusal); };
+	const auto Refuse = [&] { FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Rejected, Refusal, true); };
 	const auto ShowsRefusal = [Screen, &Refusal]
 	{
 		const UTextBlock* Status = Find<UTextBlock>(*Screen, TEXT("PreWorldCreateStatus"));
@@ -270,6 +270,23 @@ bool FAcCharacterCreateRefusalTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a refused name says so"), ShowsRefusal());
 	Name->OnTextChanged.Broadcast(FText::FromString(TEXT("Taken Too")));
 	TestFalse(TEXT("until it is changed"), ShowsRefusal());
+	Click(*Screen, TEXT("CreationSubmit"));
+	FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Pending, FString());
+	Refuse();
+	TestTrue(TEXT("and again when refused again"), ShowsRefusal());
+	Click(*Screen, PageButtons[1]);
+	TestFalse(TEXT("another step does not show it over the character"), ShowsRefusal());
+	Click(*Screen, PageButtons[5]);
+	TestTrue(TEXT("the summary shows it again"), ShowsRefusal());
+	Click(*Screen, PageButtons[1]);
+	FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Pending, FString());
+	Refuse();
+	TestFalse(TEXT("nor one that arrives on another step"), ShowsRefusal());
+	FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Rejected, Refusal);
+	TestTrue(TEXT("but a refused change shows where it was made"), ShowsRefusal());
+	FAcUiModelTestAccess::SetPreWorldOperation(Model, EAcPreWorldOperationStatus::Indeterminate, Refusal, true);
+	TestTrue(TEXT("and so does a creation the server never answered"), ShowsRefusal());
+	Click(*Screen, PageButtons[5]);
 
 	// The keyboard alone: Enter takes a typed name on to the button, and Tab goes round every control.
 	Name->SetKeyboardFocus();

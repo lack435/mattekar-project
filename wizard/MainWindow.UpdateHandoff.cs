@@ -27,8 +27,7 @@ public partial class MainWindow
         {
             using HttpClient http = ChannelInstaller.CreateHttpClient();
             ChannelInstaller installer = new(http);
-            installer.Progress += (done, total, label) =>
-                Dispatcher.InvokeAsync(() => OnDownloadProgress(done, total, label));
+            installer.Progress += progress => Dispatcher.InvokeAsync(() => OnDownloadProgress(progress));
             installer.Note += line => Dispatcher.InvokeAsync(() => note(line));
             Stopwatch stageWatch = Stopwatch.StartNew();
             (entry, DownloadSummary summary) = await UpdateHandoff.StageAsync(

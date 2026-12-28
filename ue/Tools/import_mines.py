@@ -122,11 +122,7 @@ def save_detail(material, name):
 
 def save_gallery_details(scree, frame):
     save_detail(scree, 'gallery_spoil')
-    iron = unreal.load_asset('/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_lantern_iron')
-    if not iron:
-        raise RuntimeError('Missing lantern iron finish')
-    save_detail(iron, 'lamp_bracket')
-    for name in ('lamp_hoist', 'lamp_hoist_mount'):
+    for name in ('lamp_bracket', 'lamp_hoist', 'lamp_hoist_mount', 'passage_door_frame'):
         save_detail(frame, name)
 
 
@@ -146,6 +142,7 @@ def build(import_maps=True):
         maps[key] = unreal.load_asset(CUT_EARTH + 'T_' + name)
     if not all(maps.values()):
         raise RuntimeError('Missing Mines material input')
+    save_rock()
     save_bank(maps, False)
     save_corner(save_bank(maps, True))
     timber = save_frame()
@@ -170,6 +167,38 @@ def bind_earth(material, pins, maps, code):
         prop = 'BASE_COLOR' if key == 'Colour' else key.upper()
         if not edit.connect_material_property(nodes[key], '', getattr(unreal.MaterialProperty, 'MP_' + prop)):
             raise RuntimeError('Cannot bind ' + key)
+
+
+def save_rock():
+    """The unframed mine workings share the excavated chamber's room charts."""
+    require_no_play_session('Building the excavated mine banks')
+    maps = dict(Bank=unreal.load_asset(ROOT + 'T_Bank'),
+                Cobbles=unreal.load_asset(ROOT + 'T_Cobbles'),
+                Clay=unreal.load_asset(CUT_EARTH + 'T_clay_Color'),
+                Gravel=unreal.load_asset(CUT_EARTH + 'T_gravel_Color'),
+                Tread=unreal.load_asset(ROOT + 'T_Tread'))
+    if not all(maps.values()):
+        raise RuntimeError('Missing mine rock input')
+    material = asset_material(ROOT, 'M_MineRock')
+
+    def node(kind):
+        return unreal.MaterialEditingLibrary.create_material_expression(material, kind)
+
+    with batch(material) as compiled:
+        quiet(material, 'tangent_space_normal', False)
+        quiet(material, 'used_with_instanced_static_meshes', True)
+        height = node(unreal.MaterialExpressionTextureCoordinate)
+        quiet(height, 'coordinate_index', 1)
+        vertex = node(unreal.MaterialExpressionVertexColor)
+        pins = dict(ShellNormal=node(unreal.MaterialExpressionVertexNormalWS),
+                    P=node(unreal.MaterialExpressionWorldPosition),
+                    UV=node(unreal.MaterialExpressionTextureCoordinate),
+                    Elevation=height, Course=(vertex, 'G'), Grain=(vertex, 'A'),
+                    Firmness=(vertex, 'B'))
+        bind_earth(material, pins, maps, (FOLDER / 'rock.hlsl').read_text('ascii'))
+    if compiled.errors:
+        raise RuntimeError(str(compiled.errors))
+    return finish(material)
 
 
 def threshold_mask(material, pins):
@@ -225,6 +254,7 @@ def save_bank(maps, corner, *, scree=False, threshold=False):
             edit.connect_material_expressions(node(unreal.MaterialExpressionPreSkinnedPosition), '', local, 'VS')
             pins['LocalPosition'] = local
         if not corner and not scree and not threshold:
+            pins['Reducer'] = colour_scale(material, 'Reducer', 0.)
             plane = node(unreal.MaterialExpressionVectorParameter)
             plane.set_editor_property('parameter_name', 'FloorPlane')
             plane.set_editor_property('default_value', unreal.LinearColor(0, 0, 0, 0))

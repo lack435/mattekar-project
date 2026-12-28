@@ -380,6 +380,7 @@ static UStaticMesh* CreatePreviewMesh(
 		!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/IronGrating/")) &&
 		AssetPath != TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/SM_RetainingBoards") &&
 		AssetPath != TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/SM_BrokenTimber") &&
+		AssetPath != TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/SM_PassageDoorFrame") &&
 		AssetPath != TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/SM_RampCleats") &&
 		AssetPath != TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/SM_BankScree") &&
 		AssetPath != TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/SM_GallerySpoil") &&
@@ -666,7 +667,7 @@ static int32 PreviewInstancingSeed(const UStaticMesh& Mesh)
 // The instanced copy both preview builders share. The component takes Frame; Transforms are world-space
 // instances, stored relative to it.
 static UInstancedStaticMeshComponent* SpawnInstancedPreview(UWorld* World, UStaticMesh* Mesh, const FTransform& Frame,
-	const TArray<FTransform>& Transforms, bool bReplaceExisting, int32 ForcedLod)
+	const TArray<FTransform>& Transforms, bool bReplaceExisting, int32 ForcedLod, bool bStaticMobility)
 {
 	if (!World || World->WorldType != EWorldType::PIE || !Mesh || ForcedLod < -1) { return nullptr; }
 	const FName Tag(TEXT("MattekarHoltburgGrassPreview"));
@@ -685,10 +686,12 @@ static UInstancedStaticMeshComponent* SpawnInstancedPreview(UWorld* World, UStat
 	if (!Actor) { return nullptr; }
 	Actor->Tags.Add(Tag);
 	Actor->SetActorEnableCollision(false);
-	// Automatic levels per instance need the hierarchical proxy; a forced level needs the plain one.
+	// Automatic levels match placed world art (AcInstancedLod::NewComponent); a forced level needs a plain ISMC.
 	UInstancedStaticMeshComponent* Component = ForcedLod < 0 ?
-		NewObject<UHierarchicalInstancedStaticMeshComponent>(Actor, NAME_None, RF_Transient) :
+		AcInstancedLod::NewComponent(*Actor) :
 		NewObject<UInstancedStaticMeshComponent>(Actor, NAME_None, RF_Transient);
+	if (!Component) { Actor->Destroy(); return nullptr; }
+	Component->SetFlags(RF_Transient);
 	// Before registration and the first instance: the engine only picks a seed while this is zero.
 	Component->InstancingRandomSeed = PreviewInstancingSeed(*Mesh);
 	Component->SetForcedLodModel(ForcedLod + 1);
@@ -701,7 +704,7 @@ static UInstancedStaticMeshComponent* SpawnInstancedPreview(UWorld* World, UStat
 	Actor->SetRootComponent(Component);
 	Actor->AddInstanceComponent(Component);
 	Component->SetWorldTransform(Frame);
-	Component->SetMobility(EComponentMobility::Movable);
+	Component->SetMobility(bStaticMobility ? EComponentMobility::Static : EComponentMobility::Movable);
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Component->SetGenerateOverlapEvents(false);
 	Component->SetCanEverAffectNavigation(false);
@@ -717,15 +720,17 @@ static UInstancedStaticMeshComponent* SpawnInstancedPreview(UWorld* World, UStat
 }
 
 UInstancedStaticMeshComponent* UAcHoltburgPreviewLibrary::CreateGrassPreview(
-	UWorld* World, UStaticMesh* Mesh, const TArray<FTransform>& Transforms, bool bReplaceExisting, int32 ForcedLod)
+	UWorld* World, UStaticMesh* Mesh, const TArray<FTransform>& Transforms, bool bReplaceExisting, int32 ForcedLod,
+	bool bStaticMobility)
 {
-	return SpawnInstancedPreview(World, Mesh, FTransform::Identity, Transforms, bReplaceExisting, ForcedLod);
+	return SpawnInstancedPreview(World, Mesh, FTransform::Identity, Transforms, bReplaceExisting, ForcedLod,
+		bStaticMobility);
 }
 
 UInstancedStaticMeshComponent* UAcHoltburgPreviewLibrary::CreatePreviewCopy(
 	UWorld* World, UStaticMesh* Mesh, const FTransform& Frame, const TArray<FTransform>& Transforms, int32 ForcedLod)
 {
-	return SpawnInstancedPreview(World, Mesh, Frame, Transforms, false, ForcedLod);
+	return SpawnInstancedPreview(World, Mesh, Frame, Transforms, false, ForcedLod, false);
 }
 
 UActorComponent* UAcHoltburgPreviewLibrary::AttachSettlementMarkerMotion(UStaticMeshComponent* Source,

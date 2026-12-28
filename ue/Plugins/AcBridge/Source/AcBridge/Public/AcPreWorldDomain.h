@@ -161,6 +161,8 @@ public:
 	 * elsewhere (#2198: the Gear Knight and the Olthoi).
 	 */
 	void SetPreviewFraming(EAcCharacterPreviewFraming Framing, uint32 HeritageKey);
+	/** The step the creator shows now, for its view over the scene. */
+	void ShowCreationStep(int32 Page, bool bClothing);
 	EAcCharacterPreviewFraming GetPreviewFraming() const;
 	float GetPreviewDistance() const;
 	float GetPreviewYawDegrees() const;
@@ -392,7 +394,7 @@ private:
 	/** What the scene was last told to make ready ahead for the creator (WantCreationPlaces); 0 while it is closed. */
 	uint32 CreationPlacesWanted = 0;
 	/** The creator's view over the scene: how near the camera is asked to stand, and the turn still to make. */
-	float CreationCloseUp = 0.0f;
+	TPimplPtr<class FAcCreationZoom> CreationZoom;
 	float CreationTurn = 0.0f;
 	bool bCreationBareHeaded = false;
 	/** The draft's preview without headgear, as last built (UpdateCreationScene). */

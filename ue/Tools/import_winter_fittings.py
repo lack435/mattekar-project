@@ -214,7 +214,7 @@ def import_part(name, geo, luminous, material, destination=DEST):
             vertex_color_encoding=u.AcPreviewVertexColorEncoding.AUTHORED)
     if not mesh or mesh.get_material(0) != material:
         raise RuntimeError(f"Cannot import {name}")
-    counts = set_reduced_lods(mesh, ((1, 1), (.5, .10), (.2, .032)))
+    counts = set_reduced_lods(mesh, ((1, 1), (.5, .10), (.2, .032)), preserve_surfaces=True)
     if not u.EditorAssetLibrary.save_loaded_asset(mesh, only_if_is_dirty=False):
         raise RuntimeError(f"Cannot save {name}")
     print(name, "triangles", counts)

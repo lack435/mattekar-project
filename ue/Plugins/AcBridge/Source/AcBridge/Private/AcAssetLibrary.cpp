@@ -728,6 +728,22 @@ UMaterialInstanceDynamic* UAcAssetLibrary::MakePortalSkyMID(UObject* Outer)
 void UAcAssetLibrary::LoadSetupLights()
 {
 	AcAssetLibraryPrivate::LoadSetupLightManifest(SetupLightDefs);
+	if (!RuntimeContentCache)
+	{
+		return;
+	}
+	TMap<uint32, TArray<FVector3f>> FixtureLights;
+	for (const TPair<uint32, TArray<FAcLight>>& Setup : SetupLightDefs)
+	{
+		for (const FAcLight& Light : Setup.Value)
+		{
+			if (Light.Type != EAcSetupLightType::Directional)
+			{
+				FixtureLights.FindOrAdd(Setup.Key).Add(FVector3f(FVector(Light.AcOffset.X, -Light.AcOffset.Y, Light.AcOffset.Z) * 100.0));
+			}
+		}
+	}
+	RuntimeContentCache->SetFixtureLights(MoveTemp(FixtureLights));
 }
 
 uint8 UAcAssetLibrary::GetEffectiveFamilyRendition(

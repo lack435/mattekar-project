@@ -13,10 +13,18 @@
 #include "HAL/PlatformTime.h"
 #include "Input/Events.h"
 
+#define LOCTEXT_NAMESPACE "MattekarChat"
+
 /** #8565: shows or hides the Chat window as Edit HUD's "Show on the HUD" does. Unbound by default. */
 static const FName GAcChatWindowToggleAction(TEXT("ui.chat_window_toggle"));
 /** #8565: how long a reveal waits for the entry to take the keyboard before it gives up and hides again. */
 static constexpr double GAcComposeRevealGraceSeconds = 0.5;
+
+/** `ui.floating_chat.1`-`.4`, from 0: Original View's floating chat windows, and Remastered's numbered ones (#10035). */
+static FName AcFloatingChatAction(int32 Index)
+{
+	return FName(*FString::Printf(TEXT("ui.floating_chat.%d"), Index + 1));
+}
 
 bool UAcChatDomain::ToggleChatWindowShown()
 {
@@ -35,6 +43,71 @@ bool UAcChatDomain::ToggleChatWindowShown()
 		return false;
 	}
 	MainChatWidget->ApplyElementLook(Store.Find(Id));
+	return true;
+}
+
+bool UAcChatDomain::ToggleNumberedWindow(int32 Number)
+{
+	UAcUiWindowManager* WindowManager = GetWindowManager();
+	if (Number < 1 || Number > AcLayoutProfileFormat::MaxFloatingChatWindows || !MainChatWidget || !WindowManager ||
+		MainChatWidget->IsRetailWindowHosted() || UAcEditHudDomain::IsEditingIn(GetWidgetWorld()))
+	{
+		return false;
+	}
+	const FAcLayoutChatTab* Tab = FindNumberedTab(Number);
+	if (!Tab)
+	{
+		if (const FText Refusal = WhyCannotAddTab(); !Refusal.IsEmpty())
+		{
+			PostTabNotice(FText::Format(LOCTEXT("NoRoomForWindow", "{0} Remove a tab to make chat window {1}."), Refusal,
+				Number).ToString(), FString());
+			return true;
+		}
+		return !AddWindow(Number).IsEmpty();
+	}
+	const FString Id = Tab->Id;
+	FAcLayoutProfileStore& Store = WindowManager->GetLayoutProfiles();
+	const auto Show = [this, &Store](const FString& WindowKey, bool bShow)
+	{
+		const FName PanelId = TabPanelId(WindowKey);
+		UAcChatWidget* Window = FindWindow(WindowKey);
+		if (!Window || !Window->CanHideElement() || !Store.SetPanelVisible(PanelId, bShow, FPlatformTime::Seconds()))
+		{
+			return false;
+		}
+		Window->ApplyElementLook(Store.Find(PanelId));
+		return true;
+	};
+	if (!IsTabDetached(Id))
+	{
+		// Returned to the Chat window since: its key makes it a window again, shown.
+		if (const FText Refusal = WhyCannotDetachTab(Id); !Refusal.IsEmpty())
+		{
+			PostTabNotice(Refusal.ToString(), FString());
+			return true;
+		}
+		if (!DetachTab(Id, nullptr))
+		{
+			return false;
+		}
+		Show(Id, true);
+		return true;
+	}
+	const FString WindowKey = GetTabWindow(Id);
+	const UAcChatWidget* Window = FindWindow(WindowKey);
+	if (!Window)
+	{
+		return false;
+	}
+	const bool bShow = Window->IsElementHidden();
+	if (!Show(WindowKey, bShow))
+	{
+		return false;
+	}
+	if (bShow)
+	{
+		SelectTab(Id);
+	}
 	return true;
 }
 
@@ -136,17 +209,18 @@ bool UAcChatDomain::HandleChatActionKeyDown(const FKeyEvent& Event)
 		}
 		return false;
 	}
-	if (MainChatWidget->IsRetailWindowHosted())
+	for (int32 Index = 0; Index < AcLayoutProfileFormat::MaxFloatingChatWindows; ++Index)
 	{
-		for (int32 Index = 0; Index < 4; ++Index)
+		if (Input->MatchesCommittedAction(AcFloatingChatAction(Index), Event))
 		{
-			const FName Action(*FString::Printf(TEXT("ui.floating_chat.%d"), Index + 1));
-			if (Input->MatchesCommittedAction(Action, Event))
+			// What the player types in a field stays the field's, chat's own included. Original View keeps retail's handling.
+			const bool bTyping = !MainChatWidget->IsRetailWindowHosted() && MainChatWidget->IsOtherTextEntryFocused();
+			if (bTyping || !MainChatWidget->ToggleFloatingWindow(Index))
 			{
-				MainChatWidget->ToggleRetailFloatingWindow(Index);
-				ClaimedChatActionKeys.Add(Key);
-				return true;
+				return false;
 			}
+			ClaimedChatActionKeys.Add(Key);
+			return true;
 		}
 	}
 	return false;
@@ -173,15 +247,23 @@ void UAcChatWidget::TickChatKeyActions()
 	{
 		OwnerDomain->ToggleChatWindowShown();
 	}
-	if (IsRetailWindowHosted())
+	for (int32 Index = 0; Index < AcLayoutProfileFormat::MaxFloatingChatWindows; ++Index)
 	{
-		for (int32 Index = 0; Index < 4; ++Index)
+		if (OwnerDomain->ConsumeInputAction(AcFloatingChatAction(Index)))
 		{
-			const FName Action(*FString::Printf(TEXT("ui.floating_chat.%d"), Index + 1));
-			if (OwnerDomain->ConsumeInputAction(Action))
-			{
-				ToggleRetailFloatingWindow(Index);
-			}
+			ToggleFloatingWindow(Index);
 		}
 	}
 }
+
+bool UAcChatWidget::ToggleFloatingWindow(int32 Index)
+{
+	if (IsRetailWindowHosted())
+	{
+		ToggleRetailFloatingWindow(Index);
+		return true;
+	}
+	return OwnerDomain && OwnerDomain->ToggleNumberedWindow(Index + 1);
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -142,12 +142,16 @@ def markdown(manifest, results, budget_px, top):
              'at foliage.LODDistanceScale %.2f. Surface px: how far a typical (p95) surface point moves '
              'at the swap. UV px: p95 texture-coordinate shift at the nearest point of the coarser level, '
              'mapped to 4K pixels via the fine triangle\'s world-per-UV scale (same %.1f px goal). '
-             'Normal deg: p95 angle change between fine and coarse shading normals. Silhouette px: pixels '
+             'Normal deg: p95 angle change between fine and coarse shading normals. Bad %%: share of '
+             'surface samples whose coarse normal flips/collapses (>= %.0f deg) or whose surface opens '
+             '(> %.0f cm), matching lod_surface_guard so corner spikes on <5%% of area are not hidden '
+             'by p95. Silhouette px: pixels '
              'that flip at the swap, worst of %d views, geometry only (alpha masks and materials are not '
              'seen); "~" marks a swap at or nearer than the mesh\'s own radius, where that orthographic '
              'count is rough.'
              % (budget_px, metrics.lod_budget.CAMERA_FOV_DEGREES, metrics.MEDIUM_FOLIAGE_SCALE,
-                budget_px, len(metrics.VIEW_AZIMUTHS_DEGREES)), '',
+                budget_px, metrics.lod_surface_guard.DEFAULT_MAX_ANGLE_DEG, metrics.BAD_SURFACE_HOLE_CM,
+                len(metrics.VIEW_AZIMUTHS_DEGREES)), '',
              '%d static meshes, %d with LODs measured, %d single-level, %d errors.' % (
                  len(meshes), len(results) - sum('error' in r for r in results.values()),
                  sum(1 for mesh in meshes if mesh.get('lods') == 1), len(errors)), '']
@@ -156,8 +160,8 @@ def markdown(manifest, results, budget_px, top):
         groups.setdefault(swap['group'], []).append(swap)
     lines += ['## By folder', '',
               '| folder | meshes | LOD0 leaves (median m) | swaps over budget | worst surface px | '
-              'worst uv px | worst normal deg | worst silhouette px | dithered |',
-              '|---|---|---|---|---|---|---|---|---|']
+              'worst uv px | worst normal deg | worst bad % | worst silhouette px | dithered |',
+              '|---|---|---|---|---|---|---|---|---|---|']
     for group, items in sorted(groups.items(), key=lambda item: -max(s['silhouette_now']['changed_px'] for s in item[1])):
         first = [s['distance_m'] for s in items if s['level'] == 1]
         paths = {s['path'] for s in items}
@@ -165,23 +169,26 @@ def markdown(manifest, results, budget_px, top):
         worst = max(items, key=lambda s: s['silhouette_now']['changed_px'])
         uvs = [s['uv_px'] for s in items if s.get('uv_px') is not None]
         norms = [s['normal_deg'] for s in items if s.get('normal_deg') is not None]
-        lines.append('| %s | %d | %s | %d of %d | %.1f | %s | %s | %s | %d of %d |' % (
+        bads = [s['bad_surface_pct'] for s in items if s.get('bad_surface_pct') is not None]
+        lines.append('| %s | %d | %s | %d of %d | %.1f | %s | %s | %s | %s | %d of %d |' % (
             group, len(paths), _cell(statistics.median(first) if first else None),
             sum(1 for s in items if s['move_px'] > budget_px), len(items),
             max(s['move_px'] for s in items), _cell(max(uvs) if uvs else None),
-            _cell(max(norms) if norms else None), changed_text(worst['silhouette_now']),
+            _cell(max(norms) if norms else None), _cell(max(bads) if bads else None),
+            changed_text(worst['silhouette_now']),
             sum(1 for flag in flags if flag), len(flags)))
-    header = ('| mesh | swap | now m | Medium m | surface px | uv px | normal deg | silhouette px | '
+    header = ('| mesh | swap | now m | Medium m | surface px | uv px | normal deg | bad % | silhouette px | '
               'coverage % | budget m | silhouette px at budget | dithered |')
-    rule = '|---|---|---|---|---|---|---|---|---|---|---|---|'
+    rule = '|---|---|---|---|---|---|---|---|---|---|---|---|---|'
 
     def table(title, key, subset=None):
         items = swaps if subset is None else subset
         out = ['', '## ' + title, '', header, rule]
         for swap in sorted(items, key=key)[:top]:
-            out.append('| %s | %d->%d | %.1f | %.1f | %.1f | %s | %s | %s | %s | %.1f | %s | %s |' % (
+            out.append('| %s | %d->%d | %.1f | %.1f | %.1f | %s | %s | %s | %s | %s | %.1f | %s | %s |' % (
                 swap['path'].split('.')[0], swap['level'] - 1, swap['level'], swap['distance_m'],
                 swap['medium_m'], swap['move_px'], _cell(swap.get('uv_px')), _cell(swap.get('normal_deg')),
+                _cell(swap.get('bad_surface_pct')),
                 changed_text(swap['silhouette_now']), coverage_text(swap['silhouette_now']),
                 swap['budget_distance_m'], changed_text(swap['silhouette_at_budget']),
                 {True: 'yes', False: 'no', None: '?'}[swap['dithered']]))
@@ -192,6 +199,9 @@ def markdown(manifest, results, budget_px, top):
     uv_swaps = [s for s in swaps if s.get('uv_px') is not None]
     if uv_swaps:
         lines += table('Worst UV swaps', lambda s: -s['uv_px'], uv_swaps)
+    bad_swaps = [s for s in swaps if s.get('bad_surface_pct') is not None]
+    if bad_swaps:
+        lines += table('Worst bad-surface swaps', lambda s: -s['bad_surface_pct'], bad_swaps)
     lines += memory.section(manifest, group_of, top)
     if errors:
         lines += ['', '## Not measured', ''] + ['- %s: %s' % (path, error) for path, error in sorted(errors)]

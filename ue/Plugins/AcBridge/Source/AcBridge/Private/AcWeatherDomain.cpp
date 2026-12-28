@@ -802,9 +802,7 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		// Resolve per-phase cloud visual profile after UpdatePrecipitation so snow, rain, storm,
 		// dust and volcanic ash all reflect this frame's exact precipitation family with zero lag.
 		const bool bProfileDry = Profile.Kind != EAcWeatherKind::Rain && Profile.RainIntensity <= 0.0f;
-		// The towns behind character select share the sky of their light snowfall, whatever the season and climate
-		// bring down (#9476).
-		const bool bDriftAllowed = bMaster && !Ctx.bCharacterScene && AcSkyCharacter::IsDriftAllowed(
+		const bool bDriftAllowed = bMaster && AcSkyCharacter::IsDriftAllowed(
 			bProfileDry, CurrentPrecipitation, CurrentPrecipitationIntensity);
 		AcSkyCharacter::FCloudPhaseInput PhaseInput;
 		PhaseInput.GameSeconds = SkySeconds;
@@ -817,16 +815,16 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		PhaseInput.RainIntensity = CurrentPrecipitation == EPrecipitation::Snow ? 0.0f : Profile.RainIntensity;
 		PhaseInput.SnowIntensity = CurrentPrecipitation == EPrecipitation::Snow
 			? FMath::Max(SurfaceSnowIntensity, CurrentPrecipitationIntensity) : SurfaceSnowIntensity;
-		if (Ctx.bCharacterScene)
-		{
-			PhaseInput.SnowIntensity = CharacterSceneSnowfall;
-		}
 		PhaseInput.BlizzardBlend = FMath::Max(CurrentSnowStormAtmosphere,
 			AcWeatherMath::SnowStormAtmosphere(PhaseInput.SnowIntensity));
 		PhaseInput.DustActivity = CurrentPrecipitation == EPrecipitation::Dust
 			? FMath::Max(CurrentDustHaze, 0.35f) : 0.0f;
 		PhaseInput.AshActivity = CurrentPrecipitation == EPrecipitation::Ash
 			? FMath::Max(AshActivity, 0.45f) : (bVolcanicAtmosphere ? 0.35f : 0.0f);
+		if (Ctx.bCharacterScene)
+		{
+			PhaseInput = AcSkyCharacter::MakeSceneSky(PhaseInput);
+		}
 		PhaseInput.ForceCharacter = ForcedCharacter >= 0.0f ? &ForcedCharacter : nullptr;
 		PhaseInput.ForceDrift = ForcedDrift >= -1.0f ? &ForcedDrift : nullptr;
 

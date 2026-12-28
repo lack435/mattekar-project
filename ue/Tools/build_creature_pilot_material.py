@@ -1099,6 +1099,572 @@ return float4(Col, Glow);
     print('CREATURE_MAGMA_SPATTER_READY ' + material.get_path_name())
 
 
+def water_flow_time(material, game_time, x, y):
+    """Match the moving folds in FAcCreatureWaterBasinSim. The core uses game time."""
+    flow = node(material, unreal.MaterialExpressionMultiply, x, y)
+    flow.set_editor_property('const_b', 0.65)
+    wire(game_time, '', flow, 'A')
+    return flow
+
+
+def build_water_crest():
+    """Foam and thin films on the golem's falling water and ground impacts.
+    The procedural mesh supplies the release time of each row and the flow across it."""
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    edit = unreal.MaterialEditingLibrary
+    material = unreal.load_asset(ROOT + '/M_CreatureWaterCrest')
+    if material is None:
+        material = tools.create_asset('M_CreatureWaterCrest', ROOT, unreal.Material, unreal.MaterialFactoryNew())
+    web = unreal.load_asset(ROOT + '/T_CreatureWaterWeb') or build_water_web_texture()
+    crest_code = r'''
+// The body writes its nearest visible surface into CustomDepth. Let shallow
+// folds merge into the water and suppress foam on the opposite side of a limb.
+float Behind = BodyDepth.r > 0.0 ? PixelDepth - BodyDepth.r : 0.0;
+float SpringLight = saturate(VCol.g);
+float Vis = saturate(VAlpha) * (1.0 - 0.94 * (1.0 - SpringLight) * smoothstep(3.0, 18.0, Behind));
+if (Vis <= 0.004) {
+    OpacityOut = 0.0;
+    RoughOut = 0.08;
+    EmissiveOut = float3(0.0, 0.0, 0.0);
+    NormalOut = NormalWS;
+    return float3(0.0, 0.0, 0.0);
+}
+float Aeration = saturate(VCol.r);
+float Thickness = saturate(VAlpha * 0.93);
+float Stretch = saturate(VCol.b);
+float3 N = normalize(NormalWS);
+float3 V = normalize(CamVec);
+// Keep two-sided thin curling crests oriented toward the camera for clean Fresnel & refraction.
+if (dot(N, V) < 0.0) {
+    N = -N;
+}
+
+// UV.y holds flight time only. Encoding the running clock in half-precision
+// mesh UVs would eventually make entire rows sample the very same texel.
+float2 Sheet = float2(Uv.x, Uv.y - Time);
+float2 Eddy = 0.065 * float2(sin(Sheet.y * 10.8 + Sheet.x * 7.0), cos(Sheet.x * 12.0 - Sheet.y * 5.8));
+float2 UvA = Sheet * float2(0.72, 0.89) + Eddy;
+float2 UvB = Sheet * float2(2.04, 2.34) - Eddy * 1.45;
+float4 SampleA = WebMap.SampleGrad(WebMapSampler, UvA, ddx(UvA), ddy(UvA));
+float4 SampleB = WebMap.SampleGrad(WebMapSampler, UvB, ddx(UvB), ddy(UvB));
+// Long clear channels punctuated by fine bands of aerated water.
+float Clump = smoothstep(0.22, 0.84, SampleA.r * 0.76 + SampleA.g * 0.24);
+float Grain = smoothstep(0.23, 0.79, SampleB.r * 0.56 + SampleB.g * 0.44);
+float WebFilm = saturate(Clump * 0.68 + Grain * 0.38);
+float FoldLight = smoothstep(0.42, 0.84, SampleA.g * 0.62 + SampleB.r * 0.38);
+// The narrowing stream breaks into short runs of beads. Sample at the
+// release time so the interruptions fall with the water as it accelerates.
+float2 SprayUv = Sheet * float2(3.7, 9.4) + Eddy;
+float2 Spray = WebMap.SampleGrad(WebMapSampler, SprayUv, ddx(SprayUv), ddy(SprayUv)).rg;
+float Beads = smoothstep(0.25, 0.75, 0.60 * Spray.x + 0.40 * Spray.y);
+
+// Perturb geometric crest normal with heavy-scale capillary ripples and bubble slopes.
+float3 P = WorldPos * 0.078 + float3(Time * 0.22, -Time * 0.19, Time * 0.52);
+float3 Rip = float3(
+    cos(P.x * 2.1 + P.z * 1.7) * 0.38 + (SampleA.b - 0.5) * 0.75,
+    sin(P.y * 2.0 - P.z * 1.6) * 0.38 + (SampleA.a - 0.5) * 0.75,
+    cos(P.z * 2.2 + P.x * 1.4 - P.y * 1.3) * 0.28
+);
+float3 Tang = Rip - N * dot(Rip, N);
+float3 Nw = normalize(N + Tang * lerp(0.22, 0.38, Aeration) + float3(0.0, 0.0, 0.30) + V * 0.22);
+NormalOut = Nw;
+
+// Keep the middle of a full pour continuous. Only the stretched film and
+// margins can tear into strands. A neck in the simulation still opens up.
+float Fullness = smoothstep(0.20, 0.92, Thickness) * (1.0 - smoothstep(0.38, 0.82, Stretch));
+float Holes = 0.015 + 0.49 * Stretch + 0.13 * (1.0 - Thickness);
+Holes += smoothstep(0.57, 0.98, Stretch) * (0.12 - 0.19 * Grain);
+float TearMask = lerp(smoothstep(Holes - 0.14, Holes + 0.12, WebFilm), 1.0, Fullness);
+// A short free fall can already be tearing at the wrist. The longer
+// guided flows down the limbs and around the basin keep their film.
+float Fray = smoothstep(0.27, 0.56, Stretch) * (1.0 - smoothstep(0.22, 0.36, Uv.y));
+float Broken = smoothstep(0.41, 0.69, 0.68 * Beads + 0.32 * WebFilm);
+TearMask *= lerp(1.0, Broken, Fray);
+float Foam = smoothstep(0.48, 1.0, Aeration * 0.48 + WebFilm * 0.42 + FoldLight * 0.26);
+Foam = max(Foam, Fray * Beads);
+float NdotV = saturate(dot(Nw, V));
+float OneMinusNdotV = max(1.0 - NdotV, 1e-4);
+float Fresnel = 0.04 + 0.96 * pow(OneMinusNdotV, 2.55);
+float3 SunRaw = View.AtmosphereLightDirection[0].xyz + float3(0.0, 0.0, 0.001);
+float3 Sun = SunRaw * rsqrt(max(dot(SunRaw, SunRaw), 1e-8));
+float DayLift = saturate(Sun.z * 2.6 + 0.18);
+float EffExp = max(Exposure, View.OneOverPreExposure);
+
+// Cold stormy North-Atlantic breaking surf: airy pale sea-aqua shifting cleanly to crisp whitewater foam.
+float3 DeepAqua = float3(0.005, 0.028, 0.053);
+float3 MidCerulean = float3(0.051, 0.139, 0.181);
+float3 WaterCol = lerp(DeepAqua, MidCerulean, saturate(0.32 + Thickness * 0.45 * Clump + Fresnel * 0.40));
+float3 WhiteWater = lerp(float3(0.56, 0.74, 0.82), float3(0.96, 0.99, 1.00), smoothstep(0.10, 0.78, DayLift));
+float3 BaseCol = lerp(WaterCol, WhiteWater, saturate(smoothstep(0.14, 0.84, Foam) * 0.96));
+
+float ClearAlpha = 0.21 + Thickness * 0.25 + Fresnel * 0.15 + Fullness * (0.10 + 0.21 * Clump);
+float FoamAlpha = 0.21 + 0.36 * Foam;
+OpacityOut = saturate(max(ClearAlpha, FoamAlpha) * TearMask * Vis * saturate(Strength) * 0.80);
+RoughOut = lerp(0.08, 0.34, Foam);
+float3 Scatter = BaseCol * (0.13 + 0.87 * Foam) * lerp(0.032, 0.24, DayLift);
+Scatter += WhiteWater * Beads * (0.08 + 0.34 * Fray) * lerp(0.15, 1.0, DayLift);
+Scatter += float3(0.002, 0.019, 0.037) * Thickness * Clump * (1.0 - Foam) * lerp(0.10, 1.0, DayLift);
+Scatter += float3(0.53, 0.72, 0.74) * (Fresnel + FoldLight * 0.65) * lerp(0.065, 0.30, DayLift);
+Scatter += float3(0.022, 0.14, 0.91) * (0.07 * Thickness + SpringLight * (0.45 + 0.72 * WebFilm));
+Scatter += float3(0.15, 0.56, 0.91) * SpringLight * Foam * FoldLight;
+EmissiveOut = Scatter * EffExp * Vis * saturate(Strength);
+return BaseCol;
+'''
+    with batch(material) as graph:
+        clear_expressions(material)
+        quiet(material, 'blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+        quiet(material, 'shading_model', unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+        quiet(material, 'translucency_lighting_mode', unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+        quiet(material, 'screen_space_reflections', False)
+        quiet(material, 'refraction_method', unreal.RefractionMode.RM_NONE)
+        quiet(material, 'output_translucent_velocity', True)
+        quiet(material, 'two_sided', True)
+        quiet(material, 'tangent_space_normal', False)
+
+        world_pos = node(material, unreal.MaterialExpressionWorldPosition, -780, -280)
+        normal_ws = node(material, unreal.MaterialExpressionVertexNormalWS, -780, -180)
+        cam_vec = node(material, unreal.MaterialExpressionCameraVectorWS, -780, -80)
+        uv = node(material, unreal.MaterialExpressionTextureCoordinate, -780, 20)
+        vcol = node(material, unreal.MaterialExpressionVertexColor, -780, 120)
+        game_time = node(material, unreal.MaterialExpressionTime, -980, 220)
+        time_node = water_flow_time(material, game_time, -780, 220)
+        body_depth = node(material, unreal.MaterialExpressionSceneTexture, -780, 820)
+        body_depth.set_editor_property('scene_texture_id', unreal.SceneTextureId.PPI_CUSTOM_DEPTH)
+        pixel_depth = node(material, unreal.MaterialExpressionPixelDepth, -780, 300)
+        exposure = node(material, unreal.MaterialExpressionEyeAdaptationInverse, -780, 700)
+        web_tex = node(material, unreal.MaterialExpressionTextureObject, -780, 380)
+        web_tex.set_editor_property('texture', web)
+        web_tex.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        colour = node(material, unreal.MaterialExpressionVectorParameter, -780, 500)
+        colour.set_editor_property('parameter_name', 'WaterColour')
+        colour.set_editor_property('default_value', unreal.LinearColor(0.14, 0.84, 1.0, 1.0))
+        strength = scalar(material, 'WaterStrength', 1.0, -780, 620)
+
+        surf = node(material, unreal.MaterialExpressionCustom, -320, 60)
+        quiet(surf, 'description', 'Falling water and contact foam')
+        quiet(surf, 'code', crest_code)
+        quiet(surf, 'output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        outputs = []
+        for name, out_type in (
+            ('OpacityOut', unreal.CustomMaterialOutputType.CMOT_FLOAT1),
+            ('RoughOut', unreal.CustomMaterialOutputType.CMOT_FLOAT1),
+            ('EmissiveOut', unreal.CustomMaterialOutputType.CMOT_FLOAT3),
+            ('NormalOut', unreal.CustomMaterialOutputType.CMOT_FLOAT3),
+        ):
+            pin = unreal.CustomOutput()
+            pin.set_editor_property('output_name', name)
+            pin.set_editor_property('output_type', out_type)
+            outputs.append(pin)
+        surf.set_editor_property('additional_outputs', outputs)
+
+        in_map = [
+            ('WorldPos', world_pos, ''), ('NormalWS', normal_ws, ''), ('CamVec', cam_vec, ''),
+            ('Uv', uv, ''), ('VCol', vcol, ''), ('VAlpha', vcol, 'A'), ('Time', time_node, ''),
+            ('BodyDepth', body_depth, 'Color'), ('PixelDepth', pixel_depth, ''), ('Exposure', exposure, ''), ('WebMap', web_tex, ''),
+            ('WaterColour', colour, ''), ('Strength', strength, ''),
+        ]
+        pins = []
+        for name, _, _ in in_map:
+            pin = unreal.CustomInput()
+            quiet(pin, 'input_name', name)
+            pins.append(pin)
+        surf.set_editor_property('inputs', pins)
+        for name, src, out_pin in in_map:
+            wire(src, out_pin, surf, name)
+
+        spec = node(material, unreal.MaterialExpressionConstant, -40, 320)
+        spec.set_editor_property('r', 0.28)
+        for source, pin_name, prop in (
+            (surf, '', unreal.MaterialProperty.MP_BASE_COLOR),
+            (surf, 'OpacityOut', unreal.MaterialProperty.MP_OPACITY),
+            (surf, 'RoughOut', unreal.MaterialProperty.MP_ROUGHNESS),
+            (surf, 'EmissiveOut', unreal.MaterialProperty.MP_EMISSIVE_COLOR),
+            (surf, 'NormalOut', unreal.MaterialProperty.MP_NORMAL),
+            (spec, '', unreal.MaterialProperty.MP_SPECULAR),
+        ):
+            if not edit.connect_material_property(source, pin_name, prop):
+                raise RuntimeError('Failed water crest connection: ' + str(prop))
+    if graph.errors:
+        raise RuntimeError('Water crest material compile failed: ' + str(graph.errors))
+    import material_weather_intent
+    material_weather_intent.exempt(material, 'character')
+    material_weather_intent.require(material, ROOT + '/M_CreatureWaterCrest')
+    unreal.EditorAssetLibrary.save_loaded_asset(material)
+    print('CREATURE_WATER_CREST_READY ' + material.get_path_name())
+
+
+def build_water_puddle():
+    """Wet ground and moving ripple highlights beneath the water golem.
+    The foot splash mesh and particles carry the whitewater above this decal."""
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    edit = unreal.MaterialEditingLibrary
+    material = unreal.load_asset(ROOT + '/M_CreatureWaterPuddle')
+    if material is None:
+        material = tools.create_asset('M_CreatureWaterPuddle', ROOT, unreal.Material, unreal.MaterialFactoryNew())
+    puddle_code = r'''
+OpacityOut = 0.0;
+RoughnessOut = 0.5;
+NormalOut = float3(0.0, 0.0, 1.0);
+EmissiveOut = float3(0.0, 0.0, 0.0);
+float2 p = (UV - 0.5) * 2.0;
+float r = length(p);
+if (r > 0.98 || Strength <= 0.001) {
+    return float3(0.01, 0.02, 0.03);
+}
+
+// Organic irregular wet puddle pooled around both live foot projections (WaterLegs = LegL.xy, LegR.zw).
+float2 legL = Legs.xy;
+float2 legR = Legs.zw;
+float ang = atan2(p.y, p.x);
+float s = Seed * 19.0;
+float warp = 0.10 * sin(ang * 3.0 + s) + 0.06 * cos(ang * 5.0 - s * 1.3 + r * 3.5)
+           + 0.04 * sin((p.x - p.y) * 9.0 + s * 2.1);
+
+float dL = length(p - legL);
+float dR = length(p - legR);
+float dC = length(p - (legL + legR) * 0.5);
+float minFoot = min(dL, dR);
+
+// A darker patch under each impact with a shallow wash joining the two.
+float poolL = 1.0 - smoothstep(0.18, 0.48 + warp, dL);
+float poolR = 1.0 - smoothstep(0.18, 0.48 - warp * 0.85, dR);
+float poolMid = (1.0 - smoothstep(0.09, 0.61 + warp * 0.6, dC)) * 0.58;
+float edgeClip = 1.0 - smoothstep(0.76, 0.96, r);
+float wetMask = saturate(max(max(poolL, poolR), poolMid)) * edgeClip;
+if (wetMask <= 0.002) {
+    return float3(0.01, 0.02, 0.03);
+}
+
+// Break the outward ripples where the two wave fronts cross.
+float2 phase = float2(dL, dR) * 32.0 - Time * 2.2 + float2(s, s * 1.7 + 1.3);
+phase += 0.21 * sin(phase.yx * 1.6) + 0.23 * sin(p.yx * 45.0 + p.xy * 24.0);
+float2 attenuation = exp(-float2(dL, dR) * 2.6);
+float2 slope = sin(phase);
+float ripL = slope.x * attenuation.x;
+float ripR = slope.y * attenuation.y;
+float2 dirL = (dL > 1e-4) ? ((p - legL) / dL) : float2(1.0, 0.0);
+float2 dirR = (dR > 1e-4) ? ((p - legR) / dR) : float2(-1.0, 0.0);
+float2 chop = float2(
+    cos(p.x * 18.0 + p.y * 12.0 + Time * 1.4) * 0.12,
+    sin(p.y * 19.0 - p.x * 13.0 - Time * 1.25) * 0.12
+);
+float2 grad = (dirL * ripL + dirR * ripR) * 0.24 + chop * wetMask;
+NormalOut = normalize(float3(grad.x, grad.y, 1.0));
+
+// Organic non-orthogonal 3-wave water caustic network (zero orthogonal grid lines!) across wet cobblestones.
+float2 cw = float2(
+    sin(p.y * 5.2 + p.x * 2.1 + Time * 0.62 + s) * 0.34 + cos(p.x * 3.7 - p.y * 4.4 - Time * 0.48) * 0.22,
+    cos(p.x * 4.9 - p.y * 2.4 - Time * 0.55 - s) * 0.34 + sin(p.y * 4.1 + p.x * 3.3 + Time * 0.44) * 0.22
+);
+float2 q1 = p * 5.8 + cw;
+float2 q2 = p * 9.1 - cw * 0.75 + float2(-Time * 0.28, Time * 0.24);
+float dA1 = dot(q1, float2( 1.000,  0.000));
+float dB1 = dot(q1, float2(-0.480,  0.877));
+float dC1 = dot(q1, float2(-0.560, -0.828));
+float wA = abs(sin(dA1 * 1.95 + Time * 0.78) + cos(dB1 * 2.15 - Time * 0.66) + sin(dC1 * 1.80 + Time * 0.54)) * 0.333;
+float dA2 = dot(q2, float2( 0.848,  0.530));
+float dB2 = dot(q2, float2(-0.914,  0.407));
+float dC2 = dot(q2, float2( 0.087, -0.996));
+float wB = abs(sin(dA2 * 1.75 - Time * 0.86) + cos(dB2 * 2.05 + Time * 0.72) + sin(dC2 * 1.90 - Time * 0.61)) * 0.333;
+// Razor-thin delicate liquid caustic threads (high exponent 8.5 -> fine bright filaments, zero white polka dots!)
+float web = saturate(pow(saturate(1.0 - wA), 8.5) * 0.75 + pow(saturate(1.0 - wB), 7.8) * 0.48);
+
+// Only short arcs at the crests catch light. Keep the ground visible
+// through the troughs, including between overlapping footfalls.
+float2 crest = smoothstep(0.965, 1.0, slope) * attenuation;
+float glint = max(crest.x, crest.y) * smoothstep(0.065, 0.12, minFoot)
+            * smoothstep(0.06, 0.52, web);
+
+float3 SunRaw = View.AtmosphereLightDirection[0].xyz + float3(0.0, 0.0, 0.001);
+float3 Sun = SunRaw * rsqrt(max(dot(SunRaw, SunRaw), 1e-8));
+float DayLift = saturate(Sun.z * 2.5 + 0.24);
+
+float3 caustics = float3(0.20, 0.54, 0.68) * web * lerp(0.010, 0.068, DayLift);
+float3 reflection = float3(0.52, 0.77, 0.90) * glint * lerp(0.036, 0.24, DayLift);
+EmissiveOut = (caustics + reflection) * wetMask * Strength;
+RoughnessOut = 0.09;
+float soak = 1.0 - smoothstep(0.09, 0.31, minFoot);
+OpacityOut = saturate(wetMask * (0.46 + 0.29 * soak + 0.14 * glint) * Strength);
+return float3(0.003, 0.007, 0.011);
+'''
+    with batch(material) as graph:
+        clear_expressions(material)
+        quiet(material, 'material_domain', unreal.MaterialDomain.MD_DEFERRED_DECAL)
+        quiet(material, 'blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+        uv = node(material, unreal.MaterialExpressionTextureCoordinate, -680, -200)
+        game_time = node(material, unreal.MaterialExpressionTime, -880, -110)
+        time_node = water_flow_time(material, game_time, -680, -110)
+        colour = node(material, unreal.MaterialExpressionVectorParameter, -680, -20)
+        colour.set_editor_property('parameter_name', 'WaterColour')
+        colour.set_editor_property('default_value', unreal.LinearColor(0.20, 0.30, 0.37, 1.0))
+        strength = scalar(material, 'WaterStrength', 1.0, -680, 120)
+        seed = scalar(material, 'WaterSeed', 0.0, -680, 190)
+        legs = node(material, unreal.MaterialExpressionVectorParameter, -680, 270)
+        legs.set_editor_property('parameter_name', 'WaterLegs')
+        legs.set_editor_property('default_value', unreal.LinearColor(0.22, 0.0, -0.22, 0.0))
+
+        puddle = node(material, unreal.MaterialExpressionCustom, -220, 80)
+        quiet(puddle, 'description', 'Water golem ground puddle and caustics')
+        quiet(puddle, 'code', puddle_code)
+        quiet(puddle, 'output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        extra = []
+        for out_name, out_type in (
+            ('OpacityOut', unreal.CustomMaterialOutputType.CMOT_FLOAT1),
+            ('RoughnessOut', unreal.CustomMaterialOutputType.CMOT_FLOAT1),
+            ('NormalOut', unreal.CustomMaterialOutputType.CMOT_FLOAT3),
+            ('EmissiveOut', unreal.CustomMaterialOutputType.CMOT_FLOAT3),
+        ):
+            out_pin = unreal.CustomOutput()
+            out_pin.set_editor_property('output_name', out_name)
+            out_pin.set_editor_property('output_type', out_type)
+            extra.append(out_pin)
+        puddle.set_editor_property('additional_outputs', extra)
+        in_map = [('UV', uv, ''), ('Time', time_node, ''), ('Color', colour, ''),
+                  ('Strength', strength, ''), ('Seed', seed, ''), ('Legs', legs, 'RGBA')]
+        pins = []
+        for name, _, _ in in_map:
+            pin = unreal.CustomInput()
+            quiet(pin, 'input_name', name)
+            pins.append(pin)
+        puddle.set_editor_property('inputs', pins)
+        for name, src, out_pin in in_map:
+            wire(src, out_pin, puddle, name)
+        exposure = node(material, unreal.MaterialExpressionEyeAdaptationInverse, 80, 180)
+        wire(puddle, 'EmissiveOut', exposure, 'LightValueInput')
+        for src, pin_name, prop in (
+            (puddle, '', unreal.MaterialProperty.MP_BASE_COLOR),
+            (puddle, 'RoughnessOut', unreal.MaterialProperty.MP_ROUGHNESS),
+            (puddle, 'NormalOut', unreal.MaterialProperty.MP_NORMAL),
+            (exposure, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR),
+            (puddle, 'OpacityOut', unreal.MaterialProperty.MP_OPACITY),
+        ):
+            if not edit.connect_material_property(src, pin_name, prop):
+                raise RuntimeError('Failed water puddle decal connection: ' + str(prop))
+    if graph.errors:
+        raise RuntimeError('Water puddle decal material compile failed: ' + str(graph.errors))
+    import material_weather_intent
+    material_weather_intent.exempt(material, 'character')
+    material_weather_intent.require(material, ROOT + '/M_CreatureWaterPuddle')
+    unreal.EditorAssetLibrary.save_loaded_asset(material)
+    print('CREATURE_WATER_PUDDLE_READY ' + material.get_path_name())
+
+
+WATER_DROP = """
+// Red selects a suspended bubble (0) or gravity-driven spray (1).
+// Bubbles carry age and seed in GB.
+float2 p = (UV - 0.5) * 2.0;
+float EffExp = max(Exposure, View.OneOverPreExposure);
+[branch] if (PColor.r < 0.75) {
+    float Age = PColor.g;
+    float Phase = 6.283185 * (PColor.b + Age * 0.64);
+    float2 Swirl = float2(sin(Phase + 4.0 * p.y), cos(Phase - 3.0 * p.x));
+    float2 Bubble = p + 0.044 * Swirl;
+    float Radial = dot(Bubble, Bubble);
+    NormalOut = normalize(CamVec);
+    RoughOut = 0.71;
+    // Bright cap and a broken caustic beneath a nearly transparent lens.
+    float Edge = 1.0 - smoothstep(0.62, 0.90, Radial);
+    float Ring = smoothstep(0.29, 0.66, Radial) * Edge;
+    float2 Focus = Bubble + float2(0.22, 0.51) + 0.06 * Swirl;
+    float Glint = exp(-24.0 * dot(Focus, Focus));
+    float Arc = saturate(0.46 + Bubble.x * 0.64 + Bubble.y * 0.73);
+    float Light = saturate(Glint + Ring * Arc + 0.24 * Edge);
+    float3 Lens = lerp(float3(0.009, 0.092, 0.78), float3(0.21, 0.78, 1.32), Light);
+    OpacityOut = saturate((Edge * 0.23 + Ring * (0.22 + 0.49 * Arc) + Glint * 1.20) * PAlpha);
+    EmissiveOut = (Lens + float3(0.69, 0.90, 1.0) * Glint) * EffExp;
+    return Lens * 0.27;
+}
+// Blue selects round drops or velocity-aligned streaks for the spray.
+float2 Drop = float2((p.x + 0.08 * p.y) / (0.80 - 0.32 * p.y), p.y * 1.04);
+float2 q = lerp(p, Drop, PColor.b);
+float d = length(q);
+float AA = clamp(0.65 * fwidth(d), 0.025, 0.26);
+float Shape = 1.0 - smoothstep(0.90 - AA, 0.90 + AA, d);
+float2 Nxy = clamp(q * 0.52, -0.74, 0.74);
+float Nz = sqrt(max(1.0 - dot(Nxy, Nxy), 0.30));
+float3 V = normalize(CamVec);
+float3 Nw = normalize(ResolvedView.ViewRight * Nxy.x - ResolvedView.ViewUp * Nxy.y + V * Nz + float3(0.0, 0.0, 0.35));
+NormalOut = Nw;
+float Rim = smoothstep(0.30, 0.92, d);
+float2 Focus = q + float2(0.18, 0.30);
+float Caustic = exp(-dot(Focus, Focus) * 7.5) * (0.42 + 0.58 * saturate(PColor.g));
+float3 SunRaw = View.AtmosphereLightDirection[0].xyz + float3(0.0, 0.0, 0.001);
+float3 Sun = SunRaw * rsqrt(max(dot(SunRaw, SunRaw), 1e-8));
+float DayLift = saturate(Sun.z * 2.6 + 0.18);
+float3 RimGlass = lerp(float3(0.36, 0.56, 0.66), float3(0.66, 0.84, 0.92), DayLift);
+float3 CoreLight = lerp(float3(0.64, 0.80, 0.88), float3(0.98, 0.995, 1.00), DayLift);
+float3 BaseCol = lerp(RimGlass, CoreLight, saturate(Caustic * 0.92 + (1.0 - Rim) * 0.36));
+OpacityOut = saturate(PAlpha * Shape * (0.24 + 0.62 * Rim + 0.50 * Caustic));
+RoughOut = 0.06;
+EmissiveOut = BaseCol * (0.34 + 0.66 * saturate(Caustic + Rim * 0.55)) * lerp(0.032, 0.38, DayLift) * EffExp * Shape * PAlpha;
+return BaseCol;
+"""
+
+WATER_FLIPBOOK = """
+// Decodes an NxN normal-mapped Mantaflow FLIP breaking-water atlas across PColor.r (normalized age 0..1).
+// Atlas channels: R=0.5+0.5*nx (+X right), G=0.5+0.5*ny (+Y down in UV), B=aerated whitewater foam, A=crisp alpha.
+// Zero RM_2D_OFFSET refraction + upward sky-biased normals + day-scaled whitewater sky scatter prevent dark
+// charcoal/pepper speckling over grass and keep splashes reading as bright, frothy, sunlit sea-spray!
+float Grid = max(GridSize, 1.0);
+float Total = Grid * Grid;
+float Phase = saturate(PColor.r) * (Total - 1.001);
+float FrameA = floor(Phase);
+float FrameB = min(FrameA + 1.0, Total - 1.0);
+float Blend = frac(Phase);
+float FlipSign = (PColor.g > 0.5) ? -1.0 : 1.0;
+float2 LocalUv = float2(PColor.g > 0.5 ? (1.0 - UV.x) : UV.x, UV.y);
+float2 CellA = float2(fmod(FrameA, Grid), floor(FrameA / Grid));
+float2 CellB = float2(fmod(FrameB, Grid), floor(FrameB / Grid));
+float2 UvA = (CellA + LocalUv) / Grid;
+float2 UvB = (CellB + LocalUv) / Grid;
+float2 DdxUv = ddx(LocalUv) / Grid;
+float2 DdyUv = ddy(LocalUv) / Grid;
+float4 TapA = WebMap.SampleGrad(WebMapSampler, UvA, DdxUv, DdyUv);
+float4 TapB = WebMap.SampleGrad(WebMapSampler, UvB, DdxUv, DdyUv);
+float4 Sample = lerp(TapA, TapB, Blend);
+float2 Nxy = (Sample.rg * 2.0 - 1.0) * float2(FlipSign, 1.0);
+float Nz = sqrt(max(1.0 - dot(Nxy, Nxy), 0.16));
+float3 V = normalize(CamVec);
+float3 NwRaw = normalize(ResolvedView.ViewRight * Nxy.x - ResolvedView.ViewUp * Nxy.y + V * Nz);
+float3 Nw = normalize(NwRaw + float3(0.0, 0.0, 0.55) + V * 0.45);
+NormalOut = Nw;
+float Foam = saturate(Sample.b);
+float NdotV = saturate(dot(NwRaw, V));
+float Fresnel = 0.06 + 0.94 * pow(max(1.0 - NdotV, 1e-4), 2.1);
+float3 SunRaw = View.AtmosphereLightDirection[0].xyz + float3(0.0, 0.0, 0.001);
+float3 Sun = SunRaw * rsqrt(max(dot(SunRaw, SunRaw), 1e-8));
+float DayLift = saturate(Sun.z * 2.6 + 0.18);
+float EffExp = max(Exposure, View.OneOverPreExposure);
+// Luminous aerated sea-spray aqua shifting rapidly into crisp bright whitewater surf (zero black pepper specks!).
+float3 MistCol = lerp(float3(0.18, 0.34, 0.42), float3(0.68, 0.82, 0.89), saturate(0.28 + Fresnel * 0.65));
+float3 FoamCol = lerp(float3(0.56, 0.74, 0.82), float3(0.97, 0.99, 1.00), smoothstep(0.10, 0.78, DayLift));
+float FoamBlend = smoothstep(0.05, 0.58, Foam);
+float3 BaseCol = lerp(MistCol, FoamCol, FoamBlend);
+float GlassAlpha = 0.025 + Fresnel * 0.24;
+float FoamAlpha = 0.18 + 0.86 * Foam;
+OpacityOut = saturate(Sample.a * PAlpha * max(GlassAlpha, FoamAlpha));
+RoughOut = lerp(0.10, 0.32, Foam);
+EmissiveOut = BaseCol * (0.28 + 0.72 * FoamBlend) * lerp(0.028, 0.34, DayLift) * EffExp * Sample.a * PAlpha;
+return BaseCol;
+"""
+
+
+def import_water_flipbook_texture(asset_name, png_path):
+    """Import a linear RGBA Mantaflow breaking-water flipbook PNG into RuntimeContent."""
+    task = unreal.AssetImportTask()
+    task.filename = str(png_path)
+    task.destination_path = ROOT
+    task.destination_name = asset_name
+    task.automated = True
+    task.replace_existing = True
+    task.save = False
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    texture = unreal.load_asset(ROOT + '/' + asset_name)
+    if texture is None:
+        raise RuntimeError('Failed to import flipbook texture: ' + str(png_path))
+    texture.set_editor_property('srgb', False)
+    texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
+    texture.set_editor_property('address_x', unreal.TextureAddress.TA_CLAMP)
+    texture.set_editor_property('address_y', unreal.TextureAddress.TA_CLAMP)
+    unreal.EditorAssetLibrary.save_loaded_asset(texture)
+    print('CREATURE_WATER_FLIPBOOK_TEX_READY ' + texture.get_path_name())
+    return texture
+
+
+def build_water_breakup(breakup_png=None, impact_png=None):
+    """Build M_CreatureWaterBreakup (8x8 crest breakup) and M_CreatureWaterImpact (6x6 impact splash)."""
+    for mat_name, tex_name, png_path, grid in (
+        ('M_CreatureWaterBreakup', 'T_CreatureWaterBreakup', breakup_png, 8.0),
+        ('M_CreatureWaterImpact', 'T_CreatureWaterImpact', impact_png, 6.0),
+    ):
+        tex = import_water_flipbook_texture(tex_name, png_path) if png_path else unreal.load_asset(ROOT + '/' + tex_name)
+        if tex is None:
+            raise RuntimeError('Missing flipbook texture ' + tex_name + '; pass png_path first')
+        _build_water_sprite(mat_name, WATER_FLIPBOOK, tex, grid_size=grid, surface_lit=True)
+
+
+def build_water_spray():
+    _build_water_sprite('M_CreatureWaterSpray', WATER_DROP, surface_lit=True)
+
+
+def _build_water_sprite(asset_name, code, web=None, grid_size=None, surface_lit=False):
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    edit = unreal.MaterialEditingLibrary
+    material = unreal.load_asset(ROOT + '/' + asset_name)
+    if material is None:
+        material = tools.create_asset(asset_name, ROOT, unreal.Material, unreal.MaterialFactoryNew())
+    with batch(material) as graph:
+        clear_expressions(material)
+        quiet(material, 'blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+        quiet(material, 'shading_model', unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+        quiet(material, 'two_sided', True)
+        quiet(material, 'used_with_niagara_sprites', True)
+        if surface_lit:
+            quiet(material, 'translucency_lighting_mode', unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+            quiet(material, 'screen_space_reflections', False)
+            quiet(material, 'refraction_method', unreal.RefractionMode.RM_NONE)
+            quiet(material, 'output_translucent_velocity', True)
+            quiet(material, 'tangent_space_normal', False)
+        else:
+            quiet(material, 'translucency_lighting_mode', unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)
+            quiet(material, 'refraction_method', unreal.RefractionMode.RM_NONE)
+            quiet(material, 'tangent_space_normal', True)
+        uv = node(material, unreal.MaterialExpressionTextureCoordinate, -640, -160)
+        pcol = node(material, unreal.MaterialExpressionParticleColor, -640, 40)
+        inputs = {'UV': uv, 'PColor': (pcol, 'RGB'), 'PAlpha': (pcol, 'A')}
+        if surface_lit:
+            inputs['CamVec'] = node(material, unreal.MaterialExpressionCameraVectorWS, -640, 220)
+            inputs['PixelDepth'] = node(material, unreal.MaterialExpressionPixelDepth, -640, 300)
+            inputs['Exposure'] = node(material, unreal.MaterialExpressionEyeAdaptationInverse, -640, 380)
+        if web:
+            texture = node(material, unreal.MaterialExpressionTextureObject, -640, -40)
+            texture.set_editor_property('texture', web)
+            texture.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+            inputs['WebMap'] = texture
+        if grid_size is not None:
+            grid_const = node(material, unreal.MaterialExpressionConstant, -640, 140)
+            grid_const.set_editor_property('r', float(grid_size))
+            inputs['GridSize'] = grid_const
+        surf = custom(material, asset_name, code, unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs, -240, 20)
+        outputs = []
+        out_specs = [('OpacityOut', unreal.CustomMaterialOutputType.CMOT_FLOAT1)]
+        if surface_lit:
+            out_specs.extend([
+                ('RoughOut', unreal.CustomMaterialOutputType.CMOT_FLOAT1),
+                ('EmissiveOut', unreal.CustomMaterialOutputType.CMOT_FLOAT3),
+                ('NormalOut', unreal.CustomMaterialOutputType.CMOT_FLOAT3),
+            ])
+        for out_name, out_type in out_specs:
+            pin = unreal.CustomOutput()
+            pin.set_editor_property('output_name', out_name)
+            pin.set_editor_property('output_type', out_type)
+            outputs.append(pin)
+        surf.set_editor_property('additional_outputs', outputs)
+        connections = [
+            (surf, '', unreal.MaterialProperty.MP_BASE_COLOR),
+            (surf, 'OpacityOut', unreal.MaterialProperty.MP_OPACITY),
+        ]
+        if surface_lit:
+            spec = node(material, unreal.MaterialExpressionConstant, -40, 260)
+            spec.set_editor_property('r', 0.44)
+            connections.extend([
+                (surf, 'RoughOut', unreal.MaterialProperty.MP_ROUGHNESS),
+                (surf, 'EmissiveOut', unreal.MaterialProperty.MP_EMISSIVE_COLOR),
+                (surf, 'NormalOut', unreal.MaterialProperty.MP_NORMAL),
+                (spec, '', unreal.MaterialProperty.MP_SPECULAR),
+            ])
+        for src, pin, prop in connections:
+            if not edit.connect_material_property(src, pin, prop):
+                raise RuntimeError('Failed ' + asset_name + ' connection: ' + str(prop))
+    if graph.errors:
+        raise RuntimeError(asset_name + ' compile failed: ' + str(graph.errors))
+    import material_weather_intent
+    material_weather_intent.exempt(material, 'character')
+    material_weather_intent.require(material, ROOT + '/' + asset_name)
+    unreal.EditorAssetLibrary.save_loaded_asset(material)
+    print('CREATURE_WATER_SPRITE_READY ' + material.get_path_name())
+
+
 def build_binding():
     """M_CreatureBinding: recessed volumetric amber-gold core glow tucked inside fractured floating-construct
     joints (fx-7 bindings, AcCreaturePilotBindings). Camera-independent soft volumetric sphere falloff with
@@ -2016,23 +2582,513 @@ _DIAMOND_CELL_FN = """struct DiamondOptics {
     }
 };"""
 
-# Note on FaceSign for inner heart-prism back-face culling below:
+# Note on FaceSign for inner heart-prism / water-vein back-face culling below:
 # tools/creature_pilot/export_authored.py reflects X (-x, y, z) from Blender's right-handed CCW meshes AND reverses
 # triangle loop order (reversed(triangle.loops)). Under UE5's left-handed coordinate system with
 # FrontCounterClockwise = true (D3D12State.cpp), every outward-facing creature-pilot triangle therefore has CW screen
 # winding (dot((v1-v0) x (v2-v0), OutwardNormal) > 0, positive signed volume), so Unreal's TwoSidedSign evaluates to
 # -1.0 on outward camera-facing surfaces and +1.0 on inward back faces (the same inverted winding noted in
 # surface_weather_graph.visible_side_normal). Checking FaceSign > 0.0 therefore culls the inward back faces while
-# keeping the camera-facing heart-prism facets at 0.98 opacity.
-FRONT_SURFACE = _DIAMOND_CELL_FN + """
+# keeping camera-facing inner shells cleanly shaded.
+_WATER_ENV_FN = """struct WaterOptics {
+    // Realistic cold overcast/stormy sky & dark wet-earth reflection for grounded physical water (IOR 1.333):
+    // muted steel-slate sky above horizon, dark wet stone/soil below, softened across horizon so
+    // curved limbs never catch bright horizontal stripes or fake tropical swimming-pool cyan.
+    float3 SampleWaterEnv(float3 Dir, float3 Sun, float DayLift) {
+        float SkyMask = smoothstep(-0.14, 0.18, Dir.z);
+        float Horizon = exp(-abs(Dir.z) * 2.2) * 0.58;
+        float3 Zenith = lerp(float3(0.008, 0.013, 0.022), float3(0.12, 0.25, 0.38), DayLift);
+        float3 HorCol = lerp(float3(0.024, 0.032, 0.044), float3(0.36, 0.45, 0.52), DayLift);
+        float3 LobeA = normalize(float3(-Sun.y, Sun.x, 0.54));
+        float3 LobeB = normalize(float3( Sun.y, -Sun.x, 0.38));
+        float Cloud = pow(saturate(dot(Dir, LobeA)), 7.0) * 0.22 + pow(saturate(dot(Dir, LobeB)), 9.0) * 0.15;
+        float3 Sky = lerp(Zenith, HorCol, Horizon) + float3(0.56, 0.61, 0.65) * Cloud * DayLift;
+        float GroundLift = saturate(Dir.z + 1.0);
+        float3 Ground = lerp(
+            lerp(float3(0.010, 0.018, 0.026), float3(0.036, 0.048, 0.052), DayLift),
+            lerp(float3(0.022, 0.034, 0.046), float3(0.082, 0.098, 0.104), DayLift),
+            pow(GroundLift, 1.5)
+        );
+        return lerp(Ground, Sky, SkyMask);
+    }
+
+    // True 3D parallax internal water volume traced along the refracted ray T = refract(-V, N, 1/1.333):
+    // strictly constant scales & speeds (NEVER vary scale/speed with PrePos.z, which creates horizontal banding!).
+    float2 SampleWaterVolume(float3 PrePos, float3 T, float Time) {
+        float3 Q1 = PrePos + T * 12.0;
+        float3 Q2 = PrePos + T * 24.0;
+        float3 Scale1 = float3(0.095, 0.095, 0.024);
+        float3 Scale2 = float3(0.075, 0.075, 0.018);
+        float3 C1 = Q1 * Scale1 + float3(sin(Q1.z * 0.036 + Time * 0.72) * 0.46, cos(Q1.z * 0.034 - Time * 0.64) * 0.46, Time * 3.80);
+        float Ca1 = abs(sin(C1.x * 2.1 + C1.z * 1.8) + cos(C1.y * 2.3 - C1.z * 1.6)) * 0.5;
+        float Web1 = pow(saturate(1.0 - Ca1), 5.0);
+        float3 C2 = Q2 * Scale2 + float3(cos(Q2.y * 0.040 - Time * 0.56) * 0.50, sin(Q2.x * 0.038 + Time * 0.58) * 0.50, Time * 2.85);
+        float Ca2 = abs(sin(C2.y * 2.4 + C2.z * 1.9) + cos(C2.x * 2.0 + C2.y * 1.7)) * 0.5;
+        float Web2 = pow(saturate(1.0 - Ca2), 4.6);
+        float CausticWeb = saturate(Web1 * 0.72 + Web2 * 0.46);
+
+        float3 B1 = Q1 * float3(0.20, 0.20, 0.026) + float3(sin(Q1.z * 0.040 + Time * 0.85) * 0.52, cos(Q1.z * 0.040 - Time * 0.78) * 0.52, Time * 5.20);
+        float Bub1 = pow(saturate(0.5 + 0.5 * sin(B1.x * 3.2 + sin(B1.y * 2.8 + B1.z * 2.1) * 1.4) * cos(B1.y * 3.5 - B1.z * 2.6)), 2.8);
+        float3 B2 = Q2 * float3(0.15, 0.15, 0.020) + float3(-Time * 0.34, Time * 0.28, Time * 3.90);
+        float Bub2 = pow(saturate(0.5 + 0.5 * cos(B2.x * 2.9 - B2.z * 2.3) * sin(B2.y * 3.1 + B2.z * 1.9)), 2.5);
+        float BubbleStreams = saturate(Bub1 * 0.70 + Bub2 * 0.52);
+        return float2(CausticWeb, BubbleStreams);
+    }
+};"""
+
+# Bind the breaking lip to the inclined sockets. Below them the two
+# moving troughs part the central pour from the smaller flanking falls.
+_WATER_FRONT = """
+float FaceX = PrePos.x - 1.5;
+float Arch = abs(FaceX);
+float FrontBank = smoothstep(16.0, 32.0, PrePos.y) * (1.0 - smoothstep(23.0, 36.0, Arch));
+float CrestZ = 256.0 + 0.43 * Arch - 0.015 * pow(max(Arch - 17.0, 0.0), 2.0)
+    + 0.95 * sin(0.32 * FaceX + 1.8 * Time) + 0.58 * sin(0.73 * FaceX - 2.2 * Time);
+float BrowLip = FrontBank * (1.0 - smoothstep(0.35, 3.8, abs(PrePos.z - CrestZ)));
+float Down = 242.0 - PrePos.z;
+float Pour = smoothstep(3.0, 22.0, PrePos.y) * smoothstep(-4.0, 9.0, Down)
+    * (1.0 - smoothstep(58.0, 73.0, Down)) * (1.0 - smoothstep(23.0, 35.0, Arch));
+float Wash = sin(0.115 * Down - Time * 2.7 + FaceX * 0.15);
+float FoldX = abs(FaceX + 2.2 * Wash + 1.2 * sin(0.14 * Down - Time * 1.9));
+float Fork = 13.0 - 4.0 * smoothstep(25.0, 65.0, Down);
+float Furrow = Pour * (1.0 - smoothstep(1.4, 7.8, abs(FoldX - Fork)));
+float Falls = Pour * max(1.0 - smoothstep(1.0, 7.0, FoldX),
+    (0.68 + 0.22 * Wash) * (1.0 - smoothstep(0.8, 5.6, abs(FoldX - 1.92 * Fork))));
+"""
+
+# The same moving ridges lift the surface, carry its foam and steer the
+# finer eddies. Work in bind space so the paths stay put during a swing.
+_WATER_CURRENTS = _WATER_FRONT + """
+float Run = 268.0 - PrePos.z;
+float Side = clamp((PrePos.x - 1.5) / 13.0, -1.0, 1.0);
+float Across = abs(PrePos.x - 1.5);
+float Back = (1.0 - smoothstep(-10.0, 10.0, PrePos.y)) * (1.0 - smoothstep(39.0, 62.0, Across))
+    * smoothstep(177.0, 207.0, PrePos.z) * (1.0 - smoothstep(264.0, 284.0, PrePos.z));
+float Shoulder = smoothstep(32.0, 53.0, Across) * (1.0 - smoothstep(87.0, 102.0, Across))
+    * smoothstep(171.0, 207.0, PrePos.z) * (1.0 - smoothstep(250.0, 275.0, PrePos.z));
+// Split over the back and gather inward again above the waist. The
+// outer current rolls across the shoulder and down the upper arm.
+float Surge = sin(Run * 0.105 - Time * 2.65 + 1.65 * Side + PrePos.y * 0.068);
+float Roll = sin(Run * 0.084 - Time * 2.15 - 2.21 * Side + PrePos.y * 0.103);
+float Divide = 8.0 + 20.0 * smoothstep(-6.0, 38.0, Run) - 16.0 * smoothstep(37.0, 86.0, Run);
+float BackLine = (Across - Divide - 5.5 * Surge - 3.5 * Roll) / 7.2;
+float Over = (Across - 47.0 - 37.0 * smoothstep(-3.0, 72.0, Run) + 6.5 * Roll) / 8.0;
+float BackFlow = Back * exp2(-BackLine * BackLine) * (0.72 + 0.28 * Roll);
+float ShoulderFlow = Shoulder * exp2(-Over * Over) * (0.67 + 0.33 * Surge);
+// A crest travels over the crown, then forks into the two back currents.
+// Its leading edge lifts and aerates together. The water behind it clears.
+float Cap = smoothstep(255.0, 275.0, PrePos.z) * (1.0 - smoothstep(29.0, 50.0, Across));
+float Spill = sin(0.128 * (Run - 0.84 * PrePos.y + 0.56 * Across) - 2.6 * Time + 0.87 * Surge);
+float Roller = smoothstep(0.24, 1.0, Spill);
+float RollingCrest = max(Cap, BackFlow) * Roller;
+float Ridge = saturate(max(BackFlow * 0.66, RollingCrest) + ShoulderFlow);
+float Trough = max(Cap, max(Back, Shoulder)) * (1.0 - Ridge);
+"""
+
+# Carry one broad swell down each stretch of uninterrupted water. Use its
+# phase for both the silhouette and the clear surface between breakers.
+_WATER_SWELLS = """
+float LimbX = abs(PrePos.x - 1.5);
+float Outside = smoothstep(53.0, 68.0, LimbX);
+float BankHeight = PrePos.z + 6.5 * sin(PrePos.x * 0.107 - PrePos.y * 0.082 + Time * 1.32);
+float UpperArm = Outside * smoothstep(153.0, 179.0, BankHeight) * (1.0 - smoothstep(204.0, 229.0, BankHeight));
+float Palm = Outside * smoothstep(86.0, 102.0, PrePos.z) * (1.0 - smoothstep(112.0, 129.0, PrePos.z));
+float Thigh = (1.0 - Outside) * smoothstep(73.0, 90.0, BankHeight) * (1.0 - smoothstep(104.0, 116.0, BankHeight));
+float Reservoir = max(UpperArm, max(Palm, Thigh));
+float SurgePhase = PrePos.z * 0.102 + Time * 3.0 + PrePos.x * 0.033 + PrePos.y * 0.028;
+float Swell = sin(SurgePhase + 0.45 * sin(0.074 * PrePos.x - 0.06 * PrePos.y + Time * 1.6));
+float Quiet = Reservoir * (0.48 + 0.52 * smoothstep(-0.88, 0.46, Swell));
+"""
+
+# Use the same moving edge for displacement, opacity and refraction.
+_WATER_RUNOFF = """
+float LegAxis = 39.0 - 0.126 * PrePos.z + 1.6 * sin(0.0235 * PrePos.z);
+float LegOffset = abs(PrePos.x - 0.6) - LegAxis;
+float Knee = smoothstep(35.0, 57.0, BankHeight) * (1.0 - smoothstep(77.0, 99.0, BankHeight))
+    * (1.0 - smoothstep(18.0, 24.0, abs(LegOffset)));
+// A crest travels down one flank, drawing a narrow wake behind it.
+float Flank = Knee * smoothstep(3.0, 12.0, abs(LegOffset));
+float Drain = Flank * smoothstep(-0.55, 0.72, -sin(SurgePhase + 0.083 * LegOffset));
+// A passing swell fills the palm. In its wake the gaps between
+// wandering streams reach back up into the hand, then close again.
+float Outlet = Outside * (1.0 - smoothstep(91.0, 119.0, PrePos.z));
+float Meander = sin(PrePos.z * 0.079 + Time * 2.2 + PrePos.x * 0.089);
+float Runnel = sin((LimbX - 89.0) * 0.49 + PrePos.y * 0.13 + 1.08 * Meander);
+float Release = Outlet * (1.0 - smoothstep(-0.86, 0.72, Swell));
+float Split = Release * (1.0 - smoothstep(-0.72, 0.21, Runnel));
+"""
+
+# Dual-phase curl-advected surface-tension liquid turbulence (ZERO conveyor-belt linear texture scrolling!).
+# Eddies boil, crest into crisp lacy whitewater on moving surface-tension swells, shear and reform organically.
+WATER_WEB = """
+Slope = float3(0, 0, 0);
+[branch] if (WaterOptical <= 0.001 || Mask.b > 0.5) {
+    return float4(0, 0, 0, 0);
+}
+
+// Bind-space triplanar projection stays continuous over UV seams.
+float3 Plane = abs(cross(ddx(PrePos), ddy(PrePos)));
+float3 W = Plane * Plane;
+W /= max(W.x + W.y + W.z, 1e-12);
+
+// Dual-phase flow-advected curl turbulence: each half-cycle advects water locally (~26 cm) with swirling
+// eddies and gravity pull, then blends cleanly out at zero weight so the surface CHURNS instead of scrolling!
+float CycleRate = 0.31;
+float Ph0 = frac(Time * CycleRate);
+float Ph1 = frac(Time * CycleRate + 0.5);
+float PhBlend = abs(2.0 * Ph0 - 1.0);
+float3 Curl = float3(
+    sin(PrePos.y * 0.075 + PrePos.z * 0.058 + Time * 0.92) * cos(PrePos.x * 0.068 - Time * 0.74),
+    cos(PrePos.x * 0.075 - PrePos.z * 0.056 + Time * 0.84) * sin(PrePos.y * 0.066 + Time * 0.68),
+    sin(PrePos.x * 0.064 - PrePos.y * 0.068 + Time * 0.78) * 0.48
+);
+""" + _WATER_CURRENTS + """
+float3 Advect = float3(Curl.x * 16.0, Curl.y * 16.0, 26.0 + Curl.z * 14.0);
+Advect.yz += float2(22.0, -19.0) * Cap;
+Advect.x -= Side * (BackFlow * (14.0 - 24.0 * smoothstep(24.0, 58.0, Run)) + ShoulderFlow * 15.0);
+float3 CrossFlow = float3(sin(0.18 * PrePos.z + Curl.x + Time), cos(0.16 * PrePos.z - Curl.y + Time), 0.0);
+float3 P0 = PrePos + Advect * Ph0 + CrossFlow * 1.45;
+float3 P1 = PrePos + Advect * Ph1 + CrossFlow * 1.45 + float3(17.3, -11.7, 23.1);
+
+float XSpanA = 24.0;
+float ZSpanA = 76.0;
+float XSpanB = 13.5;
+float ZSpanB = 30.0;
+float2 A0x = P0.yz / float2(XSpanA, ZSpanA);
+float2 A0y = P0.zx / float2(ZSpanA, XSpanA);
+float2 A0z = P0.xy / float2(24.0, 24.0);
+float2 A1x = P1.yz / float2(XSpanA, ZSpanA);
+float2 A1y = P1.zx / float2(ZSpanA, XSpanA);
+float2 A1z = P1.xy / float2(24.0, 24.0);
+
+float4 X0 = WebMap.SampleGrad(WebMapSampler, A0x, ddx(A0x), ddy(A0x));
+float4 Y0 = WebMap.SampleGrad(WebMapSampler, A0y, ddx(A0y), ddy(A0y));
+float4 Z0 = WebMap.SampleGrad(WebMapSampler, A0z, ddx(A0z), ddy(A0z));
+float4 X1 = WebMap.SampleGrad(WebMapSampler, A1x, ddx(A1x), ddy(A1x));
+float4 Y1 = WebMap.SampleGrad(WebMapSampler, A1y, ddx(A1y), ddy(A1y));
+float4 Z1 = WebMap.SampleGrad(WebMapSampler, A1z, ddx(A1z), ddy(A1z));
+
+float4 X = lerp(X0, X1, PhBlend);
+float4 Y = lerp(Y0, Y1, PhBlend);
+float4 Z = lerp(Z0, Z1, PhBlend);
+float2 A = X.rg * W.x + Y.rg * W.y + Z.rg * W.z;
+
+float3 Q0 = PrePos + Advect * (Ph0 * 1.35) + float3(7.1, 13.4, -5.2);
+float3 Q1 = PrePos + Advect * (Ph1 * 1.35) + float3(-19.2, 8.7, 14.9);
+float2 B0x = Q0.zy / float2(ZSpanB, XSpanB);
+float2 B0y = Q0.xz / float2(XSpanB, ZSpanB);
+float2 B0z = Q0.yx / float2(15.0, 15.0);
+float2 B1x = Q1.zy / float2(ZSpanB, XSpanB);
+float2 B1y = Q1.xz / float2(XSpanB, ZSpanB);
+float2 B1z = Q1.yx / float2(15.0, 15.0);
+float2 B0 = WebMap.SampleGrad(WebMapSampler, B0x, ddx(B0x), ddy(B0x)).rg * W.x
+          + WebMap.SampleGrad(WebMapSampler, B0y, ddx(B0y), ddy(B0y)).rg * W.y
+          + WebMap.SampleGrad(WebMapSampler, B0z, ddx(B0z), ddy(B0z)).rg * W.z;
+float2 B1 = WebMap.SampleGrad(WebMapSampler, B1x, ddx(B1x), ddy(B1x)).rg * W.x
+          + WebMap.SampleGrad(WebMapSampler, B1y, ddx(B1y), ddy(B1y)).rg * W.y
+          + WebMap.SampleGrad(WebMapSampler, B1z, ddx(B1z), ddy(B1z)).rg * W.z;
+float2 B = lerp(B0, B1, PhBlend);
+
+// Live cresting-wave swell (synced with WATER_WPO!) so foam naturally erupts white on bulging crests
+// and relaxes back to glossy dark liquid water in the troughs!
+float SwellA = sin(PrePos.z * 0.048 + Time * 2.15 + PrePos.x * 0.044) * cos(PrePos.y * 0.046 - Time * 1.65 + PrePos.z * 0.028);
+float SwellB = sin(PrePos.z * 0.092 + Time * 3.40 - PrePos.x * 0.062 + PrePos.y * 0.058);
+float CrestPulse = smoothstep(0.24, 0.86, saturate(0.50 + 0.36 * SwellA + 0.24 * SwellB));
+
+float Clump = smoothstep(0.18, 0.74, A.r * 0.70 + A.g * 0.30);
+float FineWeb = smoothstep(0.24, 0.80, B.r * 0.62 + B.g * 0.38);
+float Grain = smoothstep(0.26, 0.84, B.g);
+float Lace = saturate(Clump * 0.56 + FineWeb * 0.34 + Grain * 0.18);
+
+float3 Dx = float3(0, X.b - 0.5, X.a - 0.5);
+float3 Dy = float3(Y.a - 0.5, 0, Y.b - 0.5);
+float3 Dz = float3(Z.b - 0.5, Z.a - 0.5, 0);
+
+// Sculpted aeration mask (Mask.g) + live breaking wave-crest bursts (zero foam inside recessed dark eye-hollows!).
+float BaseAer = saturate(Mask.g);
+float DynamicCrest = CrestPulse * 0.19 * smoothstep(0.06, 0.28, BaseAer);
+// On the forehead, let the crest roll through the sculpted ridge.
+// Clear water shows between its breaking tips and the next wave.
+float Brow = FrontBank * smoothstep(-6.0, -1.5, PrePos.z - CrestZ);
+float Breaking = smoothstep(0.32, 0.79, FineWeb * 0.54 + Clump * 0.27 + CrestPulse * 0.19);
+float Aeration = saturate(BaseAer + DynamicCrest + Ridge * 0.64 - Trough * 0.13);
+Aeration *= 1.0 - Brow * (0.68 - 0.28 * Breaking);
+Aeration = saturate(Aeration + BrowLip * (0.31 + 0.39 * Breaking) + Falls * (0.32 + 0.13 * Wash) - 0.26 * Furrow);
+""" + _WATER_SWELLS + """
+Aeration *= 1.0 - 0.82 * Quiet;
+Lace = lerp(Lace, 0.31 + 0.19 * Clump, Quiet);
+float Density = smoothstep(0.14, 0.98, Aeration);
+// Crisp high-contrast lacy whitewater webs over clean glossy dark stormy North-Atlantic ocean troughs!
+float Foam = saturate(Density * saturate(pow(Density, 2.0) * 0.12 + 0.91 * pow(Lace, 1.40)));
+float Glints = saturate(Density * smoothstep(0.54, 0.84, B.g) * (0.30 + 0.70 * Clump) + CrestPulse * 0.24 * Density);
+Slope = (Dx * W.x + Dy * W.y + Dz * W.z) * (0.65 + Density * 1.90);
+float Pocket = saturate(smoothstep(0.08, 0.45, BaseAer) * 0.30
+    + (1.0 - smoothstep(10.0, 56.0, PrePos.z)) * 0.40);
+return float4(Lace, Glints, Foam, Pocket);
+"""
+
+
+WATER_WPO = """[branch] if (WaterOptical <= 0.001) {
+    return OrigWpo;
+}
+float4 M = Mask;
+float ScaleLen = max(length(ScaleAxis), 0.05);
+float WOpt = saturate(WaterOptical);
+if (M.b > 0.5) {
+    return OrigWpo;
+}
+float3 P = PrePos;
+float Pin = smoothstep(1.0, 10.0, P.z);
+float3 N = NormalWS * rsqrt(max(dot(NormalWS, NormalWS), 1e-8));
+
+// Living surface-tension liquid breathing & travelling wave swells (heavy contained water held by magic!):
+// Synced to WATER_WEB CrestPulse so bulging wave crests visibly break into whitewater foam as they heave!
+float BrowHold = 1.0 - 0.72 * smoothstep(226.0, 258.0, P.z) * (1.0 - smoothstep(18.0, 38.0, abs(P.x)))
+    * smoothstep(3.0, 18.0, P.y) * (1.0 - smoothstep(265.0, 277.0, P.z));
+float SwellA = sin(P.z * 0.048 + Time * 2.15 + P.x * 0.044) * cos(P.y * 0.046 - Time * 1.65 + P.z * 0.028);
+float SwellB = sin(P.z * 0.092 + Time * 3.40 - P.x * 0.062 + P.y * 0.058);
+float RidgeRipple = sin(P.z * 0.145 + Time * 5.20 + P.x * 0.095 - P.y * 0.085) * (0.28 + 0.72 * saturate(M.g));
+// Lower hanging forearm tendrils & chest tongues sway more freely under surface tension!
+float TipFree = 1.0 + 0.55 * (1.0 - smoothstep(66.0, 118.0, P.z)) * smoothstep(45.0, 65.0, abs(P.x));
+float NormalSurge = (SwellA * 2.10 + SwellB * 1.15 + RidgeRipple * 0.85) * BrowHold * TipFree;
+""" + _WATER_CURRENTS + """
+NormalSurge += (3.8 - 1.7 * Cap) * Ridge - (0.85 + 0.85 * Back) * Trough;
+NormalSurge += BrowLip * (2.4 + 0.7 * SwellB) + 2.1 * Falls - 1.7 * Furrow;
+float3 SloshSway = float3(
+    sin(P.z * 0.042 + Time * 1.85 + P.y * 0.038) * 1.15,
+    cos(P.z * 0.045 + Time * 1.95 - P.x * 0.038) * 1.15,
+    sin(P.x * 0.055 + P.y * 0.055 + Time * 2.25) * 0.55
+) * BrowHold * TipFree;
+// The thinner mantle loses support between pulses. Let it sag in world
+// gravity and draw back into the next bulge instead of keeping a rigid seam.
+float Mantle = smoothstep(146.0, 194.0, P.z) * saturate(M.r * 2.2);
+float Pull = 0.5 + 0.5 * sin(Time * 2.25 + P.x * 0.098 - P.z * 0.074 + SwellB);
+float3 WaterMove = N * (NormalSurge + Mantle * (SwellB * 3.8 + 2.4 * RidgeRipple)) + SloshSway;
+WaterMove.z -= 8.0 * Mantle * Pull;
+// The limbs carry traveling bulges and narrow necks. The outer film can
+// come off the column while the denser, load-bearing flow stays intact.
+float Arm = smoothstep(55.0, 81.0, abs(P.x)) * (1.0 - smoothstep(180.0, 224.0, P.z));
+float Leg = (1.0 - smoothstep(100.0, 132.0, P.z)) * smoothstep(12.0, 35.0, abs(P.x));
+float Stream = max(Arm, Leg);
+float Fold = sin(P.z * 0.105 + Time * 3.0 + P.x * 0.11 + SwellA);
+float Curl = cos(P.z * 0.188 + P.y * 0.14 + Time * 4.7 - P.x * 0.053);
+WaterMove += N * Stream * (Fold * 2.35 + Curl * 1.45 + RidgeRipple * 1.6);
+WaterMove.z -= Stream * (0.5 + 0.5 * Curl) * (1.0 - Fold) * 2.3;
+""" + _WATER_SWELLS + _WATER_RUNOFF + """
+// Trade short, competing ripples for a single moving bulge with a
+// constriction above it. The last bulge hangs lower before it drains.
+float3 Gathered = SloshSway + N * (Swell * (2.7 + 0.8 * Palm) + 0.74 * SwellA);
+Gathered.z -= Palm * (1.0 + Swell) * 1.9;
+float Elbow = Outside * smoothstep(128.0, 145.0, P.z) * (1.0 - smoothstep(164.0, 183.0, P.z));
+WaterMove = lerp(WaterMove, Gathered, max(Reservoir * 0.91, Elbow * 0.72));
+WaterMove += N * (Elbow * 1.05 + Flank * (Swell * 2.4 - 0.85));
+WaterMove.z -= Flank * (1.0 + Swell) * 2.6;
+WaterMove -= N * (Split * 3.6);
+WaterMove.z -= (Outlet * 2.5 + Release * 7.5) * smoothstep(-0.35, 0.88, Runnel);
+return OrigWpo + WaterMove * (Pin * ScaleLen * WOpt);"""
+
+
+WATER_RIPPLE_LOCAL = """[branch] if (WaterOptical <= 0.001 || Mask.b > 0.5) {
+    return float3(0.0, 0.0, 0.0);
+}
+// Dual-phase curl-advected liquid surface ripples (zero linear conveyor-belt normal scrolling!):
+// glossy turbulent water folds & crisp moving capillary wavelets!
+float CycleRate = 0.31;
+float Ph0 = frac(Time * CycleRate);
+float Ph1 = frac(Time * CycleRate + 0.5);
+float PhBlend = abs(2.0 * Ph0 - 1.0);
+float3 Adv = float3(
+    sin(PrePos.y * 0.07 + Time * 0.8) * 10.0,
+    cos(PrePos.x * 0.07 - Time * 0.75) * 10.0,
+    18.0
+);
+float3 q0 = (PrePos + Adv * Ph0) * float3(0.095, 0.095, 0.048);
+float3 q1 = (PrePos + Adv * Ph1 + float3(11.3, -7.9, 19.7)) * float3(0.095, 0.095, 0.048);
+float3 g0 = float3(
+    cos(q0.x * 2.1 + q0.z * 1.7 + sin(q0.y * 1.9)) * 0.58,
+    cos(q0.y * 2.0 - q0.z * 1.6 + cos(q0.x * 1.8)) * 0.58,
+    cos(q0.z * 2.2 + q0.x * 1.4 - q0.y * 1.3) * 0.42
+);
+float3 g1 = float3(
+    cos(q1.x * 2.1 + q1.z * 1.7 + sin(q1.y * 1.9)) * 0.58,
+    cos(q1.y * 2.0 - q1.z * 1.6 + cos(q1.x * 1.8)) * 0.58,
+    cos(q1.z * 2.2 + q1.x * 1.4 - q1.y * 1.3) * 0.42
+);
+float3 c0 = (PrePos + Adv * (Ph0 * 1.3)) * float3(0.19, 0.19, 0.095);
+float3 c1 = (PrePos + Adv * (Ph1 * 1.3) + float3(-14.1, 9.2, 7.3)) * float3(0.19, 0.19, 0.095);
+float3 f0 = float3(sin(c0.x * 2.3 + c0.y * 1.8) * 0.28, cos(c0.y * 2.2 - c0.x * 1.9) * 0.28, sin(c0.z * 2.4 + c0.x * 1.5) * 0.20);
+float3 f1 = float3(sin(c1.x * 2.3 + c1.y * 1.8) * 0.28, cos(c1.y * 2.2 - c1.x * 1.9) * 0.28, sin(c1.z * 2.4 + c1.x * 1.5) * 0.20);
+""" + _WATER_SWELLS + """
+float3 Ripples = lerp(g0, g1, PhBlend) * (1.0 - 0.57 * Quiet);
+Ripples += (lerp(f0, f1, PhBlend) + Slope * 1.15) * (1.0 - 0.91 * Quiet);
+return Ripples * saturate(WaterOptical);"""
+
+
+WATER_NORMAL = """[branch] if (WaterOptical <= 0.001 || Mask.b > 0.5) {
+    return NormalWS;
+}
+float3 N = NormalWS * rsqrt(max(dot(NormalWS, NormalWS), 1e-8));
+float3 Tang = RippleWS - N * dot(RippleWS, N);
+float Amount = lerp(0.28, 0.40, saturate(Mask.g));
+return normalize(N + Tang * Amount);"""
+
+# On the spherical waist volume the outward normal is the radius vector.
+# Project it onto the plane perpendicular to the view ray to shade the
+# point of closest approach to the light, in units of the sphere radius.
+_WATER_MIST = """
+        float Pull = 0.5 + 0.5 * sin(PulseTime * 1.57079633);
+        float3 Q = N - V * NdotV;
+        // Draw the light up from the basin on the same four-second pulse
+        // as the return streams. Keep the hottest point near their bend.
+        float Lift = Q.z - 0.54 * PulseTime;
+        float2 Bend = float2(sin(5.2 * Lift), cos(3.9 * Lift + 1.7 * Q.z));
+        float2 FlowAxis = Q.xy - Bend * (0.038 + 0.13 * abs(Q.z));
+        float Swell = sin(11.0 * Q.x + 8.0 * Q.y + 7.4 * Lift + 1.5 * Bend.y);
+        float Curl = cos(15.0 * Q.y - 6.0 * Q.x + 8.6 * Lift + 1.9 * Swell);
+        float Veil = saturate(0.56 + 0.26 * Swell + 0.26 * Curl + 0.17 * sin(19.0 * Lift + 3.2 * Curl));
+        float Height = Q.z + 0.08 - 0.13 * Pull;
+        float Width2 = dot(FlowAxis, FlowAxis);
+        float Heart = exp(-(Width2 + 0.86 * Height * Height) * (27.0 - 6.0 * Pull)) * (0.77 + 0.41 * Veil);
+        float Plume = Height > 0.0 ? 4.8 - 3.6 * Pull : 1.45;
+        float Mist = exp(-Width2 * (7.8 - 2.4 * Veil) - Plume * Height * Height) * (0.26 + 0.92 * Veil);
+"""
+
+# In bind space the luminous pockets stay inside each deformed column.
+# The delays in radians match the springs in FAcCreatureWaterBasinSim.
+# Compute opacity and scattered light from the same moving water.
+_WATER_SPIRIT = """
+    float Tide = PulseTime * 1.57079633;
+    float CrossWave = sin(PrePos.x * 0.084 + PrePos.y * 0.062 + PrePos.z * 0.047 - 1.37 * Time);
+    float Upwell = cos(PrePos.z * 0.094 - Time * 2.08 + 1.13 * CrossWave + PrePos.x * 0.043);
+    float2 Place = float2(abs(PrePos.x - 1.5), PrePos.z) + float2(2.7 * Upwell, 5.1 * CrossWave);
+    float2 Feet = (Place - float2(39.0, 19.0)) / float2(23.0, 26.0);
+    float2 Hands = (Place - float2(90.0, 106.0)) / float2(24.0, 33.0);
+    float2 Shoulders = (Place - float2(64.0, 235.0)) / float2(39.0, 27.0);
+    float2 Basin = (Place - float2(0.0, 134.0)) / float2(37.0, 21.0);
+    float2 Brow = (Place - float2(0.0, 266.0)) / float2(27.0, 18.0);
+    float4 Zones = exp2(-float4(dot(Feet, Feet), dot(Hands, Hands), dot(Shoulders, Shoulders), dot(Basin, Basin)));
+    float Crown = exp2(-dot(Brow, Brow));
+    float4 Breath = 0.695 + 0.305 * sin(Tide - float4(1.55, 2.15, 1.05, 0.0));
+    float Spring = dot(Zones, Breath) + Crown * (0.695 + 0.305 * sin(Tide - 0.72));
+    float Anchor = saturate(dot(Zones, float4(1.0, 1.0, 1.0, 1.0)) + Crown);
+    float Gather = 0.5 + 0.5 * sin(Tide - abs(PrePos.z - 145.0) * 0.018 + 1.75 * CrossWave + 0.78 * Upwell);
+    float Current = saturate(0.54 * Web.x + 0.26 * Vol.x + 0.25 + 0.19 * Upwell);
+    float FaceHold = (1.0 - smoothstep(21.0, 46.0, Place.x)) * smoothstep(215.0, 247.0, PrePos.z);
+"""
+
+# Approximate the path through the dome, arms and legs.
+# Absorption and distortion must agree on where the water thins out.
+_WATER_COLUMN = _WATER_FRONT + _WATER_SWELLS + _WATER_RUNOFF + """
+    float Lateral = abs(PrePos.x - 1.5);
+    float Span = 38.0 + 29.0 * smoothstep(176.0, 217.0, PrePos.z)
+        - 34.0 * smoothstep(238.0, 282.0, PrePos.z);
+    float Dome = (1.0 - smoothstep(0.64, 1.08, Lateral / Span))
+        * smoothstep(169.0, 193.0, PrePos.z) * (1.0 - smoothstep(261.0, 284.0, PrePos.z));
+    float ArmCenter = 89.0 - 29.0 * smoothstep(171.0, 249.0, PrePos.z);
+    float Bank = 1.0 - smoothstep(8.0, 27.0, abs(Lateral - ArmCenter));
+    Bank *= smoothstep(94.0, 149.0, PrePos.z) * (1.0 - smoothstep(237.0, 269.0, PrePos.z));
+    Bank = max(Bank, 0.64 * Palm);
+    float Socket = smoothstep(17.0, 31.0, PrePos.y) * (1.0 - smoothstep(22.0, 35.0, Lateral))
+        * (1.0 - smoothstep(6.0, 14.0, abs(PrePos.z - 245.0 - 0.31 * Lateral)));
+    // Track the curved fall from the basin to the ankle. Thin out at the
+    // sides and leave the foamy tips and the air between strands clear.
+    float LegStream = 1.0 - smoothstep(6.0, 18.0, abs(LegOffset));
+    LegStream *= smoothstep(5.0, 33.0, PrePos.z) * (1.0 - smoothstep(111.0, 132.0, PrePos.z));
+    float Pool = (1.0 - smoothstep(14.0, 34.0, Lateral)) * smoothstep(110.0, 124.0, PrePos.z)
+        * (1.0 - smoothstep(132.0, 144.0, PrePos.z));
+    float Column = max(max(Dome, 0.72 * Bank), max(0.46 * LegStream, 0.42 * Pool))
+        * (1.0 - smoothstep(0.14, 0.54, Mask.r)) * (1.0 - Socket);
+
+    // A gap between strands neither absorbs nor refracts the background.
+    // Apply coverage after absorption so the column cannot fill the gap.
+    float TipDissolve = saturate(Mask.r);
+    float Mantle = smoothstep(146.0, 194.0, PrePos.z) * smoothstep(0.02, 0.28, TipDissolve);
+    float Pulse = 0.5 + 0.5 * sin(Time * 2.25 + PrePos.x * 0.098 - PrePos.z * 0.074);
+    TipDissolve *= 1.0 + Mantle * (Pulse * 0.90 - 0.18);
+    float SprayField = saturate(Web.x * 0.62 + Web.z * 0.52);
+    float SprayCut = smoothstep(TipDissolve * 0.86, TipDissolve * 0.86 + 0.28, SprayField) * (1.0 - TipDissolve * 0.82);
+    float Coverage = lerp(1.0, SprayCut, smoothstep(0.0, 0.14, TipDissolve));
+    Coverage *= 1.0 - Drain * (1.0 - smoothstep(0.50, 0.82, SprayField));
+    // Break up the wrist above the last rigid ring. Leave the moving
+    // filaments long enough to meet the water already in free fall.
+    float Wrist = smoothstep(59.0, 74.0, Arch) * (1.0 - smoothstep(90.0, 124.0, PrePos.z));
+    Coverage *= 1.0 - Wrist * (1.0 - Palm) * (1.0 - smoothstep(0.32, 0.81, SprayField + 0.11 * Wash));
+    Coverage *= 1.0 - smoothstep(0.12, 0.70, Split);
+    // The channels widen downstream as the strands stretch apart.
+    float Parting = smoothstep(5.0, 41.0, Down) * Furrow;
+    Coverage *= 1.0 - Parting * (1.0 - smoothstep(0.27, 0.76, Web.x + 0.21 * Wash));
+"""
+
+FRONT_SURFACE = _DIAMOND_CELL_FN + _WATER_ENV_FN + """
 float Bias = max(2.0, 0.004 * Pixel);
 float OwnNearest = dot(Offset, ResolvedView.ViewForward) - Radius;
 bool Foreign = Custom.r < OwnNearest - Bias;
 float Front = (Foreign || Pixel <= Custom.r + Bias) ? 1.0 : 0.0;
-[branch] if (CrystalOptical <= 0.001) {
+[branch] if (CrystalOptical <= 0.001 && WaterOptical <= 0.001) {
     return saturate(1.0 - Translucency) * Front;
 }
 float CoreMask = saturate(Mask.b);
+[branch] if (WaterOptical > 0.001) {
+    // TRUE hardware CustomDepth front-surface occlusion (exact same rule as Diamond Golem!):
+    // EVERY hidden back wall, inside shell face, and occluded far limb is 100% culled (Opacity = 0.0),
+    // making inverted-winding / backface bleed mathematically IMPOSSIBLE from any camera angle!
+    if (Front <= 0.5) {
+        return 0.0;
+    }
+    float3 N = NormalWS * rsqrt(max(dot(NormalWS, NormalWS), 1e-8));
+    float3 V = CameraWS * rsqrt(max(dot(CameraWS, CameraWS), 1e-8));
+    float NdotV = saturate(dot(N, V));
+    if (CoreMask > 0.5) {
+        float LiveGate = saturate(max(Emissive.r, max(Emissive.g, Emissive.b)) * 12.0);
+""" + _WATER_MIST + """
+        return saturate(0.87 * Heart + 0.78 * Mist) * smoothstep(0.18, 0.73, NdotV) * LiveGate;
+    }
+    WaterOptics WOpt;
+    float OneMinusNdotV = max(1.0 - NdotV, 1e-4);
+    float Fresnel = 0.04 + 0.96 * pow(OneMinusNdotV, 2.85);
+    float3 R = reflect(-V, N);
+    float3 SunRaw = View.AtmosphereLightDirection[0].xyz + float3(0.0, 0.0, 0.001);
+    float3 Sun = SunRaw * rsqrt(max(dot(SunRaw, SunRaw), 1e-8));
+    float RSun = saturate(dot(R, Sun));
+    float SunAbove = smoothstep(0.04, 0.28, Sun.z);
+    float Glint = (((RSun > 1e-4) ? pow(RSun, 120.0) * 0.78 : 0.0) + ((RSun > 1e-4) ? pow(RSun, 36.0) * 0.22 : 0.0)) * SunAbove;
+    float3 T = refract(-V, N, 1.0 / 1.333);
+    T = (dot(T, T) < 1e-4) ? R : (T * rsqrt(dot(T, T)));
+    float2 Vol = WOpt.SampleWaterVolume(PrePos, T, Time);
+    // High-contrast translucent stormy ocean body: clear glassy dark-teal pockets (0.56..0.84 opacity)
+    // climbing to dense crisp whitewater (0.94..0.98) on breaking crests, while Mask.r softly shreds ragged
+    // waterfall tails, lower chest hems, and ankle spray crests into lacy breaking mist (ZERO pointed icicles!).
+    float CavityOcc = saturate(1.0 - Base.r);
+    float Clear = 0.56 + 0.23 * NdotV + Vol.x * 0.12 + Vol.y * 0.10 + Web.w * 0.10 + CavityOcc * 0.32;
+    float Reflect = Fresnel * 0.40 * (1.0 - CavityOcc * 0.80) + Glint * 0.72 * (1.0 - CavityOcc * 0.85);
+    float Scatter = 0.08 + 0.92 * Web.z;
+""" + _WATER_SPIRIT + """
+    // Leave translucent gaps between denser pockets. A little foam still
+    // crosses the gap, so fading water never cuts a rigid limb in half.
+    float Density = smoothstep(0.22, 0.94, Gather * 0.61 + Current * 0.39);
+    float Cohesion = lerp(0.12, 0.72, Density);
+    Cohesion = lerp(Cohesion, 0.81, Anchor * 0.80);
+    Cohesion = lerp(Cohesion, 0.96, FaceHold);
+    float Lace = saturate(Web.z * 0.80 + Web.y * 0.18 + Fresnel * 0.24);
+    float BodyAlpha = saturate(max(Clear + Reflect, Scatter)) * lerp(Cohesion, 0.94, Lace);
+""" + _WATER_COLUMN + """
+    // Open little windows through the thinnest, grazing edges. Use the
+    // advected water field to carry the holes along with the breaking line.
+    float Limb = max(smoothstep(54.0, 80.0, abs(PrePos.x)), 1.0 - smoothstep(104.0, 134.0, PrePos.z));
+    float Ragged = Limb * smoothstep(0.47, 0.91, OneMinusNdotV) * (1.0 - CavityOcc) * smoothstep(6.0, 24.0, PrePos.z);
+    BodyAlpha *= 1.0 - Ragged * (1.0 - smoothstep(0.19, 0.60, Web.x + 0.30 * Web.z));
+    // Let grazing rays and the torn hem see through to the world. Long
+    // paths absorb the background even in the trough of a passing wave.
+    float Path = Column * (2.55 + 1.65 * Current + 0.75 * Vol.x);
+    Path *= 0.42 + 0.58 * smoothstep(0.04, 0.61, NdotV);
+    // Clear water still catches the sky at grazing angles. Keep the
+    // curved lens while letting the background show through its middle.
+    float ClearPatch = Quiet * (1.0 - 0.64 * smoothstep(0.39, 0.94, NdotV));
+    BodyAlpha = lerp(BodyAlpha, 0.36 + 0.52 * Fresnel, ClearPatch);
+    Path *= 1.0 - 0.60 * ClearPatch;
+    BodyAlpha = 1.0 - (1.0 - BodyAlpha) * exp2(-Path);
+    return BodyAlpha * Coverage;
+}
 if (CoreMask > 0.5) {
     // Closed outward-wound heart-prism shells have FaceSign < 0 on front faces in UE's left-handed frame;
     // cull the inner back faces completely so the heart-prism never double-blends into flat milky mush.
@@ -2070,28 +3126,90 @@ float BrightMirror = smoothstep(0.55, 1.15, W.x);
 float OpticalDensity = saturate(BrightMirror * 0.72 + W.y * 0.22 + Fresnel * 0.58 + SurfaceGlint * 0.90);
 return saturate(lerp(0.36, 0.91, OpticalDensity));"""
 
-CRYSTAL_ROUGHNESS = """[branch] if (CrystalOptical <= 0.001) {
+CRYSTAL_ROUGHNESS = """[branch] if (CrystalOptical <= 0.001 && WaterOptical <= 0.001) {
     return Rough;
+}
+if (WaterOptical > 0.001) {
+    if (Mask.b > 0.5) {
+        return 0.55;
+    }
+    float BaseRough = lerp(0.16, 0.42, Web.z);
+    float Socket = 1.0 - smoothstep(0.12, 0.76, Base.r);
+    return lerp(Rough, lerp(BaseRough, 0.62, Socket), saturate(WaterOptical));
 }
 // Hard mirror-polished diamond surface (SSR is off so it only catches razor-sharp direct solar/sky glints).
 return lerp(Rough, 0.04, saturate(CrystalOptical));"""
 
-CRYSTAL_SPECULAR = """[branch] if (CrystalOptical <= 0.001) {
+CRYSTAL_SPECULAR = _WATER_ENV_FN + """
+[branch] if (CrystalOptical <= 0.001 && WaterOptical <= 0.001) {
     return Spec;
+}
+if (WaterOptical > 0.001) {
+    if (Mask.b > 0.5) {
+        return 0.0;
+    }
+    float Bias = max(2.0, 0.004 * Pixel);
+    float OwnNearest = dot(Offset, ResolvedView.ViewForward) - Radius;
+    bool Foreign = Custom.r < OwnNearest - Bias;
+    float Front = (Foreign || Pixel <= Custom.r + Bias) ? 1.0 : 0.0;
+    if (Front <= 0.5) {
+        return 0.0;
+    }
+    // Crisp wet liquid dielectric highlight on glassy dark troughs, softening into matte aerated foam on crests.
+    float WaterSpec = lerp(0.23, 0.10, Web.z) + Web.y * 0.12;
+    return lerp(Spec, WaterSpec * smoothstep(0.16, 0.78, Base.r), saturate(WaterOptical));
 }
 // High dielectric F0 (diamond IOR 2.42 -> F0 = 17%, far higher than glass).
 return lerp(Spec, 1.0, saturate(CrystalOptical));"""
 
-CRYSTAL_BASE = _DIAMOND_CELL_FN + """
-[branch] if (CrystalOptical <= 0.001) {
+CRYSTAL_BASE = _DIAMOND_CELL_FN + _WATER_ENV_FN + """
+[branch] if (CrystalOptical <= 0.001 && WaterOptical <= 0.001) {
     return Base;
 }
 float3 N = NormalWS * rsqrt(max(dot(NormalWS, NormalWS), 1e-8));
 float3 V = CameraWS * rsqrt(max(dot(CameraWS, CameraWS), 1e-8));
 float NdotV = saturate(dot(N, V));
+float CoreMask = saturate(Mask.b);
+[branch] if (WaterOptical > 0.001) {
+    if (CoreMask > 0.5) {
+        return float3(0.015, 0.047, 0.052);
+    }
+    float Bias = max(2.0, 0.004 * Pixel);
+    float OwnNearest = dot(Offset, ResolvedView.ViewForward) - Radius;
+    bool Foreign = Custom.r < OwnNearest - Bias;
+    float Front = (Foreign || Pixel <= Custom.r + Bias) ? 1.0 : 0.0;
+    if (Front <= 0.5) {
+        return float3(0.010, 0.046, 0.070);
+    }
+    float OneMinusNdotV = max(1.0 - NdotV, 1e-4);
+    float Fresnel = 0.04 + 0.96 * pow(OneMinusNdotV, 2.75);
+    float RimDark = smoothstep(0.36, 0.78, OneMinusNdotV) * (1.0 - smoothstep(0.84, 0.98, OneMinusNdotV));
+    float3 R = reflect(-V, N);
+    float3 T = refract(-V, N, 1.0 / 1.333);
+    T = (dot(T, T) < 1e-4) ? R : (T * rsqrt(dot(T, T)));
+    float3 SunRaw = View.AtmosphereLightDirection[0].xyz + float3(0.0, 0.0, 0.001);
+    float3 Sun = SunRaw * rsqrt(max(dot(SunRaw, SunRaw), 1e-8));
+    float DayLift = saturate(Sun.z * 2.5 + 0.24);
+    WaterOptics WOpt;
+    float3 EnvRefl = WOpt.SampleWaterEnv(R, Sun, DayLift);
+    float3 White = lerp(float3(0.56, 0.74, 0.82), float3(0.98, 0.995, 1.0), smoothstep(0.10, 0.80, DayLift));
+    float2 Vol = WOpt.SampleWaterVolume(PrePos, T, Time);
+    // Direction 2B sculpted liquid water body: moody, gritty North-Atlantic slate-teal ocean folds
+    // (ZERO tropical swimming-pool gelatin cyan!) contrasting vividly against crisp lacy silver-white breaking foam!
+    float CavityOcc = saturate(1.0 - Base.r);
+    float3 DeepOcean = float3(0.002, 0.015, 0.035);
+    float3 LitOcean  = float3(0.006, 0.063, 0.109);
+    float3 WaterCol = lerp(DeepOcean, LitOcean, saturate(0.20 + 0.50 * NdotV * (0.45 + 0.55 * DayLift)));
+    WaterCol = lerp(WaterCol, float3(0.002, 0.023, 0.061), RimDark * 0.36);
+    WaterCol = lerp(WaterCol, float3(0.018, 0.136, 0.185), saturate(Vol.x * 0.36 + Web.w * 0.28));
+    WaterCol = lerp(WaterCol, float3(0.43, 0.69, 0.77), saturate(Vol.y * 0.26 * (0.45 + 0.55 * DayLift)));
+    WaterCol = lerp(WaterCol, EnvRefl * 0.78 + float3(0.04, 0.07, 0.08) * DayLift, Fresnel * 0.24 * (1.0 - CavityOcc * 0.92));
+    WaterCol *= lerp(1.0, 0.052, CavityOcc);
+    WaterCol = lerp(WaterCol, White, saturate(smoothstep(0.21, 0.78, Web.z) * 0.92 + Web.y * 0.28) * (1.0 - CavityOcc * 0.98));
+    return lerp(Base, saturate(WaterCol), saturate(WaterOptical));
+}
 float3 NQuant = floor(N * 12.0 + 0.5);
 float FacetHash = frac(sin(dot(NQuant, float3(12.9898, 78.233, 37.719))) * 43758.5453);
-float CoreMask = saturate(Mask.b);
 if (CoreMask > 0.5) {
     // High-contrast deep royal-sapphire / midnight-indigo cut arcane gem base:
     // dark sculpted facets give unmistakable 3D form behind the clear outer diamond shell.
@@ -2151,20 +3269,118 @@ float3 OuterRefl = lerp(float3(0.14, 0.20, 0.30), float3(0.95, 0.98, 1.00), satu
 CrystalCol = lerp(CrystalCol, OuterRefl, saturate(Fresnel * 0.56));
 return lerp(Base, saturate(CrystalCol), saturate(CrystalOptical));"""
 
-CRYSTAL_EMISSIVE = _DIAMOND_CELL_FN + """
-[branch] if (CrystalOptical <= 0.001) {
+CRYSTAL_EMISSIVE = _DIAMOND_CELL_FN + _WATER_ENV_FN + """
+[branch] if (CrystalOptical <= 0.001 && WaterOptical <= 0.001) {
     return Emissive;
 }
 float3 N = NormalWS * rsqrt(max(dot(NormalWS, NormalWS), 1e-8));
 float3 V = CameraWS * rsqrt(max(dot(CameraWS, CameraWS), 1e-8));
 float NdotV = saturate(dot(N, V));
 float OneMinusNdotV = max(1.0 - NdotV, 1e-4);
-float EdgeMask = saturate(Mask.g);
-float3 NQuant = floor(N * 12.0 + 0.5);
-float FacetHash = frac(sin(dot(NQuant, float3(12.9898, 78.233, 37.719))) * 43758.5453);
 float3 SunRaw = View.AtmosphereLightDirection[0].xyz + float3(0.0, 0.0, 0.001);
 float3 Sun = SunRaw * rsqrt(max(dot(SunRaw, SunRaw), 1e-8));
 float DayLift = saturate(Sun.z * 2.8 + 0.14);
+float CoreMask = saturate(Mask.b);
+
+[branch] if (WaterOptical > 0.001) {
+    // Use View.OneOverPreExposure alongside EyeAdaptationInverse so SceneCapture2D (ac_object_shot &
+    // review sheets, where EyeAdaptationInverse defaults to 1.0) matches live PIE exposure 1:1!
+    float EffExp = max(Exposure, View.OneOverPreExposure);
+    float Bias = max(2.0, 0.004 * Pixel);
+    float OwnNearest = dot(Offset, ResolvedView.ViewForward) - Radius;
+    bool Foreign = Custom.r < OwnNearest - Bias;
+    float Front = (Foreign || Pixel <= Custom.r + Bias) ? 1.0 : 0.0;
+    if (Front <= 0.5) {
+        return float3(0.0, 0.0, 0.0);
+    }
+    if (CoreMask > 0.5) {
+        float EmPeak = max(Emissive.r, max(Emissive.g, Emissive.b));
+        float LiveGate = saturate((EmPeak / max(Exposure, 1e-4)) * 2.2);
+        float Breath = 0.80 + 0.20 * saturate(EmPeak / max(Exposure, 1e-4));
+""" + _WATER_MIST + """
+        float3 Glow = float3(0.60, 1.18, 1.36) * Heart + float3(0.075, 0.52, 0.87) * Mist;
+        return Glow * (0.72 + 0.56 * Pull) * Breath * LiveGate * WaterOptical * EffExp;
+    }
+    float Fresnel = 0.04 + 0.96 * pow(OneMinusNdotV, 2.65);
+    float3 R = reflect(-V, N);
+    float3 T = refract(-V, N, 1.0 / 1.333);
+    T = (dot(T, T) < 1e-4) ? R : (T * rsqrt(dot(T, T)));
+    WaterOptics WOpt;
+    float3 EnvRefl = WOpt.SampleWaterEnv(R, Sun, DayLift);
+    float2 Vol = WOpt.SampleWaterVolume(PrePos, T, Time);
+    float RSun = saturate(dot(R, Sun));
+    float SunAbove = smoothstep(0.04, 0.28, Sun.z);
+    float SunSpark = (((RSun > 1e-4) ? pow(RSun, 160.0) * 5.6 : 0.0) + ((RSun > 1e-4) ? pow(RSun, 44.0) * 0.34 : 0.0)) * SunAbove;
+    // Crisp wet sky sheen on glossy liquid folds + restrained whitewater foam scatter.
+    float Sky = smoothstep(0.38, 0.92, R.z);
+    float Breaker = pow(saturate(Web.z), 1.30) * (0.44 + 0.56 * Web.x) + Web.y * 0.95;
+    float3 Silver = lerp(float3(0.52, 0.70, 0.80), float3(1, 1, 1), DayLift);
+    float3 SpecularGlint = Silver * (SunSpark * 0.42 + Sky * Fresnel * lerp(0.08, 0.48, DayLift));
+    float3 SkySheen = EnvRefl * (Fresnel * 0.18 * DayLift);
+    float3 CausticGlint = float3(0.035, 0.21, 0.29) * saturate(Web.w * 0.70 + Vol.x * 0.60) * lerp(0.025, 0.28, DayLift);
+    float3 BubbleSpark = float3(0.58, 0.80, 0.84) * pow(Vol.y, 1.8) * lerp(0.012, 0.09, DayLift);
+    float3 RapidsGlint = Silver * Breaker * (0.68 + Sky * 0.36) * lerp(0.045, 0.40, smoothstep(0.12, 0.87, DayLift));
+    float Pulse = 0.5 + 0.5 * sin(PulseTime * 1.57079633);
+    float OrbDist = length(PrePos - float3(0.0, 2.5, 157.0));
+    float OrbProximity = exp(-max(OrbDist - 8.0, 0.0) * 0.036) * smoothstep(100.0, 134.0, PrePos.z);
+    float3 OrbBounce = float3(0.065, 0.34, 0.92) * OrbProximity * (0.28 + 0.58 * Fresnel) * (0.40 + 0.68 * Pulse);
+    OrbBounce += float3(0.11, 0.48, 0.72) * OrbProximity * (0.15 + 0.41 * Pulse) * (0.44 + Web.x);
+    // A faint trace of the core's light catches stretched edges before they part.
+    float Thin = smoothstep(0.06, 0.36, Mask.r) * smoothstep(146.0, 194.0, PrePos.z);
+    float Holding = 0.5 + 0.5 * sin(Time * 2.25 + PrePos.x * 0.098 - PrePos.z * 0.074);
+    OrbBounce += float3(0.04, 0.24, 0.63) * Thin * (1.0 - Holding) * (0.08 + 0.4 * Fresnel + Web.y * 0.16);
+    float CavityQuiet = lerp(1.0, 0.08, saturate(1.0 - Base.r));
+    // Fine silver strands follow the moving foam at glancing angles, even
+    // in the shadow of the brow or on the underside of a breaking wave.
+    float Line = smoothstep(0.36, 0.81, Web.x + 0.16 * Vol.y);
+    float Rake = smoothstep(0.13, 0.86, OneMinusNdotV);
+    float3 Film = float3(0.68, 0.86, 0.91) * (0.34 + 0.66 * DayLift) *
+        (Rake * (0.036 + Line * 0.24) + Line * (0.012 + 0.075 * Mask.g));
+""" + _WATER_SWELLS + """
+    // A broad sky reflection runs around the clear bulge. The fine
+    // white threads stay on the breaking water at either end.
+    Film = lerp(Film, Silver * (0.036 + 0.41 * Fresnel) * (0.31 + 0.69 * Sky), Quiet);
+    float3 Reflection = SpecularGlint + SkySheen + CausticGlint + BubbleSpark + RapidsGlint + Film;
+    // Longer paths absorb red light. Keep aerated water and the sky
+    // reflection neutral to separate the white crests from the blue light.
+    float Depth = (0.18 + 0.82 * NdotV) * (1.0 - saturate(Breaker + Mask.r * 0.72));
+    float Channel = smoothstep(0.20, 0.81, Web.x + 0.28 * Vol.x);
+    float3 Ocean = lerp(float3(0.001, 0.010, 0.028), float3(0.001, 0.036, 0.064), Channel)
+        * Depth * lerp(0.08, 1.0, DayLift);
+""" + _WATER_SPIRIT + """
+    // Deep cobalt light scattered by small bubbles. Only the crests of
+    // the internal current turn cyan. Retain dark sockets and white foam.
+    float ScatterLight = (0.095 + 0.19 * Gather) * (0.31 + 0.69 * Current) * (1.0 - 0.51 * FaceHold);
+    float Fire = Spring * (0.37 + 0.75 * Current);
+    float GlowingFoam = smoothstep(0.45, 0.99, Current + 0.20 * Web.y) * Spring * Spring;
+    float3 Spirit = float3(0.018, 0.102, 0.91) * (ScatterLight + Fire);
+    Spirit += float3(0.11, 0.63, 1.09) * GlowingFoam;
+    float3 WaterLight = (Reflection + Ocean + OrbBounce + Spirit * (1.0 - 0.50 * Web.z)) * CavityQuiet;
+""" + _WATER_FRONT + """
+    // Foam catches on the lip, then breaks into separate silver threads.
+    WaterLight += Silver * (BrowLip * 0.19 + Falls * 0.18) * (0.15 + Line + 0.48 * Web.y)
+        * lerp(0.14, 1.0, DayLift);
+    if (PrePos.z > 232.0 && FrontBank > 0.0) {
+        float Dx = Arch - 17.0;
+        float2 Eye = float2(Dx / 11.0, (PrePos.z - 250.2 - 0.31 * Dx) / 6.0);
+        Eye += 0.29 * float2(Web.x - 0.5, Vol.x - 0.4);
+        float Dist = length(Eye);
+        float Spin = 2.0 * atan2(Eye.y, Eye.x + 0.00001) - Dist * 17.0 - Time * 2.1;
+        float Eddy = smoothstep(0.15, 0.99, sin(Spin + Web.x * 2.8 + Vol.x * 4.6));
+        Eddy *= smoothstep(0.19, 0.81, Web.x + Vol.y * 0.32);
+        float Rim = smoothstep(0.09, 0.52, Dist) * (1.0 - smoothstep(0.79, 1.65, Dist));
+        // Keep the vortex blue even when the brow casts a shadow.
+        float Hollow = FrontBank * (1.0 - smoothstep(0.36, 1.26, Dist));
+        WaterLight = lerp(WaterLight, float3(0.005, 0.025, 0.079), 0.56 * Hollow);
+        WaterLight += float3(0.035, 0.092, 0.134) * Rim * Eddy * FrontBank * (0.45 + 0.55 * DayLift);
+    }
+    // Translucent blending already weights the light by the strand coverage.
+    return WaterLight * WaterOptical * EffExp;
+}
+
+float EdgeMask = saturate(Mask.g);
+float3 NQuant = floor(N * 12.0 + 0.5);
+float FacetHash = frac(sin(dot(NQuant, float3(12.9898, 78.233, 37.719))) * 43758.5453);
 
 float3 TBase = Parameters.TangentToWorld[0];
 float3 TProj = TBase - N * dot(TBase, N);
@@ -2172,7 +3388,6 @@ float3 TAxis = (dot(TProj, TProj) > 1e-4) ? normalize(TProj)
              : normalize(cross(N, (abs(N.z) < 0.92) ? float3(0, 0, 1) : float3(1, 0, 0)));
 float3 BAxis = cross(N, TAxis);
 
-float CoreMask = saturate(Mask.b);
 if (CoreMask > 0.5) {
     // Dramatic 3D-faceted arcane star-diamond heart:
     // Deep midnight-sapphire & royal-violet shadowed cuts next to electric cyan-blue lit facets,
@@ -2268,15 +3483,34 @@ float3 CrystalGlow = (WhiteBrilliance + CauchyFire + SurfaceFlash * 0.85) * Nigh
 return CrystalGlow * Exposure;"""
 
 
-CRYSTAL_REFRACTION = """[branch] if (CrystalOptical <= 0.001) {
+CRYSTAL_REFRACTION = """[branch] if (CrystalOptical <= 0.001 && WaterOptical <= 0.001) {
     return float2(0.0, 0.0);
 }
 float CoreMask = saturate(Mask.b);
-if (CoreMask > 0.5 || FaceSign > 0.0) {
-    // Only outward camera-facing crystal shell facets refract the world behind them (zero back-face double smear).
+if (CoreMask > 0.5) {
     return float2(0.0, 0.0);
 }
 float3 N = NormalWS * rsqrt(max(dot(NormalWS, NormalWS), 1e-8));
+[branch] if (WaterOptical > 0.001) {
+""" + _WATER_COLUMN + """
+    // Refraction is applied separately from translucency. Keep it away
+    // from displaced silhouettes and reject overlapping back surfaces.
+    float Facing = saturate(dot(N, normalize(CameraWS)));
+    float Lens = Column * Coverage * smoothstep(0.22, 0.73, Facing) * (1.0 - 0.85 * Web.z);
+    if (Lens < 0.01 || abs(Pixel - Custom.r) > max(2.0, 0.004 * Pixel)) {
+        return float2(0.0, 0.0);
+    }
+    float2 NormalView = float2(dot(N, ResolvedView.ViewRight), dot(N, ResolvedView.ViewUp));
+    float Roll = PrePos.z * 0.092 + Time * 3.40 - PrePos.x * 0.062 + PrePos.y * 0.058;
+    float2 Bend = NormalView + (0.44 - 0.34 * Quiet) * float2(sin(Roll), cos(Roll + PrePos.x * 0.19));
+    // Cancel the view-width factor in DistortionCommon.ush. Limit the
+    // apparent displacement even at close range.
+    float Projection = 0.5 * ResolvedView.ViewSizeAndInvSize.z / 0.00023;
+    return clamp(Bend, -1.0, 1.0) * Lens * Projection * (13.0 / max(Pixel, 250.0));
+}
+if (FaceSign > 0.0) {
+    return float2(0.0, 0.0);
+}
 float3 V = CameraWS * rsqrt(max(dot(CameraWS, CameraWS), 1e-8));
 float3 TBase = Parameters.TangentToWorld[0];
 float3 TProj = TBase - N * dot(TBase, N);
@@ -2329,15 +3563,48 @@ float DistScale = clamp(320.0 / max(Pixel, 90.0), 0.32, 1.25);
 return (OuterView * 0.68 + FacetView * 0.92 + BounceView * 0.36) * 1.15 * DistScale * saturate(CrystalOptical);"""
 
 
+def build_water_web_texture():
+    """Build the shared linear data map in the project, including its mip chain."""
+    import water_web_texture
+    importlib.reload(water_web_texture)
+    name = 'T_CreatureWaterWeb'
+    imports = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())) / 'GeneratedImport'
+    imports.mkdir(parents=True, exist_ok=True)
+    source = imports / (name + '.png')
+    source.write_bytes(water_web_texture.water_web_png())
+    task = unreal.AssetImportTask()
+    task.set_editor_property('filename', str(source))
+    task.set_editor_property('destination_path', ROOT)
+    task.set_editor_property('destination_name', name)
+    task.set_editor_property('automated', True)
+    task.set_editor_property('replace_existing', True)
+    task.set_editor_property('save', False)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    texture = unreal.load_asset(ROOT + '/' + name)
+    if not texture or not task.get_editor_property('imported_object_paths'):
+        raise RuntimeError('Could not import ' + name)
+    texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
+    texture.set_editor_property('srgb', False)
+    texture.set_editor_property('address_x', unreal.TextureAddress.TA_WRAP)
+    texture.set_editor_property('address_y', unreal.TextureAddress.TA_WRAP)
+    texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
+    if not unreal.EditorAssetLibrary.save_loaded_asset(texture, only_if_is_dirty=False):
+        raise RuntimeError('Could not save ' + name)
+    print('CREATURE_WATER_WEB_READY ' + texture.get_path_name())
+    return texture
+
+
 def build_translucent():
     """M_CreaturePilotPbrTranslucent: the shipped M_CreaturePilotPbr duplicated and made translucent (lit per pixel,
     writing velocity), its opacity FRONT_SURFACE. A payload's fx.json translucency (fx-3) draws its body on it
-    (the shadow Virindi at 0.4, CrystalOptical=0). Setting crystal_optical above 0 enables diamond Schlick Fresnel
-    opacity with subtle internal back-facet depth, internal heart-prism visibility, live optical double-TIR facet
-    reflections, per-facet screen-space background refraction, and Cauchy spectral dispersion (the Diamond Golem)."""
+    (the shadow Virindi at 0.4, CrystalOptical=0, WaterOptical=0). Setting crystal_optical above 0 enables diamond
+    optics (the Diamond Golem); setting water_optical above 0 enables animated 3D water-ripple normals, curved
+    IOR 1.333 lens refraction, sky/ground Fresnel reflections and spatially localized
+    aeration on the swept volume (the Water Golem)."""
     edit = unreal.MaterialEditingLibrary
     source = ROOT + '/M_CreaturePilotPbr'
     target = ROOT + '/M_CreaturePilotPbrTranslucent'
+    web_texture = build_water_web_texture()
     if unreal.EditorAssetLibrary.does_asset_exist(target):
         unreal.EditorAssetLibrary.delete_asset(target)
     material = unreal.EditorAssetLibrary.duplicate_asset(source, target)
@@ -2354,11 +3621,16 @@ def build_translucent():
         orig_normal_pin = edit.get_material_property_input_node_output_name(material, unreal.MaterialProperty.MP_NORMAL)
         orig_emissive_node = edit.get_material_property_input_node(material, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
         orig_emissive_pin = edit.get_material_property_input_node_output_name(material, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-        if orig_normal_node is None or orig_rough_node is None or orig_spec_node is None:
-            raise RuntimeError('Expected M_CreaturePilotPbr inputs (normal/roughness/specular) to be connected')
+        orig_wpo_node = edit.get_material_property_input_node(material, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+        orig_wpo_pin = edit.get_material_property_input_node_output_name(material, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+        if orig_normal_node is None or orig_rough_node is None or orig_spec_node is None or orig_wpo_node is None:
+            raise RuntimeError('Expected M_CreaturePilotPbr inputs (normal/roughness/specular/wpo) to be connected')
 
         translucency = scalar(material, 'Translucency', 0.4, 200, 1400)
         crystal_optical = scalar(material, 'CrystalOptical', 0.0, 200, 1340)
+        water_optical = scalar(material, 'WaterOptical', 0.0, 200, 1280)
+        game_time = node(material, unreal.MaterialExpressionTime, -200, 1340)
+        time_node = water_flow_time(material, game_time, 0, 1340)
         pixel = node(material, unreal.MaterialExpressionPixelDepth, 200, 1500)
         custom_depth = node(material, unreal.MaterialExpressionSceneTexture, 200, 1600)
         custom_depth.set_editor_property('scene_texture_id', unreal.SceneTextureId.PPI_CUSTOM_DEPTH)
@@ -2378,40 +3650,102 @@ def build_translucent():
         pre_pos = interpolated(material, unreal.MaterialExpressionPreSkinnedPosition, 200, 2260)
         exposure = node(material, unreal.MaterialExpressionEyeAdaptationInverse, 200, 2340)
 
+        mask_vs = node(material, unreal.MaterialExpressionTextureSampleParameter2D, 0, 2420)
+        mask_vs.set_editor_property('parameter_name', 'RegionMask')
+        mask_vs.set_editor_property('texture', unreal.load_asset('/Engine/EngineResources/Black'))
+        mask_vs.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+        mask_vs.set_editor_property('mip_value_mode', unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+        mask_vs.set_editor_property('const_mip_value', 0.0)
+        wire(coords, '', mask_vs, 'UVs')
+        web_map = node(material, unreal.MaterialExpressionTextureObject, 0, 2740)
+        web_map.set_editor_property('texture', web_texture)
+        web_map.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        web = custom(material, 'Water aeration and depth', WATER_WEB, unreal.CustomMaterialOutputType.CMOT_FLOAT4,
+                     {'Mask': (mask, 'RGBA'), 'WebMap': web_map,
+                      'PrePos': pre_pos, 'Time': time_node, 'WaterOptical': water_optical}, 340, 2700)
+        slope = unreal.CustomOutput()
+        slope.set_editor_property('output_name', 'Slope')
+        slope.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        web.set_editor_property('additional_outputs', [slope])
+        water_wpo = custom(material, 'Water slosh WPO', WATER_WPO, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                           {'OrigWpo': (orig_wpo_node, orig_wpo_pin),
+                            'Mask': (mask_vs, 'RGBA'),
+                            'PrePos': node(material, unreal.MaterialExpressionPreSkinnedPosition, 0, 2500),
+                            'NormalWS': node(material, unreal.MaterialExpressionVertexNormalWS, 0, 2560),
+                            'ScaleAxis': object_scale(material, 200, 2620),
+                            'WaterOptical': water_optical,
+                            'Time': time_node}, 520, 2420)
+
         normal_in = (orig_normal_node, orig_normal_pin)
+        ripple_local = custom(material, 'Water ripple local', WATER_RIPPLE_LOCAL,
+                              unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                              {'PrePos': pre_pos, 'Time': time_node, 'WaterOptical': water_optical,
+                               'Slope': (web, 'Slope'), 'Mask': (mask, 'RGBA')}, 360, 1280)
+        ripple_ws = node(material, unreal.MaterialExpressionTransform, 440, 1280)
+        ripple_ws.set_editor_property('transform_source_type',
+                                      unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL)
+        ripple_ws.set_editor_property('transform_type',
+                                      unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+        wire(ripple_local, '', ripple_ws, '')
+        water_normal = custom(material, 'Water optical normal', WATER_NORMAL,
+                              unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                              {'NormalWS': normal_in, 'RippleWS': ripple_ws,
+                               'FaceSign': face_sign, 'CameraWS': camera_ws,
+                               'WaterOptical': water_optical, 'Mask': (mask, 'RGBA')}, 520, 1280)
+
         opacity = custom(material, 'Front surface opacity', FRONT_SURFACE, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-                         {'Pixel': pixel, 'Custom': (custom_depth, 'Color'), 'Offset': offset, 'Radius': radius,
-                          'Translucency': translucency, 'CrystalOptical': crystal_optical, 'NormalWS': normal_in,
+                         {'Web': web, 'Base': (orig_base_node, orig_base_pin),
+                          'Pixel': pixel, 'Custom': (custom_depth, 'Color'), 'Offset': offset, 'Radius': radius,
+                          'Translucency': translucency, 'CrystalOptical': crystal_optical,
+                          'WaterOptical': water_optical, 'NormalWS': water_normal,
                           'FaceSign': face_sign, 'CameraWS': camera_ws, 'Mask': (mask, 'RGBA'),
-                          'PrePos': pre_pos}, 520, 1450)
+                          'PrePos': pre_pos, 'Time': time_node, 'PulseTime': game_time,
+                          'Emissive': (orig_emissive_node, orig_emissive_pin)}, 520, 1450)
         crystal_rough = custom(material, 'Crystal roughness', CRYSTAL_ROUGHNESS, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-                               {'Rough': (orig_rough_node, orig_rough_pin), 'CrystalOptical': crystal_optical}, 520, 1700)
+                               {'Web': web,
+                                'Base': (orig_base_node, orig_base_pin),
+                                'Rough': (orig_rough_node, orig_rough_pin), 'CrystalOptical': crystal_optical,
+                                'WaterOptical': water_optical, 'Mask': (mask, 'RGBA')}, 520, 1700)
         crystal_spec = custom(material, 'Crystal specular', CRYSTAL_SPECULAR, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-                              {'Spec': (orig_spec_node, orig_spec_pin), 'CrystalOptical': crystal_optical}, 520, 1760)
+                              {'Web': web, 'FaceSign': face_sign,
+                               'Base': (orig_base_node, orig_base_pin),
+                               'Spec': (orig_spec_node, orig_spec_pin), 'CrystalOptical': crystal_optical,
+                               'WaterOptical': water_optical, 'Mask': (mask, 'RGBA'),
+                               'Pixel': pixel, 'Custom': (custom_depth, 'Color'), 'Offset': offset,
+                               'Radius': radius, 'PrePos': pre_pos, 'Time': time_node}, 520, 1760)
         crystal_base = custom(material, 'Crystal optical base', CRYSTAL_BASE, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                              {'Base': (orig_base_node, orig_base_pin), 'CrystalOptical': crystal_optical,
+                              {'Web': web, 'FaceSign': face_sign,
+                               'Base': (orig_base_node, orig_base_pin), 'CrystalOptical': crystal_optical,
+                               'WaterOptical': water_optical,
                                'Pixel': pixel, 'Custom': (custom_depth, 'Color'), 'Offset': offset, 'Radius': radius,
-                               'NormalWS': normal_in, 'CameraWS': camera_ws, 'Mask': (mask, 'RGBA'),
-                               'PrePos': pre_pos}, 520, 1840)
+                               'NormalWS': water_normal, 'CameraWS': camera_ws, 'Mask': (mask, 'RGBA'),
+                               'PrePos': pre_pos, 'Time': time_node}, 520, 1840)
         crystal_emissive = custom(material, 'Crystal optical fire', CRYSTAL_EMISSIVE,
                                   unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                                  {'Emissive': (orig_emissive_node, orig_emissive_pin),
-                                   'CrystalOptical': crystal_optical,
+                                  {'Web': web, 'Base': (orig_base_node, orig_base_pin), 'FaceSign': face_sign,
+                                   'Emissive': (orig_emissive_node, orig_emissive_pin),
+                                   'CrystalOptical': crystal_optical, 'WaterOptical': water_optical,
                                    'Pixel': pixel, 'Custom': (custom_depth, 'Color'), 'Offset': offset, 'Radius': radius,
-                                   'NormalWS': normal_in, 'CameraWS': camera_ws, 'Mask': (mask, 'RGBA'),
-                                   'PrePos': pre_pos, 'Exposure': exposure}, 520, 2020)
+                                   'NormalWS': water_normal, 'CameraWS': camera_ws, 'Mask': (mask, 'RGBA'),
+                                   'PrePos': pre_pos, 'Time': time_node, 'PulseTime': game_time,
+                                   'Exposure': exposure}, 520, 2020)
         crystal_refract = custom(material, 'Crystal facet refraction', CRYSTAL_REFRACTION,
                                  unreal.CustomMaterialOutputType.CMOT_FLOAT2,
-                                 {'CrystalOptical': crystal_optical, 'Pixel': pixel, 'NormalWS': normal_in,
+                                 {'Web': web,
+                                  'CrystalOptical': crystal_optical, 'WaterOptical': water_optical,
+                                  'Pixel': pixel, 'Custom': (custom_depth, 'Color'), 'Offset': offset, 'Radius': radius,
+                                  'NormalWS': water_normal, 'BaseNormalWS': normal_in,
                                   'FaceSign': face_sign, 'CameraWS': camera_ws, 'Mask': (mask, 'RGBA'),
-                                  'PrePos': pre_pos}, 520, 2200)
+                                  'PrePos': pre_pos, 'Time': time_node}, 520, 2200)
 
         for source_expr, prop in ((opacity, unreal.MaterialProperty.MP_OPACITY),
+                                  (water_normal, unreal.MaterialProperty.MP_NORMAL),
                                   (crystal_rough, unreal.MaterialProperty.MP_ROUGHNESS),
                                   (crystal_spec, unreal.MaterialProperty.MP_SPECULAR),
                                   (crystal_base, unreal.MaterialProperty.MP_BASE_COLOR),
                                   (crystal_emissive, unreal.MaterialProperty.MP_EMISSIVE_COLOR),
-                                  (crystal_refract, unreal.MaterialProperty.MP_REFRACTION)):
+                                  (crystal_refract, unreal.MaterialProperty.MP_REFRACTION),
+                                  (water_wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)):
             if not edit.connect_material_property(source_expr, '', prop):
                 raise RuntimeError('Failed translucent crystal connection: ' + str(prop))
         quiet(material, 'blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
@@ -2442,6 +3776,10 @@ if __name__ == '__main__':
     build_blood_drool()
     build_magma_bridge()
     build_magma_spatter()
+    build_water_crest()
+    build_water_puddle()
+    build_water_spray()
+    build_water_breakup()
     build_binding()
     build_magic_mote()
     build_prism_ray()

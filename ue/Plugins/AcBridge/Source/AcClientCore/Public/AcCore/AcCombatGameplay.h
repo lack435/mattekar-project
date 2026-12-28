@@ -64,8 +64,9 @@ namespace AcCore
 		// The ordinary interface: released at or past the slider's power, the attack goes at once at the charge reached;
 		// released short of it, it goes when the charge reaches the slider's power, at that power. Retail's release takes
 		// max(charge, slider) (ClientCombatSystem::EndAttackRequest), and a short charge keeps building to the slider
-		// (UseTime).
-		AC_CORE_API std::optional<FTargetedAttack> TakeReady(double Now, float SliderPower);
+		// (UseTime). bAtSlider is Mattekar's own: the player set the slider while holding this attack, so a charge already
+		// past it goes at the slider's power too.
+		AC_CORE_API std::optional<FTargetedAttack> TakeReady(double Now, float SliderPower, bool bAtSlider = false);
 		// The advanced combat interface (player option 12): the attack goes on release, at the charge reached when released
 		// (ClientCombatSystem::EndAttackRequest). Its target may be 0: the advanced build starts without one.
 		AC_CORE_API std::optional<FTargetedAttack> TakeReleased();

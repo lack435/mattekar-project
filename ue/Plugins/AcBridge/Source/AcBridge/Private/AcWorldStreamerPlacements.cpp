@@ -855,6 +855,10 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			--Pending->NextPlacementIndex;
 			return false;
 		}
+		if (bOutdoor && !AcWorldSet::CoversLandblock(LandblockWord))
+		{
+			AddUncoveredFootprint(*Pending, P, *MeshAsset);
+		}
 
 		FActorSpawnParameters Params;
 		Params.ObjectFlags |= RF_Transient;
@@ -1041,6 +1045,11 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 	}
 	FAcPendingSceneBuild Completed;
 	State().PendingSceneBuilds.RemoveAndCopyValue(LandblockWord, Completed);
+	State().UncoveredFootprints.Remove(LandblockWord);
+	if (!Completed.Footprints.IsEmpty())
+	{
+		State().UncoveredFootprints.Add(LandblockWord, MoveTemp(Completed.Footprints));
+	}
 	TArray<TWeakObjectPtr<AActor>>& Spawned =
 		State().SceneActors.Add(LandblockWord, MoveTemp(Completed.Actors));
 	// Statics among them that stand in a finished room clear its relief or settle onto its surfaces.
@@ -1074,6 +1083,33 @@ void UAcWorldStreamer::CancelPendingScenery(uint32 LandblockWord)
 			State().RetiredActors.Enqueue(Actor);
 		}
 	}
+}
+
+/** Whether a plant or a stone that the land scatters stays where Clearings keep the ground free. */
+static bool IsSceneryKept(const TArray<FAcCharacterSceneClearing>& Clearings, const FAcScenePlacement& Placement)
+{
+	return AcCharacterSceneClearing::IsKept(Clearings, FVector2D(Placement.AcPos.X, -Placement.AcPos.Y) * AcUtil::AcToUe,
+		static_cast<uint8>(GetTypeHash(Placement.AcPos)));
+}
+
+bool UAcWorldStreamer::HasOldClearing(uint32 LandblockWord)
+{
+	TArray<FAcCharacterSceneClearing> Now = AcCharacterSceneClearing::FindIn(LandblockWord);
+	TArray<FAcCharacterSceneClearing>& Built = State().SceneryClearings.FindOrAdd(LandblockWord);
+	if (Built == Now)
+	{
+		return false;
+	}
+	const TArray<FAcScenePlacement>* Placements =
+		ResolvePlacementBlock(LandblockWord, State().SceneryBin, State().LandblockScenery);
+	if (Placements && Placements->ContainsByPredicate([&](const FAcScenePlacement& Placement)
+		{ return IsSceneryKept(Built, Placement) != IsSceneryKept(Now, Placement); }))
+	{
+		return true;
+	}
+	// Nothing stands in what changed, so the block is as good as built with it.
+	Built = MoveTemp(Now);
+	return false;
 }
 
 bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSeconds)
@@ -1129,8 +1165,16 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 		Pending->SetupMeshGeneration = SetupGeneration;
 		Pending->StaticSnowBindings.Reserve(Placements->Num());
 
+		const TArray<FAcCharacterSceneClearing>& Clearings =
+			State().SceneryClearings.Add(LandblockWord, AcCharacterSceneClearing::FindIn(LandblockWord));
+		TArray<FAcScenePlacement> Cleared;
+		if (!Clearings.IsEmpty())
+		{
+			Cleared = Placements->FilterByPredicate(
+				[&Clearings](const FAcScenePlacement& Placement) { return IsSceneryKept(Clearings, Placement); });
+		}
 		TArray<AcWorldStreamerPrivate::FSceneryBatchGroup> Groups;
-		AcWorldStreamerPrivate::BuildSceneryBatchGroups(*Placements, AnimatedModels,
+		AcWorldStreamerPrivate::BuildSceneryBatchGroups(Clearings.IsEmpty() ? *Placements : Cleared, AnimatedModels,
 			[this](uint32 ModelId)
 			{
 				const UStaticMesh* MeshAsset = Assets ? Assets->ResolveStreamedMesh(ModelId) : nullptr;

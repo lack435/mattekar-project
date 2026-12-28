@@ -15,16 +15,31 @@ namespace file_access {
 inline constexpr int kAttempts = 5;
 inline constexpr DWORD kRetryMilliseconds = 50;
 
+using RetryWaitFunction = void (*)(DWORD Milliseconds, void* Context);
+
+inline void SleepRetry(DWORD Milliseconds, void*) {
+    Sleep(Milliseconds);
+}
+
+inline void WaitForRetry(RetryWaitFunction Wait, void* WaitContext) {
+    if (Wait != nullptr) {
+        Wait(kRetryMilliseconds, WaitContext);
+    } else {
+        Sleep(kRetryMilliseconds);
+    }
+}
+
 inline bool IsHeldByAnotherProgram(DWORD Error) {
     return Error == ERROR_SHARING_VIOLATION || Error == ERROR_LOCK_VIOLATION;
 }
 
 // Path opened for reading, sharing read, write and delete; INVALID_HANDLE_VALUE with OutError.
-inline HANDLE OpenForReading(const std::wstring& Path, DWORD& OutError) {
+inline HANDLE OpenForReading(const std::wstring& Path, DWORD& OutError,
+                             RetryWaitFunction Wait = SleepRetry, void* WaitContext = nullptr) {
     OutError = ERROR_SUCCESS;
     for (int Attempt = 0; Attempt < kAttempts; ++Attempt) {
         if (Attempt > 0) {
-            Sleep(kRetryMilliseconds);
+            WaitForRetry(Wait, WaitContext);
         }
         HANDLE File = CreateFileW(Path.c_str(), GENERIC_READ,
                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -44,11 +59,12 @@ inline HANDLE OpenForReading(const std::wstring& Path, DWORD& OutError) {
 // MoveFileExW, retried while another program holds either file. A move refused for access is
 // retried too: a scanner holding the destination shows as ERROR_ACCESS_DENIED to a replace.
 // Plain pointers and no allocation: the crash-dump writer calls it inside a crashed process.
-inline bool Move(const wchar_t* From, const wchar_t* To, DWORD Flags, DWORD& OutError) {
+inline bool Move(const wchar_t* From, const wchar_t* To, DWORD Flags, DWORD& OutError,
+                 RetryWaitFunction Wait = SleepRetry, void* WaitContext = nullptr) {
     OutError = ERROR_SUCCESS;
     for (int Attempt = 0; Attempt < kAttempts; ++Attempt) {
         if (Attempt > 0) {
-            Sleep(kRetryMilliseconds);
+            WaitForRetry(Wait, WaitContext);
         }
         if (MoveFileExW(From, To, Flags)) {
             OutError = ERROR_SUCCESS;
@@ -63,11 +79,12 @@ inline bool Move(const wchar_t* From, const wchar_t* To, DWORD Flags, DWORD& Out
 }
 
 // DeleteFileW, retried the same way; a file already gone counts as deleted.
-inline bool Delete(const std::wstring& Path, DWORD& OutError) {
+inline bool Delete(const std::wstring& Path, DWORD& OutError,
+                   RetryWaitFunction Wait = SleepRetry, void* WaitContext = nullptr) {
     OutError = ERROR_SUCCESS;
     for (int Attempt = 0; Attempt < kAttempts; ++Attempt) {
         if (Attempt > 0) {
-            Sleep(kRetryMilliseconds);
+            WaitForRetry(Wait, WaitContext);
         }
         if (DeleteFileW(Path.c_str())) {
             OutError = ERROR_SUCCESS;

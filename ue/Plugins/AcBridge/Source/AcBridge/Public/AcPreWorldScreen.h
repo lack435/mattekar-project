@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AcAppearanceEditor.h"
+#include "AcCharacterFigureTurn.h"
 #include "AcEscapeDismissable.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/Button.h"
@@ -496,9 +497,8 @@ private:
 	void UndressTipCard();
 	/** What the tip says after its first line, on the character screens. */
 	void PresentTipSteps(TConstArrayView<FText> Steps);
-	/** A drag on the open scene turns the figure. */
-	bool BeginFigureDrag(const FGeometry& Geometry, const FPointerEvent& MouseEvent);
-	void DragFigure(const FGeometry& Geometry, const FPointerEvent& MouseEvent);
+	/** The scene is open there, with no panel over it: a drag from it turns the figure. */
+	bool MayTurnFigureFrom(const FVector2D& ScreenPosition) const;
 	/**
 	 * Character create over its scene (#9476, AcPreWorldScreenCreateScene.cpp). CreateStage lays it out; the controls it
 	 * holds and what they do are the creator's own.
@@ -539,6 +539,8 @@ private:
 
 	/** The wheel over the open scene moves the camera nearer or back. */
 	bool WheelFigure(const FPointerEvent& MouseEvent);
+	/** Character select's camera nearer to the character chosen, or farther below 0; the next one is met in the usual frame. */
+	void ZoomSelected(float Nearer);
 	/** The creator's controls that can hold the keyboard now, over the scene. */
 	TArray<UWidget*> GatherCreateControls() const;
 	/** Where the keyboard goes from the step line: the step's current choice, or its first control. */
@@ -806,8 +808,7 @@ private:
 	FVector2D LastPreviewPointerPosition = FVector2D::ZeroVector;
 	/** #9476: how solid the ground behind the interface is: 1 hides the scene while it is not whole. */
 	float BackdropOpacity = 1.0f;
-	/** The pointer is turning the figure in the scene, from where it was last seen. */
-	bool bFigureDragging = false;
+	FAcCharacterFigureTurn FigureTurn;
 	/** The player last used the pointer: focus the scene layout hands back shows no keyboard edge. */
 	bool bPointerLeads = true;
 	/** How much of the snowfall shows: it falls only where the scene has snow. */
@@ -818,6 +819,10 @@ private:
 	TWeakObjectPtr<UWidget> CreateReadPast;
 	/** The scene still shows the character before the one selected, and the screen says so. */
 	bool bSceneOnTheWay = false;
+	/** The place that is coming, while it has a name. */
+	FText ScenePlaceOnTheWay;
+	/** What the creator says meanwhile: "Loading", and the place. Empty: nothing is on its way. */
+	FText DescribeSceneOnTheWay() const;
 	/** A refresh waits for the old screen's interface to leave (IsChangingStage). */
 	bool bRefreshHeld = false;
 	/** Character select: scrolls the selected row whole into view when the selection, its place in the list or the list's size changes. */
@@ -827,7 +832,6 @@ private:
 	FVector2D RowInViewSize = FVector2D::ZeroVector;
 	/** How long the way into the world has taken so far, over the scene. */
 	float EnteringSeconds = 0.0f;
-	float LastFigurePointer = 0.0f;
 	/** The appearance choice last made was a piece of clothing (FrameCreationField). */
 	bool bCreationShowsClothing = false;
 	/** What the gender strip was last labelled: it is relabelled only on a change, as a rebuild drops its focus. */

@@ -122,6 +122,9 @@ internal static partial class Program
         Equal(secondFolder, extra.Input.DatDirectory, "the other configured folder is checked too");
         Equal(second, extra.Entries.Single(), "only the missing custom map is offered");
         Equal("your \"Custom\" game files", extra.Owner, "the offer names the folder the player gave");
+        True(multi.ComponentOffer.SourcesInUse!.SetEquals([firstSource, secondSource]),
+            "a source with nothing to update still counts as in use");
+        Equal(null, offer.SourcesInUse, "before slots are prepared not every source is known");
         WorldMapManifest secondManifest = WorldMapManifest.Read(await installer.FetchWorldComponentManifestAsync(
             releaseBase, second, CancellationToken.None), secondSource);
         string secondGeneration = Path.Combine(ChannelInstaller.WorldMapRoot(game, secondSource), second.ManifestSha256);

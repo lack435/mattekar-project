@@ -22,6 +22,7 @@ def plate(filename,name):
     texture=unreal.load_asset(ROOT+task.destination_name)
     if not texture:raise RuntimeError('Sho interior texture import failed: '+filename)
     texture.set_editor_property('srgb',True);texture.set_editor_property('max_texture_size',2048)
+    texture.set_editor_property('compression_settings',unreal.TextureCompressionSettings.TC_BC7)
     texture.set_editor_property('power_of_two_mode',unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
     texture.set_editor_property('mip_gen_settings',unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
     texture.set_editor_property('address_x',unreal.TextureAddress.TA_WRAP)

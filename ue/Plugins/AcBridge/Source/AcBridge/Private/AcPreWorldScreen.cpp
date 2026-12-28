@@ -1201,6 +1201,10 @@ void UAcPreWorldScreen::RefreshCreationContext()
 	Domain->SetPreviewFraming(bCreating && CreationPage == 3 && !bCreationShowsClothing
 		? EAcCharacterPreviewFraming::Face : EAcCharacterPreviewFraming::Body,
 		Domain->GetPresentedCreation().heritage_key);
+	if (bCreating)
+	{
+		Domain->ShowCreationStep(CreationPage, bCreationShowsClothing);
+	}
 	if (!PreWorldArt)
 	{
 		if (PageTipText) { PageTipText->SetVisibility(ESlateVisibility::Collapsed); }

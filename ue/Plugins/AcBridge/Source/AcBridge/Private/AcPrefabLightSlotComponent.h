@@ -123,7 +123,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> LanternFlame = nullptr;
 	UPROPERTY(Transient)
-	TObjectPtr<USceneComponent> HoistDrop = nullptr;
+	TObjectPtr<USceneComponent> LanternSwing = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<class UMaterialParameterCollection> WindCollection = nullptr;
 	UPROPERTY(Transient)

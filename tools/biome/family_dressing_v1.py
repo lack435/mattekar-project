@@ -320,6 +320,20 @@ def recipe_document() -> dict[str, object]:
     }
 
 
+def forest_accent_recipe() -> dict[str, object]:
+    """The parts of recipe_document() that compositions.forest_accent_rows reads, and the shared
+    settlement and town rules: what compact coverage takes from this recipe. A new input of the
+    forest accents belongs here too, or the coverage bake reuses stale chunks."""
+    document = recipe_document()
+    return {
+        **{key: document[key] for key in (
+            "seed_layout", "scenery_footprints", "settlement_clearance", "town_care",
+            "family_classifier_sha256")},
+        "kit": KIT_TEMPERATE_FOREST_ACCENT.__dict__,
+        **{key: document["compositions"][key] for key in ("field_roll_domain", "forest_accent")},
+    }
+
+
 def recipe_hash() -> bytes:
     return contracts._config_hash("MattekarBiomeFamilyDressingRecipeV1", recipe_document())
 
@@ -788,7 +802,7 @@ def build_tier(
 
 def write_tier(inputs: compact.Inputs, tier_directory: Path, *, chunk_side: int | None = None,
                workers: int | None = None, reuse=None,
-               placed=None) -> dict[str, object]:
+               placed=None, blocks=None) -> dict[str, object]:
     """As compact_coverage_v1.write_tier, for ACBK."""
     from tools.biome import tier_chunks_v1 as tier_chunks
     from tools.rendition import biome_family_dressing_tier_v1 as tier
@@ -801,7 +815,7 @@ def write_tier(inputs: compact.Inputs, tier_directory: Path, *, chunk_side: int 
                              _build_region, region_tasks, chunk_recipe),
         inputs, tier_directory, chunk_side=chunk_side,
         pool_size=max(workers or compact.default_worker_count(), 1), workers=workers, reuse=reuse,
-        placed=placed)
+        placed=placed, blocks=blocks)
     # Marker last: a directory without it is an incomplete bake and never stages. It names the
     # side the chunks were actually cut at; stage() then refuses anything but the world side.
     tier.write_version_marker(tier_directory, tier.VersionMarker(
@@ -901,14 +915,33 @@ def chunk_recipe(inputs) -> bytes:
     })
 
 
+def stored_rows(data: bytes) -> dict[int, tuple]:
+    """The rows _build_block returned for the complete, intact blocks of a chunk file. The candidate
+    count, which only the bake report used, is not stored and reads as zero."""
+    header = HEADER.unpack_from(data)
+    count, table_offset, table_bytes_, payload_offset = header[6], header[8], header[9], header[10]
+    rows = {}
+    for index in range(count):
+        word, base_z, records, offset, size, flags, digest, _ = ENTRY.unpack_from(
+            data, table_offset + table_bytes_ + index * ENTRY.size)
+        payload = data[payload_offset + offset:payload_offset + offset + size]
+        if flags == ENTRY_FLAG_COMPLETE and _sha(struct.pack("<IiI", word, base_z, records) + payload) == digest:
+            placed = payload[SURFACE_FRAME_BYTES:]
+            rows[word] = (word, base_z, payload[:SURFACE_FRAME_BYTES], placed, 0,
+                          collections.Counter(row[0] for row in RECORD.iter_unpack(placed)))
+    return rows
+
+
 def _build_region(
     inputs, output: Path, *, origin_word: int, side: int, workers: int | None,
     write_report: bool = True,
     pool: tuple[concurrent.futures.ProcessPoolExecutor, int] | None = None,
     tier_chunk: bool = False,
+    earlier_rows: dict[int, tuple] | None = None,
 ) -> dict[str, object]:
     """`pool` is a shared (executor, size) from compact.block_pool; without one the region
     starts its own."""
+    from tools.biome import tier_chunks_v1 as tier_chunks
     started = time.perf_counter()
     targets = region_words(origin_word, side)
     source, scenery, control = inputs.source, inputs.scenery, inputs.control
@@ -935,7 +968,7 @@ def _build_region(
                         task = next(task_iter, None)
                         if task is None:
                             break
-                        pending.append(executor.submit(_build_block, task))
+                        pending.append(tier_chunks.submit_block(executor, _build_block, task, earlier_rows))
                     if not pending:
                         break
                     row = pending.popleft().result()

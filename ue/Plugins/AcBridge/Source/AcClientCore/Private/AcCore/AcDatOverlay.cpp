@@ -600,6 +600,21 @@ namespace AcCore
 			? EDatOverlayRecord::Available : EDatOverlayRecord::Invalid;
 	}
 
+	std::vector<uint32_t> GetDatOverlayIds(EDatOverlayFile File)
+	{
+		std::vector<uint32_t> Ids;
+		if (ToIndex(File) < DatOverlayFileCount)
+		{
+			FOverlayRegistry& Registry = GetRegistry();
+			std::lock_guard<std::mutex> Lock(Registry.Mutex);
+			for (const auto& Record : Registry.Files[ToIndex(File)].Records)
+			{
+				Ids.push_back(Record.first);
+			}
+		}
+		return Ids;
+	}
+
 	std::vector<uint32_t> GetWorldDatOverlayIds(uint32_t Block)
 	{
 		FOverlayRegistry& Registry = GetRegistry();

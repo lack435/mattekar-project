@@ -1,9 +1,12 @@
 #include "AcCharacterSelectStage.h"
 
+#include "AcCharacterFigureTurn.h"
+#include "AcCharacterScreenLoading.h"
 #include "AcCharacterScreenScrim.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcPreWorldRosterButton.h"
 #include "AcPreWorldScreenInternal.h"
+#include "AcProjectLinks.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "Kit/AcUiButton.h"
@@ -24,7 +27,6 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
-#include "HAL/PlatformTime.h"
 
 #define LOCTEXT_NAMESPACE "MattekarPreWorld"
 
@@ -57,6 +59,9 @@ void UAcCharacterSelectStage::Build(UWidgetTree& InTree, UOverlay& Frame)
 	BuildServerName(*Layer);
 	BuildList(*Layer);
 
+	Loading = NewObject<UAcCharacterScreenLoading>(this);
+	Loading->Build(InTree, *Layer, TEXT("PreWorldSelect"));
+
 	UtilityColumn = InTree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PreWorldSelectUtilities"));
 	UOverlaySlot* UtilitySlot = Layer->AddChildToOverlay(UtilityColumn);
 	UtilitySlot->SetHorizontalAlignment(HAlign_Left);
@@ -70,6 +75,9 @@ void UAcCharacterSelectStage::Build(UWidgetTree& InTree, UOverlay& Frame)
 	UOverlaySlot* StampSlot = Layer->AddChildToOverlay(StampRow);
 	StampSlot->SetHorizontalAlignment(HAlign_Right);
 	StampSlot->SetVerticalAlignment(VAlign_Bottom);
+
+	Links = NewObject<UAcProjectLinks>(this);
+	Links->Build(InTree, *Layer, TEXT("PreWorld"));
 
 	// Over all of it but the question. A shade, not a fade: Slate draws a plate's outline at full strength whatever its
 	// widget's opacity.
@@ -278,11 +286,14 @@ void UAcCharacterSelectStage::DressRow(UAcPreWorldRosterButton& Row, int32 Slot,
 		Text->SetVisibility(ESlateVisibility::HitTestInvisible);
 		AcTextStyle::RegisterTextColor(Text, AcTextStyle::EAcPaletteRole::TextMuted);
 	}
-	Words->AddChildToVerticalBox(&RowName);
-	UHorizontalBox* Facts = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(Stem + TEXT("Facts")));
-	Facts->AddChildToHorizontalBox(&RowDetail)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	Facts->AddChildToHorizontalBox(When)->SetPadding(FMargin(10.0f, 0.0f, 0.0f, 0.0f));
-	Words->AddChildToVerticalBox(Facts)->SetPadding(FMargin(0.0f, 1.0f, 0.0f, 0.0f));
+	// The time shares the name's line: the heritage and place need the whole of theirs (#10062).
+	UHorizontalBox* Top = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(Stem + TEXT("Top")));
+	Top->AddChildToHorizontalBox(&RowName)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UHorizontalBoxSlot* WhenSlot = Top->AddChildToHorizontalBox(When);
+	WhenSlot->SetPadding(FMargin(10.0f, 0.0f, 0.0f, 0.0f));
+	WhenSlot->SetVerticalAlignment(VAlign_Center);
+	Words->AddChildToVerticalBox(Top);
+	Words->AddChildToVerticalBox(&RowDetail)->SetPadding(FMargin(0.0f, 1.0f, 0.0f, 0.0f));
 	UHorizontalBoxSlot* WordsSlot = Line->AddChildToHorizontalBox(Words);
 	WordsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	WordsSlot->SetVerticalAlignment(VAlign_Center);
@@ -340,7 +351,6 @@ void UAcCharacterSelectStage::Present(const FAcCharacterSelectView& View)
 		ControlsArrival = 0.0f;
 	}
 	bWaiting = View.bWaiting;
-	bLoading = View.bLoading;
 	if (View.bAsking && !bAsking)
 	{
 		AskedFootCover = GetFootCover();
@@ -352,6 +362,7 @@ void UAcCharacterSelectStage::Present(const FAcCharacterSelectView& View)
 		PresentCreate();
 	}
 	const bool bNamed = !bWaiting && !bAsking;
+	Loading->Say(bNamed ? View.OnTheWay : FText::GetEmpty());
 	AcSelectSetShown(*NameRow, bNamed);
 	AcSelectSetShown(*DetailText, bNamed && !View.Detail.IsEmpty(), ESlateVisibility::HitTestInvisible);
 	AcSelectSetShown(*StatusText, !View.Status.IsEmpty(), ESlateVisibility::HitTestInvisible);
@@ -365,6 +376,7 @@ void UAcCharacterSelectStage::Present(const FAcCharacterSelectView& View)
 	const ESlateVisibility BesideShown = bAsking ? ESlateVisibility::HitTestInvisible : ESlateVisibility::SelfHitTestInvisible;
 	AcSelectSetShown(*ListBox, !bWaiting && bHasCharacters, BesideShown);
 	AcSelectSetShown(*UtilityColumn, !bWaiting, BesideShown);
+	AcSelectSetShown(Links->GetRow(), !bWaiting, BesideShown);
 	for (UAcUiButton* Step : {Previous.Get(), Next.Get()})
 	{
 		// Hidden, not collapsed: the name keeps its place.
@@ -382,8 +394,9 @@ bool UAcCharacterSelectStage::Fit(const FVector2D& ViewSize)
 {
 	const float PanelWidth = AcCharacterScreenStyle::PanelWidthFor(ViewSize);
 	const FVector2D Utilities(UtilityColumn->GetDesiredSize());
+	const float LinksClearance = Links->FindClearance(AcCharacterScreenStyle::MarginFor(ViewSize), *BuildStamp);
 	if (ViewSize.X <= 1.0 || (bFittedWithList == bHasCharacters && ViewSize.Equals(FittedView, 0.5) && Utilities.Equals(FittedUtilities, 0.5) &&
-		FMath::IsNearlyEqual(PanelWidth, FittedPanelWidth)))
+		FMath::IsNearlyEqual(PanelWidth, FittedPanelWidth) && FMath::IsNearlyEqual(LinksClearance, FittedLinksClearance, 0.5f)))
 	{
 		return false;
 	}
@@ -391,6 +404,7 @@ bool UAcCharacterSelectStage::Fit(const FVector2D& ViewSize)
 	FittedView = ViewSize;
 	FittedUtilities = Utilities;
 	FittedPanelWidth = PanelWidth;
+	FittedLinksClearance = LinksClearance;
 
 	using namespace AcCharacterScreenStyle;
 	const FColumns Columns = FindColumns(ViewSize, Utilities, bHasCharacters);
@@ -405,19 +419,26 @@ bool UAcCharacterSelectStage::Fit(const FVector2D& ViewSize)
 	// Over the figure, as the name and Enter World are under it. A centred slot moves by its margin whole.
 	Place(*ServerBlock, FMargin(0.0f, Edge * 0.7f, static_cast<float>(ViewSize.X) * 0.5f - Centre, 0.0f));
 	ListBox->SetWidthOverride(PanelWidth);
-	// Clear of the build stamp in the corner under it.
-	Place(*ListBox, FMargin(0.0f, Edge, Edge, Edge + 10.0f));
+	Links->Place(Edge, *BuildStamp);
+	// Clear of Mattekar's own links in the corner under it.
+	Place(*ListBox, FMargin(0.0f, Edge, Edge, LinksClearance));
 	Place(*UtilityColumn, FMargin(Edge, 0.0f, 0.0f, Edge));
-	Place(*BuildStamp->GetParent(), FMargin(0.0f, 0.0f, Edge, Edge * 0.35f));
+	Place(*BuildStamp->GetParent(), FMargin(0.0f, 0.0f, Edge, StampFootFor(Edge)));
 
 	CentreBox->SetWidthOverride(CentreWidth);
 	Place(*CentreBox, FMargin(Centre - CentreWidth * 0.5f, 0.0f, 0.0f,
 		Columns.bLifted ? Edge + static_cast<float>(Utilities.Y) + GroupGap : Edge));
+	Loading->Fit(Centre - CentreWidth * 0.5f, CentreWidth);
 	// Asked of the tip's own width, shown or not, so hiding it never makes room for it.
 	bTipRoom = ViewSize.Y >= 700.0 &&
 		!FindColumns(ViewSize, FVector2D(FMath::Max(static_cast<double>(TipWidth), Utilities.X), Utilities.Y),
 			bHasCharacters).bLifted;
 	return true;
+}
+
+bool UAcCharacterSelectStage::IsOverPanels(const FVector2D& ScreenPosition) const
+{
+	return FAcCharacterFigureTurn::IsOverAny({ListBox.Get(), QuestionSlot->GetParent()}, ScreenPosition);
 }
 
 float UAcCharacterSelectStage::GetHeadCover() const
@@ -490,14 +511,16 @@ void UAcCharacterSelectStage::Tick(float DeltaSeconds, bool bNoticeOver)
 	const float Controls = AcSelectEaseOut(ControlsArrival);
 	ListBox->SetRenderOpacity(Controls);
 	UtilityColumn->SetRenderOpacity(Controls);
+	Links->GetRow().SetRenderOpacity(Controls);
 	AcCharacterScreenStyle::FadeEdges(*Layer, EdgesShown, Controls * FMath::Min(Presence.GetInterfaceShare(), MostShown));
 	// The new name is there at once, and settles.
 	const float Words = FMath::Lerp(0.35f, 1.0f, AcSelectEaseOut(Change));
 	NameText->SetRenderOpacity(Words);
 	NameShade->SetRenderOpacity(FMath::SmoothStep(0.25f, 0.45f, GetOwnFootCover()));
-	const bool bBreathe = bLoading && !UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion();
-	DetailText->SetRenderOpacity(bBreathe
-		? Words * (0.75f + 0.25f * static_cast<float>(FMath::Cos(FPlatformTime::Seconds() * 4.0))) : Words);
+	DetailText->SetRenderOpacity(Words);
+	Loading->Tick(DeltaSeconds, static_cast<float>(CentreBox->GetDesiredSize().Y) +
+		CastChecked<UOverlaySlot>(CentreBox->Slot)->GetPadding().Bottom,
+		UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion());
 }
 
 #undef LOCTEXT_NAMESPACE

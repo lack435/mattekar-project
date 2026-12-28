@@ -3,8 +3,29 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcWorldStreamerHelpers.h"
 #include "AcWorldStreamerTerrainMeshRep.h"
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTerrainNewCatalogTest, "AcBridge.WorldStreamer.TerrainFollowsNewCatalog",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAcTerrainNewCatalogTest::RunTest(const FString&)
+{
+	UAcWorldStreamer* Streamer = NewObject<UAcWorldStreamer>();
+	constexpr uint32 Built = 0x1234;
+	constexpr uint32 Imported = 0x1334;
+	Streamer->State().WorldTerrain.Add(Built, FAcLandblockTerrain{});
+	TMap<uint32, uint64>& Applied = Streamer->State().TerrainContextualMeshGenerations;
+	Applied.Add(Built, 1);
+	Applied.Add(Imported, 1);
+	TestFalse(TEXT("nothing changes under the same catalog"),
+		Streamer->TakesNewTerrainMesh(Built, 1) || Streamer->TakesNewTerrainMesh(Imported, 1));
+	TestTrue(TEXT("an imported block takes the new catalog's mesh"), Streamer->TakesNewTerrainMesh(Imported, 2));
+	TestFalse(TEXT("one built from the world's own data stands"), Streamer->TakesNewTerrainMesh(Built, 2));
+	Applied.Remove(Imported);
+	TestTrue(TEXT("and does not keep streaming from settling"), AcWorldStreamerPrivate::AreStreamedGenerationsCurrent(Applied, 2));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDatOutdoorTerrainTest, "AcBridge.Native.DatOutdoors.SharedTerrain",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -77,6 +98,35 @@ bool FAcDatOutdoorTerrainTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("bridge loss clears the cached placements"), Streamer->BlockHasSceneObjects(East));
 	TestTrue(TEXT("the installed terrain is available after bridge loss"), Streamer->GetTerrainVertex(East, 0, 5, Height, Type));
 	TestEqual(TEXT("a later world cannot inherit the previous overlay height"), Height, 1200.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDatOutdoorWinterGroundTest, "AcBridge.Native.DatOutdoors.WinterPrintsNeedDrawnSnow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDatOutdoorWinterGroundTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UAcWorldStreamer* Streamer = NewObject<UAcWorldStreamer>();
+	constexpr uint32 Holtburg = 0xA9B4;
+	constexpr uint32 Custom = 0xAAB4;
+	constexpr int32 Dimension = 9;
+	Streamer->State().WorldHeightTable.Init(0.0f, 256);
+	Streamer->State().DatOutdoorHeightTable.Init(0.0f, 256);
+	Streamer->State().WorldVertexDim = Dimension;
+	Streamer->State().WorldCellSizeM = 24.0f;
+	FAcLandblockTerrain Grass;
+	Grass.Height.Init(0, Dimension * Dimension);
+	Grass.Terrain.Init(1u << 2, Dimension * Dimension);
+	Streamer->State().WorldTerrain.Add(Holtburg, Grass);
+	Streamer->State().WorldTerrain.Add(Custom, Grass);
+	Streamer->State().DatOutdoorBlocks.Add(Custom).Terrain = Grass;
+	const FVector Middle(96.0, 96.0, 0.0);
+	const float Cover = Streamer->SampleWinterCover(Holtburg, Middle);
+	TestTrue(TEXT("Winter covers the retail grass"), Cover > 0.05f);
+	TestEqual(TEXT("the retail ground draws that cover"), Streamer->SampleWinterGroundCover(Holtburg, Middle), Cover);
+	TestTrue(TEXT("the server's own grass has the same site cover"), Streamer->SampleWinterCover(Custom, Middle) > 0.05f);
+	TestEqual(TEXT("but its plain ground draws no snow to print"), Streamer->SampleWinterGroundCover(Custom, Middle), 0.0f);
 	return true;
 }
 

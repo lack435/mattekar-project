@@ -2,6 +2,7 @@
 
 #include "AcMusicParameters.h"
 #include "Components/SynthComponent.h"
+#include "Containers/Set.h"
 #include "Templates/SharedPointer.h"
 #include "AcMusicSynthComponent.generated.h"
 
@@ -27,4 +28,6 @@ private:
 	// The shipped bank loads once per component; re-registering reuses it, so a bank is
 	// never replaced (and never freed) under the audio thread.
 	bool bSampleBankRequested = false;
+	// The instrument and pitch of each missing note logged; it outlives a replaced generator's renderer.
+	TSet<uint32> LoggedMissingNotes;
 };

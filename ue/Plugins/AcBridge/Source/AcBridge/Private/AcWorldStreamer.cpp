@@ -381,7 +381,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		// The scene window repeats, so no shell retires this tick: a finished detail can attach.
 		TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_SteadyRest);
 		TickPlacementDressing(Presentation.PlayerUeLocation);
-		RunDeferrableWork(Tick, bHolding);
+		RunDeferrableWork(Tick, bHolding || Ctx.bStreamClears);
 		Tick.EndStage(EStg::Setup);
 		if (Tick.bDomainProfile)
 		{
@@ -416,7 +416,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		Assets->EndStreamedSetupMeshResidencyFrame(bRetainStreamedTouch); FinishSplit.Mark(TEXT("setup residency"));
 		Assets->EndContextualMeshResidencyFrame(); FinishSplit.Mark(TEXT("contextual residency"));
 	}
-	RunDeferrableWork(Tick, bHolding || Tick.bPortalBulk);
+	RunDeferrableWork(Tick, bHolding || Tick.bPortalBulk || Ctx.bStreamClears);
 	FinishSplit.Mark(TEXT("deferrable"));
 
 	// The portal cover stays up while the required streaming window loads. Terrain and
@@ -440,8 +440,9 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// next tick will see.
 	State().StreamSteadyKey = MakeStreamSteadyKey(Tick.PlayerLandblock, Tick.PlayerCellId, Tick.bIndoors, Tick.bInEnvCell,
 		Tick.bPortalBulk, SteadyKey.bTeleportActive);
-	State().StreamSteadyKey.bValid = IsStreamRealizationSettled(State().StreamSteadyKey, Tick.bHavePlayerLandblock,
+	State().UnsettledStream = FindUnsettledStream(State().StreamSteadyKey, Tick.bHavePlayerLandblock,
 		Tick.DesiredTerrain, Tick.DesiredScene, Tick.DesiredScenery, Tick.DesiredEnvCells);
+	State().StreamSteadyKey.bValid = !State().UnsettledStream;
 	FinishSplit.Mark(TEXT("settle"));
 	if (FinishSplit.GetTotalMs() >= 1.0)
 	{
@@ -498,7 +499,7 @@ void UAcWorldStreamer::TickTerrainSystem(FAcWorldStreamerTickState& Tick)
 {
 	using EStg = FAcWorldStreamerTickState;
 	CollectLandblockWindow(Tick.bIndoors, Tick.bHavePlayerLandblock, Tick.PlayerLandblock, Tick.Presentation->SeenLandblocks,
-		[this](uint32 Word) { return CanRenderOutdoorTerrain(Word); },
+		[this](uint32 Word) { return AcGroundWindow::WantsLandblock(Word) && CanRenderOutdoorTerrain(Word); },
 		Tick.DesiredTerrain);
 	for (uint32 Word : Tick.DesiredTerrain)
 	{
@@ -507,9 +508,7 @@ void UAcWorldStreamer::TickTerrainSystem(FAcWorldStreamerTickState& Tick)
 	const uint64 TerrainMeshGeneration = Assets->GetContextualMeshGeneration();
 	for (auto It = State().TerrainActors.CreateIterator(); It; ++It)
 	{
-		if (!Tick.DesiredTerrain.Contains(It.Key()) || FindRenderTerrain(It.Key()) ||
-			!ShouldRefreshStreamedSetupBlock(
-				State().TerrainContextualMeshGenerations.FindRef(It.Key()), TerrainMeshGeneration))
+		if (!Tick.DesiredTerrain.Contains(It.Key()) || !TakesNewTerrainMesh(It.Key(), TerrainMeshGeneration))
 		{
 			continue;
 		}
@@ -652,7 +651,7 @@ void UAcWorldStreamer::TickSceneSystem(FAcWorldStreamerTickState& Tick)
 {
 	using EStg = FAcWorldStreamerTickState;
 	CollectLandblockWindow(Tick.bIndoors, Tick.bHavePlayerLandblock, Tick.PlayerLandblock, Tick.Presentation->SeenLandblocks,
-		[&](uint32 Word) { return AcGroundWindow::WantsPlacements(Word) && BlockHasSceneObjects(Word); }, Tick.DesiredScene);
+		[&](uint32 Word) { return AcGroundWindow::WantsLandblock(Word) && BlockHasSceneObjects(Word); }, Tick.DesiredScene);
 	// The residency keep-alive for the whole window runs once at the end of the tick (or is
 	// retained when the window repeats); spawn-time resolves touch their own keys as they go.
 	const uint64 SceneMeshGeneration = Assets->GetSetupMeshGeneration();
@@ -749,7 +748,7 @@ void UAcWorldStreamer::TickScenerySystem(FAcWorldStreamerTickState& Tick)
 {
 	using EStg = FAcWorldStreamerTickState;
 	CollectLandblockWindow(Tick.bIndoors, Tick.bHavePlayerLandblock, Tick.PlayerLandblock, Tick.Presentation->SeenLandblocks,
-		[&](uint32 Word) { return AcGroundWindow::WantsPlacements(Word) && BlockHasScenery(Word); }, Tick.DesiredScenery);
+		[&](uint32 Word) { return AcGroundWindow::WantsLandblock(Word) && BlockHasScenery(Word); }, Tick.DesiredScenery);
 	Tick.OrderedDesiredScenery = Tick.DesiredScenery.Array();
 	Tick.OrderedDesiredScenery.Sort([bHavePlayerLandblock = Tick.bHavePlayerLandblock, PlayerLandblock = Tick.PlayerLandblock](uint32 A, uint32 B)
 	{
@@ -773,8 +772,8 @@ void UAcWorldStreamer::TickScenerySystem(FAcWorldStreamerTickState& Tick)
 	const uint64 SceneryMeshGeneration = Assets->GetSetupMeshGeneration();
 	for (auto It = State().SceneryActors.CreateIterator(); It; ++It)
 	{
-		if (!Tick.DesiredScenery.Contains(It.Key()) || !ShouldRefreshStreamedSetupBlock(
-			State().ScenerySetupMeshGenerations.FindRef(It.Key()), SceneryMeshGeneration))
+		if (!Tick.DesiredScenery.Contains(It.Key()) || (!ShouldRefreshStreamedSetupBlock(
+			State().ScenerySetupMeshGenerations.FindRef(It.Key()), SceneryMeshGeneration) && !HasOldClearing(It.Key())))
 		{
 			continue;
 		}
@@ -825,7 +824,8 @@ void UAcWorldStreamer::TickScenerySystem(FAcWorldStreamerTickState& Tick)
 	TArray<uint32> PendingSceneryCancels;
 	for (const TPair<uint32, FAcPendingSceneryBuild>& Pair : State().PendingSceneryBuilds)
 	{
-		if (!Tick.DesiredScenery.Contains(Pair.Key) || Pair.Value.SetupMeshGeneration != SceneryMeshGeneration)
+		if (!Tick.DesiredScenery.Contains(Pair.Key) || Pair.Value.SetupMeshGeneration != SceneryMeshGeneration ||
+			HasOldClearing(Pair.Key))
 		{
 			PendingSceneryCancels.Add(Pair.Key);
 		}
@@ -970,7 +970,7 @@ void UAcWorldStreamer::TickEnvCellSystem(FAcWorldStreamerTickState& Tick)
 	{
 		AcGroundWindow::ForEachLandblock(Tick.PlayerLandblock, [&](uint32 Word, int32 Distance)
 		{
-			if (!AcGroundWindow::WantsPlacements(Word) || !BlockHasBuildingCells(Word))
+			if (!AcGroundWindow::WantsLandblock(Word) || !BlockHasBuildingCells(Word))
 			{
 				return; // no surface cells here (O(1) table flag) -- never parse dungeon-only blocks
 			}

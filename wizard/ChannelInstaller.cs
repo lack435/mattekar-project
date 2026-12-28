@@ -74,8 +74,8 @@ public sealed partial class ChannelInstaller
     private readonly HttpClient _http;
     private readonly object _progressLock = new();
 
-    /// <summary>(bytes done, bytes total, label); total is the release's installed size.</summary>
-    public event Action<long, long, string>? Progress;
+    /// <summary>How far a pass is, reported as it goes.</summary>
+    public event Action<DownloadProgress>? Progress;
 
     /// <summary>A line for the run log: the download's objects, bytes and rate every
     /// <see cref="ThroughputInterval"/> while a pass runs, and each transfer that is retried.</summary>

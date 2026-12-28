@@ -441,6 +441,8 @@ private:
 		bool bSpellEffects = false;
 		bool bCreatureEffects = false;
 		bool bGlowCardsShown = false;
+		/** The camera's fades summed: one still easing re-presents its body's effects under a still camera. */
+		float CameraDissolve = 0.0f;
 		bool bValid = false;
 		bool Matches(const FNativePresentationKey& Other) const;
 	};
@@ -770,6 +772,9 @@ private:
 	TArray<FAcActiveDissolve> ActiveDissolves;
 	TMap<uint32, float> ActorDissolveHold;
 	TMap<uint32, float> CameraDissolveHold;
+	/** An effect of the body itself (its Setup's default script: an Empyrean's eyes) fades with the body the camera
+	 *  has come close to (#10053). A cast on its hands does not. */
+	float BodyEffectOpacity(uint32 ObjectId, uint32 ScriptId, uint32 DefaultScriptId) const;
 	/** v93 client part translucency, whole-object fades only (translucent_parts == live_parts). */
 	TMap<uint32, float> TranslucencyHold;
 	TMap<uint32, FAcPartDissolve> PartDissolveHold;

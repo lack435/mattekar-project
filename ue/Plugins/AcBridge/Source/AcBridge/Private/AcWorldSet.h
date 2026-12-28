@@ -1,11 +1,12 @@
 #pragma once
 
+#include "AcPreparedOverlay.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-#include "Misc/Optional.h"
 #include "Templates/UnrealTemplate.h"
 #endif
 
@@ -33,6 +34,13 @@ bool IsRetailWorld();
 bool IsDarkDestinyWorld();
 FSimpleMulticastDelegate& OnSourceChanged();
 void RefreshSource(const FString& SessionDatDirectory = {});
+// The admitted set under an installed Rendition folder for a DAT source. A server's patches (BaseSource names the
+// DATs under them) without a set of their own yet take the installed one over the same DATs that covers most (#10013).
+// OutRecords are the patched records it was baked from; unset when it was baked from the server's whole DATs.
+FString FindTierRoot(const FString& Rendition, const FString& Source, const FString& BaseSource,
+	TOptional<FAcPreparedOverlay>& OutRecords);
+// The set was baked from the landblock's current land records. Its cover would not fit any other land.
+bool CoversLandblock(uint32 LandblockWord);
 #if WITH_EDITOR
 // Call once the session's content is selected: warns when no custom slot matched and retail scenery draws (#9088).
 void WarnIfCustomWorldDrawsRetailScenery(const FString& SessionDatDirectory);

@@ -80,6 +80,12 @@ def bind_finishes(mesh, document, master):
         if 'baseColorTexture' in pbr:
             texture = document['textures'][pbr['baseColorTexture']['index']]
             paint = textures[document['images'][texture['source']]['name']]
+            if paint.get_name() == 'face' or paint.get_editor_property('compression_settings') == unreal.TextureCompressionSettings.TC_EDITOR_ICON:
+                paint.set_editor_property('srgb', True)
+                paint.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
+                paint.set_editor_property('power_of_two_mode', unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
+                paint.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
+                paint.set_editor_property('never_stream', False)
             save(paint)
         EDIT.set_material_instance_texture_parameter_value(instance, 'SignPaint', paint)
         EDIT.set_material_instance_vector_parameter_value(instance, 'SignTint',
@@ -103,7 +109,7 @@ def build():
     document, _ = read_glb(source)
     mesh = import_mesh(sign.ROOT, sign.ASSET, source)
     bind_finishes(mesh, document, make_master())
-    section_preserving_lods.build(mesh, [(1, 1), (.36, .48), (.12, .22), (.025, .09)])
+    section_preserving_lods.build(mesh, [(1, 1), (.36, .48), (.12, .22), (.025, .09)], preserve_surfaces=True)
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     editor.remove_collisions(mesh)
     mesh.get_editor_property('body_setup').set_editor_property(

@@ -38,6 +38,7 @@
 #include "MattekarSettingsSubsystem.h"
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcCharacterLeaveQuestion.h"
+#include "AcCharacterSceneDomain.h"
 #include "AcKeybindPresetLayer.h"
 #include "AcUiThemePickerLayer.h"
 
@@ -341,7 +342,8 @@ FReply UAcPreWorldScreen::NativeOnMouseButtonDown(
 			InMouseEvent.GetScreenSpacePosition();
 		return FReply::Handled().CaptureMouse(TakeWidget());
 	}
-	if (BeginFigureDrag(InGeometry, InMouseEvent))
+	if (MayTurnFigureFrom(InMouseEvent.GetScreenSpacePosition()) && FAcCharacterFigureTurn::IsPossible(FindScene()) &&
+		FigureTurn.Start(InGeometry, InMouseEvent))
 	{
 		return FReply::Handled().CaptureMouse(TakeWidget());
 	}
@@ -360,9 +362,8 @@ FReply UAcPreWorldScreen::NativeOnMouseButtonUp(
 		bPreviewPanning = false;
 		return FReply::Handled().ReleaseMouseCapture();
 	}
-	if (bFigureDragging && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (FigureTurn.Finish(InMouseEvent))
 	{
-		bFigureDragging = false;
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 	return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
@@ -385,9 +386,13 @@ FReply UAcPreWorldScreen::NativeOnMouseMove(
 		LastPreviewPointerPosition = Position;
 		return FReply::Handled();
 	}
-	if (bFigureDragging)
+	if (FigureTurn.IsDragging())
 	{
-		DragFigure(InGeometry, InMouseEvent);
+		const float Degrees = FigureTurn.Step(InGeometry, InMouseEvent);
+		if (UAcCharacterSceneDomain* Scene = FindScene())
+		{
+			Scene->TurnFigure(Degrees);
+		}
 		return FReply::Handled();
 	}
 	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
@@ -454,7 +459,7 @@ void UAcPreWorldScreen::NativeOnMouseCaptureLost(
 {
 	bPreviewDragging = false;
 	bPreviewPanning = false;
-	bFigureDragging = false;
+	FigureTurn.Cancel();
 	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
 }
 

@@ -7,6 +7,8 @@
 #include "AcEarthDoorReducer.h"
 #include "AcEnvCellPatch.h"
 #include "AcExcavatedPassageMesh.h"
+#include "AcMineShoring.h"
+#include "AcMineShaft.h"
 #include "AcNarrowPassage.h"
 #include "AcVaultedChamber.h"
 #include "AcWallTorchComponent.h"
@@ -371,6 +373,7 @@ static bool AcReadDoorways(const FJsonObject& Object, const FString& Where, AcDu
 bool AcDungeonLightRules::Parse(const FString& Json, FRuleSet& OutRules, FString& OutError)
 {
 	OutRules.Rules.Reset();
+	OutRules.ShaftBays.Reset();
 	OutRules.bRetailLightsFirst = false;
 	if (Json.TrimStartAndEnd().IsEmpty()) { return true; }
 	TSharedPtr<FJsonObject> Root;
@@ -420,6 +423,21 @@ bool AcDungeonLightRules::Parse(const FString& Json, FRuleSet& OutRules, FString
 		{
 			Rule.Selector = ESelector::StoneTimberHall;
 			if (!AcReadHall(**Object, Where, Rule, OutError)) { return false; }
+		}
+		else if (Selector == TEXT("mine_shaft"))
+		{
+			Rule.Selector = ESelector::MineShaft;
+			if (!AcReadSlotRoom(**Object, Where, false, Rule, OutError)) { return false; }
+			for (const FAcLightSlot& Slot : Rule.Slots)
+			{
+				if (!Slot.Id.StartsWith(TEXT("foot-")) && Slot.Id != TEXT("lip") && Slot.Id != TEXT("cap") &&
+					!(Slot.Id == TEXT("cap-wall") && Slot.Kind == EAcLightSlotKind::MineBracketLantern) &&
+					!(Slot.Id == TEXT("corner") && Slot.Kind == EAcLightSlotKind::MineHoistLantern))
+				{
+					OutError = Where + TEXT(" expects foot-*, lip, cap, cap-wall bracket or a corner hoist");
+					return false;
+				}
+			}
 		}
 		else if (Selector == TEXT("narrow_passage") || Selector == TEXT("small_earth_chamber") ||
 			Selector == TEXT("dark_earth_chamber") || Selector == TEXT("vaulted_earth_chamber"))
@@ -1090,10 +1108,134 @@ static void AcGenerateHallDoorways(const AcDungeonLightRules::FRuleSet& Rules, c
 	Out.LightReach = Out.Reach;
 }
 
+static void GenerateMineShaft(const AcDungeonLightRules::FRuleSet& Rules, const AcDungeonLightRules::FRule& Rule,
+	const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell, TArray<AcDungeonLightRules::FRuleRoom>& OutRooms)
+{
+	if (!Rules.ShaftBays) { return; }
+	using AcMineShaft::EPart;
+	const EPart Part = AcMineShaft::Measure(*Rules.ShaftBays, Cell, FindCell);
+	if (Part == EPart::None) { return; }
+	// The four-metre upper storey can end in a blind roof or one or two
+	// passages. Keep chains out of the crossing and light its door posts.
+	EPart Mount = Part;
+	if (Part == EPart::Cap)
+	{
+		int32 Doors = 0;
+		for (const FAcEnvCellPortal& Portal : Cell.Portals)
+		{
+			if (AcMineShaft::IsDoor(Portal)) { ++Doors; }
+		}
+		if (Doors > 0) { Mount = Doors == 1 ? EPart::Lip : EPart::Foot; }
+	}
+	TArray<FAcLightSlot> Slots = Rule.Slots.FilterByPredicate([Mount](const FAcLightSlot& Slot)
+	{
+		if (Mount == EPart::Foot) { return Slot.Id.StartsWith(TEXT("foot-")); }
+		if (Mount == EPart::Wall) { return Slot.Id == TEXT("corner"); }
+		return Slot.Id == (Mount == EPart::Lip ? TEXT("lip") : TEXT("cap"));
+	});
+	if (Slots.IsEmpty()) { return; }
+	const int32 Minimum = FMath::Min(Rule.Minimum, Slots.Num());
+	if (Part == EPart::Cap)
+	{
+		const double Height = AcDungeonFeatures::Extract(Cell).Bounds.Max.Z;
+		if (Mount == EPart::Cap)
+		{
+			Slots[0].Mount.AddToTranslation(FVector::UpVector * (Height * 100.));
+		}
+		// The four retail timber corners can block both jambs or the hoist.
+		// Offer a clear wall seat without raising the lighting target.
+		if (Height > .01)
+		{
+			if (const FAcLightSlot* Reserve = Rule.Slots.FindByPredicate([](const FAcLightSlot& Slot)
+				{ return Slot.Id == TEXT("cap-wall"); }))
+			{
+				Slots.Add(*Reserve);
+			}
+		}
+	}
+	if (Part == EPart::Wall)
+	{
+		const TOptional<AcMineShaft::FCornerHoist> Hoist = AcMineShaft::CornerHoist(*Rules.ShaftBays, Cell, FindCell);
+		if (!Hoist) { return; }
+		Slots[0].Mount *= Hoist->LanternSeat();
+	}
+	AcDungeonLightRules::FRuleRoom& Out = OutRooms.AddDefaulted_GetRef();
+	Out.Key = Rules.Name + TEXT("/") + Rule.Id;
+	Out.Room.Prefab = Rules.Name;
+	Out.Room.Name = Rule.Id;
+	Out.Room.Minimum = Minimum;
+	Out.Room.Slots = MoveTemp(Slots);
+	Out.bVisibleLightsOnly = Rule.bVisibleLightsOnly;
+	AcPortalReach(Cell, Out.Reach);
+}
+
+static void GenerateMineShoring(const AcDungeonLightRules::FRuleSet& Rules, const FAcEnvCell& Cell,
+	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, TArray<AcDungeonLightRules::FRuleRoom>& OutRooms,
+	AcDarkChamber::FChamberSurvey* ChamberSurvey)
+{
+	if (Cell.ShapeKey != 0x01E70002 && Cell.ShapeKey != 0x01E70001 &&
+		(!Cell.Surfaces.Contains(0x0800013Au) || !AcDarkChamber::IsBankedRoomCandidate(Cell))) { return; }
+	AcDarkChamber::FChamberSurvey Local;
+	AcDarkChamber::FTile Tile;
+	if (!(ChamberSurvey ? *ChamberSurvey : Local).MeasureBankedRoom(Cell, FindCell, Tile) ||
+		Tile.Gallery != AcDarkChamber::EGallery::MineRock) { return; }
+	const AcMineShoring::FRun Run = AcMineShoring::FindRun(Cell);
+	const TArray<AcMineShoring::FCutSide> Cut = AcMineShoring::CutSides(Cell, FindCell);
+	const TOptional<FTransform> Descent = AcMineShoring::DescentLantern(Cell);
+	if (!Descent && Cut.IsEmpty() && Run.Normal.IsZero() && Run.Opening.IsZero() && !Run.CanHangCornerLantern()) { return; }
+	// The overhead bracket and the fallen cage can share a bank cell.
+	// Both defer to the gallery's retail lighting and prop checks.
+	for (const AcDungeonLightRules::FRule& Rule : Rules.Rules)
+	{
+		const FAcLightSlot* Bracket = Rule.Room.Slots.FindByPredicate([](const FAcLightSlot& Slot)
+		{
+			return Slot.Kind == EAcLightSlotKind::MineBracketLantern;
+		});
+		if (!Bracket) { continue; }
+		AcDungeonLightRules::FRuleRoom& Out = OutRooms.AddDefaulted_GetRef();
+		Out.Room.Prefab = Rules.Name;
+		Out.Room.Name = TEXT("mine-shoring");
+		Out.Key = Rules.Name + TEXT("/") + Out.Room.Name;
+		if (Descent)
+		{
+			FAcLightSlot& Lamp = Out.Room.Slots.Add_GetRef(*Bracket);
+			Lamp.Id = TEXT("cut-bracket");
+			Lamp.Mount = *Descent;
+		}
+		else if (!Run.Opening.IsZero())
+		{
+			FAcLightSlot& Lamp = Out.Room.Slots.Add_GetRef(*Bracket);
+			Lamp.Id = TEXT("bank-door");
+			Lamp.Mount = Run.DoorLantern();
+		}
+		else if (Run.CanHangCornerLantern())
+		{
+			FAcLightSlot& Lamp = Out.Room.Slots.Add_GetRef(*Bracket);
+			Lamp.Id = TEXT("bank-header");
+			Lamp.Mount = Run.CornerLantern();
+		}
+		if (!Cut.IsEmpty() || !Run.Normal.IsZero())
+		{
+			FAcLightSlot& Lamp = Out.Room.Slots.Add_GetRef(*Bracket);
+			Lamp.Id = Cut.IsEmpty() ? TEXT("bank-lantern") : TEXT("cut-lantern");
+			Lamp.Kind = EAcLightSlotKind::MineBankLantern;
+			Lamp.Clearance = FBox(FVector(-24., -24., -61.), FVector(24., 24., 10.));
+			Lamp.Mount = Cut.IsEmpty() ? Run.Lantern() : Cut[0].FallenLantern();
+		}
+		Out.Room.Minimum = Out.Room.Slots.Num();
+		for (const FAcEnvCellPortal& Portal : Cell.Portals)
+		{
+			if (FindCell(Portal.OtherCell)) { Out.Reach.AddUnique(Portal.OtherCell); }
+		}
+		return;
+	}
+}
+
 void AcDungeonLightRules::Generate(const FRuleSet& Rules, const FAcEnvCell& Cell, TFunctionRef<const FAcEnvCell*(uint16)> FindCell,
 	TFunctionRef<bool(const FAcEnvCell&)> IsLit, TArray<FRuleRoom>& OutRooms, AcDarkChamber::FChamberSurvey* ChamberSurvey)
 {
 	const int32 FirstRoom = OutRooms.Num();
+	if (Rules.Name == TEXT("Mines")) { GenerateMineShoring(Rules, Cell, FindCell, OutRooms, ChamberSurvey); }
 	for (const FRule& Rule : Rules.Rules)
 	{
 		switch (Rule.Selector)
@@ -1105,6 +1247,7 @@ void AcDungeonLightRules::Generate(const FRuleSet& Rules, const FAcEnvCell& Cell
 		case ESelector::DarkEarthChamber: AcGenerateEarthChamber(Rules.Name, Rule, Cell, FindCell, OutRooms, ChamberSurvey); break;
 		case ESelector::StoneTimberCornerPassage: AcGenerateCornerPassage(Rules.Name, Rule, Cell, FindCell, OutRooms); break;
 		case ESelector::StoneTimberRoom: AcGenerateRoom(Rules.Name, Rule, Cell, FindCell, OutRooms); break;
+		case ESelector::MineShaft: GenerateMineShaft(Rules, Rule, Cell, FindCell, OutRooms); break;
 		case ESelector::StoneTimberRoomDoorways: AcGenerateHallDoorways(Rules, Rule, Cell, FindCell, OutRooms); break;
 		// A finish room is the slot table's to place (FinishRooms).
 		case ESelector::FinishRoom: break;

@@ -106,8 +106,10 @@ class AuditTests(unittest.TestCase):
         swap = json.loads((self.dump / 'report.json').read_text())['results'][FERN]['swaps'][0]
         self.assertGreater(swap['uv_px'], 10.0)
         self.assertAlmostEqual(swap['normal_deg'], 30.0, delta=.2)
+        self.assertAlmostEqual(swap['bad_surface_pct'], 0.0, delta=.1)
         report = (self.dump / 'report.md').read_text()
         self.assertIn('## Worst UV swaps', report)
+        self.assertIn('## Worst bad-surface swaps', report)
 
 
 if __name__ == '__main__':

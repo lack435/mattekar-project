@@ -111,6 +111,7 @@ bool FAcPreWorldNativeHeritageTemplateTest::RunTest(const FString& Parameters)
 	Heritage.SkillCredits = 52;
 	Heritage.PrimaryStartingAreas = {0};
 	Heritage.Genders = {{1, Gender}, {2, Gender}};
+	Heritage.Genders.at(2).Scale = 115;
 	Heritage.Templates.resize(7);
 	for (AcCore::FCreationTemplate& Profession : Heritage.Templates)
 	{
@@ -129,7 +130,10 @@ bool FAcPreWorldNativeHeritageTemplateTest::RunTest(const FString& Parameters)
 	Olthoi.Templates = {{"Ripper", 0, 0, {10, 10, 10, 10, 10, 10}, {1}, {}}};
 	Creator.Tables.CharacterGeneration.Heritages.at(13).Templates.resize(1);
 	Creator.Choice.Heritage = 1;
+	Creator.Choice.Gender = 1;
+	TestEqual(TEXT("a gender without a size of its own stands as its setup does"), Creator.GetBodyScale(), 1.0f);
 	Creator.Choice.Gender = 2;
+	TestEqual(TEXT("one with a size stands that large"), Creator.GetBodyScale(), 1.15f);
 	Creator.Choice.Template = 6;
 	Creator.Choice.StartingArea = 1;
 	TestTrue(TEXT("the original seven-template build fits"), Creator.Refit(Creator.Choice, true, true));

@@ -1,6 +1,7 @@
 #include "AcWaterOwnershipService.h"
 
 #include "AcBridgeLog.h"
+#include "AcQuietVolcanicGround.h"
 #include "AcWaterTerrainGrid.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerWaterParticipants.h"
@@ -105,14 +106,17 @@ void UAcWaterOwnershipService::RemoveResources(uint32 BoundLandblock)
 	{
 		if (State->TerrainSurface.IsValid())
 		{
-			if (UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(State->TerrainSurface->GetMaterial(0)))
+			AcQuietVolcanicGround::Write(*State->TerrainSurface, [bDedicated = State->bDedicated](UMaterialInstanceDynamic& Material)
 			{
-				Material->SetScalarParameterValue(TEXT("WaterWakeOwner"), 0.0f);
-				if (State->bDedicated)
+				Material.SetScalarParameterValue(TEXT("WaterWakeOwner"), 0.0f);
+				if (bDedicated)
 				{
-					Material->SetScalarParameterValue(TEXT("WaterDedicatedOwner"), 0.0f);
-					State->TerrainSurface->MarkRenderStateDirty(); // its cutout closes: see WriteMaterialState
+					Material.SetScalarParameterValue(TEXT("WaterDedicatedOwner"), 0.0f);
 				}
+			});
+			if (State->bDedicated)
+			{
+				State->TerrainSurface->MarkRenderStateDirty(); // its cutout closes: see WriteMaterialState
 			}
 		}
 	}
@@ -172,7 +176,7 @@ UMaterialInstanceDynamic* UAcWaterOwnershipService::ResolveTerrainMid(uint32 Bou
 	UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Parent, Mesh);
 	if (Mid)
 	{
-		Mesh->SetMaterial(0, Mid);
+		AcQuietVolcanicGround::SetMaterial(*Mesh, *Mid);
 	}
 	return Mid;
 }
@@ -208,19 +212,22 @@ bool UAcWaterOwnershipService::WriteMaterialState(
 		OutError = TEXT("water ownership material transform is empty");
 		return false;
 	}
-	Mid->SetTextureParameterValue(TEXT("WaterCoverageValidity"), Coverage->Get());
-	Mid->SetTextureParameterValue(TEXT("WaterRouteBoundary"), Boundary->Get());
-	Mid->SetTextureParameterValue(TEXT("WaterShoreDistance"), Shore->Get());
 	FLinearColor OwnershipScale;
 	FLinearColor OwnershipOffset;
 	AcWaterTerrainGrid::ComputeWaterOwnershipUv(Binding, OwnershipScale, OwnershipOffset);
-	Mid->SetVectorParameterValue(TEXT("WaterOwnershipScaleOffset"), FLinearColor(
-		OwnershipScale.R, OwnershipScale.G, OwnershipOffset.R, OwnershipOffset.G));
-	Mid->SetVectorParameterValue(TEXT("WaterOwnershipScale"), OwnershipScale);
-	Mid->SetVectorParameterValue(TEXT("WaterOwnershipOffset"), OwnershipOffset);
-	Mid->SetScalarParameterValue(TEXT("WaterDedicatedOwner"), bDedicated ? 1.0f : 0.0f);
-	Mid->SetScalarParameterValue(TEXT("WaterWakeOwner"), static_cast<float>(Binding.WakeOwner));
-	Mid->SetScalarParameterValue(TEXT("WaterFlowMapValid"), 1.0f);
+	AcQuietVolcanicGround::Write(*State.TerrainSurface, [&](UMaterialInstanceDynamic& Material)
+	{
+		Material.SetTextureParameterValue(TEXT("WaterCoverageValidity"), Coverage->Get());
+		Material.SetTextureParameterValue(TEXT("WaterRouteBoundary"), Boundary->Get());
+		Material.SetTextureParameterValue(TEXT("WaterShoreDistance"), Shore->Get());
+		Material.SetVectorParameterValue(TEXT("WaterOwnershipScaleOffset"), FLinearColor(
+			OwnershipScale.R, OwnershipScale.G, OwnershipOffset.R, OwnershipOffset.G));
+		Material.SetVectorParameterValue(TEXT("WaterOwnershipScale"), OwnershipScale);
+		Material.SetVectorParameterValue(TEXT("WaterOwnershipOffset"), OwnershipOffset);
+		Material.SetScalarParameterValue(TEXT("WaterDedicatedOwner"), bDedicated ? 1.0f : 0.0f);
+		Material.SetScalarParameterValue(TEXT("WaterWakeOwner"), static_cast<float>(Binding.WakeOwner));
+		Material.SetScalarParameterValue(TEXT("WaterFlowMapValid"), 1.0f);
+	});
 	State.bDedicated = bDedicated;
 	if ((ExistingOwner > 0.5f) != bDedicated && State.TerrainSurface.IsValid())
 	{

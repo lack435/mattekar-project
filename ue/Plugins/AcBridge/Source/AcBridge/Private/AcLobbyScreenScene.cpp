@@ -643,6 +643,7 @@ bool UAcLobbyScreen::LeaveOverScene()
 	}
 	bLeavingOverScene = true;
 	bFocusPending = false;
+	StopTurningFigure();
 	StopPad();
 	UAcHudPanel::UnregisterHudPointerBlocker(this);
 	if (const UGameInstance* GameInstance = GetGameInstance())
@@ -655,6 +656,71 @@ bool UAcLobbyScreen::LeaveOverScene()
 	SetLobbyDomain(nullptr);
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 	return true;
+}
+
+UAcCharacterSceneDomain* UAcLobbyScreen::FindSceneToTurn() const
+{
+	UAcCharacterSceneDomain* Scene = Stage && !bLeavingOverScene ? AcLobbyFindScene(GetWorld()) : nullptr;
+	return FAcCharacterFigureTurn::IsPossible(Scene) && Scene->FindLastPlayed().Get(false) ? Scene : nullptr;
+}
+
+bool UAcLobbyScreen::MayTurnFigureFrom(const FVector2D& ScreenPosition) const
+{
+	return Stage && !bLeavingOverScene && !Stage->IsOverPanels(ScreenPosition, bStageStatusPanelStyle);
+}
+
+void UAcLobbyScreen::StopTurningFigure()
+{
+	if (FigureTurn.IsDragging())
+	{
+		FigureTurn.Cancel();
+		if (HasMouseCapture())
+		{
+			FSlateApplication::Get().ReleaseAllPointerCapture();
+		}
+	}
+}
+
+FReply UAcLobbyScreen::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (MayTurnFigureFrom(InMouseEvent.GetScreenSpacePosition()) && FindSceneToTurn() &&
+		FigureTurn.Start(InGeometry, InMouseEvent))
+	{
+		return FReply::Handled().CaptureMouse(TakeWidget());
+	}
+	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+}
+
+FReply UAcLobbyScreen::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (FigureTurn.Finish(InMouseEvent))
+	{
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
+}
+
+FReply UAcLobbyScreen::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (FigureTurn.IsDragging())
+	{
+		if (UAcCharacterSceneDomain* Scene = FindSceneToTurn())
+		{
+			Scene->TurnFigure(FigureTurn.Step(InGeometry, InMouseEvent));
+		}
+		else
+		{
+			StopTurningFigure();
+		}
+		return FReply::Handled();
+	}
+	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+}
+
+void UAcLobbyScreen::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	FigureTurn.Cancel();
+	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
 }
 
 void UAcLobbyScreen::TickScene(const FVector2D& ViewSize, float DeltaSeconds)
@@ -688,9 +754,12 @@ void UAcLobbyScreen::TickScene(const FVector2D& ViewSize, float DeltaSeconds)
 	static constexpr float LongestLookWait = 2.0f;
 	LookWait += DeltaSeconds;
 	const TOptional<bool> LastPlayed = Scene ? Scene->FindLastPlayed() : TOptional<bool>();
-	if (LastPlayed.IsSet() || LookWait > LongestLookWait)
+	const bool bSomeone = LastPlayed.Get(false);
+	// The large title stands where a figure would, so it waits for one from the screen before to be gone.
+	const bool bFigureInTheWay = !bSomeone && Scene && Scene->IsFigureLeaving();
+	if ((LastPlayed.IsSet() || LookWait > LongestLookWait) && !bFigureInTheWay)
 	{
-		Stage->SetLook(LastPlayed.Get(false) ? EAcLobbyStageLook::Character : EAcLobbyStageLook::Place);
+		Stage->SetLook(bSomeone ? EAcLobbyStageLook::Character : EAcLobbyStageLook::Place);
 	}
 	bool bShortEnding = false;
 	if (Domain)

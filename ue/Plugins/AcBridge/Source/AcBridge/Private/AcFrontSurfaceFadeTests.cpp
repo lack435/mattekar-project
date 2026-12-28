@@ -123,7 +123,13 @@ bool FAcFrontSurfaceFadeTest::RunTest(const FString&)
 	Effects->ApplyMeshDissolve(ObjectId, Actor, 0.7f);
 	TestTrue(TEXT("The ramp ends on the front surface again"), BoundBase(*Mesh) == Front->GetBaseMaterial());
 
+	constexpr uint32 BodyScript = 0x33000001, CastScript = 0x33000002;
+	TestEqual(TEXT("the body's own effect fades with it"),
+		Effects->BodyEffectOpacity(ObjectId, BodyScript, BodyScript), 0.5f);
+	TestEqual(TEXT("a cast on a faded body stays"), Effects->BodyEffectOpacity(ObjectId, CastScript, BodyScript), 1.0f);
 	Effects->CameraDissolveHold.Remove(ObjectId);
+	TestEqual(TEXT("the effect comes back with the body"),
+		Effects->BodyEffectOpacity(ObjectId, BodyScript, BodyScript), 1.0f);
 	Effects->TranslucencyHold.Remove(ObjectId);
 	Effects->ApplyMeshDissolve(ObjectId, Actor, 0.0f);
 	TestTrue(TEXT("The end of the fade restores the material"), Mesh->GetMaterial(0) == Original);

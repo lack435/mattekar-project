@@ -231,6 +231,8 @@ def import_terrain(tools, src):
     # funcs call (import_texture holds the control-map srgb/nearest/no-mip settings; _expr builds every
     # material node) + the road-type constant -- else a change to those would silently skip the rebuild.
     inputs.append(os.path.join(os.path.dirname(__file__), "volcanic_surface_sampling.py"))
+    inputs.append(os.path.join(os.path.dirname(__file__), "volcanic_combined_read.py"))
+    inputs.append(os.path.join(os.path.dirname(__file__), "volcanic_contact_blend.py"))
     inputs.append(os.path.join(os.path.dirname(__file__), "terrain_splat_inputs.py"))
     inputs.append(os.path.join(os.path.dirname(__file__), "terrain_splat_enhancement.py"))
     fp = files_fingerprint(inputs, salt=code_salt(

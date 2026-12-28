@@ -638,6 +638,8 @@ public:
 	 * acts (FAcUiToolingLayoutScope, ac_ui drag) is applied for this session only: not recorded in the layout profile.
 	 */
 	void SetInitialWindowScreenPosition(FVector2D InScreenPosition);
+	/** The top-left SetInitialWindowScreenPosition seeded, while it still waits for geometry; false once placed. */
+	bool GetPendingWindowScreenPosition(FVector2D& OutScreenPosition) const;
 	/**
 	 * As SetInitialWindowScreenPosition, for a drag's window released at Pointer (absolute): placed as it was shown
 	 * following the drag (GetDragPreviewPlacement), once its grabbed tab has geometry, so a release before its first
@@ -723,6 +725,8 @@ protected:
 	 * itself asks first (RequestLayoutSettle).
 	 */
 	bool FindSettleGeometry(const UWidget& Widget, FGeometry& OutGeometry);
+	/** The panel's own frame's geometry in this paint, as FindSettleGeometry. */
+	bool FindSettleFrameGeometry(FGeometry& OutGeometry);
 
 	/** Native fallback trees use this to register their dedicated layout chrome. */
 	void SetHudDragHandle(UWidget* InDragHandle);

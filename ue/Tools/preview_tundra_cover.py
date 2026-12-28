@@ -40,6 +40,7 @@ def colony_material(atlas_path, texture_directory=None):
     task.save = False
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     texture, = task.get_objects()
+    texture.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
     texture.set_editor_property("power_of_two_mode", unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
     texture.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
     if texture_directory and not unreal.EditorAssetLibrary.save_loaded_asset(texture):

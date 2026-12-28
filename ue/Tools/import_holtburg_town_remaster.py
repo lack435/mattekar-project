@@ -227,15 +227,17 @@ def build_props():
         raise RuntimeError('Stop PIE before importing saved meshes')
     task=unreal.AssetImportTask()
     for key,value in dict(filename=str(SOURCE/'merchant-painting-v1.png'),destination_path=ROOT,
-                          destination_name='T_MerchantPainting',automated=True,replace_existing=True,save=True).items():
+                          destination_name='T_MerchantPainting',automated=True,replace_existing=True,save=False).items():
         task.set_editor_property(key,value)
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     texture=unreal.load_asset(ROOT+'/T_MerchantPainting')
     if not texture:raise RuntimeError('Painting texture import failed')
+    texture.set_editor_property('compression_settings',unreal.TextureCompressionSettings.TC_BC7)
     texture.set_editor_property('max_texture_size',1024)
     texture.set_editor_property('power_of_two_mode',unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
     texture.set_editor_property('mip_gen_settings',unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
-    unreal.EditorAssetLibrary.save_loaded_asset(texture)
+    if not unreal.EditorAssetLibrary.save_loaded_asset(texture):
+        raise RuntimeError('Painting texture save failed')
     mat=save(trade_material('TradeGoods'),'TradeGoods')
     finishes={'necklace':necklace_material(),'sleeping_mat':bedroll_material(),'hide_roll':cowhide_material(),
               'backpack':backpack_material(),'hay':straw_material(),

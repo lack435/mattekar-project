@@ -26,6 +26,9 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'ue' / 'Tools'))
 import lod_budget  # noqa: E402
+import lod_surface_guard  # noqa: E402
+
+BAD_SURFACE_HOLE_CM = lod_surface_guard.DEFAULT_PROBE_CM * 4.0
 
 # Straight down, then a ring a little above the horizon: how foliage and buildings are seen.
 VIEW_ELEVATIONS_DEGREES = (90.0,) + (15.0,) * 6
@@ -242,7 +245,7 @@ def attribute_drift(fine, coarse, fine_uvs=None, coarse_uvs=None, fine_normals=N
     has_uv = fine_uvs is not None and coarse_uvs is not None
     has_normal = fine_normals is not None and coarse_normals is not None
     if not has_uv and not has_normal:
-        return dict(uv_move_cm=None, normal_deg=None)
+        return dict(uv_move_cm=None, normal_deg=None, bad_surface_pct=None)
     fine = triangles(fine)
     coarse = triangles(coarse)
     if has_uv:
@@ -260,7 +263,8 @@ def attribute_drift(fine, coarse, fine_uvs=None, coarse_uvs=None, fine_normals=N
     areas = 0.5 * np.linalg.norm(np.cross(e1, e2), axis=1)
     total = float(areas.sum())
     if total <= 0.0:
-        return dict(uv_move_cm=0.0 if has_uv else None, normal_deg=0.0 if has_normal else None)
+        return dict(uv_move_cm=0.0 if has_uv else None, normal_deg=0.0 if has_normal else None,
+                    bad_surface_pct=0.0 if has_normal else None)
 
     cdf = np.cumsum(areas) / total
     rng = np.random.default_rng(seed)
@@ -318,6 +322,7 @@ def attribute_drift(fine, coarse, fine_uvs=None, coarse_uvs=None, fine_normals=N
     uv_cm = np.zeros(samples, dtype=np.float64) if has_uv else None
     uv_unmeasurable = False
     n_deg = np.zeros(samples, dtype=np.float64) if has_normal else None
+    bad_surface = 0
     max_shell = int(gsize.max())
     seam_pad = min(2.0, max(0.5, extent * 0.0075))
     norm_pad = min(0.5, max(0.2, extent * 0.0015))
@@ -389,6 +394,9 @@ def attribute_drift(fine, coarse, fine_uvs=None, coarse_uvs=None, fine_normals=N
                 cand_w.append(w[mask])
 
         if not cand_tris:
+            if has_normal:
+                n_deg[s] = 180.0
+                bad_surface += 1
             continue
         tris = np.concatenate(cand_tris)
         d2 = np.concatenate(cand_d2)
@@ -427,15 +435,25 @@ def attribute_drift(fine, coarse, fine_uvs=None, coarse_uvs=None, fine_normals=N
             c_ns = (u[nm, None] * coarse_normals[nt, 0] + v[nm, None] * coarse_normals[nt, 1]
                     + w[nm, None] * coarse_normals[nt, 2])
             c_len = np.linalg.norm(c_ns, axis=1, keepdims=True)
-            c_ns = np.where(c_len > 1e-12, c_ns / np.maximum(c_len, 1e-12), nf[s][None, :])
-            dots = np.clip(c_ns @ nf[s], -1.0, 1.0)
-            best_dot = float(np.max(np.abs(dots) if unsigned_normal else dots))
-            n_deg[s] = math.degrees(math.acos(best_dot))
+            valid = c_len[:, 0] > 1e-12
+            if np.any(valid):
+                c_unit = c_ns[valid] / c_len[valid]
+                dots = np.clip(c_unit @ nf[s], -1.0, 1.0)
+                best_dot = float(np.max(np.abs(dots) if unsigned_normal else dots))
+                deg = math.degrees(math.acos(best_dot))
+                collapsed = False
+            else:
+                deg = 0.0
+                collapsed = True
+            n_deg[s] = deg
+            if collapsed or dmin > BAD_SURFACE_HOLE_CM or deg >= lod_surface_guard.DEFAULT_MAX_ANGLE_DEG:
+                bad_surface += 1
 
     p95 = min(samples - 1, int(samples * lod_budget.PERCENTILE))
     return dict(
         uv_move_cm=None if (not has_uv or uv_unmeasurable) else float(np.sort(uv_cm)[p95]),
-        normal_deg=float(np.sort(n_deg)[p95]) if has_normal else None)
+        normal_deg=float(np.sort(n_deg)[p95]) if has_normal else None,
+        bad_surface_pct=(100.0 * bad_surface / float(samples)) if has_normal else None)
 
 
 def analyse_chain(levels, screen_sizes, radius_cm=None, floors=(), budget_px=lod_budget.BUDGET_PX,
@@ -473,6 +491,7 @@ def analyse_chain(levels, screen_sizes, radius_cm=None, floors=(), budget_px=lod
         drift = attribute_drift(fine, coarse, fine_uv, coarse_uv, fine_n, coarse_n, samples=samples)
         uv_cm = drift['uv_move_cm']
         norm_deg = drift['normal_deg']
+        bad_pct = drift['bad_surface_pct']
         swaps.append(dict(
             level=index, distance_m=round(now / 100, 2),
             medium_m=round(now * MEDIUM_FOLIAGE_SCALE / 100, 2),
@@ -481,6 +500,7 @@ def analyse_chain(levels, screen_sizes, radius_cm=None, floors=(), budget_px=lod
             uv_px=round(lod_budget.move_px(uv_cm, now), 2) if uv_cm is not None else None,
             uv_budget_distance_m=round(lod_budget.distance_for_move(uv_cm, budget_px) / 100, 2) if uv_cm is not None else None,
             normal_deg=round(norm_deg, 1) if norm_deg is not None else None,
+            bad_surface_pct=round(bad_pct, 2) if bad_pct is not None else None,
             budget_distance_m=round(target / 100, 2),
             silhouette_now=silhouette_change(fine, coarse, centre, measured, now),
             silhouette_at_budget=silhouette_change(fine, coarse, centre, measured, target)))

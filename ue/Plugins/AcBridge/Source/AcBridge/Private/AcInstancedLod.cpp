@@ -1,9 +1,15 @@
 #include "AcInstancedLod.h"
 
+#include "AcBridgeLog.h"
+#include "AcInstallRelease.h"
+#include "MattekarGpuCrashDiagnostics.h"
+
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "CoreGlobals.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Materials/MaterialInterface.h"
 #include "StaticMeshResources.h"
 #include "UObject/UObjectIterator.h"
@@ -11,6 +17,19 @@
 static const FName MatchedTag(TEXT("AcInstancedLodMatched"));
 
 static void OnMatchChanged(IConsoleVariable*);
+static void OnLodFadeChanged(IConsoleVariable*);
+
+static constexpr float LodFadeRangeDefault = 0.08f;
+static constexpr float LodFadeMaxWorldWidthCmDefault = 400.0f;
+static constexpr float LodFadeLargeScreenSizeDefault = 0.40f;
+static bool GAcLodFadeApplied = false;
+
+static TAutoConsoleVariable<int32> CVarLodFade(
+	TEXT("ac.Foliage.LodFade"), 0,
+	TEXT("GPU-scene instanced dithered LOD cross-fade (#9873).\n")
+	TEXT(" 0: off, hard LOD cut (default in editor, beta and stable)\n")
+	TEXT(" 1: cross-fade dithered foliage LODs (0.08 range / 400 cm cap / 0.40 taper; test channel default)"),
+	FConsoleVariableDelegate::CreateStatic(&OnLodFadeChanged), ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarMatchInstancedLods(
 	TEXT("ac.Foliage.MatchInstancedLods"), 1,
@@ -191,5 +210,74 @@ void AcInstancedLod::BuildTree(UInstancedStaticMeshComponent& Component)
 	if (UHierarchicalInstancedStaticMeshComponent* Hierarchical = Cast<UHierarchicalInstancedStaticMeshComponent>(&Component))
 	{
 		Hierarchical->BuildTreeIfOutdated(/*Async=*/true, /*ForceUpdate=*/true);
+	}
+}
+
+static void SyncLodFadeEngineCvars(bool bEnable)
+{
+	IConsoleManager& Console = IConsoleManager::Get();
+	IConsoleVariable* const FadeRange = Console.FindConsoleVariable(TEXT("r.InstanceCulling.LODFadeRange"));
+	IConsoleVariable* const MaxWorldWidth = Console.FindConsoleVariable(TEXT("r.InstanceCulling.LODFadeMaxWorldWidth"));
+	IConsoleVariable* const LargeScreenSize = Console.FindConsoleVariable(TEXT("r.InstanceCulling.LODFadeLargeScreenSize"));
+	if (bEnable)
+	{
+		if (FadeRange)
+		{
+			FadeRange->Set(LodFadeRangeDefault, ECVF_SetByGameOverride);
+		}
+		if (MaxWorldWidth)
+		{
+			MaxWorldWidth->Set(LodFadeMaxWorldWidthCmDefault, ECVF_SetByGameOverride);
+		}
+		if (LargeScreenSize)
+		{
+			LargeScreenSize->Set(LodFadeLargeScreenSizeDefault, ECVF_SetByGameOverride);
+		}
+		GAcLodFadeApplied = true;
+	}
+	else if (GAcLodFadeApplied)
+	{
+		if (FadeRange)
+		{
+			FadeRange->Unset(ECVF_SetByGameOverride);
+		}
+		if (MaxWorldWidth)
+		{
+			MaxWorldWidth->Unset(ECVF_SetByGameOverride);
+		}
+		if (LargeScreenSize)
+		{
+			LargeScreenSize->Unset(ECVF_SetByGameOverride);
+		}
+		GAcLodFadeApplied = false;
+	}
+}
+
+static void OnLodFadeChanged(IConsoleVariable*)
+{
+	SyncLodFadeEngineCvars(CVarLodFade.GetValueOnGameThread() != 0);
+}
+
+bool AcInstancedLod::IsLodFadeEnabled()
+{
+	return CVarLodFade.GetValueOnGameThread() != 0;
+}
+
+bool AcInstancedLod::ApplyLodFadeChannelDefault(IConsoleVariable& Variable, const FString& Channel)
+{
+	return MattekarGpuCrashDiagnostics::ApplyTestChannelDefault(Variable, Channel);
+}
+
+void AcInstancedLod::ApplyLodFadeStartupDefault()
+{
+	const TOptional<FAcInstallRelease> Release =
+		AcInstallRelease::Find(FPlatformProcess::ExecutablePath(), GIsEditor);
+	if (Release.IsSet() && ApplyLodFadeChannelDefault(*CVarLodFade.AsVariable(), Release->Channel))
+	{
+		UE_LOG(LogAcBridge, Log, TEXT("Instanced foliage LOD cross-fade is on for the test channel (#9873)"));
+	}
+	if (CVarLodFade.GetValueOnGameThread() != 0)
+	{
+		SyncLodFadeEngineCvars(true);
 	}
 }

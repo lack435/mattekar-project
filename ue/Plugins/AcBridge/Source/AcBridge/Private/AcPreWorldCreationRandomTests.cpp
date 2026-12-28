@@ -308,6 +308,29 @@ bool FAcPreWorldNativeRandomScopeTest::RunTest(const FString& Parameters)
 	}
 
 	Creator.Tables.CharacterGeneration.Heritages[5] = Heritage;
+	// A server whose own DATs withhold a heritage neither lists it nor draws it.
+	Creator.Rules.WithheldHeritages = {2, 4};
+	Creator.BuildCatalog();
+	TestFalse(TEXT("A withheld heritage is not listed"), Creator.Catalog.Options.ContainsByPredicate(
+		[](const FAcPreWorldCreationOptionState& Option)
+		{
+			return Option.Kind == AC_PREWORLD_CREATION_OPTION_HERITAGE && (Option.NativeIndex == 2 || Option.NativeIndex == 4);
+		}));
+	TestEqual(TEXT("and the others are"), Creator.Catalog.HeritageCount, 3u);
+	for (int32 Round = 0; Round < 12; ++Round)
+	{
+		TestTrue(TEXT("a random heritage is always an offered one"),
+			Creator.Randomize(EAcPreWorldCreationRandomScope::Heritage) &&
+			(Creator.Choice.Heritage == 1u || Creator.Choice.Heritage == 3u));
+	}
+	TestTrue(TEXT("and so is the first character, asked for a withheld one"), Creator.RandomizeFirst(2) &&
+		(Creator.Choice.Heritage == 1u || Creator.Choice.Heritage == 3u));
+	const uint32 Kept = Creator.Choice.Heritage;
+	Creator.Rules.WithheldHeritages = {1, 2, 3, 4};
+	TestFalse(TEXT("With none the client draws from, nothing is drawn"),
+		Creator.Randomize(EAcPreWorldCreationRandomScope::Heritage));
+	TestEqual(TEXT("and the choice stays"), static_cast<uint32>(Creator.Choice.Heritage), Kept);
+
 	Creator.ClientRules = AcCore::ClassicGdlClientRules;
 	Creator.Rules = Creator.ClientRules.GetCreationRules(true);
 	Creator.BuildCatalog();

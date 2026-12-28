@@ -50,7 +50,7 @@ private:
 	void DescribeAimButtons(TArray<FAcGamepadHint>& Out) const;
 	/** In the magic stance: the selected spell and where it is on the bar, with the buttons that move on and cast it. */
 	void DescribeSpellButtons(TArray<FAcGamepadHint>& Out) const;
-	/** While the pad's attack button is held: what chooses the attack's height, and the height it has. */
+	/** While the pad's attack button is held: what chooses the attack's height and power, and what they are. */
 	void DescribeAttackButtons(TArray<FAcGamepadHint>& Out) const;
 	/** These windows draw nothing for now, and every other one shows again. */
 	void LookPast(TConstArrayView<UAcHudPanel*> Windows);

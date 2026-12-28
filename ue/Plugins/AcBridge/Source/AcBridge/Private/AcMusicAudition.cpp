@@ -244,7 +244,10 @@ void RenderAcMusicAudition(const TArray<FAcMusicAuditionStep>& Steps, double Sec
 		Renderer.Render(OutStereo.GetData() + Frame * 2, Count);
 		OutReport.MaxVoices = FMath::Max(OutReport.MaxVoices, Renderer.GetDiagnostics().ActiveVoices);
 	}
-	OutReport.MissingSamples = Renderer.GetDiagnostics().MissingSamples;
+	const FAcMusicDiagnostics Diagnostics = Renderer.GetDiagnostics();
+	OutReport.MissingSamples = Diagnostics.MissingSamples;
+	TSet<uint32> LoggedMissingNotes;
+	LogAcMusicMissingNotes(Diagnostics, LoggedMissingNotes);
 	AnalyzeAcMusicAudition(OutStereo, SampleRate, OutReport);
 }
 

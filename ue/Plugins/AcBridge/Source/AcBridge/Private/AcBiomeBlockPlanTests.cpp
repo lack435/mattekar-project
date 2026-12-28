@@ -108,6 +108,19 @@ bool FAcBiomeBlockPlanTest::RunTest(const FString&)
 	TestTrue(TEXT("second plan with same unbound species succeeds without repeating the warning"),
 		Domain->BuildBlockPlan(Input, Groups, Error));
 	TestEqual(TEXT("second plan still keeps the bound fern group"), Groups.Num(), 1);
+	if (!Groups.IsEmpty() && !Groups[0].Placements.IsEmpty())
+	{
+		// #9987: a character scene's place has no plants where its figure stands.
+		const FAcBiomeDressingPlacement Fern = Groups[0].Placements[0];
+		const int32 Before = Groups[0].Placements.Num();
+		Input.Clearings.Add({FVector2D(Fern.LocalXcm, -Fern.LocalYcm), FVector2D(1.0, 0.0), 500.0});
+		Groups.Reset();
+		TestTrue(TEXT("a block with a clearing is planned"), Domain->BuildBlockPlan(Input, Groups, Error));
+		TestTrue(TEXT("without the fern rooted in it"), Groups.IsEmpty() || (Groups[0].Placements.Num() < Before &&
+			!Groups[0].Placements.ContainsByPredicate([&Fern](const FAcBiomeDressingPlacement& Placement)
+				{ return Placement.PlacementKey == Fern.PlacementKey; })));
+		Input.Clearings.Reset();
+	}
 
 	// The terrain cutout (#3082) keeps each Micro plant's drawn footprint, not just its root, off a
 	// building floor: a 10 m floor whose west wall stands at x = 9000 cm. The east neighbour (#3111)

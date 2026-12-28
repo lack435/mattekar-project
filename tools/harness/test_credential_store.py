@@ -380,11 +380,14 @@ class CredentialStoreTest(unittest.TestCase):
         with open(self.cs.LEASE_FILE, encoding="utf-8") as fh:
             persisted = json.load(fh)
         self.assertEqual(persisted["presentation_scopes"], scopes)
-        self.assertEqual(set(persisted), {
+        expected = {
             "profile", "account", "what", "launcher_pid", "client_pid",
             "launcher_creation_time", "client_creation_time",
             "host", "computer_name", "token", "claimed_at", "presentation_scopes", "instance",
-        })
+        }
+        if self.cs._machine_id():
+            expected.add("machine_id")
+        self.assertEqual(set(persisted), expected)
         serialized = json.dumps(persisted)
         self.assertNotIn("SecretCharacterName", serialized)
         self.assertNotIn("AC_PASSWORD", serialized)
@@ -516,6 +519,7 @@ class CredentialStoreTest(unittest.TestCase):
         ok, lease = self.cs.claim_client_lease("re2", account="ACCT")
         held = self.cs.client_lease_holder()
         held["host"] = "some-other-box"
+        held["machine_id"] = "00000000-0000-0000-0000-000000000000"
         held["launcher_pid"] = 2 ** 31 - 1
         self._write_lease(held)
         still = self.cs.client_lease_holder()
@@ -524,6 +528,56 @@ class CredentialStoreTest(unittest.TestCase):
         ok2, holder = self.cs.claim_client_lease("re3")
         self.assertFalse(ok2)
         self.assertEqual(holder["host"], "some-other-box")
+
+    def test_renamed_pc_with_matching_machine_id_frees_dead_process(self):
+        with mock.patch.object(self.cs, "_machine_id", return_value="aaaa-bbbb-cccc"):
+            ok, lease = self.cs.claim_client_lease("re2", account="ACCT")
+            self.assertTrue(ok)
+            self.assertEqual(lease["machine_id"], "aaaa-bbbb-cccc")
+            held = self.cs.client_lease_holder()
+            # PC renamed, process still alive -> stays held.
+            held["host"] = "old-pc-name"
+            held["computer_name"] = "OLD-PC-NAME"
+            self._write_lease(held)
+            self.assertIsNotNone(self.cs.client_lease_holder())
+            # PC renamed, process dead -> slot frees automatically.
+            held["launcher_pid"] = 2 ** 31 - 1
+            self._write_lease(held)
+            self.assertIsNone(self.cs.client_lease_holder())
+            ok2, _ = self.cs.claim_client_lease("re3", account="OTHER")
+            self.assertTrue(ok2)
+
+    def test_slot_release_on_different_host_does_not_claim_live_pid(self):
+        import io
+        import contextlib
+        import ac_credentials
+
+        ok, lease = self.cs.claim_client_lease("re2", account="ACCT")
+        self.assertTrue(ok)
+        self.assertTrue(self.cs.transfer_client_lease(lease["token"], 12345))
+        held = self.cs._read_lease()
+        held["host"] = "OLD-BOX"
+        held["computer_name"] = "OLD-BOX"
+        held.pop("machine_id", None)
+        held["claimed_at"] = 1700000000
+        self._write_lease(held)
+
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(ac_credentials, "cs", self.cs), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = ac_credentials.main(["slot", "--release"])
+        self.assertEqual(rc, 1)
+        self.assertNotIn("LIVE client pid", err.getvalue())
+        self.assertIn("OLD-BOX", err.getvalue())
+        self.assertIn("2023-11-14 22:13:20 UTC", err.getvalue())
+        self.assertIn("--force", err.getvalue())
+
+        out2, err2 = io.StringIO(), io.StringIO()
+        with mock.patch.object(ac_credentials, "cs", self.cs), \
+                contextlib.redirect_stdout(out2), contextlib.redirect_stderr(err2):
+            rc2 = ac_credentials.main(["slot", "--release", "--force"])
+        self.assertEqual(rc2, 0)
+        self.assertIsNone(self.cs.client_lease_holder())
 
     def test_corrupt_lease_is_not_a_live_holder(self):
         os.makedirs(os.path.dirname(self.cs.LEASE_FILE), exist_ok=True)
@@ -710,6 +764,7 @@ class CredentialStoreTest(unittest.TestCase):
         self.cs.transfer_client_lease(lease["token"], None)
         held = self.cs.client_lease_holder()
         held["host"] = "some-other-box"
+        held["machine_id"] = "00000000-0000-0000-0000-000000000000"
         self._write_lease(held)
         self.assertFalse(self.cs.release_own_unbound_lease())
 

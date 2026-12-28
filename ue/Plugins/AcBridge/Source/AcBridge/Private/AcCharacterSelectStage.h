@@ -8,7 +8,9 @@
 
 #include "AcCharacterSelectStage.generated.h"
 
+class UAcCharacterScreenLoading;
 class UAcPreWorldRosterButton;
+class UAcProjectLinks;
 class UAcUiButton;
 class UAcUiLabelFit;
 class UAcUiLevelFrame;
@@ -34,8 +36,8 @@ struct FAcCharacterSelectView
 	bool bHasCharacters = false;
 	/** There is another character to step to. */
 	bool bCanStep = false;
-	/** The scene still shows the character before this one. */
-	bool bLoading = false;
+	/** What the scene is still waiting for; empty once it stands. */
+	FText OnTheWay;
 	/** On the way into or out of the world: the status alone, over the held view. */
 	bool bWaiting = false;
 	/** A question about the selected character stands in place of their name and Enter World. */
@@ -71,6 +73,9 @@ public:
 	UScrollBox& GetListScroll() const { return *ListScroll; }
 	/** The bottom left column: notices, the plugin ticks, then the quiet actions. */
 	UVerticalBox& GetUtilityColumn() const { return *UtilityColumn; }
+	UAcCharacterScreenLoading& GetLoading() const { return *Loading; }
+	/** Mattekar's website and Discord, in the lower right corner. */
+	UAcProjectLinks& GetLinks() const { return *Links; }
 	UAcUiButton& GetPrevious() const { return *Previous; }
 	UAcUiButton& GetNext() const { return *Next; }
 	/** Puts Create Character in its place: under the list, or for a player with nobody yet where Enter World stands. */
@@ -91,6 +96,8 @@ public:
 	const FAcCharacterScreenPresence& GetPresence() const { return Presence; }
 	/** The list and the actions can be used (shown, and not on the way into the world). */
 	bool AreControlsShown() const { return IsShown() && !bWaiting; }
+	/** ScreenPosition is on the list's panel, or on the question's place while one is asked. */
+	bool IsOverPanels(const FVector2D& ScreenPosition) const;
 	/** Fits the parts to a view of ViewSize layout units. True when something moved. */
 	bool Fit(const FVector2D& ViewSize);
 	/** Where across the view the figure belongs: the middle of what the list leaves free. */
@@ -134,6 +141,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidget> NameShade = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> NameText = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DetailText = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcCharacterScreenLoading> Loading = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusText = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> Previous = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> Next = nullptr;
@@ -144,13 +152,13 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> QuestionSlot = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> UtilityColumn = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BuildStamp = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcProjectLinks> Links = nullptr;
 	/** By row slot. */
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcUiLevelFrame>> RowLevels;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> RowTimes;
 
 	FAcCharacterScreenPresence Presence;
 	bool bWaiting = false;
-	bool bLoading = false;
 	bool bAsking = false;
 	/** The list has somebody in it; without it the figure and the first words stand in the middle of the view. */
 	bool bHasCharacters = true;
@@ -173,4 +181,5 @@ private:
 	FVector2D FittedView = FVector2D::ZeroVector;
 	FVector2D FittedUtilities = FVector2D::ZeroVector;
 	float FittedPanelWidth = 0.0f;
+	float FittedLinksClearance = 0.0f;
 };

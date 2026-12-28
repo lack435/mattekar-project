@@ -2,7 +2,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcCharacterFigureTurn.h"
 #include "AcCharacterLooks.h"
+#include "AcCharacterSceneFraming.h"
 #include "AcCharacterSceneSpots.h"
 #include "AcLastPlayedLook.h"
 #include "AcLobbyDomain.h"
@@ -116,6 +118,8 @@ struct FAcLobbySceneTestAccess
 	float GetStatusLight() const { return Screen->Stage ? Screen->Stage->GetStatusOpacity() : 0.0f; }
 	UWidget* GetTabStrip() const { return Screen->Tabs; }
 	void SetLook(EAcLobbyStageLook Look) { Screen->Stage->SetLook(Look); }
+	bool MayTurnFigureFrom(const FVector2D& Position) const { return Screen->MayTurnFigureFrom(Position); }
+	FAcCharacterFigureTurn& GetFigureTurn() const { return Screen->FigureTurn; }
 	float GetFigureFraction() const { return Screen->Stage ? Screen->Stage->GetFigureFraction() : 0.0f; }
 	float GetHeadCover() const { return Screen->Stage ? Screen->Stage->GetHeadCover() : 0.0f; }
 	float GetFootCover() const { return Screen->Stage ? Screen->Stage->GetFootCover() : 0.0f; }
@@ -155,7 +159,7 @@ bool FAcLobbySceneSwitchTest::RunTest(const FString&)
 	Tree.ForEachWidget([this](UWidget* Widget)
 	{
 		TestFalse(FString::Printf(TEXT("off: nothing of the stage is built (%s)"), *Widget->GetName()),
-			Widget->GetName().StartsWith(TEXT("LobbyStage")) || Widget->GetName() == TEXT("LobbyDarkStage"));
+			Widget->GetName().StartsWith(TEXT("LobbyStage")) || Widget->GetName().StartsWith(TEXT("LobbyProject")) || Widget->GetName() == TEXT("LobbyDarkStage"));
 	});
 	TestEqual(TEXT("off: no servers, today's words"), Off.GetText(TEXT("LobbyPlayName")), FString(TEXT("No server chosen")));
 	TestFalse(TEXT("off: Play waits for a server"), Off.IsPlayEnabled());
@@ -327,7 +331,8 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 		};
 		Paint();
 		TArray<FPart> First{{TEXT("the tabs"), On.RectOf(TEXT("LobbyTabs"))}, {TEXT("the welcome"), On.RectOf(TEXT("LobbyStageCentre"))},
-			{TEXT("the quiet actions"), On.RectOf(TEXT("LobbyStageUtilities"))}};
+			{TEXT("the quiet actions"), On.RectOf(TEXT("LobbyStageUtilities"))},
+			{TEXT("Mattekar's links"), On.RectOf(TEXT("LobbyProjectLinks"))}};
 		if (Case.Pixels.X / Case.Scale > 1100.0f)
 		{
 			First.Emplace(TEXT("the title"), On.RectOf(TEXT("LobbyStageTitle")));
@@ -347,7 +352,8 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 		const FSlateRect Play = On.RectOf(TEXT("LobbyPlay"));
 		const FSlateRect List = On.RectOf(TEXT("LobbyStageList"));
 		Check(TEXT("many servers"), {{TEXT("the tabs"), Tabs}, {TEXT("the list"), List},
-			{TEXT("the centre"), On.RectOf(TEXT("LobbyStageCentre"))}, {TEXT("the quiet actions"), On.RectOf(TEXT("LobbyStageUtilities"))}});
+			{TEXT("the centre"), On.RectOf(TEXT("LobbyStageCentre"))}, {TEXT("the quiet actions"), On.RectOf(TEXT("LobbyStageUtilities"))},
+			{TEXT("Mattekar's links"), On.RectOf(TEXT("LobbyProjectLinks"))}});
 		TestTrue(FString::Printf(TEXT("%s: the links stay in the list's panel"), Case.Name),
 			FSlateRect::IsRectangleContained(List, On.RectOf(TEXT("LobbyPlayLinks"))));
 		if (Case.Pixels.X / Case.Scale > 1100.0f)
@@ -360,7 +366,8 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 			On.Screen->ShowPage(Page);
 			Paint();
 			Check(TEXT("another page"), {{TEXT("the tabs"), On.RectOf(TEXT("LobbyTabs"))}, {TEXT("the page"), On.RectOf(TEXT("LobbyStagePages"))},
-				{TEXT("the quiet actions"), On.RectOf(TEXT("LobbyStageUtilities"))}});
+				{TEXT("the quiet actions"), On.RectOf(TEXT("LobbyStageUtilities"))},
+				{TEXT("Mattekar's links"), On.RectOf(TEXT("LobbyProjectLinks"))}});
 			TestEqual(FString::Printf(TEXT("%s: no tab moves with the page"), Case.Name), On.RectOf(TEXT("LobbyTabs")).Left, Tabs.Left, 0.5f);
 		}
 		// A smaller view, larger words, and back, as a player tries the sizes: everything returns to its place.
@@ -418,18 +425,20 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 		const auto FootY = [](const FAcCharacterSceneView& View)
 		{
 			const double Under = FMath::Atan(View.Height / View.Distance) + FMath::DegreesToRadians(View.Pitch);
-			return 0.5 + 0.5 * FMath::Tan(Under) / AcCharacterSceneSpots::FindHalfHeight(View);
+			return 0.5 + 0.5 * FMath::Tan(Under) / AcCharacterSceneFraming::FindHalfHeight(View);
 		};
 		const auto CheckFeet = [&](const TCHAR* When)
 		{
 			TestEqual(FString::Printf(TEXT("%s (%s): figure X fraction matches"), Case.Name, When),
 				FAcPreWorldScreenTestAccess::SelectFigureFraction(*Select), On.GetFigureFraction(), 0.001f);
-			const FAcCharacterSceneView LobbyView = AcCharacterSceneSpots::FindView(
-				AcCharacterSceneSpots::Find(1), 1, 0.0, FVector2f(On.GetHeadCover(), On.GetFootCover()));
-			const FAcCharacterSceneView SelectView = AcCharacterSceneSpots::FindView(
-				AcCharacterSceneSpots::Find(1), 1, 0.0,
-				FVector2f(FAcPreWorldScreenTestAccess::SelectHeadCover(*Select),
-					FAcPreWorldScreenTestAccess::SelectFootCover(*Select)));
+			const auto FindUsual = [](const FVector2f& Covered)
+			{
+				return AcCharacterSceneFraming::FindView(AcCharacterSceneFraming::FindFrame(AcCharacterSceneSpots::Find(1), 1, 1.0,
+					AcCharacterSceneFraming::FindShares(AcCharacterSceneFraming::Usual), Covered));
+			};
+			const FAcCharacterSceneView LobbyView = FindUsual(FVector2f(On.GetHeadCover(), On.GetFootCover()));
+			const FAcCharacterSceneView SelectView = FindUsual(FVector2f(FAcPreWorldScreenTestAccess::SelectHeadCover(*Select),
+				FAcPreWorldScreenTestAccess::SelectFootCover(*Select)));
 			TestEqual(FString::Printf(TEXT("%s (%s): figure feet Y matches (lobby %.3f/%.3f, select %.3f/%.3f)"),
 				Case.Name, When, On.GetHeadCover(), On.GetFootCover(),
 				FAcPreWorldScreenTestAccess::SelectHeadCover(*Select),
@@ -439,6 +448,10 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 		Same(TEXT("Play, as Enter World,"), Play, TEXT("PreWorldEnter"), true);
 		Same(TEXT("the list's panel"), List, TEXT("PreWorldSelectList"), false);
 		Same(TEXT("Settings"), On.RectOf(TEXT("LobbySettings")), TEXT("PreWorldSettings"), true);
+		Same(TEXT("the link to the website"), On.RectOf(TEXT("LobbyProjectWebsite")), TEXT("PreWorldProjectWebsite"), true);
+		Same(TEXT("the link to the Discord"), On.RectOf(TEXT("LobbyProjectDiscord")), TEXT("PreWorldProjectDiscord"), true);
+		TestTrue(FString::Printf(TEXT("%s: they stand over the build stamp"), Case.Name), On.RectOf(TEXT("LobbyProjectLinks")).Bottom <=
+			On.RectOf(TEXT("LobbyStageBuildStamp")).Top + 5.0f * Case.Scale);
 		CheckFeet(TEXT("notice up"));
 		Click(*Select, TEXT("PreWorldSeasonsNoticeDismiss"));
 		SettleSelect();
@@ -446,6 +459,112 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 		CheckFeet(TEXT("notice dismissed"));
 		Select->RemoveFromParent();
 	}
+	return true;
+}
+
+// #9992: one way to turn the figure, here and at character select.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFigureTurnTest, "Mattekar.UI.Lobby.Scene.TurnsTheFigure",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFigureTurnTest::RunTest(const FString&)
+{
+	const auto Pointer = [](float X, const FKey& Button)
+	{
+		return FPointerEvent(0, 0, FVector2D(X, 300.0), FVector2D(X, 300.0), TSet<FKey>(), Button, 0.0f, FModifierKeysState());
+	};
+	for (const float Scale : {1.0f, 2.0f})
+	{
+		const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(1920.0, 1080.0), FSlateLayoutTransform(Scale));
+		FAcCharacterFigureTurn Turn;
+		TestFalse(TEXT("the right button turns nothing"), Turn.Start(Geometry, Pointer(100.0f, EKeys::RightMouseButton)));
+		TestEqual(TEXT("nor does a move with no press"), Turn.Step(Geometry, Pointer(400.0f, FKey())), 0.0f);
+		TestTrue(TEXT("the left begins"), Turn.Start(Geometry, Pointer(100.0f * Scale, EKeys::LeftMouseButton)));
+		TestEqual(TEXT("a drag turns by layout units, whatever the scale"),
+			Turn.Step(Geometry, Pointer(200.0f * Scale, FKey())), -55.0f, 0.01f);
+		TestEqual(TEXT("each move from the last"), Turn.Step(Geometry, Pointer(200.0f * Scale, FKey())), 0.0f, 0.01f);
+		TestFalse(TEXT("another button's release does not end it"), Turn.Finish(Pointer(0.0f, EKeys::RightMouseButton)));
+		TestTrue(TEXT("its own does"), Turn.Finish(Pointer(0.0f, EKeys::LeftMouseButton)) && !Turn.IsDragging());
+	}
+	TestTrue(TEXT("the stick turns the way a drag does"), FAcCharacterFigureTurn::FindStickDegrees(1.0f, 0.1f) < 0.0f);
+	TestFalse(TEXT("no scene, nothing to turn"), FAcCharacterFigureTurn::IsPossible(nullptr));
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted checks are skipped"));
+		return true;
+	}
+
+	using namespace AcPreWorldScreenTests;
+	ExpectNoPlayerFocus(*this);
+	FAcConsoleVariableOverride Switch;
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	ON_SCOPE_EXIT { Switch.Restore(); };
+	const FVector2D View(1920.0, 1080.0);
+	FFramePainter Painter(FIntPoint(1920, 1080));
+	TArray<FColor> Pixels;
+	const auto Middle = [](const FSlateRect& Rect) { return FVector2D(Rect.GetCenter()); };
+
+	FHudLayoutTestViewport Viewport;
+	FAcLobbySceneTestAccess On(Viewport);
+	On.Screen->AddToViewport(0);
+	On.Screen->SetLobbyDomain(On.Lobby);
+	On.AddServers(3);
+	On.AddAccount(true);
+	const auto Paint = [&]()
+	{
+		for (int32 Frame = 0; Frame < 4; ++Frame)
+		{
+			Painter.Paint(Viewport, Pixels);
+		}
+	};
+	Paint();
+	const FVector2D OnFigure(View.X * On.GetFigureFraction(), View.Y * 0.4);
+	TestTrue(TEXT("server list: from the figure"), On.MayTurnFigureFrom(OnFigure));
+	TestFalse(TEXT("server list: not from the servers' panel"), On.MayTurnFigureFrom(Middle(On.RectOf(TEXT("LobbyStageList")))));
+	On.GetFigureTurn().Start(FGeometry::MakeRoot(View, FSlateLayoutTransform()), Pointer(100.0f, EKeys::LeftMouseButton));
+	On.Screen->ShowPage(EAcLobbyPage::Accounts);
+	TestFalse(TEXT("server list: another page ends a drag under way"), On.GetFigureTurn().IsDragging());
+	Paint();
+	TestFalse(TEXT("server list: nor from another page's"), On.MayTurnFigureFrom(Middle(On.RectOf(TEXT("LobbyStagePages")))));
+	On.Screen->ShowPage(EAcLobbyPage::Play);
+	FAcLobbyStatusMessage Long;
+	Long.Headline = FText::FromString(FString::ChrN(8, TEXT('x')) + TEXT(" the server turned the login away and had a good deal to say about it."));
+	Long.Detail = FText::FromString(TEXT("It wants an account made on its own site first, and says to try again once that is done, with the same name."));
+	On.SayMessage(Long, EAcUiTone::Negative);
+	for (int32 Frame = 0; Frame < 10; ++Frame)
+	{
+		On.Tick(0.1f);
+		Paint();
+	}
+	TestTrue(TEXT("a long message has a panel"), On.IsStatusPanelStyle());
+	TestFalse(TEXT("server list: nor from that"), On.MayTurnFigureFrom(Middle(On.RectOf(TEXT("LobbyStageStatusPanel")))));
+	On.GetFigureTurn().Start(FGeometry::MakeRoot(View, FSlateLayoutTransform()), Pointer(100.0f, EKeys::LeftMouseButton));
+	On.Screen->LeaveOverScene();
+	TestFalse(TEXT("server list: leaving ends one too"), On.GetFigureTurn().IsDragging());
+	TestFalse(TEXT("server list: nor once it leaves"), On.MayTurnFigureFrom(OnFigure));
+
+	FHudLayoutTestViewport SelectViewport;
+	UAcPreWorldScreen* Select = MakeScreen(*this, SelectViewport);
+	ON_SCOPE_EXIT { Select->RemoveFromParent(); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	PublishRoster(*Domain->GetModel());
+	Select->SetPreWorldDomain(Domain);
+	const auto PaintSelect = [&]()
+	{
+		for (int32 Frame = 0; Frame < 4; ++Frame)
+		{
+			Painter.Paint(SelectViewport, Pixels);
+			FAcPreWorldScreenTestAccess::Tick(*Select);
+		}
+		Painter.Paint(SelectViewport, Pixels);
+	};
+	const auto MaySelectTurn = [Select](const FVector2D& From) { return FAcPreWorldScreenTestAccess::MayTurnFigureFrom(*Select, From); };
+	const auto SelectMiddle = [&](const TCHAR* Name) { return Middle(FAcLobbySceneTestAccess::RectOf(Find<UWidget>(*Select, Name))); };
+	PaintSelect();
+	TestTrue(TEXT("character select: from the figure"), MaySelectTurn(OnFigure));
+	TestFalse(TEXT("character select: not from the list's panel"), MaySelectTurn(SelectMiddle(TEXT("PreWorldSelectList"))));
+	Click(*Select, TEXT("PreWorldDelete"));
+	PaintSelect();
+	TestFalse(TEXT("character select: nor from a question"), MaySelectTurn(SelectMiddle(TEXT("PreWorldSelectQuestion"))));
 	return true;
 }
 

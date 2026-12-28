@@ -271,6 +271,7 @@ def author_kit(folder, maps, flood, images):
     litter = create("M_WetlandLitter", u.Material, u.MaterialFactoryNew())
     EDIT.delete_all_material_expressions(litter)
     kit["material"](images["creeping_bank_blades_albedo"], master=litter)
+    litter.set_editor_property("dithered_lod_transition", True)
     material_weather_intent.exterior(litter, authored_roof_weather.OAK)
     winter_litter(litter)
     material_weather_intent.require(litter, litter.get_path_name())

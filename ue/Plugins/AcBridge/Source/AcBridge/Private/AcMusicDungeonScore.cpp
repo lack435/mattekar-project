@@ -92,7 +92,7 @@ void FAcMusicRenderer::AddDungeonNotes(uint64 Bar, int32 Eighth, TConstArrayView
 			if (!Voice->Recording || (!IsAcMusicPercussion(Instrument) && FMath::Abs(Voice->Recording->RootMidi - Midi) > 8))
 			{
 				Voice->bPlaying = false;
-				++MissingSamples;
+				CountMissingSample(Instrument, Midi);
 				continue;
 			}
 			Voice->SampleIncrement = GetAcMusicPlaybackRatio(*Voice->Recording, Midi) * Voice->Recording->SampleRate / SampleRate;

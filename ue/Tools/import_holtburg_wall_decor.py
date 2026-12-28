@@ -87,7 +87,7 @@ def build():
         task.destination_name = 'T_' + name
         task.automated = True
         task.replace_existing = True
-        task.save = True
+        task.save = False
         unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
         texture = unreal.load_asset(ROOT + '/T_' + name)
         compress(texture)

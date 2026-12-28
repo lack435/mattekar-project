@@ -71,6 +71,11 @@ FAcDungeonRecipeKit UAcDungeonRecipe::Kit() const
 	}
 	else if (!Rules->Rules.IsEmpty())
 	{
+		if (FrameBays.ContainsByPredicate([](const FAcDungeonFrameBay& Bay) { return Bay.bShaft; }))
+		{
+			Rules->ShaftBays = MakeShared<TArray<FAcDungeonFrameBay>>(FrameBays.FilterByPredicate(
+				[](const FAcDungeonFrameBay& Bay) { return Bay.bShaft || (Bay.bUpper && Bay.bFlatRoof); }));
+		}
 		Result.Lighting = Rules;
 	}
 	return Result;

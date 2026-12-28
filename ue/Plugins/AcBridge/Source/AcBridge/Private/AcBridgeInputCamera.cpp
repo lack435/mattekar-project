@@ -15,6 +15,8 @@
 #include "AcOverlayComposite.h"
 #include "AcRynthPanelsDomain.h"
 #include "AcTargetHud.h"
+#include "AcTeleportGate.h"
+#include "AcUiModel.h"
 #include "AcViewportPointerRouting.h"
 #include "AcWindowsApplication.h"
 #include "CoreGlobals.h"
@@ -32,6 +34,10 @@
 #include "InputCoreTypes.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "ac_bridge_protocol.h"
+THIRD_PARTY_INCLUDES_END
 
 namespace
 {
@@ -193,6 +199,12 @@ FString AcViewportPointerRouting::DescribeBlocker(const FWidgetPath& HitPath, co
 
 FString UAcBridgeInput::DescribeViewportPointerBlocker(const FPointerEvent& Event) const
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (ViewportPointerBlockerForTest.IsSet())
+	{
+		return *ViewportPointerBlockerForTest;
+	}
+#endif
 	const APlayerController* Controller = BoundPC.Get();
 	const UWorld* PlayerWorld = Controller ? Controller->GetWorld() : nullptr;
 	const UGameViewportClient* Viewport = PlayerWorld ? PlayerWorld->GetGameViewport() : nullptr;
@@ -249,11 +261,13 @@ void UAcBridgeInput::OnLookPressed(const FInputActionValue& /*Value*/)
 		return;
 	}
 	bMouseLook = true;
+	bLookUsedForMouseRun = false;
 	OriginalViewMouseInput.Begin(FPlatformTime::Seconds());
 	CancelCameraOrbitGesture();
 	SetLookCursorHidden(true);
 	HeadingDeg = CharHeadingDeg; // seed from the live heading so the character doesn't snap
 	LookDragAccum = 0.0f;        // click-vs-drag: fresh accumulator for this RMB hold
+	SyncMouseRunState();
 }
 
 void UAcBridgeInput::OnLookReleased(const FInputActionValue& /*Value*/)
@@ -268,11 +282,14 @@ void UAcBridgeInput::OnLookReleased(const FInputActionValue& /*Value*/)
 	{
 		return;
 	}
-	if (!bUseNativeOriginalViewCamera && bMouseLook && LookDragAccum < ExamineMaxDrag && IsMouseOverGameViewport())
+	if (!bUseNativeOriginalViewCamera && bMouseLook && !bLookUsedForMouseRun &&
+		LookDragAccum < ExamineMaxDrag && IsMouseOverGameViewport())
 	{
 		bExaminePressed = true;
 	}
 	bMouseLook = false;
+	bLookUsedForMouseRun = false;
+	SyncMouseRunState();
 	OriginalViewMouseInput.ClearGesture();
 	// A press and release within one frame reach here after the preprocessor already showed the cursor.
 	SetLookCursorHidden(false);
@@ -339,6 +356,8 @@ bool UAcBridgeInput::SetDiagnosticOriginalViewMouseLook(bool bHeld)
 	// This is the logical input boundary. Only a real viewport press owns cursor capture.
 	bDiagnosticOriginalViewMouseLook = bHeld;
 	bMouseLook = bHeld;
+	bLookUsedForMouseRun = false;
+	SyncMouseRunState();
 	if (AcOriginalView::IsMouseReplayTraceEnabled())
 	{
 		UE_LOG(LogAcBridge, Display, TEXT("AC_OV_DRAG_EDGE frame=%llu clock=%.9f held=%d ")
@@ -432,25 +451,51 @@ void UAcBridgeInput::OnShoulderPressed(const FInputActionValue& /*Value*/)
 	CameraShoulderSide = CameraShoulderSide == 0 ? 1 : (CameraShoulderSide == 1 ? -1 : 0);
 }
 
-void UAcBridgeInput::NotifyViewportPointerDown(const FPointerEvent& Event)
+bool UAcBridgeInput::NotifyViewportPointerDown(const FPointerEvent& Event)
 {
 	const bool bSuppressed = IsGameplayInputSuppressed();
 	const bool bRightButtonHeld = Event.IsMouseButtonDown(EKeys::RightMouseButton);
+	const FString ViewportBlocker = DescribeViewportPointerBlocker(Event);
+	if (!bSuppressed && !IsKeyAwaitingRelease(EKeys::LeftMouseButton) && IsMouseLookTurning() &&
+		ViewportBlocker.IsEmpty())
+	{
+		OrbitRefusal.Clear();
+		CancelCameraOrbitGesture();
+		bClickPressAccepted = false;
+		bMouseLeftWorldHeld = true;
+		SyncMouseRunState();
+		return true;
+	}
+	// Same-frame press race: RMB-down already hid the cursor for mouse-look before Enhanced Input's
+	// OnLookPressed fires later in this tick. Record the left hold so OnLookPressed starts mouse-run.
+	if (!bSuppressed && !IsKeyAwaitingRelease(EKeys::LeftMouseButton) && bRightButtonHeld &&
+		IsMouseLookButton(EKeys::RightMouseButton) && ViewportBlocker.IsEmpty())
+	{
+		OrbitRefusal.Clear();
+		CancelCameraOrbitGesture();
+		bClickPressAccepted = false;
+		bMouseLeftWorldHeld = true;
+		bMouseLeftParticipatedInRun = true;
+		return true;
+	}
 	const FString Refusal = bSuppressed
 		? FString::Printf(TEXT("input held back by %s"), *DescribeGameplayInputSuppression())
 		: bMouseLook ? FString(TEXT("mouse-look held"))
 		: bRightButtonHeld ? FString(TEXT("right button held"))
-		: DescribeViewportPointerBlocker(Event);
+		: ViewportBlocker;
 	if (!Refusal.IsEmpty())
 	{
 		NoteLeftPressRefused(Event, Refusal);
 		CancelCameraOrbitGesture();
 		bClickPressAccepted = false;
-		return;
+		return false;
 	}
 	OrbitRefusal.Clear();
 	OrbitGesture.Begin(Event.GetScreenSpacePosition(), FPlatformTime::Seconds());
 	bClickPressAccepted = true;
+	bMouseLeftWorldHeld = true;
+	bMouseLeftParticipatedInRun = false;
+	return false;
 }
 
 void UAcBridgeInput::NoteLeftPressRefused(const FPointerEvent& Event, const FString& Reason)
@@ -519,6 +564,7 @@ bool UAcBridgeInput::NotifyViewportPointerMove(const FPointerEvent& Event)
 		WorldDragStarter.Execute(OrbitGesture.GetPressPosition(), Event))
 	{
 		CancelCameraOrbitGesture();
+		CancelMouseRun();
 		return true;
 	}
 	if (bOriginalViewBindings && bCrossesDragThreshold)
@@ -554,6 +600,17 @@ bool UAcBridgeInput::NotifyViewportPointerMove(const FPointerEvent& Event)
 
 bool UAcBridgeInput::NotifyViewportPointerUp(const FPointerEvent& Event)
 {
+	const bool bParticipatedInRun = bMouseLeftParticipatedInRun || bMouseRunActive;
+	bMouseLeftWorldHeld = false;
+	bMouseLeftParticipatedInRun = false;
+	SyncMouseRunState();
+	if (bParticipatedInRun)
+	{
+		OrbitRefusal.Clear();
+		bClickPressAccepted = false;
+		OrbitGesture.Cancel();
+		return true;
+	}
 	const bool bWasDragging = OrbitGesture.IsDragging();
 	const FVector2D ReleasePosition = Event.GetScreenSpacePosition();
 	FAcWorldClickRelease Release;
@@ -625,6 +682,8 @@ void UAcBridgeInput::BeginOriginalViewAlternateLook()
 		OriginalViewMouseInput.Begin(FPlatformTime::Seconds());
 		bMouseLook = true;
 		bOriginalViewAlternateLook = true;
+		bLookUsedForMouseRun = false;
+		SyncMouseRunState();
 	}
 }
 
@@ -634,6 +693,8 @@ void UAcBridgeInput::EndOriginalViewAlternateLook()
 	{
 		bOriginalViewAlternateLook = false;
 		bMouseLook = false;
+		bLookUsedForMouseRun = false;
+		SyncMouseRunState();
 		OriginalViewMouseInput.ClearGesture();
 		ReleaseCameraOrbitCapture();
 	}
@@ -649,7 +710,7 @@ void UAcBridgeInput::BeginButtonLook(const FPointerEvent& Event)
 		HeldLookButtons.AddUnique(Event.GetEffectingButton());
 		return;
 	}
-	if (IsGameplayInputSuppressed() || bMouseLook || !bHaveCharHeading || !IsMouseOverGameViewport())
+	if (IsGameplayInputSuppressed() || bMouseLook || !bHaveCharHeading || (!IsMouseOverGameViewport() && !bMouseLeftWorldHeld))
 	{
 		return;
 	}
@@ -660,10 +721,12 @@ void UAcBridgeInput::BeginButtonLook(const FPointerEvent& Event)
 		return;
 	}
 	bMouseLook = true;
+	bLookUsedForMouseRun = false;
 	OriginalViewMouseInput.Begin(FPlatformTime::Seconds());
 	HeldLookButtons.Add(Event.GetEffectingButton());
 	HeadingDeg = CharHeadingDeg;
 	LookDragAccum = 0.0f;
+	SyncMouseRunState();
 }
 
 void UAcBridgeInput::EndButtonLook(const FKey& Button)
@@ -674,6 +737,8 @@ void UAcBridgeInput::EndButtonLook(const FKey& Button)
 		return;
 	}
 	bMouseLook = false;
+	bLookUsedForMouseRun = false;
+	SyncMouseRunState();
 	OriginalViewMouseInput.ClearGesture();
 	ReleaseCameraOrbitCapture();
 }
@@ -740,6 +805,94 @@ void UAcBridgeInput::CancelCameraOrbitGesture()
 	ReleaseCameraOrbitCapture();
 }
 
+void UAcBridgeInput::SyncMouseRunState()
+{
+	const bool bActive = bMouseLeftWorldHeld && IsMouseLookTurning() && !IsWorldMovementInterrupted();
+	if (bActive)
+	{
+		if (!bMouseRunActive)
+		{
+			CancelCameraOrbitGesture();
+			bClickPressAccepted = false;
+		}
+		bMouseRunActive = true;
+		bMouseLeftParticipatedInRun = true;
+		bLookUsedForMouseRun = true;
+	}
+	else
+	{
+		bMouseRunActive = false;
+	}
+}
+
+void UAcBridgeInput::CancelMouseRun(bool bPreserveLeftConsumed)
+{
+	const bool bKeepConsumed = bPreserveLeftConsumed && (bMouseLeftParticipatedInRun || bMouseRunActive);
+	bMouseLeftWorldHeld = false;
+	bMouseRunActive = false;
+	bMouseLeftParticipatedInRun = bKeepConsumed;
+}
+
+bool UAcBridgeInput::IsWorldMovementInterrupted() const
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (WorldMovementInterruptedForTest.IsSet())
+	{
+		return WorldMovementInterruptedForTest.GetValue();
+	}
+	if (InWorldOverrideForTest.IsSet() && !InWorldOverrideForTest.GetValue())
+	{
+		return true;
+	}
+#endif
+	const UAcBridgeSubsystem* Bridge = Cast<UAcBridgeSubsystem>(GetOuter());
+	if (!Bridge)
+	{
+		return false;
+	}
+	if (!Bridge->WasLastFrameInWorld())
+	{
+		return true;
+	}
+	if (const UAcTeleportGate* TeleportGate = Bridge->GetDomain<UAcTeleportGate>();
+		TeleportGate && TeleportGate->IsHolding())
+	{
+		return true;
+	}
+	if (const UAcUiModel* UiModel = Bridge->GetUiModel())
+	{
+		const FAcUiVitals& Vitals = UiModel->GetVitals();
+		if (Vitals.bValid && Vitals.HealthCurrent <= 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UAcBridgeInput::ReconcileWorldInterruptions()
+{
+	bool bNewPortal = false;
+	if (const UAcBridgeSubsystem* Bridge = Cast<UAcBridgeSubsystem>(GetOuter()))
+	{
+		if (const UAcTeleportGate* TeleportGate = Bridge->GetDomain<UAcTeleportGate>())
+		{
+			const int32 Holds = TeleportGate->GetHoldsBegun();
+			bNewPortal = Holds != LastObservedPortalHolds;
+			LastObservedPortalHolds = Holds;
+		}
+	}
+	if (bNewPortal || IsWorldMovementInterrupted())
+	{
+		CancelMouseRun(true);
+	}
+}
+
+uint32 UAcBridgeInput::ComposeMovementButtonMask(uint32 BaseMask) const
+{
+	return IsMouseRunActive() ? (BaseMask | AC_IN_FORWARD) : BaseMask;
+}
+
 bool UAcBridgeInput::ConsumeCameraOrbitRotation(float& OutYawDelta)
 {
 	OutYawDelta = PendingOrbitYawDelta;
@@ -781,6 +934,7 @@ void UAcBridgeInput::PollOriginalViewCameraPreferences()
 		if (bOriginalViewMouseTurning != bMouseTurning)
 		{
 			bOriginalViewMouseTurning = bMouseTurning;
+			SyncMouseRunState();
 			if (APlayerController* PlayerController = BoundPC.Get())
 			{
 				ApplyLookCaptureMode(*PlayerController);

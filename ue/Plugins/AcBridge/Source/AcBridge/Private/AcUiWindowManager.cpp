@@ -301,6 +301,30 @@ void UAcUiWindowManager::LiftPanel(UAcHudPanel& Panel, bool bLifted)
 	}
 }
 
+void UAcUiWindowManager::RaiseHudPanel(UAcHudPanel& Panel, bool bRaised)
+{
+	const FAcUiPanelZ Z = ResolvePanelZ(Panel.GetHudPanelId(), EAcUiPresentSource::FirstParty);
+	if (Z.IsValid())
+	{
+		Panel.ConfigureHudViewportZOrders(bRaised ? AcUiZBands::HudRaised : Z.Normal, Z.LayoutEdit);
+	}
+}
+
+void UAcUiWindowManager::GatherOtherHudFrames(const UAcHudPanel& Panel, TArray<FBox2D>& OutFrames) const
+{
+	OutFrames.Reset();
+	for (const TWeakObjectPtr<UAcHudPanel>& Entry : PresentedPanels)
+	{
+		const UAcHudPanel* Other = Entry.Get();
+		FBox2D Frame(ForceInit);
+		if (Other && Other != &Panel && Other->IsInViewport() && !AcWmIsWindowPanel(*Other) &&
+			Other->GetHudPanelId() != TEXT("WorldTooltip") && Other->GetEditHudFrame(Frame))
+		{
+			OutFrames.Add(Frame);
+		}
+	}
+}
+
 bool UAcUiWindowManager::IsPresented(const UAcHudPanel* Panel) const
 {
 	return Panel != nullptr && PresentedPanels.ContainsByPredicate(

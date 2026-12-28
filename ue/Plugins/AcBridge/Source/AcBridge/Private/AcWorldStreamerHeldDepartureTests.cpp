@@ -70,6 +70,15 @@ bool FAcWorldStreamerHeldDepartureTest::RunTest(const FString&)
 	Streamer->RunDeferrableWork(Tick, false);
 	TestFalse(TEXT("without the cover the rest goes in one frame, even while blocks are being built"), Left->IsRegistered());
 	TestTrue(TEXT("no departure is left"), Streamer->State().DepartingActors.IsEmpty());
+	Streamer->FlushRetirement();
+	Streamer->RetireDepartedActor(*AddActor()->GetOwner());
+	FStreamSpawnBudget Resting(1.0, false, 0, FPlatformTime::Seconds());
+	Resting.Rest();
+	Tick.SpawnBudget = &Resting;
+	Streamer->RunDeferrableWork(Tick, false);
+	TestTrue(TEXT("a rest after a crossing puts destruction off"), Streamer->State().IsRetirementPending());
+	Streamer->RunDeferrableWork(Tick, true);
+	TestFalse(TEXT("a rest taken to clear a place does not"), Streamer->State().IsRetirementPending());
 
 	// The gate ticks after the streamer, so a hold that gives up waiting must clear the rest itself.
 	UAcTeleportGate* Gate = Streamer->TeleportGate;

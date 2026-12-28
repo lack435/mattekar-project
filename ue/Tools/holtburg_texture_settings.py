@@ -22,6 +22,7 @@ def compress(texture):
     Unreal imports such a picture as an uncompressed editor icon without mips. Block compression
     needs sides that are multiples of four. A plate its importer already resizes keeps that size."""
     if texture.get_editor_property('power_of_two_mode') == unreal.TexturePowerOfTwoSetting.NONE:
+        unreal.AcAssetCompilationLibrary.finish_pending_compilation()
         texture.set_editor_property('power_of_two_mode', unreal.TexturePowerOfTwoSetting.RESIZE_TO_SPECIFIC_RESOLUTION)
         texture.set_editor_property('resize_during_build_x', (texture.blueprint_get_size_x() + 3) // 4 * 4)
         texture.set_editor_property('resize_during_build_y', (texture.blueprint_get_size_y() + 3) // 4 * 4)

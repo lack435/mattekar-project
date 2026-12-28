@@ -4,6 +4,8 @@
 #include "AcCharacterCreateGear.h"
 #include "AcCharacterCreateRail.h"
 #include "AcCharacterCreateViewIcon.h"
+#include "AcCharacterFigureTurn.h"
+#include "AcCharacterScreenLoading.h"
 #include "AcCharacterScreenScrim.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcPreWorldScreenInternal.h"
@@ -104,6 +106,8 @@ void UAcCharacterCreateStage::Build(UWidgetTree& InTree, UOverlay& Frame)
 	StepsSlot->SetHorizontalAlignment(HAlign_Center);
 	StepsSlot->SetVerticalAlignment(VAlign_Top);
 
+	Loading = NewObject<UAcCharacterScreenLoading>(this);
+	Loading->Build(InTree, *Layer, TEXT("PreWorldCreate"));
 	LeftPanel = BuildPanel(*Layer, TEXT("PreWorldCreateLeft"), true);
 	RightPanel = BuildPanel(*Layer, TEXT("PreWorldCreateRight"), false);
 	RowsColumn = InTree.ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PreWorldCreateRows"));
@@ -166,7 +170,6 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 		LeftColumn = Column;
 		LeftHeading = Heading;
 		LeftTitle = Title;
-		LeftNote = Note;
 		Genders = Tree->ConstructWidget<UAcUiTabStrip>(UAcUiTabStrip::StaticClass(), TEXT("CreationGenders"));
 		Genders->SetShellFocusable(true);
 		Genders->SetStyle(EAcUiTabStripStyle::Segmented);
@@ -581,7 +584,7 @@ void UAcCharacterCreateStage::Present(const FAcCharacterCreateView& View)
 	const bool bRows = bAttributes || Step == EStep::Skills || Step == EStep::Appearance;
 
 	LeftTitle->SetText(View.LeftTitle);
-	LeftNote->SetText(View.LeftNote);
+	Loading->Say(View.OnTheWay);
 	const bool bSkills = Step == EStep::Skills;
 	if (!bSkills)
 	{
@@ -767,6 +770,7 @@ bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 		CentreEnd - CentreWidth));
 	Place(*CentreBox, FMargin(CentreLeft, 0.0f, 0.0f, Edge));
 	CentreBox->SetWidthOverride(CentreWidth);
+	Loading->Fit(CentreLeft, CentreWidth);
 	const float NameWidth = bSummary ? FMath::Min(CentreWidth, NameTitleWidth * AcUiPresentation::GetTextScale()) : CentreWidth;
 	NameFrame->SetWidthOverride(NameWidth);
 	NameRoom = NameWidth - 24.0f;
@@ -807,15 +811,7 @@ float UAcCharacterCreateStage::GetFootCover() const
 
 bool UAcCharacterCreateStage::IsOverPanels(const FVector2D& ScreenPosition) const
 {
-	for (const USizeBox* Panel : {LeftPanel.Get(), RightPanel.Get()})
-	{
-		if (Panel->GetVisibility() != ESlateVisibility::Collapsed &&
-			Panel->GetCachedGeometry().IsUnderLocation(ScreenPosition))
-		{
-			return true;
-		}
-	}
-	return false;
+	return FAcCharacterFigureTurn::IsOverAny({LeftPanel.Get(), RightPanel.Get()}, ScreenPosition);
 }
 
 bool UAcCharacterCreateStage::HasFocus() const
@@ -882,6 +878,9 @@ void UAcCharacterCreateStage::Tick(float DeltaSeconds)
 	{
 		ColumnEdgesShown = -1.0f;
 	}
+	Loading->Tick(DeltaSeconds, static_cast<float>(CentreBox->GetDesiredSize().Y) +
+		CastChecked<UOverlaySlot>(CentreBox->Slot)->GetPadding().Bottom,
+		UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion());
 	Change = FMath::Min(1.0f, Change + DeltaSeconds / InterfaceFadeSeconds);
 	Presence.Apply(*Layer, *Shade);
 	// A step's panels are there at once, and settle.

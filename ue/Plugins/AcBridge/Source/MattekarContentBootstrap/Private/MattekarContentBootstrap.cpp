@@ -583,11 +583,11 @@ static void Bootstrap()
 
 #if PLATFORM_WINDOWS && WITH_EDITOR
 static bool SelectEditorSessionSource(const FString& DatDirectory, const FString& OverlayDirectory,
-	bool& bOutChanged, FString& OutError)
+	const TFunction<bool(const FString&)>& IsEarlierSlotUsable, bool& bOutChanged, FString& OutError)
 {
 	FString Key;
 	if (!MattekarContentBootstrapPrivate::ReadEditorLocalSourceKey(
-		EditorSourceParent, DatDirectory, OverlayDirectory, Key, OutError))
+		EditorSourceParent, DatDirectory, OverlayDirectory, Key, OutError, IsEarlierSlotUsable))
 	{
 		return false;
 	}
@@ -658,7 +658,8 @@ FString FMattekarContentBootstrap::FindPreparedBaseSourceKey(const FString& DatD
 }
 
 bool FMattekarContentBootstrap::SelectSessionSource(const FString& DatDirectory,
-	const FString& OverlayDirectory, bool& bOutChanged, FString& OutError)
+	const FString& OverlayDirectory, const TFunction<bool(const FString&)>& IsEarlierSlotUsable, bool& bOutChanged,
+	FString& OutError)
 {
 	Bootstrap();
 	bOutChanged = false;
@@ -668,7 +669,7 @@ bool FMattekarContentBootstrap::SelectSessionSource(const FString& DatDirectory,
 	{
 		FString Key;
 		if (!MattekarContentBootstrapPrivate::ReadLocalSourceKey(
-			LocalSourceParent, DatDirectory, OverlayDirectory, Key, OutError))
+			LocalSourceParent, DatDirectory, OverlayDirectory, Key, OutError, IsEarlierSlotUsable))
 		{
 			return false;
 		}
@@ -689,7 +690,7 @@ bool FMattekarContentBootstrap::SelectSessionSource(const FString& DatDirectory,
 #if WITH_EDITOR
 	else if (!EditorSourceParent.IsEmpty())
 	{
-		return SelectEditorSessionSource(DatDirectory, OverlayDirectory, bOutChanged, OutError);
+		return SelectEditorSessionSource(DatDirectory, OverlayDirectory, IsEarlierSlotUsable, bOutChanged, OutError);
 	}
 #endif
 #endif

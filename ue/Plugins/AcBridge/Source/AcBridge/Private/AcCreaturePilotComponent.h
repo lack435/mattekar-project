@@ -12,6 +12,9 @@
 #include "AcCreaturePilotFaces.h"
 #include "AcCreatureDrool.h"
 #include "AcCreatureBindings.h"
+#include "AcCreatureWaterBasin.h"
+#include "AcCreatureWaterPose.h"
+#include "Templates/UniquePtr.h"
 #include "AcCreaturePilotFx.h"
 #include "AcCreatureCoveredBodies.h"
 #include "ReferenceSkeleton.h"
@@ -109,6 +112,8 @@ public:
 	const FAcCharacterLodRule& GetLodRule() const { return LodRule; }
 	/** Payload directory leaf name (e.g. "golem-diamond"), empty when not loaded from a named payload directory. */
 	FString GetPayloadName() const;
+	/** Feed the active water crests to this creature's Niagara aura. */
+	void BindWaterAuraComponent(UNiagaraComponent& Component);
 
 private:
 	friend class FAcCreatureReviewSession;
@@ -294,6 +299,9 @@ private:
 	void UpdateCrystalBindings(float DeltaTime, const FAcCreaturePilotBindings& Config,
 		TConstArrayView<FAcCreatureBindingsSim::FLinkPose> LinkPoses, UObject* Outer,
 		double Scale, double GroundZCm, bool bAlive);
+	void UpdateWaterBindings(float DeltaTime, const FAcCreaturePilotBindings& Config, UObject* Outer,
+		double Scale, double GroundZCm, bool bAlive);
+	void PushWaterAuraSources(double GroundZCm, bool bAlive);
 	void DestroyBindings();
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNiagaraComponent>> FlareComponents;
@@ -306,11 +314,21 @@ private:
 	/** One instanced mesh per active drool style (indexed by EAcCreatureDroolStyle; null when unused). */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> DroolMeshes;
-	/** Bone-local binding links and underside dust points (fx-7 bindings). */
 	TArray<FAcCreaturePilotBindingLink> BindingLinks;
 	TArray<FAcCreaturePilotDustPoint> BindingDustPoints;
+	TArray<FAcWaterBasinPose> BindingWaterRims;
+	TUniquePtr<FAcCreatureWaterPose> WaterPose;
 	FAcCreatureBindingsSim BindingsSim;
+	FAcCreatureWaterBasinSim WaterBasinSim;
+	FAcWaterBasinMeshBuffers WaterBasinBuffers;
+	int32 WaterBasinBuiltSignature = 0;
+	bool bWaterBasinShadersRequested = false;
+	TWeakObjectPtr<UNiagaraComponent> CachedWaterAura;
 	bool bBindingsLive = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UProceduralMeshComponent> BindingWaterBasinMesh = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BindingWaterBasinMaterial = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> BindingFilamentMesh = nullptr;
 	UPROPERTY(Transient)

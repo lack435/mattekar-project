@@ -317,10 +317,12 @@ bool UAcEffectsDomain::TickSessionParticlePrograms(const FAcFrameContextV2& Cont
 	TMap<uint32, FAcNativeParticleOwner> Owners;
 	for (const TPair<uint32, FSessionParticleOwner>& Entry : SessionParticleOwners)
 	{
-		const UAcStaticParticleComponent* Program = Entry.Value.Lifetime.Program.Get();
+		UAcStaticParticleComponent* Program = Entry.Value.Lifetime.Program.Get();
 		const FAcAnimatedObjectPresentationFrameV1* Object = Presentation.FindObject(Entry.Key);
 		if (Program && Object)
 		{
+			// The drawn body's glow stays on the turning part; Original View keeps retail's birth heading.
+			Program->SetHooksTurnWithParts(bDrawnActorPose);
 			Program->SampleNativeOwner(Object->Object, Entry.Value.Serial, Owners.Add(Entry.Key));
 		}
 	}

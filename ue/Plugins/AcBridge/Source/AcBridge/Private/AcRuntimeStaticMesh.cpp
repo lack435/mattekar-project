@@ -325,6 +325,13 @@ bool FAcRuntimeStaticMesh::Prepare(const FAcRuntimeStaticMeshData& Data, bool bU
 	const int32 FirstSlots[] = {0};
 	OutRenderData = AcHoltburgDetailMesh::BuildRenderData(Levels, FirstSlots, Data.Sections.Num(),
 		AcHoltburgDetailMesh::ECpuCopy::Whole, bUseFullPrecisionUVs);
+	if (OutRenderData.IsValid())
+	{
+		for (FStaticMeshSection& Section : OutRenderData.Mesh->LODResources[0].Sections)
+		{
+			Section.bCastShadow = Data.Sections[Section.MaterialIndex].bCastShadow;
+		}
+	}
 	// A small mesh cooks in well under a millisecond when a component first asks, and many never collide.
 	constexpr int32 LeastTrianglesToCook = 2000;
 	if (OutRenderData.IsValid() && Data.Indices.Num() / 3 >= LeastTrianglesToCook)

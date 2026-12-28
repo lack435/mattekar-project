@@ -69,6 +69,4 @@ namespace AcGamepadLoot
 	/** Whether Escape's next step is one the cancel button closes the open container for: the container's own, or the
 	 *  close of an Inventory that opened with it. */
 	bool IsLootStep(const UAcUiWindowManager& Windows, const FAcUiEscapeStep& Step);
-	/** Those of Actors near Player that a wall or a floor hides from them. */
-	TArray<uint32> FindBehindWalls(const UWorld& World, const AActor& Player, const TMap<uint32, TWeakObjectPtr<AActor>>& Actors);
 }

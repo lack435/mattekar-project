@@ -20,6 +20,11 @@ def make_material(m, oven, crucible=None):
     quiet(m, 'two_sided', True)
     quiet(m, 'disable_depth_test', True)
     quiet(m, 'translucency_lighting_mode', u.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)
+    if not (oven or crucible):
+        # The season grade is a post process material after depth of field. With no depth of field (character select,
+        # first person, the setting off) the engine adds After DOF translucency on top of it, so at a low winter sun
+        # the smoke kept its ungraded blue against a gold sky (#10065). Before DOF it is graded with the sky.
+        quiet(m, 'translucency_pass', u.MaterialTranslucencyPass.MTP_BEFORE_DOF)
     edit = u.MaterialEditingLibrary
 
     def node(kind):

@@ -233,6 +233,12 @@ void UAcEffectsDomain::SetCameraDissolve(uint32 ObjectId, float Dissolve)
 	}
 }
 
+float UAcEffectsDomain::BodyEffectOpacity(uint32 ObjectId, uint32 ScriptId, uint32 DefaultScriptId) const
+{
+	const float* Dissolve = ScriptId && ScriptId == DefaultScriptId ? CameraDissolveHold.Find(ObjectId) : nullptr;
+	return Dissolve ? 1.0f - *Dissolve : 1.0f;
+}
+
 float UAcEffectsDomain::CombinedDissolve(uint32 ObjectId) const
 {
 	return FMath::Max3(ActorDissolveHold.FindRef(ObjectId), CameraDissolveHold.FindRef(ObjectId),

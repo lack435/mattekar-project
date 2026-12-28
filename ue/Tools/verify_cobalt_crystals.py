@@ -26,7 +26,12 @@ def verify():
         assert abs(unreal.MaterialEditingLibrary.get_material_default_scalar_parameter_value(material,name)-wanted)<.0001
     assert isinstance(texture,unreal.Texture2D) and not texture.get_editor_property('srgb')
     assert texture.get_editor_property('compression_settings')==unreal.TextureCompressionSettings.TC_MASKS
-    assert texture.get_editor_property('max_texture_size')==1024
+    assert texture.get_editor_property('power_of_two_mode')==unreal.TexturePowerOfTwoSetting.RESIZE_TO_SPECIFIC_RESOLUTION
+    assert texture.get_editor_property('mip_gen_settings')==unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS
+    assert texture.get_editor_property('never_stream')
+    assert texture.get_editor_property('max_texture_size')==0
+    assert texture.get_editor_property('resize_during_build_x')==1256
+    assert texture.get_editor_property('resize_during_build_y')==1256
     materials=[material]+[unreal.load_asset(authored_surface_tiers.contract.authored_variant_path(MATERIAL,tier))
         for tier in authored_surface_tiers.contract.TIERS]
     authored_surface_tiers.verify_shader_maps(materials)

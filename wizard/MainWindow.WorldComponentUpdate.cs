@@ -21,10 +21,7 @@ public partial class MainWindow
         _running = true;
         if (!Headless)
         {
-            Title = "Updating world content";
-            RunHeading.Text = "Updating world content";
-            RunIntro.Text = "Mattekar is downloading updated world content. The game starts when it finishes.";
-            Show(RunStep);
+            ShowWorldComponentUpdate();
             base.Show();
         }
 
@@ -33,8 +30,7 @@ public partial class MainWindow
             CancellationToken ct = cancellation.Token;
             using HttpClient http = ChannelInstaller.CreateHttpClient();
             ChannelInstaller installer = new(http);
-            installer.Progress += (done, total, label) =>
-                Dispatcher.InvokeAsync(() => OnDownloadProgress(done, total, label));
+            installer.Progress += progress => Dispatcher.InvokeAsync(() => OnDownloadProgress(progress));
             installer.Note += line => Dispatcher.InvokeAsync(() => note(line));
 
             string cacheDirectory = PlayerLayout.CacheDirectory(root);
@@ -42,6 +38,13 @@ public partial class MainWindow
             {
                 await StageCatalogWorldAsync(installer, offer.BaseUri, tools, game, null, cacheDirectory,
                     isRepair: false, candidate.Input, candidate.Entries, candidate.SourceIdentity, note, ct);
+            }
+            // Only once every new set is active: until then an old one may still be needed.
+            if (offer.SourcesInUse is IReadOnlySet<string> sources && offer.Candidates.SelectMany(candidate => candidate.Entries)
+                    .Where(entry => entry.Kind == "world-set")
+                    .All(entry => ChannelInstaller.ReadActiveWorldComponentDigest(game, entry) == entry.ManifestSha256))
+            {
+                ChannelInstaller.RemoveUnusedWorldSets(game, sources, note);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -53,6 +56,14 @@ public partial class MainWindow
             _running = false;
             _cts = null;
         }
+    }
+
+    internal void ShowWorldComponentUpdate()
+    {
+        Title = "Updating world content";
+        RunHeading.Text = "Updating world content";
+        RunIntro.Text = "Mattekar is downloading updated world content. The game starts when it finishes.";
+        Show(RunStep);
     }
 
     private async Task<bool> WantsWorldComponentUpdateAsync(WorldComponentOffer offer, string game, Action<string> note)

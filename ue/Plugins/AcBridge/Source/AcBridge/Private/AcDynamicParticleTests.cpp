@@ -48,6 +48,7 @@ bool FAcDynamicParticleProgramTest::RunTest(const FString&)
 	FAcEmitterSpec Spec = AcParticleComponentTestPrivate::MakeSingleParticleSpec();
 	Spec.GfxId = 0x01000001;
 	Spec.Lifespan = 1.0;
+	Spec.bParentLocal = true;
 	Library->EmitterInfos.Add(InfoId, Spec);
 	FAcParticleOperation ScriptCreate;
 	ScriptCreate.EmitterInfo = InfoId;
@@ -97,6 +98,21 @@ bool FAcDynamicParticleProgramTest::RunTest(const FString&)
 	TestTrue(TEXT("drawn-pose coordinates round-trip across landblocks"),
 		FAcNativeParticleState::ChildOrigin(Emitter.Range, Actor->GetWorld()->OriginLocation).Equals(FVector(0, 0, 100), 0.1));
 	TestTrue(TEXT("animation hooks have no fabricated creating script"), Emitter.ScriptId == 0);
+	// #10017: the drawn body's living glow stays on its hook as the part turns; Original View's keeps its birth heading.
+	const FRotator Before = Actor->GetActorRotation();
+	Actor->SetActorRotation(FRotator(90.0, 0.0, 0.0));
+	for (const bool bTurns : {true, false})
+	{
+		FAcNativeParticleOwner Turned;
+		Program->SetHooksTurnWithParts(bTurns);
+		Program->SampleNativeOwner(Object, 9, Turned);
+		const FAcNativeParticleEmitter& Glow = Turned.Emitters.FindChecked(2);
+		const AcVec3& Drawn = Glow.States[0].origin;
+		const AcVec3& Hook = Glow.Range.child_origin;
+		TestEqual(TEXT("a living particle is on the turned hook only where the hook turns"),
+			FVector(Drawn.x, Drawn.y, Drawn.z).Equals(FVector(Hook.x, Hook.y, Hook.z), 0.01), bTurns);
+	}
+	Actor->SetActorRotation(Before);
 	TestTrue(TEXT("resolved server script starts in the same owner"), Program->PlayScript(ScriptId));
 	TestEqual(TEXT("script-created emitter keeps script provenance"), Program->Emitters.FindChecked(3).ScriptId, ScriptId);
 	Create.Type = AcCore::EAnimationHookType::CreateBlockingParticle;

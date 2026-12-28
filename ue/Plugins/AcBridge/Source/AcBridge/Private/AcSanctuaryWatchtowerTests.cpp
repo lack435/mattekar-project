@@ -21,7 +21,8 @@ bool FAcSanctuaryWatchtowerTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Exterior carries weather"), AcCragstoneStructures::HasWeather(0x01001106));
 	TestFalse(TEXT("Room stays dry"), AcCragstoneStructures::HasWeather(0x03E30000));
 	TestFalse(TEXT("Interior timber stays dry"), AcCragstoneStructures::HasWeather(0x020003EC));
-	int32 Totals[4] = {0, 0, 0, 0};
+	int32 CloseTriangles = 0;
+	int32 FarTriangles = 0;
 	for (const FSoftObjectPath& Path : AcTownDecorationAssets::Paths(AcTownDecorationAssets::ESet::SanctuaryWatchtower))
 	{
 		UObject* Asset = Path.TryLoad();
@@ -30,15 +31,20 @@ bool FAcSanctuaryWatchtowerTest::RunTest(const FString& Parameters)
 		{
 			const FStaticMeshRenderData* Render = Mesh->GetRenderData();
 			if (!TestNotNull(TEXT("Saved render data"), Render) ||
-				!TestEqual(TEXT("Four saved LODs"), Render->LODResources.Num(), 4)) { return false; }
-			for (int32 Level = 0; Level < 4; ++Level)
+				!TestTrue(TEXT("One to four saved LODs (#9871)"), Render->LODResources.Num() >= 1 && Render->LODResources.Num() <= 4)) { return false; }
+			int32 PreviousTriangles = MAX_int32;
+			for (const FStaticMeshLODResources& Lod : Render->LODResources)
 			{
-				Totals[Level] += Render->LODResources[Level].GetNumTriangles();
+				const int32 Count = Lod.GetNumTriangles();
+				TestTrue(TEXT("LOD triangles are positive and non-increasing"), Count > 0 && Count <= PreviousTriangles);
+				PreviousTriangles = Count;
 			}
+			CloseTriangles += Render->LODResources[0].GetNumTriangles();
+			FarTriangles += Render->LODResources.Last().GetNumTriangles();
 		}
 	}
-	TestTrue(TEXT("Close geometry is bounded"), Totals[0] > 0 && Totals[0] < 155000);
-	TestTrue(TEXT("Far bundle removes over ninety percent"), Totals[3] > 0 && Totals[3] < Totals[0] / 10);
+	TestTrue(TEXT("Close geometry is bounded"), CloseTriangles > 0 && CloseTriangles < 155000);
+	TestTrue(TEXT("Far bundle removes over ninety percent"), FarTriangles > 0 && FarTriangles < CloseTriangles / 10);
 	UWorld::InitializationValues Initialization;
 	Initialization.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(false)
 		.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false).CreateFXSystem(false);

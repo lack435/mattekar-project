@@ -10,6 +10,7 @@
 #include "AcCharacterCreateChoices.h"
 #include "AcCharacterCreateStage.h"
 #include "AcCharacterSceneDomain.h"
+#include "AcCharacterSceneFraming.h"
 #include "AcCharacterSceneSpots.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcPreWorldArt.h"
@@ -227,11 +228,28 @@ void UAcPreWorldScreen::PlaceCreateControls()
 	CreateStage->GetNext().OnClicked.AddUniqueDynamic(this, &UAcPreWorldScreen::HandleCreationNext);
 }
 
+static UScrollBox* FindCreateScroll(const UWidget& Widget);
+
 void UAcPreWorldScreen::HandleCreateChoice(int32 Value, EAcPreWorldCreationField Field)
 {
 	if (Domain)
 	{
 		Domain->ChooseCreation(Field, Value);
+	}
+	const UAcCharacterCreateChoices* List = Field == EAcPreWorldCreationField::Heritage ? &CreateStage->GetHeritages()
+		: Field == EAcPreWorldCreationField::Template ? &CreateStage->GetProfessions()
+		: Field == EAcPreWorldCreationField::StartArea ? &CreateStage->GetTowns() : nullptr;
+	if (!List)
+	{
+		return;
+	}
+	// A row picked at the list's edge, half of it out of sight, comes in whole.
+	for (UAcCharacterCreateChoiceButton* Row : List->GetRows())
+	{
+		if (UScrollBox* Scroll = Row->GetValue() == Value ? FindCreateScroll(*Row) : nullptr)
+		{
+			AcCharacterScreenStyle::ScrollIntoView(*Scroll, *Row);
+		}
 	}
 }
 
@@ -378,7 +396,9 @@ void UAcPreWorldScreen::PresentCreateStage()
 	View.Step = static_cast<ECreateStep>(CreationPage);
 	const EAcPreWorldOperationStatus Operation = Model->GetOperationStatus();
 	const bool bAnswered = !AnsweredRefusal.IsEmpty() && AnsweredRefusal == Model->GetStatusMessage();
-	const bool bFailed = !bAnswered && (Operation == EAcPreWorldOperationStatus::Rejected ||
+	// A refused creation has its place under the summary's name; elsewhere it would lie over the character.
+	const bool bHasPlace = View.Step == ECreateStep::Summary || !Model->IsCreationRefusal();
+	const bool bFailed = bHasPlace && !bAnswered && (Operation == EAcPreWorldOperationStatus::Rejected ||
 		Operation == EAcPreWorldOperationStatus::Unavailable || Operation == EAcPreWorldOperationStatus::Indeterminate);
 	const bool bHasDraft = Model->HasCreationCatalog() && Model->HasCreationState();
 	if (Model->IsStale() || bFailed ||
@@ -446,11 +466,7 @@ void UAcPreWorldScreen::PresentCreateStage()
 		View.bRightPanel = View.UnspentPoints > 0 || View.UnspentCredits > 0;
 		break;
 	}
-	if (bSceneOnTheWay && (View.Step == ECreateStep::Heritage || View.Step == ECreateStep::Town))
-	{
-		// The figure stands on where it was until the place chosen is ready.
-		View.LeftNote = LOCTEXT("SelectLoading", "Loading");
-	}
+	View.OnTheWay = DescribeSceneOnTheWay();
 	if (Option)
 	{
 		View.Lore = FText::FromString(AcCharacterScreenStyle::TidyWords(View.Step == ECreateStep::Profession
@@ -487,12 +503,18 @@ void UAcPreWorldScreen::FrameCreationField(EAcPreWorldCreationField Field)
 
 bool UAcPreWorldScreen::WheelFigure(const FPointerEvent& MouseEvent)
 {
-	if (!CreateStage || !CreateStage->IsShown() || !Domain ||
-		CreateStage->IsOverPanels(MouseEvent.GetScreenSpacePosition()))
+	if (!Domain || !MayTurnFigureFrom(MouseEvent.GetScreenSpacePosition()))
 	{
 		return false;
 	}
-	Domain->ZoomPreview(MouseEvent.GetWheelDelta());
+	if (CreateStage->IsShown())
+	{
+		Domain->ZoomPreview(MouseEvent.GetWheelDelta());
+	}
+	else
+	{
+		ZoomSelected(MouseEvent.GetWheelDelta() * AcCharacterSceneFraming::ZoomNotch);
+	}
 	return true;
 }
 

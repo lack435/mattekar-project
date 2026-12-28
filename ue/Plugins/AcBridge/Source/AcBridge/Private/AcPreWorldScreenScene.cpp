@@ -21,6 +21,7 @@
 #include "AcPreWorldPresentationPolicy.h"
 #include "AcPreWorldScreenInternal.h"
 #include "AcPreWorldSnowfall.h"
+#include "AcProjectLinks.h"
 #include "AcTeleportGate.h"
 #include "AcTextStyle.h"
 #include "Kit/AcUiButton.h"
@@ -300,9 +301,12 @@ void UAcPreWorldScreen::TickScene(float DeltaSeconds)
 			1.0f / AcCharacterScreenStyle::SceneFadeSeconds);
 		Snowfall->SetRenderOpacity(SnowLight);
 	}
-	if (const bool bOnTheWay = Scene && bOverScene && Scene->IsOnTheWay(); bOnTheWay != bSceneOnTheWay && !bChanging)
+	const bool bOnTheWay = Scene && bOverScene && Scene->IsOnTheWay();
+	const FText PlaceOnTheWay = bOnTheWay ? Scene->FindPlaceOnTheWay() : FText::GetEmpty();
+	if (!bChanging && (bOnTheWay != bSceneOnTheWay || !PlaceOnTheWay.EqualTo(ScenePlaceOnTheWay)))
 	{
 		bSceneOnTheWay = bOnTheWay;
+		ScenePlaceOnTheWay = PlaceOnTheWay;
 		if (CreateStage->IsShown())
 		{
 			PresentCreateStage();
@@ -399,6 +403,12 @@ void UAcPreWorldScreen::PresentSceneRow(int32 RowSlot, const FAcPreWorldIdentity
 	RosterRowStatuses[RowSlot]->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
+FText UAcPreWorldScreen::DescribeSceneOnTheWay() const
+{
+	return !bSceneOnTheWay ? FText::GetEmpty() : ScenePlaceOnTheWay.IsEmpty() ? LOCTEXT("CreateLoading", "Loading")
+		: FText::Format(LOCTEXT("CreateLoadingPlace", "Loading {0}"), ScenePlaceOnTheWay);
+}
+
 void UAcPreWorldScreen::PresentSceneSelection()
 {
 	if (!SelectStage)
@@ -455,13 +465,8 @@ void UAcPreWorldScreen::PresentSceneSelection()
 		View.Name = LOCTEXT("SelectNoCharacters", "A new story");
 		View.Detail = LOCTEXT("SelectNoCharactersDetail", "Create your first character to begin.");
 	}
-	View.bLoading = bSceneOnTheWay;
-	if (bSceneOnTheWay)
-	{
-		// On the same line, so nothing moves for it.
-		const FText Loading = LOCTEXT("SelectLoading", "Loading");
-		View.Detail = View.Detail.IsEmpty() ? Loading : FText::Format(INVTEXT("{0}  \u00B7  {1}"), View.Detail, Loading);
-	}
+	// Not where: over the name and Enter World, a place would read as the one they enter the world at.
+	View.OnTheWay = bSceneOnTheWay ? LOCTEXT("SelectLoading", "Loading") : FText::GetEmpty();
 	const EAcPreWorldOperationStatus Operation = Model->GetOperationStatus();
 	if (View.bWaiting)
 	{
@@ -645,8 +650,9 @@ bool UAcPreWorldScreen::MoveSceneFocus(const FIntPoint& Direction)
 	{
 		return Widgets.IndexOfByPredicate([](const UWidget* Widget) { return Widget->HasKeyboardFocus(); });
 	};
-	// The view's four groups, as the player sees them: the list and what is under it at the right, Enter World in the
-	// middle, and at the left the quiet actions in a row with the notices and ticks above them.
+	// The view's groups, as the player sees them: the list and what is under it at the right, Mattekar's links in the
+	// corner below that, Enter World in the middle, and at the left the quiet actions in a row with the notices and ticks
+	// above them.
 	TArray<UWidget*> List;
 	for (UAcPreWorldRosterButton* Row : RosterButtons)
 	{
@@ -661,6 +667,8 @@ bool UAcPreWorldScreen::MoveSceneFocus(const FIntPoint& Direction)
 	const TArray<UWidget*> Quiet = Usable({SettingsButton, ServerListButton, QuitButton});
 	const TArray<UWidget*> Above = Usable({bSeasonsNoticeShowing ? SeasonsNoticeOptionsButton.Get() : nullptr,
 		bSeasonsNoticeShowing ? SeasonsNoticeDismissButton.Get() : nullptr, LoadDecalCheck, LoadRynthCoreCheck});
+	const TArray<UWidget*> Links = SelectStage->AreControlsShown()
+		? Usable({&SelectStage->GetLinks().GetWebsite(), &SelectStage->GetLinks().GetDiscord()}) : TArray<UWidget*>();
 	const auto Take = [this](const TArray<UWidget*>& Widgets, bool bLast)
 	{
 		if (!Widgets.IsEmpty())
@@ -691,8 +699,27 @@ bool UAcPreWorldScreen::MoveSceneFocus(const FIntPoint& Direction)
 				AcCharacterScreenStyle::ScrollIntoView(*RosterListScroll, *Row);
 				ActivateRosterIdentity(Row->GetCharacterGid());
 			}
+			return true;
+		}
+		// Under the list; with nobody listed, Create stands in the middle and they are beside it.
+		if (Direction.Y > 0 || (Direction.X > 0 && RowCount == 0))
+		{
+			Take(Links, false);
 		}
 		return true;
+	}
+	if (const int32 At = FindFocused(Links); At != INDEX_NONE)
+	{
+		if (Direction.X != 0)
+		{
+			if (Links.IsValidIndex(At + Direction.X))
+			{
+				FocusControl(Links[At + Direction.X]);
+				return true;
+			}
+			return Direction.X > 0 || Take(Middle, false) || ToList() || true;
+		}
+		return Direction.Y > 0 || Take(List, true) || true;
 	}
 	if (FindFocused(Middle) != INDEX_NONE)
 	{
@@ -727,31 +754,12 @@ bool UAcPreWorldScreen::MoveSceneFocus(const FIntPoint& Direction)
 	return ToList();
 }
 
-bool UAcPreWorldScreen::BeginFigureDrag(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
+bool UAcPreWorldScreen::MayTurnFigureFrom(const FVector2D& ScreenPosition) const
 {
-	const UAcCharacterSceneDomain* Scene = FindScene();
-	const bool bOpenScene = SelectStage && (SelectStage->AreControlsShown() ||
-		(CreateStage->IsShown() && !CreateStage->IsOverPanels(MouseEvent.GetScreenSpacePosition())));
-	if (!bOpenScene || !Scene || !Scene->DrawsView() || !Scene->IsReady() ||
-		MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
-	{
-		return false;
-	}
-	bFigureDragging = true;
-	LastFigurePointer = static_cast<float>(Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()).X);
-	return true;
-}
-
-void UAcPreWorldScreen::DragFigure(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
-{
-	// About a third of a 1080p view for a full turn; the side facing the camera follows the pointer.
-	static constexpr float DegreesPerUnit = 0.55f;
-	const float Pointer = static_cast<float>(Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()).X);
-	if (UAcCharacterSceneDomain* Scene = FindScene())
-	{
-		Scene->TurnFigure((LastFigurePointer - Pointer) * DegreesPerUnit);
-	}
-	LastFigurePointer = Pointer;
+	// A question over the scene has the pointer to itself.
+	return SelectStage && !bDeleteConfirmationOpen && !IsLeaveQuestionOpen() &&
+		((SelectStage->AreControlsShown() && !SelectStage->IsOverPanels(ScreenPosition)) ||
+		(CreateStage->IsShown() && !CreateStage->IsOverPanels(ScreenPosition)));
 }
 
 #undef LOCTEXT_NAMESPACE

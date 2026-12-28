@@ -17,6 +17,7 @@
 #include "Kit/AcUiPage.h"
 #include "Kit/AcUiStepper.h"
 #include "Kit/AcUiTabStrip.h"
+#include "Util/AcConsoleVariableOverride.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
@@ -264,6 +265,16 @@ bool FAcPreWorldBuildsRosterAndCreationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("which asks by name"), TextOf(*Screen, TEXT("PreWorldDeleteTitle")), FString(TEXT("Delete Aldric?")));
 	TestTrue(TEXT("and says what typing the name does"),
 		TextOf(*Screen, TEXT("PreWorldDeleteWarning")).StartsWith(TEXT("Type the name to confirm. Aldric")));
+	TestTrue(TEXT("and that the character stays on the list"), TextOf(*Screen, TEXT("PreWorldDeleteWarning")).Contains(TEXT("stays")));
+	FAcConsoleVariableOverride ClassicRules;
+	if (TestTrue(TEXT("the forced profile"), ClassicRules.Apply(TEXT("ac.Native.ForceClassicGdl"), TEXT("1"))))
+	{
+		Click(*Screen, TEXT("PreWorldCancelDelete"));
+		Click(*Screen, TEXT("PreWorldDelete"));
+		TestFalse(TEXT("but not on a server that deletes at once"),
+			TextOf(*Screen, TEXT("PreWorldDeleteWarning")).Contains(TEXT("stays")));
+		ClassicRules.Restore();
+	}
 	TestFalse(TEXT("confirming waits for the name"), IsEnabled(*Screen, TEXT("PreWorldConfirmDelete")));
 	TestFalse(TEXT("and Delete waits for the confirmation to close"), IsEnabled(*Screen, TEXT("PreWorldDelete")));
 	UEditableTextBox* Name = Find<UEditableTextBox>(*Screen, TEXT("PreWorldDeleteName"));

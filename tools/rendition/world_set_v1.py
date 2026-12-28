@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,9 @@ MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 REQUIRED_TIERS = (coverage, family_dressing, ground_fields, town_wear)
 TIERS = (*REQUIRED_TIERS, meshrep_cache)
 _FIELDS = {"schema", "source_identity", "bake_inputs_sha256", "runtime_min", "runtime_max", "tiers", "set_id"}
+# A set baked from a server's patches over clean DATs names those DATs and the land records it was baked from,
+# so a landblock keeps its cover while its records stay the same (#10013). Installed Setups and games ignore it.
+_OVERLAY_FIELDS = {"base_source_identity", "land_records"}
 
 
 def _canonical(value):
@@ -61,7 +65,7 @@ class WorldSet:
 
 def parse(data: bytes) -> WorldSet:
     value = strict_json.loads(data, max_bytes=MAX_MANIFEST_BYTES)
-    strict_json.require_members(value, _FIELDS, "world-set manifest")
+    strict_json.require_members(value, _FIELDS | ({"overlay"} & value.keys()), "world-set manifest")
     if value["schema"] != SCHEMA:
         raise ValueError("world-set schema is unsupported")
     require_source_identity(value["source_identity"])
@@ -71,6 +75,10 @@ def parse(data: bytes) -> WorldSet:
     maximum = strict_json.uint(value["runtime_max"], "world-set maximum runtime ABI")
     if not 1 <= minimum <= maximum:
         raise ValueError("world-set runtime range is invalid")
+    if "overlay" in value:
+        strict_json.require_members(value["overlay"], _OVERLAY_FIELDS, "world-set overlay")
+        require_source_identity(value["overlay"]["base_source_identity"])
+        base64.b64decode(value["overlay"]["land_records"], validate=True)
     tiers = value["tiers"]
     required = {tier.DIRECTORY_NAME for tier in REQUIRED_TIERS}
     allowed = {tier.DIRECTORY_NAME for tier in TIERS}
@@ -83,7 +91,12 @@ def parse(data: bytes) -> WorldSet:
     return WorldSet(value, indexes)
 
 
-def assemble(directory: Path, source_identity: str, bake_inputs_sha256: str) -> WorldSet:
+def overlay_section(base_source_identity: str, land_records: bytes) -> dict:
+    return {"base_source_identity": base_source_identity,
+            "land_records": base64.b64encode(land_records).decode("ascii")}
+
+
+def assemble(directory: Path, source_identity: str, bake_inputs_sha256: str, overlay: dict | None = None) -> WorldSet:
     """Collect previously baked tiers and validate their complete file indexes."""
     tiers = {tier.DIRECTORY_NAME: tier.build_index(directory / tier.DIRECTORY_NAME).value
              for tier in REQUIRED_TIERS}
@@ -93,5 +106,7 @@ def assemble(directory: Path, source_identity: str, bake_inputs_sha256: str) -> 
     value = {"schema": SCHEMA, "source_identity": source_identity,
              "bake_inputs_sha256": bake_inputs_sha256,
              "runtime_min": RUNTIME_ABI, "runtime_max": RUNTIME_ABI, "tiers": tiers}
+    if overlay is not None:
+        value["overlay"] = overlay
     value["set_id"] = _set_id(value)
     return parse(_canonical(value))

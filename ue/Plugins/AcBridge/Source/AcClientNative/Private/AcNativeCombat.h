@@ -148,6 +148,8 @@ private:
 	bool bModeSent = false;
 	bool bAdvancedCombat = false;
 	bool bInputHeld = false;
+	/** The slider was set for the attack being held, or released and still building: it goes at that power. */
+	bool bAttackAtSlider = false;
 	bool bAttackReplyPending = false;
 	bool bAttackInProgress = false;
 	bool bMeleeSwingInProgress = false;

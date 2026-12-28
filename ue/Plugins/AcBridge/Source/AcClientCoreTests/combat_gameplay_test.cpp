@@ -119,6 +119,9 @@ static void TestManualAttackCharge()
 	FAttackCharge Full;
 	Full.Begin(33, 2, 0x8000003C, 60.0);
 	Full.Release(63.0);
+	auto Lowered = Full;
+	const auto AtSliderPower = Lowered.TakeReady(63.0, 0.25f, true);
+	assert(AtSliderPower && AtSliderPower->Power == 0.25f);
 	const auto Capped = Full.TakeReady(63.0, 0.25f);
 	assert(Capped && Capped->Power == 1.0f);
 	// Released exactly at the slider goes at the slider's power.

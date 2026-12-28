@@ -90,15 +90,15 @@ bool FAcGamepadMovement::MayStart(double Push, EAcGamepadGait Gait) const
 void FAcGamepadMovement::ReadDirections(const FVector2D& Stick)
 {
 	// Degrees off straight sideways within which a push only sidesteps, and off straight up or down within which it only
-	// runs or backsteps. Each is wider for a push already doing it, so a thumb near an edge does not flicker: every new
-	// direction breaks off a repeating attack.
-	constexpr double SideDeg = 35.0;
-	constexpr double StraightDeg = 22.0;
-	static constexpr double KeepDeg = 8.0;
+	// runs or backsteps: the four straight ways and the four between them have 45 each. The way in force reaches a little
+	// further, so a thumb near an edge does not flicker (every new direction breaks off a repeating attack), but a push
+	// halfway between two straight ways goes both, whichever it came from.
+	constexpr double HalfWayDeg = 22.5;
+	static constexpr double KeepDeg = 6.0;
 	const double Sideways = FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(Stick.X), FMath::Abs(Stick.Y)));
 	const auto Kept = [this](bool bDoingIt) { return !bMoving ? 0.0 : bDoingIt ? KeepDeg : -KeepDeg; };
-	const bool bHasForward = 90.0 - Sideways > SideDeg + Kept(Forward == 0);
-	const bool bHasSide = Sideways > StraightDeg + Kept(Side == 0);
+	const bool bHasForward = 90.0 - Sideways > HalfWayDeg + Kept(Forward == 0);
+	const bool bHasSide = Sideways > HalfWayDeg + Kept(Side == 0);
 	Forward = !bHasForward ? 0 : Stick.Y >= 0.0 ? 1 : -1;
 	Side = !bHasSide ? 0 : Stick.X >= 0.0 ? 1 : -1;
 }

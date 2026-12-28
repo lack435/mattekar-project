@@ -109,6 +109,8 @@ public:
 	bool GetFrameScreenRect(FVector2D& OutOrigin, FVector2D& OutSize) const override;
 	/** Open TabId's menu at ScreenPosition (a right press on its tab does this). */
 	void OpenTabMenu(const FString& TabId, const FVector2D& ScreenPosition);
+	/** Open the add button's menu (New Tab, New Window) at ScreenPosition; the Chat window only. */
+	void OpenAddMenu(const FVector2D& ScreenPosition);
 
 	//~ IAcUiTabGroupWindow (a tab group's window, #2590)
 	/** The Chat window (its strip holds the attached tabs), not a tab's own window. */
@@ -256,6 +258,10 @@ private:
 	void HandleTabDragReleased(int32 TabIndex, const FVector2D& ScreenPosition, int32 InsertIndex);
 	void HandleTabDragCancelled(int32 TabIndex);
 	void HandleTabMenuChosen(UAcUiContextMenu& Menu, const FAcUiPayload& Payload);
+	void HandleAddClicked(UAcUiButton& Button, const FAcUiPayload& Payload);
+	void HandleAddMenuChosen(UAcUiContextMenu& Menu, const FAcUiPayload& Payload);
+	/** Make a tab and name it at once: its rename opens at MenuPoint. */
+	void AddNamedTab();
 	void HandleLogMenuChosen(UAcUiContextMenu& Menu, const FAcUiPayload& Payload);
 	void HandleNameMenuChosen(UAcUiContextMenu& Menu, const FAcUiPayload& Payload);
 	/** The shown line under ScreenPosition and its place now (GetLineGeometry's rule), or INDEX_NONE. */
@@ -373,6 +379,10 @@ private:
 	bool bScrollBarSkinned = false;
 	/** A detached tab's window: return its tab to Chat. */
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> DetachedCloseButton;
+	/** The Chat window: opens AddMenu (#10035), so making a tab or a window needs no right-click to find. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> AddButton = nullptr;
+	/** The add button's menu: New Tab, New Window. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiContextMenu> AddMenu = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiContextMenu> TabMenu = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiContextMenu> FilterMenu = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiContextMenu> RenameMenu = nullptr;
@@ -507,4 +517,6 @@ private:
 	/** The host retail's window stands on now (not this window's frame), released when the window hides. */
 	UPROPERTY(Transient) TObjectPtr<UAcRetailUiDomain> RetailHostedOn = nullptr;
 	bool IsRetailWindowHosted() const { return RetailHostedOn != nullptr; }
+	/** `ui.floating_chat.<Index + 1>`: Original View's floating window, or Remastered's numbered one (#10035). */
+	bool ToggleFloatingWindow(int32 Index);
 };

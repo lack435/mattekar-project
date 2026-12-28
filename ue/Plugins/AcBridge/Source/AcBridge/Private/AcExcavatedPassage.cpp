@@ -9,6 +9,7 @@
 #include "AcEarthTunnel.h"
 #include "AcEnvCellProfile.h"
 #include "AcExcavatedPassageMesh.h"
+#include "AcMineShoring.h"
 #include "AcNarrowPassage.h"
 #include "AcVaultedChamber.h"
 #include "Components/StaticMeshComponent.h"
@@ -881,6 +882,7 @@ static void WriteChamberKey(AcDungeonGeneration::FKeyWriter& Writer, const AcDar
 	{
 		Writer.Word(Tile.bPinnedPortals ? 1u : 0u);
 		Writer.Word(Tile.bIronBank ? 1u : 0u);
+		Writer.Word(Tile.bMineThroat ? 1u : 0u);
 		Writer.Word(Tile.WalkFolds.Num());
 		for (const AcDarkChamber::FWalkFold& Fold : Tile.WalkFolds)
 		{
@@ -964,6 +966,10 @@ static void FitGalleries(const AcDungeonGeneration::FBlockSnapshot& Block, uint3
 
 static const TCHAR* ChamberMaterial(const AcDarkChamber::FTile* Tile)
 {
+	if (Tile && Tile->Gallery == AcDarkChamber::EGallery::MineRock)
+	{
+		return TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/M_MineRock");
+	}
 	if (Tile && Tile->UsesPoolLight())
 	{
 		return TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/EarthTunnel/CutEarth/M_FloodedChamber");
@@ -1161,6 +1167,7 @@ static AcDungeonGeneration::FGeneratedBlock GeneratePassages(const AcDungeonGene
 	const TMap<uint32, TArray<FVector>> FittedEnds = FindFittedEnds(Block, Accepted, WarmCandidates);
 	const TMap<uint32, FGradeFit> GradeFits = AcChamberFit::FindGradeFits(Block, Accepted, JoinedSockets);
 	TArray<TArray<AcEarthPillars::FSupport>> Pillars;
+	TMap<uint32, AcMineShoring::FRun> Shoring;
 	TArray<FSHAHash> Keys;
 	// Break up repeating banks in adjacent halls while keeping the fitted set bounded.
 	const auto RockfallVariant = [&Accepted](uint32 Id) -> uint32
@@ -1181,6 +1188,7 @@ static AcDungeonGeneration::FGeneratedBlock GeneratePassages(const AcDungeonGene
 		Writer.Word(JoinedSockets.Contains(Id) ? 1u : 0u);
 		WriteGradeKey(Writer, GradeFits.Find(Id));
 		Pillars.Add(AcEarthPillars::Collect(Cell, Writer));
+		AcMineShoring::Fit(Block, Cell, Id, DarkTiles.Find(Id), Writer, Shoring);
 		const TArray<FVector>* Ends = FittedEnds.Find(Id);
 		Writer.Word(Ends ? Ends->Num() : 0);
 		if (Ends)
@@ -1232,10 +1240,7 @@ static AcDungeonGeneration::FGeneratedBlock GeneratePassages(const AcDungeonGene
 				Writer.Word(static_cast<uint32>(FMath::RoundToInt(Chart.Rotator().Yaw)));
 			}
 		}
-		for (const uint32 Finish : Cell.Surfaces)
-		{
-			Writer.Word(Finish);
-		}
+		for (const uint32 Finish : Cell.Surfaces) { Writer.Word(Finish); }
 		Keys.Add(Writer.Finish());
 	}
 	TArray<FSectionsPtr> NewLevels, NewDetails;
@@ -1378,6 +1383,7 @@ static AcDungeonGeneration::FGeneratedBlock GeneratePassages(const AcDungeonGene
 			NewDetails[Index] = MakeShared<const TArray<FProcMeshSection>>(MoveTemp(Detail));
 			Fit->Sections.Add(&Addition.Get(), NewDetails[Index]);
 		}
+		AcMineShoring::Append(Shoring.Find(Cells[Index]), Pieces);
 		Record->SetArrayField(TEXT("pieces"), MoveTemp(Pieces));
 		return Fit;
 	});

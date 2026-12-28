@@ -105,6 +105,7 @@ BUNDLED_TOOL_PACKAGE_FILES = (
     os.path.join("rendition", "cookless_loose_tidy_v1.py"),
     os.path.join("rendition", "cookless_manifests_v1.py"),
     os.path.join("rendition", "cookless_validation_v1.py"),
+    os.path.join("rendition", "dat_overlay_v1.py"),
     os.path.join("rendition", "dat_snapshot_v1.py"),
     os.path.join("rendition", "dat_source_v1.py"),
     os.path.join("rendition", "envelope_v1.py"),

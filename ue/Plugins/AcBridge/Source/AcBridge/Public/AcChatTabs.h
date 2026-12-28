@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
+#include "Math/Box2D.h"
 #include "Templates/Function.h"
 
 struct FAcUiChatMessage;
@@ -185,6 +186,22 @@ namespace AcChatTabs
 	 * choice (`countUnread`), else on for every tab but Combat (CombatTabId), which players rarely watch.
 	 */
 	bool CountsUnread(const FAcLayoutChatTab& Tab);
+	/**
+	 * #10035: give every window of its own a number (`floatingWindow`), for the Toggle Chat Window 1-4 keys. A tab keeps
+	 * the number it has, back on the Chat window too (its key then pops it out again); a number out of range, or one an
+	 * earlier tab has, goes. A window (Mains: the main tabs' ids) none of whose tabs has a number gets the lowest free
+	 * one on its main tab, while there is one. True if anything changed.
+	 */
+	bool NumberWindows(TArray<FAcLayoutChatTab>& Tabs, const TSet<FString>& Mains);
+	/** The lowest number no tab has, or 0 with none left. */
+	int32 FindFreeWindowNumber(TConstArrayView<FAcLayoutChatTab> Tabs);
+	/**
+	 * Where a new chat window as big as From goes on Screen, clear of Taken: in the row above From, nearest first, then
+	 * the rows further up, its own and below; else the nearest place left; on a full screen, just above From.
+	 */
+	FVector2D FindWindowPlace(const FBox2D& Screen, const FBox2D& From, double Gap, TConstArrayView<FBox2D> Taken);
+	/** What a window made for the key Number shows: chat, as a new tab does, and that floating window's plugin lines. */
+	TArray<FString> FiltersForWindow(int32 Number);
 	/** "t" and 8 hex digits from Random that IsTaken refuses; empty if every try was taken. */
 	FString MakeTabId(FRandomStream& Random, TFunctionRef<bool(const FString&)> IsTaken);
 	/** A tab name as entered: trimmed; false when that is empty or over 24 characters. */

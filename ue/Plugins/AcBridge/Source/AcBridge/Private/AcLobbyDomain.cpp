@@ -1269,14 +1269,14 @@ UAcLobbyDomain* AcFindLobbyDomain(UWorld* World)
 static FAutoConsoleCommandWithWorldAndArgs GAcNativeLoginCommand(
 	TEXT("ac.Native.Login"),
 	TEXT("Log in from the native lobby with this checkout's developer credentials, or an explicit profile: "
-		"ac.Native.Login [profile] [enter]. 'enter' also enters the profile's character from the roster."),
+		"ac.Native.Login [profile] [enter] [ace|gdle]. 'enter' also enters the profile's character from the roster; "
+		"'ace' or 'gdle' overrides the server type for a server not saved in the lobby."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
 	{
 		UAcLobbyDomain* Lobby = AcFindLobbyDomain(World);
-		const bool bEnter = !Args.IsEmpty() && Args.Last() == TEXT("enter");
-		const int32 ProfileArgs = Args.Num() - (bEnter ? 1 : 0);
-		const FString Profile = ProfileArgs == 1 ? Args[0] : FString();
-		if (!Lobby || ProfileArgs > 1 || !Lobby->PlayDeveloperProfile(Profile, bEnter))
+		UAcLobbyDomain::FAcDeveloperLoginArgs Parsed;
+		if (!Lobby || !UAcLobbyDomain::ParseDeveloperLoginArgs(Args, Parsed) ||
+			!Lobby->PlayDeveloperProfile(Parsed.Profile, Parsed.bEnterCharacter, Parsed.ExplicitEmulator))
 		{
 			UE_LOG(LogAcUi, Warning, TEXT("Native login could not start; check the lobby status."));
 		}

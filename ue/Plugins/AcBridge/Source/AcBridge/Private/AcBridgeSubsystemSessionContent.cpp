@@ -3,8 +3,10 @@
 #include "AcAssetLibrary.h"
 #include "AcAudioDomain.h"
 #include "AcCharacterPresentationDomain.h"
+#include "AcCharacterSceneDomain.h"
 #include "AcCore/AcDatOverlay.h"
 #include "AcPreWorldArt.h"
+#include "AcPreparedOverlay.h"
 #include "AcWorldStreamer.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -23,9 +25,20 @@ bool UAcBridgeSubsystem::SelectSessionContent(const FString& DatDirectory, bool 
 	const FString OverlayDirectory(UTF8_TO_TCHAR(Overlay.c_str()));
 #endif
 	bool bChanged = false;
-	if (!FMattekarContentBootstrap::SelectSessionSource(DatDirectory, OverlayDirectory, bChanged, OutError))
+	const auto IsEarlierSlotUsable = [&DatDirectory](const FString& SlotRoot)
+	{
+		// Models and textures have no route of their own from an outdated slot back to the DATs, so all of them must
+		// stand; its land is checked block by block as it is drawn.
+		FAcPreparedOverlay Prepared;
+		return Prepared.Load(SlotRoot) && Prepared.IsUsableWithLaterRecords(DatDirectory);
+	};
+	if (!FMattekarContentBootstrap::SelectSessionSource(DatDirectory, OverlayDirectory, IsEarlierSlotUsable, bChanged, OutError))
 	{
 		return false;
+	}
+	if (UAcWorldStreamer* WorldStreaming = GetDomain<UAcWorldStreamer>())
+	{
+		WorldStreaming->LoadPreparedOverlay(FMattekarContentBootstrap::GetSnapshot().LocalRoot);
 	}
 	if (!bChanged)
 	{
@@ -52,6 +65,11 @@ bool UAcBridgeSubsystem::SelectSessionContent(const FString& DatDirectory, bool 
 	if (Characters)
 	{
 		Characters->Initialize(*this);
+	}
+	if (UAcCharacterSceneDomain* Scene = GetDomain<UAcCharacterSceneDomain>())
+	{
+		// The place behind the server list was built from the other data: it goes, and starts again from this one (#9989).
+		Scene->Hide();
 	}
 	if (UAcWorldStreamer* WorldStreaming = GetDomain<UAcWorldStreamer>())
 	{

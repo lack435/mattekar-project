@@ -52,7 +52,7 @@ def _producers():
     )
 
 
-def _bake(producer, inputs, directory: Path, earlier=None):
+def _bake(producer, inputs, directory: Path, earlier=None, blocks=None):
     """(chunk bytes by name, keys, reused names); `earlier` is a bake to reuse from."""
     def reuse(name, key, destination):
         if earlier is None or earlier[1].get(name) != key:
@@ -61,7 +61,7 @@ def _bake(producer, inputs, directory: Path, earlier=None):
         return True
 
     _reports, keys, reused = tier_chunks.write_chunks(
-        producer, inputs, directory, chunk_side=SIDE, pool_size=4, workers=4, reuse=reuse)
+        producer, inputs, directory, chunk_side=SIDE, pool_size=4, workers=4, reuse=reuse, blocks=blocks)
     return {name: (directory / name).read_bytes() for name in keys}, keys, reused
 
 
@@ -96,6 +96,47 @@ class TierChunkReuseTests(unittest.TestCase):
                     self.assertTrue(any(first[0][name] != fresh[0][name] for name in names))
 
     @slow_tests.slow
+    def test_a_rebuilt_chunk_takes_its_unchanged_blocks_from_the_earlier_set(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for tier in (coverage_tier, dressing_tier):
+            self.enterContext(mock.patch.object(tier, "world_chunk_origins", lambda side: ORIGINS))
+        blocks = {word: _block(word) for word in WORDS}
+        uniform = {(x << 8) | y: TEMPERATE for x in range(2 * SIDE + 1) for y in range(2 * SIDE + 1)}
+        # The world's corner: one block of chunk 0x0000 changes, and what reads it is at most 2x2.
+        changed = ({**blocks, 0x0000: _block(0x0000, lift=500)}, {**uniform, 0x0500: DESERT})
+        for producer, module in zip(_producers(), (compact, dressing)):
+            with self.subTest(producer=producer.label):
+                def bake(name, world, previous=None):
+                    earlier = tier_chunks.EarlierBlocks(producer.tier, module.stored_rows, previous)
+                    directory = root / producer.label / name
+                    built = _bake(producer, _inputs(root, *world), directory / producer.tier.DIRECTORY_NAME,
+                                  blocks=earlier)
+                    earlier.write(directory)
+                    return built[0], earlier.reused, directory
+
+                first, reused, previous = bake("first", (blocks, uniform))
+                self.assertEqual(reused, 0)
+                same, reused, _ = bake("same", (blocks, uniform), previous)
+                self.assertEqual((same, reused), (first, len(WORDS)))
+                fresh, _, _ = bake("fresh", changed)
+                self.assertNotEqual(fresh, first)
+                rebuilt, reused, _ = bake("rebuilt", changed, previous)
+                self.assertEqual(rebuilt, fresh)
+                self.assertGreaterEqual(reused, len(WORDS) - 10)
+                self.assertLess(reused, len(WORDS))
+                # A damaged block, a chunk cut short and a missing one are built again.
+                paths = [previous / producer.tier.DIRECTORY_NAME / name for name in sorted(first)]
+                damaged = bytearray(paths[1].read_bytes())
+                damaged[-1] ^= 0xFF
+                paths[1].write_bytes(damaged)
+                paths[2].write_bytes(paths[2].read_bytes()[:100])
+                paths[3].unlink()
+                rebuilt, fewer, _ = bake("damaged", changed, previous)
+                self.assertEqual(rebuilt, fresh)
+                # Four of the short chunk's nine were rebuilt anyway, for their terrain control.
+                self.assertEqual(fewer, reused - 1 - (SIDE * SIDE - 4) - SIDE * SIDE)
+
+    @slow_tests.slow
     def test_block_builds_read_terrain_control_only_within_the_key_reach(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         uniform = {(x << 8) | y: TEMPERATE if (x + y) % 3 else DESERT
@@ -114,6 +155,75 @@ class TierChunkReuseTests(unittest.TestCase):
                 self.assertTrue(read)
                 self.assertLessEqual(read, set(tier_chunks.reach([0x0202], tier_chunks.CONTROL_REACH)))
 
+
+
+class CoverageRecipeTests(unittest.TestCase):
+    """A dressing recipe change that cannot reach the coverage keeps its chunks (#10011)."""
+
+    def test_only_the_dressing_rules_coverage_reads_move_its_recipe(self):
+        inputs = types.SimpleNamespace(fields_bytes=b"")
+        coverage, dressed = compact.chunk_recipe(inputs), dressing.chunk_recipe(inputs)
+        with mock.patch.object(dressing.temperate_outcrop, "recipe_section", lambda: {"changed": True}):
+            self.assertNotEqual(dressing.chunk_recipe(inputs), dressed)
+            self.assertEqual(compact.chunk_recipe(inputs), coverage)
+        for module, name, value in (
+                (dressing.compositions, "FOREST_ACCENT_MIN_MUSHROOMS", 99),
+                (compact, "SETTLEMENT_CLEAR_OUTER_CM", 1),
+                (production, "SCENERY_PRODUCER_REVISION", "changed")):
+            with self.subTest(changed=name), mock.patch.object(module, name, value):
+                self.assertNotEqual(compact.chunk_recipe(inputs), coverage)
+
+
+class PoolGrowthTests(unittest.TestCase):
+    """A bake that starts while other work holds the memory does not stay on a small pool."""
+
+    def _bake(self, free_gib, *, workers=None):
+        """(the pool size each chunk was built with, the size of every pool started);
+        `free_gib` is the free memory at each reading, the last one repeating."""
+        import io
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        readings = list(free_gib)
+        sizes, pools = [], []
+        block_pool = compact.block_pool
+
+        def start_pool(inputs, size, initializer):
+            pools.append(size)
+            return block_pool(inputs, size, initializer)
+
+        def available():
+            return (readings.pop(0) if len(readings) > 1 else readings[0]) << 30
+
+        def build_region(inputs, output, *, origin_word, pool, **_options):
+            sizes.append(pool[1])
+            output.mkdir(parents=True, exist_ok=True)
+            (output / "chunk.acbc").write_bytes(origin_word.to_bytes(2, "big"))
+            return {"accepted_placements": 0, "raw_bytes": 2}
+
+        producer = tier_chunks.Producer(
+            "coverage", coverage_tier, "chunk.acbc", lambda *args: None, build_region,
+            lambda inputs, targets: ([targets[0]], frozenset()), lambda inputs: b"recipe")
+        inputs = types.SimpleNamespace(source=types.SimpleNamespace(blocks={}), control_path=root / "c",
+                                       control=types.SimpleNamespace(data=b"", entries={}), fields_bytes=b"")
+        with mock.patch.object(coverage_tier, "world_chunk_origins", lambda side: ORIGINS), \
+                mock.patch.object(compact.os, "cpu_count", lambda: 9), \
+                mock.patch.object(compact, "available_memory_bytes", available), \
+                mock.patch.object(compact, "block_pool", start_pool), \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            reports, _keys, _reused = tier_chunks.write_chunks(
+                producer, inputs, root / "tier", chunk_side=SIDE,
+                pool_size=workers or compact.default_worker_count(), workers=workers)
+        self.assertEqual(len(reports), len(ORIGINS))
+        return sorted(sizes), pools
+
+    def test_the_pool_grows_once_memory_is_free(self):
+        # Readings: the first size, one before each of the first two chunks, then plenty.
+        self.assertEqual(self._bake([2, 2, 2, 64]), ([1, 1, 8, 8], [1, 8]))
+
+    def test_a_pool_keeps_its_size_without_room_for_twice_the_workers(self):
+        self.assertEqual(self._bake([2]), ([1] * 4, [1]))
+        # Workers that have not taken their memory yet leave it looking free.
+        self.assertEqual(self._bake([8]), ([4] * 4, [4]))
+        self.assertEqual(self._bake([64], workers=2), ([2] * 4, [2]))
 
 
 class ResumableTierTests(unittest.TestCase):

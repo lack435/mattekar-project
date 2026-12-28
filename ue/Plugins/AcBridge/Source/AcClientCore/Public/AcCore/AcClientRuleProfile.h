@@ -84,6 +84,8 @@ namespace AcCore
 		bool bLandscapeDetailFollowsBuildingDetail = false;
 		/** The server creates only the first three heritages, whatever expansion flag it sends. */
 		bool bOriginalHeritagesOnly = false;
+		/** A deleted character is gone at once: the server keeps none greyed on the list to restore. */
+		bool bDeletesCharactersAtOnce = false;
 		/**
 		 * Seconds between health queries for the selected target. 0 asks once: the server then sends the health again by
 		 * itself while the target stays selected.
@@ -126,6 +128,7 @@ namespace AcCore
 	constexpr FClientRuleProfile MakeClassicGdlRules(FClientRuleProfile Rules)
 	{
 		Rules.bOriginalHeritagesOnly = true;
+		Rules.bDeletesCharactersAtOnce = true;
 		// It sends a target's health only as the answer to a query. Later servers refresh it about this often.
 		Rules.HealthQueryInterval = 5.0;
 		// It takes a repeated request for a second login of the account, and boots the first.

@@ -308,6 +308,7 @@ void UAcWorldStreamer::OnBridgeLost()
 		}
 	}
 	State().SceneActors.Reset();
+	State().UncoveredFootprints.Reset();
 	MarkResidencyChanged();
 	// The shells those details were for are gone; the built meshes stay for the reconnect.
 	ResetHoltburgDetail(/*bKeepCache*/ true);

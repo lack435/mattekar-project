@@ -28,6 +28,8 @@ from material_graph_edit import require_no_play_session
 SOURCE, ROOT = finishes.SOURCE, finishes.ROOT
 # Screen size of each authored level; a level lod_chain leaves out takes its band with the level before.
 SCREENS = (1., .60, .25, .10)
+# Hanging fence/gate bells are ~30 cm across: building screens swapped them at 0.5 m (#9871).
+BELL_SCREENS = (1., .14, .05, .02)
 # A room cell's far level draws from about 31 m, where a room only shows through a doorway; the authored
 # one kept a median 51% of LOD0 (#5005), so room_far_level reduces LOD0 instead. A room smaller than
 # this keeps its authored far level: the reducer cannot shrink a few dozen triangles, and such a room
@@ -142,7 +144,8 @@ def build_levels(asset, owner, materials, policy, *, source=SOURCE, root=ROOT):
              if reduces_far_level(owner, policy, levels, baked) else None)
     reduced = len(levels) - 1 if share else 0
     fractions = [share if index == reduced and reduced else 1. for index in range(len(levels))]
-    section_preserving_lods.build(asset, [(fraction, SCREENS[level]) for fraction, level in zip(fractions, levels)])
+    screens = BELL_SCREENS if owner.startswith('bell_') else SCREENS
+    section_preserving_lods.build(asset, [(fraction, screens[level]) for fraction, level in zip(fractions, levels)])
     for index, level in enumerate(levels[1:], 1):
         if index == reduced:
             continue

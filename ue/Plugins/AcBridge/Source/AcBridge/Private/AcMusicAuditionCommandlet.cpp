@@ -10,56 +10,6 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
-static const TCHAR* AcMusicAuditionInstrumentName(EAcMusicSampleInstrument Instrument)
-{
-	static const TCHAR* const Names[] =
-	{
-		TEXT("Reed"), TEXT("Bowed"), TEXT("Drum"), TEXT("Wood"), TEXT("Flute"), TEXT("Pluck"), TEXT("Shaker"),
-		TEXT("Oud"), TEXT("Darbuka"), TEXT("DanTranh"), TEXT("Violin"), TEXT("PizzicatoCello"), TEXT("ConcertFlute"),
-		TEXT("Psaltery"), TEXT("Tambourine"), TEXT("FingerCymbal"), TEXT("Timpani"), TEXT("BassDrum"), TEXT("Gong"),
-		TEXT("Horn"), TEXT("WineGlass"), TEXT("BowedVibraphone"), TEXT("Clarinet"), TEXT("CelloTremolo"),
-		TEXT("OceanDrum"), TEXT("Guiro"), TEXT("Tuba"), TEXT("Anvil"), TEXT("CelloSpiccato"), TEXT("CelloSpiccatoSoft"),
-		TEXT("ViolinSection"), TEXT("ViolaSection"), TEXT("Oboe"), TEXT("AltoRecorder"),
-		TEXT("MutedHorn"), TEXT("FluteVibrato"), TEXT("Strumstick"), TEXT("BassRecorder"),
-		TEXT("Vibraphone"), TEXT("HandChimes"), TEXT("ViolinTremolo"), TEXT("Contrabass"), TEXT("SuspendedCymbal"),
-		TEXT("Trombone"), TEXT("Marimba"),
-		TEXT("Piano"), TEXT("Organ"), TEXT("ConcertHarp"), TEXT("Xylophone"),
-		TEXT("ContrabassPizzicato"), TEXT("ContrabassTremolo"), TEXT("ViolaTremolo"), TEXT("ViolinPizzicato"),
-		TEXT("TrumpetHarmon"), TEXT("ContrabassVibrato"), TEXT("ViolinSpiccato"), TEXT("Ratchet"), TEXT("Tom"),
-		TEXT("TrumpetStaccato"), TEXT("ContrabassSpiccato"), TEXT("Conga"), TEXT("Ocarina"), TEXT("Claves"),
-		TEXT("BassoonStaccato"), TEXT("SlitDrum"), TEXT("TubularBells"),
-		TEXT("Harpsichord"), TEXT("WoodClick"), TEXT("DrumRub"), TEXT("Balafon"), TEXT("Bongo"), TEXT("Mbira"),
-		TEXT("BrakeDrum"), TEXT("Glockenspiel"), TEXT("BellTree"), TEXT("Didgeridoo"), TEXT("Maraca"),
-		TEXT("HarpsichordItalian"), TEXT("SnareTap"), TEXT("TenorSax"), TEXT("Bubbles"), TEXT("RenaissanceOrgan"),
-		TEXT("BrakeDrumBowed"), TEXT("VibraRing"), TEXT("Saxello"), TEXT("Cajon"), TEXT("MbiraNyunga"), TEXT("Cowbell"),
-		TEXT("Vibraslap"),
-		TEXT("Harmonica"), TEXT("Cabasa"), TEXT("TromboneBuzz"), TEXT("Slapstick"), TEXT("TubularGlockenspiel"),
-		TEXT("Triangle"), TEXT("TubaStaccato"), TEXT("RopeSnareOff"), TEXT("PiccoloStaccato"), TEXT("Agogo"),
-		TEXT("ViolaPizzicato"), TEXT("ClashCymbal"), TEXT("HornStaccato"), TEXT("RopeSnareOn"),
-		TEXT("ClarinetStaccato"), TEXT("Flexatone"), TEXT("GrandPiano"), TEXT("GiantHandDrum"),
-		TEXT("OcarinaStaccato"), TEXT("SirenWhistle"), TEXT("TromboneFall"), TEXT("GongScrape"),
-		TEXT("OboeStaccato"), TEXT("TambourineRoll"), TEXT("DanTranhTremolo"), TEXT("CymbalBowed"),
-		TEXT("TenorSaxStaccato"), TEXT("GiantStickDrum"), TEXT("BassDrumLarge"), TEXT("HarpsichordLute"),
-		TEXT("HiHat"), TEXT("BalafonHard"), TEXT("GuiroScrape"), TEXT("BassRecorderStaccato"), TEXT("CamoShaker"),
-		TEXT("TubaSustain"), TEXT("TimpaniRoll"), TEXT("ViolaSpiccato"), TEXT("Zap"), TEXT("SoloViolinTremolo"),
-		TEXT("CymbalBowedSmall"), TEXT("TrumpetStraightMute"), TEXT("TimpaniSnare"), TEXT("SaxelloStaccato"),
-		TEXT("GiantMalletDrum"), TEXT("TenorRecorderStaccato"), TEXT("BallWhistle"), TEXT("BalafonTraditional"),
-		TEXT("LogDrum"), TEXT("Clavisynth"), TEXT("ToyWhistle"), TEXT("SleighBells"), TEXT("MusicalSawHeld"),
-		TEXT("BigCatCello"), TEXT("CelloCluster"), TEXT("CelloSwarm"), TEXT("ViolaHarmony"), TEXT("ClassicalGuitar"),
-		TEXT("ButtonAccordion"), TEXT("Hang"), TEXT("SneakyBass"), TEXT("SoloViolinSpiccato"),
-		TEXT("BaritoneSaxSubtone"), TEXT("BassDrumCrescendo"), TEXT("ConcertGong"), TEXT("TimpaniCascade"), TEXT("BagpipeDrone"), TEXT("ClarinetChalumeau"), TEXT("GrandPianoStaccato"), TEXT("GrandPianoAccent"),
-		TEXT("OsirisPiano"), TEXT("OsirisPianoPedal"), TEXT("StruckGlass"),
-		TEXT("SteelDrum"), TEXT("OldTrombone"), TEXT("HarpsichordEnglish"), TEXT("SnareDrum"),
-		TEXT("WarTuba"), TEXT("CelloSectionHigh"), TEXT("ViolinForte"), TEXT("TenorSaxVibrato"), TEXT("GrandPianoPedalHigh"), TEXT("TomMallet"), TEXT("OcarinaSmall"), TEXT("ContrabassLow"), TEXT("HarpsichordFrench"), TEXT("TrumpetSustain"), TEXT("TubularBells2"),
-		TEXT("BaritoneSax"), TEXT("KalimbaKenya"), TEXT("CongaOpen"), TEXT("KalimbaTanzania"), TEXT("FrameDrumSmall"),
-		TEXT("FolkHarpLow"), TEXT("CelloSectionLow"),
-		TEXT("TomMalletTuned"),
-		TEXT("Claps")
-	};
-	static_assert(UE_ARRAY_COUNT(Names) == AcMusicSampleInstrumentCount);
-	return Names[static_cast<int32>(Instrument)];
-}
-
 UAcMusicAuditionCommandlet::UAcMusicAuditionCommandlet()
 {
 	IsClient = false;
@@ -133,12 +83,12 @@ int32 UAcMusicAuditionCommandlet::Main(const FString& Params)
 		if (!IsAcMusicPercussion(Sample.Instrument) && Share > AcMusicPitchedBrightnessLimitDb)
 		{
 			const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
-			Entry->SetStringField(TEXT("instrument"), AcMusicAuditionInstrumentName(Sample.Instrument));
+			Entry->SetStringField(TEXT("instrument"), GetAcMusicSampleInstrumentName(Sample.Instrument));
 			Entry->SetNumberField(TEXT("root_midi"), Sample.RootMidi);
 			Entry->SetNumberField(TEXT("high_share_db"), Share);
 			BrightRecordings.Add(MakeShared<FJsonValueObject>(Entry));
 			UE_LOG(LogAcAudio, Error, TEXT("AC_MUSIC_AUDITION too bright: %s root %d at %.1f dB above 2.5 kHz (limit %.1f)"),
-				AcMusicAuditionInstrumentName(Sample.Instrument), Sample.RootMidi, Share, AcMusicPitchedBrightnessLimitDb);
+				GetAcMusicSampleInstrumentName(Sample.Instrument), Sample.RootMidi, Share, AcMusicPitchedBrightnessLimitDb);
 		}
 	}
 

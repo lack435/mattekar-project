@@ -4,6 +4,7 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcHoldPacing.h"
+#include "AcPresentationFrame.h"
 #include "AcRuntimeAnimCodec.h"
 #include "AcRuntimeAnimSequence.h"
 #include "AcRuntimeContentArchive.h"
@@ -223,9 +224,9 @@ void UAcRuntimeSkeletalCacheDomain::Deinitialize()
 	TeleportGate = nullptr;
 }
 
-void UAcRuntimeSkeletalCacheDomain::TickDomain(const FAcFrameContextV2&, float Dt)
+void UAcRuntimeSkeletalCacheDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
-	CommitBudgetScale = TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0;
+	CommitBudgetScale = AcHoldPacing::GetCacheCommitScale(Ctx.bStreamsCovered, TeleportGate ? TeleportGate->GetHoldBudgetScale() : 1.0);
 	Pump(Dt);
 	CommitBudgetScale = 1.0;
 }

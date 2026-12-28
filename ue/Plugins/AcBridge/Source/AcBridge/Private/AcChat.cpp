@@ -124,9 +124,12 @@ bool UAcChatWidget::IsWorldRoomAt(const FVector2D& ScreenPosition) const
 	{
 		return false;
 	}
-	return DetachedCloseButton == nullptr || !DetachedCloseButton->IsVisible() ||
-		!DetachedCloseButton->GetCachedWidget().IsValid() ||
-		!DetachedCloseButton->GetCachedGeometry().IsUnderLocation(ScreenPosition);
+	const auto IsOn = [&ScreenPosition](const UButton* Button)
+	{
+		return Button != nullptr && Button->IsVisible() && Button->GetCachedWidget().IsValid() &&
+			Button->GetCachedGeometry().IsUnderLocation(ScreenPosition);
+	};
+	return !IsOn(DetachedCloseButton) && !IsOn(AddButton);
 }
 
 bool UAcChatWidget::GetFrameScreenRect(FVector2D& OutOrigin, FVector2D& OutSize) const

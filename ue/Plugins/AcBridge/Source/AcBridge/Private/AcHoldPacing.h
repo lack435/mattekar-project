@@ -24,6 +24,10 @@ namespace AcHoldPacing
 	inline constexpr double MaximumBudgetScale = 8.0;
 	// How much more of a frame a covered scene's build takes.
 	inline constexpr double CoveredSceneScale = 2.0;
+	// The same for loading its assets, which is what the largest places wait for.
+	inline constexpr double CoveredLoadScale = 4.0;
+	// The same for the runtime caches' commits, whose results the scene's own slices then place.
+	inline constexpr double CoveredCacheScale = 2.0;
 
 	// How many reference frames of hold work one frame does under FrameRateLimit (t.MaxFPS, 0 = no
 	// limit): 1 with no limit or a limit at or above the reference rate, up to MaximumBudgetScale.
@@ -34,7 +38,10 @@ namespace AcHoldPacing
 
 	// The scale behind character select (#9476), larger while a loading screen covers what is built (bCovered).
 	double GetSceneBudgetScale(bool bCovered);
+	double GetSceneLoadScale(bool bCovered);
 
+	// The runtime caches' scale in one frame: a covered character scene's, else the loading hold's (HoldScale).
+	double GetCacheCommitScale(bool bSceneCovered, double HoldScale);
 	double ScaleSeconds(double Seconds, double Scale);
 	// Never below Count, so a scale of 1 keeps a cap exactly as it was.
 	int32 ScaleCount(int32 Count, double Scale);

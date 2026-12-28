@@ -3,6 +3,8 @@
 #include "AcEnvCellPatch.h"
 #include "AcExcavatedChamberFit.h"
 #include "AcExcavatedPassageMesh.h"
+#include "AcMineRock.h"
+#include "AcMineSpoil.h"
 #include "AcNarrowPassage.h"
 #include "AcVaultedChamber.h"
 #include "Math/Box.h"
@@ -157,6 +159,14 @@ static bool IsBankLining(const FAcEnvCell& Cell)
 	return bArch && bWalk;
 }
 
+static AcMineRock::EPart MinePart(const FAcEnvCell& Cell)
+{
+	if (Cell.ShapeKey >= 0x01E70000 && Cell.ShapeKey <= 0x01E70002) { return AcMineRock::ClassifyFaces(Cell); }
+	if (!IsBankedShape(Cell.ShapeKey)) { return AcMineRock::EPart::None; }
+	const AcMineRock::EPart Role = AcMineRock::ClassifyFaces(Cell);
+	return Role == AcMineRock::EPart::Lining && !IsBankDoor(Cell) ? AcMineRock::EPart::None : Role;
+}
+
 static bool HasBankFinish(const FAcEnvCell& Cell, bool bOchre)
 {
 	return IsBankedShape(Cell.ShapeKey) && (HasStoneFaces(Cell, bOchre, true) ||
@@ -176,21 +186,10 @@ static bool ConnectedStone(const FAcEnvCell& Cell, bool bOchre)
 
 bool AcDarkChamber::IsBankedRoomCandidate(const FAcEnvCell& Cell)
 {
+	if (Cell.Surfaces.Contains(0x0800013Au) && MinePart(Cell) == AcMineRock::EPart::Bank) { return true; }
 	return (Cell.Surfaces.Contains(FloorSurface) || Cell.Surfaces.Contains(OchreFloor) ||
 		Cell.Surfaces.Contains(OchreRoof) || Cell.Surfaces.Contains(0x0800017Cu)) &&
 		(IsBankedShape(Cell.ShapeKey) || ConnectedStone(Cell, false) || ConnectedStone(Cell, true));
-}
-
-TArray<FVector> AcDarkChamber::BankOutline(const FAcEnvCellPatch& Patch)
-{
-	const FVector Along = AcEnvCellPatch::Along(Patch.Normal);
-	const FVector Up = FVector::CrossProduct(Patch.Normal, Along);
-	TArray<FVector> Points;
-	for (const FVector2D& UV : Patch.Outline)
-	{
-		Points.Add((Patch.Normal * Patch.Distance + Along * UV.X + Up * UV.Y) * FVector(100., -100., 100.));
-	}
-	return Points;
 }
 
 static bool IsBankRamp(const FAcEnvCell& Cell)
@@ -322,14 +321,6 @@ static bool ExistingBankFit(TConstArrayView<uint16> Indices, TFunctionRef<const 
 	return !bOchre && Indices.Num() == 20 && bMiddle && bEntry && bExit;
 }
 
-static FTransform BankFrame(const FAcEnvCell& Cell, const FAcEnvCell& Root)
-{
-	const FVector Axis = Root.AcRot.UnrotateVector(Cell.AcRot.RotateVector(FVector::XAxisVector));
-	const FVector Offset = Root.AcRot.UnrotateVector(Cell.AcPos - Root.AcPos) * FVector(100., -100., 100.);
-	const double Yaw = 90. * FMath::RoundToInt(FMath::Atan2(-Axis.Y, Axis.X) / UE_HALF_PI);
-	return FTransform(FRotator(0., Yaw, 0.), Offset.GridSnap(10.));
-}
-
 // Store the toe of the bank as a segment. The flat walk on either side
 // of a tile seam needs the same measure of its distance from the slope.
 static void AddBankEdges(const FAcEnvCell& Cell, const FTransform& Frame, TArray<AcDarkChamber::FPanel>& Edges,
@@ -380,7 +371,7 @@ static TArray<AcDarkChamber::FWalkFold> FindWalkFolds(TConstArrayView<uint16> Me
 	TArray<AcDarkChamber::FWalkFold> Folds;
 	const auto AddEdges = [&](const FAcEnvCell& Part, TArray<FEdge>& Edges, bool bShoulder)
 	{
-		const FTransform Frame = BankFrame(Part, Root);
+		const FTransform Frame = AcDarkChamber::BankFrame(Part, Root);
 		const bool bRamp = IsBankRamp(Part);
 		for (const FAcEnvCellPatch& Patch : Part.Patches)
 		{
@@ -434,7 +425,8 @@ static TArray<AcDarkChamber::FWalkFold> FindWalkFolds(TConstArrayView<uint16> Me
 bool AcDarkChamber::FChamberSurvey::MeasureBankedRoom(const FAcEnvCell& Cell,
 	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, FTile& OutTile)
 {
-	if (!IsBankedShape(Cell.ShapeKey)) { return false; }
+	const bool bMineRock = MinePart(Cell) != AcMineRock::EPart::None;
+	if (!bMineRock && !IsBankedShape(Cell.ShapeKey)) { return false; }
 	uint16 Index = 0;
 	if (!BankIndex(Cell, FindCell, Index)) { return false; }
 	if (const FTile* Known = BankedTiles.Find(Index))
@@ -443,31 +435,42 @@ bool AcDarkChamber::FChamberSurvey::MeasureBankedRoom(const FAcEnvCell& Cell,
 		return true;
 	}
 	const bool bOchre = HasBankFinish(Cell, true);
-	if (!bOchre && !HasBankFinish(Cell, false)) { return false; }
+	if (!bMineRock && !bOchre && !HasBankFinish(Cell, false)) { return false; }
 	TArray<uint16> Members{Index};
 	bool bFloor = false;
 	bool bRoof = false;
 	bool bIron = false;
-	TArray<uint16, TInlineAllocator<4>> CharcoalCaps;
+	TArray<uint16, TInlineAllocator<4>> Caps;
 	for (int32 Next = 0; Next < Members.Num(); ++Next)
 	{
 		const FAcEnvCell& Part = *FindCell(Members[Next]);
 		bIron |= !bOchre && HasIronBank(Part);
-		if (!bOchre && Part.Patches.ContainsByPredicate([&Part](const FAcEnvCellPatch& Patch)
-			{ return Patch.Normal.Z < -.5 && Part.Surfaces[Patch.Slot] == 0x0800017Cu; }))
+		if (bMineRock)
 		{
-			CharcoalCaps.Add(Members[Next]);
+			const AcMineRock::EPart Role = MinePart(Part);
+			bFloor |= Role == AcMineRock::EPart::Bank;
+			bRoof |= Role == AcMineRock::EPart::Cap;
+			if (Role == AcMineRock::EPart::Cap) { Caps.Add(Members[Next]); }
 		}
-		bFloor |= Part.Surfaces.Contains(bOchre ? OchreFloor : FloorSurface);
-		bRoof |= Part.Surfaces.Contains(bOchre ? OchreRoof : 0x0800017Cu);
+		else
+		{
+			if (!bOchre && Part.Patches.ContainsByPredicate([&Part](const FAcEnvCellPatch& Patch)
+				{ return Patch.Normal.Z < -.5 && Part.Surfaces[Patch.Slot] == 0x0800017Cu; }))
+			{
+				Caps.Add(Members[Next]);
+			}
+			bFloor |= Part.Surfaces.Contains(bOchre ? OchreFloor : FloorSurface);
+			bRoof |= Part.Surfaces.Contains(bOchre ? OchreRoof : 0x0800017Cu);
+		}
 		for (const FAcEnvCellPortal& Link : Part.Portals)
 		{
 			const FAcEnvCell* Other = FindCell(Link.OtherCell);
 			if (!Other || !Link.bHasBounds) { return false; }
-			if (!HasBankFinish(*Other, bOchre))
+			if (bMineRock ? MinePart(*Other) == AcMineRock::EPart::None : !HasBankFinish(*Other, bOchre))
 			{
 				// A corridor may meet both pieces of a mouth with one polygon.
 				// A non-Earthen door lining stays native at that boundary.
+				if (bMineRock && AcMineRock::ExitsBelow(Part, Link, *Other)) { continue; }
 				if (IsBankDoor(Part) && (!IsBankedShape(Other->ShapeKey) ||
 					(Part.ShapeKey >> 16) == (Other->ShapeKey >> 16))) { continue; }
 				return false;
@@ -477,10 +480,10 @@ bool AcDarkChamber::FChamberSurvey::MeasureBankedRoom(const FAcEnvCell& Cell,
 			if (Members.Num() > 64) { return false; }
 		}
 	}
-	if (!bFloor || !bRoof || ExistingBankFit(Members, FindCell, bOchre)) { return false; }
+	if (!bFloor || !bRoof || (!bMineRock && ExistingBankFit(Members, FindCell, bOchre))) { return false; }
 	Members.Sort();
 	const FAcEnvCell* Origin = FindCell(Members[0]);
-	if (bIron)
+	if (bIron || bMineRock)
 	{
 		for (const uint16 Id : Members)
 		{
@@ -493,8 +496,9 @@ bool AcDarkChamber::FChamberSurvey::MeasureBankedRoom(const FAcEnvCell& Cell,
 		for (const uint16 Id : Members)
 		{
 			const FAcEnvCell& Part = *FindCell(Id);
-			if (CharcoalCaps.Contains(Id))
+			if (Caps.Contains(Id))
 			{
+				if (bMineRock) { continue; }
 				for (const FAcEnvCellPatch& Patch : Part.Patches)
 				{
 					if (Part.Surfaces[Patch.Slot] != 0x0800017Cu) { return false; }
@@ -502,8 +506,8 @@ bool AcDarkChamber::FChamberSurvey::MeasureBankedRoom(const FAcEnvCell& Cell,
 				continue;
 			}
 			if (!FMath::IsNearlyEqual(Part.AcPos.Z, Origin->AcPos.Z, .002)) { return false; }
-			if (IsBankLining(Part)) { continue; }
-			if (!HasIronBank(Part))
+			if (bMineRock ? AcMineRock::SharesCap(MinePart(Part)) : IsBankLining(Part)) { continue; }
+			if (!bMineRock && !HasIronBank(Part))
 			{
 				for (const FAcEnvCellPatch& Patch : Part.Patches)
 				{
@@ -512,23 +516,25 @@ bool AcDarkChamber::FChamberSurvey::MeasureBankedRoom(const FAcEnvCell& Cell,
 			}
 			const FAcEnvCellPortal* Above = Part.Portals.FindByPredicate([&](const FAcEnvCellPortal& Portal)
 			{
-				return CharcoalCaps.Contains(Portal.OtherCell) &&
+				return Caps.Contains(Portal.OtherCell) &&
 					FindCell(Portal.OtherCell)->AcPos.Equals(Part.AcPos + FVector(0., 0., 6.), .002);
 			});
 			if (!Above || PairedCaps.Contains(Above->OtherCell)) { return false; }
 			PairedCaps.Add(Above->OtherCell);
 		}
-		if (PairedCaps.Num() != CharcoalCaps.Num()) { return false; }
+		if (PairedCaps.Num() != Caps.Num()) { return false; }
 	}
 	const FAcEnvCell& Root = *Origin;
 	TArray<FPanel> Edges;
 	TArray<FVector> Doors;
+	TArray<FWalkFold> Folds;
 	for (const uint16 Id : Members)
 	{
 		const FAcEnvCell& Part = *FindCell(Id);
 		const FTransform Frame = BankFrame(Part, Root);
 		if (!AcChamberFit::FitsConnectorFrame(Root, Frame, Part)) { return false; }
 		AddBankEdges(Part, Frame, Edges);
+		if (bMineRock) { AcMineRock::FindRecesses(Part, Frame, Folds); }
 		if (IsBankDoor(Part))
 		{
 			for (const FAcEnvCellPortal& Link : Part.Portals)
@@ -539,12 +545,14 @@ bool AcDarkChamber::FChamberSurvey::MeasureBankedRoom(const FAcEnvCell& Cell,
 			}
 		}
 	}
-	const TArray<FWalkFold> Folds = FindWalkFolds(Members, FindCell, Root);
+	if (!bMineRock) { Folds = FindWalkFolds(Members, FindCell, Root); }
 	for (const uint16 Id : Members)
 	{
 		FTile& Tile = BankedTiles.Add(Id);
 		SetBankTile(Tile, BankFrame(*FindCell(Id), Root), bOchre, false, Edges, Doors, Folds);
-		Tile.bIronBank = bIron && (CharcoalCaps.Contains(Id) || HasIronBank(*FindCell(Id)));
+		Tile.bIronBank = bIron && (Caps.Contains(Id) || HasIronBank(*FindCell(Id)));
+		if (bMineRock) { Tile.Gallery = EGallery::MineRock; }
+		Tile.bMineThroat = bMineRock && IsBankDoor(*FindCell(Id)) && AcMineRock::HasThroat(*FindCell(Id), FindCell);
 	}
 	FindBankOutcrops(Members, FindCell, BankedTiles);
 	OutTile = BankedTiles.FindChecked(Index);
@@ -700,85 +708,6 @@ static bool MatchesConnectedStone(const FAcEnvCell& Cell, bool bOchre,
 		}
 	}
 	return ConnectedStone(Cell, bOchre);
-}
-
-// A landing and the face of the drop can be in diagonally adjacent
-// cells with only air joining them. Match the actual patch edges in room
-// space. Both faces must extend behind the other, excluding inside corners.
-static TArray<AcDarkChamber::FLedge> FindBankLedges(TConstArrayView<uint16> Members,
-	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, const FAcEnvCell& Root)
-{
-	struct FEdge
-	{
-		FVector Center = FVector::ZeroVector;
-		FVector Normal = FVector::ZeroVector;
-		FVector Inside = FVector::ZeroVector;
-		FVector Half = FVector::ZeroVector;
-	};
-	TMultiMap<FIntVector, FEdge> Walls;
-	TArray<FEdge> Flats;
-	for (const uint16 Id : Members)
-	{
-		const FAcEnvCell& Part = *FindCell(Id);
-		const FTransform Frame = BankFrame(Part, Root);
-		for (const FAcEnvCellPatch& Patch : Part.Patches)
-		{
-			const double Rise = FMath::Abs(Patch.Normal.Z);
-			if (Rise > .001 && Rise < .999) { continue; }
-			const FVector Normal = Frame.TransformVectorNoScale(Patch.Normal * FVector(1., -1., 1.));
-			const TArray<FVector> Points = AcDarkChamber::BankOutline(Patch);
-			FVector Center = FVector::ZeroVector;
-			for (const FVector& Point : Points) { Center += Point; }
-			Center = Frame.TransformPosition(Center / Points.Num());
-			for (int32 I = 0; I < Points.Num(); ++I)
-			{
-				const FVector A = Frame.TransformPosition(Points[I]);
-				const FVector B = Frame.TransformPosition(Points[(I + 1) % Points.Num()]);
-				if (FMath::Abs(A.Z - B.Z) > .1 || FVector::DistSquared(A, B) < 200. * 200.) { continue; }
-				// Quantize only the lookup. The roll tests the actual edge
-				// to a millimetre, including on slightly pitched soffits.
-				const FVector Mid = (A + B) * .5;
-				const FEdge Edge{Mid, Normal, Center - Mid, (B - A) * .5};
-				if (Rise > .999) { Flats.Add(Edge); }
-				else { Walls.Add(FIntVector(Mid.GridSnap(1.)), Edge); }
-			}
-		}
-	}
-	TArray<AcDarkChamber::FLedge> Ledges;
-	for (const FEdge& Flat : Flats)
-	{
-		const FIntVector Key(Flat.Center.GridSnap(1.));
-		for (auto It = Walls.CreateConstKeyIterator(Key); It; ++It)
-		{
-			const FEdge& Wall = It.Value();
-			if (!Wall.Center.Equals(Flat.Center, .05)) { continue; }
-			if (!Wall.Half.Equals(Flat.Half, .1) && !Wall.Half.Equals(-Flat.Half, .1)) { continue; }
-			if (FVector::DotProduct(Wall.Normal, Flat.Inside) >= -1. ||
-				FVector::DotProduct(Flat.Normal, Wall.Inside) >= -1.) { continue; }
-			// Taper only at a real end. A straight run may continue
-			// through several rotated tiles, in any discovery order.
-			AcDarkChamber::FLedge Run{Flat.Center, Wall.Normal, Flat.Half.Size(), Flat.Normal.Z < 0.};
-			const FVector Tangent = FVector::CrossProduct(Run.Outward, FVector::UpVector);
-			for (int32 I = 0; I < Ledges.Num();)
-			{
-				const AcDarkChamber::FLedge& Other = Ledges[I];
-				const FVector Delta = Other.Center - Run.Center;
-				const double Sign = FMath::Sign(FVector::DotProduct(Delta, Tangent));
-				if (Other.bCeiling == Run.bCeiling && Other.Outward.Equals(Run.Outward, .001) &&
-					Delta.Equals(Tangent * Sign * (Run.HalfWidth + Other.HalfWidth), .1))
-				{
-					Run.Center += Tangent * Sign * Other.HalfWidth;
-					Run.HalfWidth += Other.HalfWidth;
-					Ledges.RemoveAtSwap(I);
-					I = 0;
-				}
-				else { ++I; }
-			}
-			Ledges.Add(Run);
-			break;
-		}
-	}
-	return Ledges;
 }
 
 // Irregular footprints can have a diagonal end, a missing storey or a
@@ -953,18 +882,6 @@ static double BankHeight(const FAcEnvCell& Cell, const FVector& Local)
 	return 600.;
 }
 
-static double BankMouthDistance(const AcDarkChamber::FTile& Tile, const FVector& Point)
-{
-	double Distance = 800.;
-	for (const FVector& Door : Tile.Exits)
-	{
-		const FVector Delta = Point - Door;
-		const double Rise = FMath::Max(0., Delta.Z - 375.);
-		Distance = FMath::Min(Distance, FMath::Max(Delta.Size2D() - 270., Rise));
-	}
-	return FMath::Max(0., Distance);
-}
-
 // Bend the entire volume, not individual faces. Both sides of a fold get
 // precisely the same offset at the same point, including across turned tiles.
 // The bank can be walked on. Leave the tread exact and keep the rise close.
@@ -1049,12 +966,14 @@ static FBox ShaftCourse(const FAcEnvCell& Cell)
 }
 
 static FProcMeshVertex BankVertex(const FAcEnvCell& Cell, const AcDarkChamber::FTile& Tile, const FVector& Local,
-	const FVector& Host, TConstArrayView<FTransform> Openings, const AcVaultedChamber::FShaftProfile& Shaft)
+	const FVector& Host, TConstArrayView<FTransform> Openings, const AcVaultedChamber::FShaftProfile& Shaft,
+	const FVector& DoorInward)
 {
 	const FTransform& Frame = Tile.Frame;
 	const FVector P = Frame.TransformPosition(Local);
-	const double Height = BankHeight(Cell, Local);
-	const double Door = BankMouthDistance(Tile, P);
+	const bool bMineRock = Tile.Gallery == AcDarkChamber::EGallery::MineRock;
+	const double Height = bMineRock ? P.Z : BankHeight(Cell, Local);
+	const double Door = Tile.BankMouthDistance(P);
 	const double Clearance = BankClearance(Cell, Tile, Local, Door);
 	const FVector BaseRelief = BankRelief(P, Height, Clearance);
 	FVector Offset = BaseRelief;
@@ -1075,7 +994,7 @@ static FProcMeshVertex BankVertex(const FAcEnvCell& Cell, const AcDarkChamber::F
 	const bool bWalk = Host.Z > .5 && Height < 1.;
 	const bool bRamp = IsBankRamp(Cell);
 	double Edge = Tile.BankFootDistance(P);
-	const double Shoulder = Tile.BlendWalkFolds(P, Normal, Edge, Host.Z > .5 || bRamp);
+	const double Shoulder = bMineRock ? 0. : Tile.BlendWalkFolds(P, Normal, Edge, Host.Z > .5 || bRamp);
 	// Both landings start with the same wear as the flat floor. Fade
 	// back into the distinctive ramp stone over an uneven distance.
 	const double RampWeight = bRamp ? FMath::SmoothStep(0., 178. + 76. * FMath::PerlinNoise3D(P / 134.),
@@ -1122,6 +1041,14 @@ static FProcMeshVertex BankVertex(const FAcEnvCell& Cell, const AcDarkChamber::F
 		Vertex.Position = FMath::Lerp(Vertex.Position, Local + Arch, Weight);
 	}
 	FVector Projection = P;
+	double ThroatShade = 0.;
+	if (!DoorInward.IsZero())
+	{
+		FVector Cut = AcMineRock::RollDoorEdge(DoorInward, Local, P, Normal);
+		if (Tile.bMineThroat && !bWalk) { ThroatShade = AcMineRock::DressThroat(DoorInward, Local, P, Cut, Normal); }
+		Vertex.Position += Cut;
+		Projection += Frame.TransformVectorNoScale(Cut);
+	}
 	Shaft.Shape(Frame, Local, Vertex.Position, Normal, Projection);
 	if (!Tile.ThinWalls.IsEmpty())
 	{
@@ -1174,7 +1101,9 @@ static FProcMeshVertex BankVertex(const FAcEnvCell& Cell, const AcDarkChamber::F
 			WearDistance = FMath::Max(WearDistance, 250. * Lip);
 		}
 	}
-	Vertex.UV1 = FVector2D(P.Z / 100., FMath::Min(300., WearDistance) / 100.);
+	Vertex.UV1 = FVector2D((bMineRock ? Projection.Z : P.Z) / 100.,
+		bMineRock ? FMath::Max(ThroatShade, AcMineRock::Shelter(Tile.WalkFolds, P)) : FMath::Min(300., WearDistance) / 100.);
+	if (bMineRock && Host.Z > .5) { AcMineSpoil::Shape(Tile, P, Edge, Door, Vertex); }
 	return Vertex;
 }
 
@@ -1186,6 +1115,8 @@ TArray<FProcMeshSection> AcDarkChamber::BuildBankedRoom(const FAcEnvCell& Cell, 
 	AcVaultedChamber::FShaftProfile Shaft;
 	Shaft.CourseBounds = ShaftCourse(Cell);
 	Shaft.Fit(Cell, Rim);
+	const FVector DoorInward = Tile.Gallery == EGallery::MineRock && IsBankDoor(Cell)
+		? AcMineRock::DoorInward(Cell) : FVector::ZeroVector;
 	TArray<FProcMeshSection> Levels;
 	Levels.SetNum(3);
 	for (int32 Index = 0; Index < Cell.Patches.Num(); ++Index)
@@ -1196,15 +1127,25 @@ TArray<FProcMeshSection> AcDarkChamber::BuildBankedRoom(const FAcEnvCell& Cell, 
 			return Part.PatchIndex == Index;
 		});
 		const FVector Normal = Patch.Normal * FVector(1., -1., 1.);
-		const double Spacing = Rock ? 16. : Normal.Z > .99 ? 46. : Normal.Z > .5 ? 29. : 22.;
-		AcExcavatedPassageMesh::AddChamberPanel(Levels, BankOutline(Patch), Spacing, 21.,
-			[&](const FVector& Local)
+		const TArray<FVector> Outline = BankOutline(Patch);
+		const bool bMineWalk = Tile.Gallery == EGallery::MineRock && Normal.Z > .5;
+		const AcMineSpoil::FCrest Crest = bMineWalk ? AcMineSpoil::FindCrest(Cell.ShapeKey, Outline) : AcMineSpoil::FCrest{};
+		const double Spacing = bMineWalk && !Tile.Panels.IsEmpty() ? (Normal.Z > .99 ? 24. : 15.) :
+			Rock || (!DoorInward.IsZero() && Normal.Z < .99) ? 16. : Normal.Z > .99 ? 46. : Normal.Z > .5 ? 29. : 22.;
+		const auto Panel = [&](const TArray<FVector>& Points, const FVector& Facing, double Step)
+		{
+			AcExcavatedPassageMesh::AddChamberPanel(Levels, Points, Step, 21., [&](const FVector& Local)
 			{
-				FProcMeshVertex Vertex = BankVertex(Cell, Tile, Local, Normal, Openings, Shaft);
+				FProcMeshVertex Vertex = BankVertex(Cell, Tile, Local, Facing, Openings, Shaft, DoorInward);
+				Crest.Ease(Local, Vertex);
 				if (Rock) { ShapeBankOutcrop(*Rock, Tile.Frame, Local, Vertex); }
 				return Vertex;
 			}, Rim);
+		};
+		Panel(Outline, Normal, Crest.Span > 0. ? 12. : Spacing);
+		if (Tile.bMineThroat && !DoorInward.IsZero()) { AcMineRock::ExtendRim(Outline, DoorInward, Panel); }
 	}
+	if (Tile.Gallery == EGallery::MineRock && MinePart(Cell) == AcMineRock::EPart::Bank) { AcMineSpoil::Scatter(Tile, Levels); }
 	return Levels;
 }
 
@@ -1415,7 +1356,7 @@ static bool FitConnectedPocket(const FAcEnvCell& Cell, const AcDarkChamber::FTil
 	}
 	const FRotator Turn = FRotationMatrix::MakeFromXY(Strike, Inward).Rotator();
 	const FVector Point = Tile.Frame.TransformPosition(Seat);
-	const double Clearance = BankClearance(Cell, Tile, Seat, BankMouthDistance(Tile, Point));
+	const double Clearance = BankClearance(Cell, Tile, Seat, Tile.BankMouthDistance(Point));
 	FVector Offset = BankRelief(Point, BankHeight(Cell, Seat), Clearance);
 	Offset.Z -= CapDrop(Tile, Point);
 	OutMount = FTransform(Turn, Seat + Tile.Frame.InverseTransformVectorNoScale(Offset), FVector(Width, 1., VeinScale));
@@ -1425,6 +1366,7 @@ static bool FitConnectedPocket(const FAcEnvCell& Cell, const AcDarkChamber::FTil
 bool AcDarkChamber::FitBankedPocket(const FAcEnvCell& Cell, const FTile& Tile,
 	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, FTransform& OutMount, bool& bOutCeiling, TArray<uint16>& OutMembers)
 {
+	if (Tile.Gallery == EGallery::MineRock) { return false; }
 	const FAcEnvCell* Body = nullptr;
 	const FAcEnvCell* Cap = nullptr;
 	TArray<uint16, TInlineAllocator<6>> Column;
@@ -1490,7 +1432,7 @@ bool AcDarkChamber::FitBankedPocket(const FAcEnvCell& Cell, const FTile& Tile,
 		OutMembers.Add(Id);
 	}
 	const FVector Point = Tile.Frame.TransformPosition(Seat);
-	const FVector Offset = BankRelief(Point, BankHeight(Cell, Seat), BankMouthDistance(Tile, Point));
+	const FVector Offset = BankRelief(Point, BankHeight(Cell, Seat), Tile.BankMouthDistance(Point));
 	OutMount = FTransform(Turn, Seat + Tile.Frame.InverseTransformVectorNoScale(Offset), FVector(Width, 1., 1.));
 	return true;
 }

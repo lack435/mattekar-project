@@ -30,6 +30,11 @@ struct ACBRIDGE_API FAcLayoutChatTab
 	 * timestamp option does. Off when the file has none, and then not written.
 	 */
 	bool bShowTimestamps = false;
+	/**
+	 * `floatingWindow` (#10035): the number (1-4) of the chat window key the tab answers to (Toggle Chat Window 1-4);
+	 * 0 for none, and then not written.
+	 */
+	int32 FloatingWindow = 0;
 	/** The tab's unknown fields, in file order. Never null. */
 	TSharedRef<FJsonObject> Extra = MakeShared<FJsonObject>();
 
@@ -226,6 +231,8 @@ namespace AcLayoutProfileFormat
 	inline constexpr int32 MaxChatTabs = 8;
 	inline constexpr int32 MaxChatTabIdLength = 24;
 	inline constexpr int32 MaxChatTabNameLength = 24;
+	/** `floatingWindow` is 1 to this: one per Toggle Chat Window key (#10035). */
+	inline constexpr int32 MaxFloatingChatWindows = 4;
 	/** The panel whose entry carries `tabs`. */
 	inline constexpr const TCHAR* ChatPanelKey = TEXT("Chat");
 

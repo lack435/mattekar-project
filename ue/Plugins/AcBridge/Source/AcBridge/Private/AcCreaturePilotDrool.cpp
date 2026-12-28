@@ -87,6 +87,27 @@ void UAcCreaturePilotComponent::LoadFx()
 				Local.Position = FAnimationRuntime::GetComponentSpaceTransformRefPose(Reference,Bone).InverseTransformPosition(Point.Position);
 				Local.RadiusCm = Point.RadiusCm;
 			}
+			for (const FAcCreaturePilotWaterRim& Rim : Fx->Bindings->WaterRims)
+			{
+				const int32 Bone = Reference.FindBoneIndex(Rim.Bone);
+				const FTransform RefInv = FAnimationRuntime::GetComponentSpaceTransformRefPose(Reference,Bone).Inverse();
+				FAcWaterBasinPose& Local = BindingWaterRims.AddDefaulted_GetRef();
+				Local.Bone = Rim.Bone;
+				Local.LocalCenter = RefInv.TransformPosition(Rim.Center);
+				Local.LocalUp = RefInv.TransformVectorNoScale(FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER,FVector::UpVector);
+				Local.LocalRight = RefInv.TransformVectorNoScale(FVector::ForwardVector).GetSafeNormal(UE_SMALL_NUMBER,FVector::ForwardVector);
+				Local.LocalForward = RefInv.TransformVectorNoScale(FVector::RightVector).GetSafeNormal(UE_SMALL_NUMBER,FVector::RightVector);
+				Local.RadiusCm = Rim.RadiusCm;
+				Local.SloshHz = Rim.SloshHz;
+			}
+			if (Fx->Bindings->Style == EAcCreatureBindingStyle::Water && !BindingWaterRims.IsEmpty() && Fit.IsRigid())
+			{
+				WaterPose = MakeUnique<FAcCreatureWaterPose>();
+				if (!WaterPose->Initialize(BoneNames))
+				{
+					WaterPose.Reset();
+				}
+			}
 		}
 	}
 }

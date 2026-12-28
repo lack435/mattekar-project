@@ -244,7 +244,7 @@ namespace AcCore
 		return IsBuilding() ? static_cast<float>(std::clamp((Now - Started) / Duration, 0.0, 1.0)) : 0.0f;
 	}
 
-	std::optional<FTargetedAttack> FAttackCharge::TakeReady(double Now, float SliderPower)
+	std::optional<FTargetedAttack> FAttackCharge::TakeReady(double Now, float SliderPower, bool bAtSlider)
 	{
 		if (!IsBuilding() || IsHeld() || !std::isfinite(SliderPower) ||
 			SliderPower < 0.0f || SliderPower > 1.0f ||
@@ -252,7 +252,7 @@ namespace AcCore
 		{
 			return std::nullopt;
 		}
-		const FTargetedAttack Attack{Target, Height, std::max(ReleasedLevel, SliderPower)};
+		const FTargetedAttack Attack{Target, Height, bAtSlider ? SliderPower : std::max(ReleasedLevel, SliderPower)};
 		Reset();
 		return Attack;
 	}

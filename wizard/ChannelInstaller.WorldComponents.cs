@@ -72,9 +72,10 @@ public sealed partial class ChannelInstaller
 
     /// <summary>The bytes staging this component would download, for the launch prompt. Staging
     /// keeps an object already in the new generation's folder (an interrupted update) and links one
-    /// the active generation of the same DAT source holds; this counts an object as reused when
-    /// either file is present at the right size. It does not hash them (staging does), so a file
-    /// damaged in place still reads as reused: the prompt can only understate by such a file.</summary>
+    /// an installed generation holds; this counts an object as reused when either file is present at
+    /// the right size. Of a world set file it counts only the block list and the blocks no installed
+    /// set lists. It does not hash installed files (staging does), so one damaged in place still
+    /// reads as reused: the prompt can only understate by such a file.</summary>
     internal async Task<long> PendingWorldComponentBytesAsync(Uri releaseBase, WorldComponentEntry entry,
         string gameDirectory, CancellationToken ct)
     {
@@ -82,12 +83,15 @@ public sealed partial class ChannelInstaller
         IEnumerable<ReleaseFile> files;
         string destination;
         IReadOnlyDictionary<string, string>? installed;
+        BlockFetch? blocks = null;
         if (entry.Kind == "world-set")
         {
             WorldSetManifest manifest = WorldSetManifest.Read(bytes);
             files = manifest.Files;
             destination = Path.Combine(WorldSetRoot(gameDirectory), manifest.Id);
-            installed = ReadInstalledWorldSet(WorldSetRoot(gameDirectory), entry.SourceIdentity)?.Seed.PathBySha256;
+            IReadOnlyList<InstalledWorldSet> sets = ReadInstalledWorldSets(gameDirectory, null, entry.SourceIdentity);
+            installed = CombinedSeed(sets).PathBySha256;
+            blocks = new BlockFetch(sets);
         }
         else
         {
@@ -96,6 +100,14 @@ public sealed partial class ChannelInstaller
             installed = TryReadInstalledMap(gameDirectory, entry.SourceIdentity)?.Seed.PathBySha256;
         }
 
+        return await PendingBytesAsync(ComponentsBase(releaseBase), files, destination, installed, blocks, new(), ct);
+    }
+
+    /// <summary>The bytes a pass over files would download. The block lists it reads for this are kept in
+    /// blocks, so the pass itself does not fetch them again.</summary>
+    private async Task<long> PendingBytesAsync(Uri baseUri, IEnumerable<ReleaseFile> files, string destination,
+        IReadOnlyDictionary<string, string>? installed, BlockFetch? blocks, TransferMeter meter, CancellationToken ct)
+    {
         static bool Present(string path, long size)
         {
             FileInfo file = new(path);
@@ -105,9 +117,18 @@ public sealed partial class ChannelInstaller
             group.Any(file => Present(TargetPath(destination, file.Path), file.Size))
             || (installed is not null && installed.TryGetValue(group.Key, out string? seeded)
                 && Present(seeded, group.First().Size));
-        return files.GroupBy(file => file.Sha256, StringComparer.Ordinal)
-            .Where(group => !Reused(group))
-            .Sum(group => group.First().StoredSize);
+        ReleaseFile[] pending = files.GroupBy(file => file.Sha256, StringComparer.Ordinal)
+            .Where(group => !Reused(group)).Select(group => group.First()).ToArray();
+        if (blocks is null)
+        {
+            return pending.Sum(file => file.StoredSize);
+        }
+        long total = 0;
+        await Parallel.ForEachAsync(pending,
+            new ParallelOptions { MaxDegreeOfParallelism = BlockRequestWorkers, CancellationToken = ct },
+            async (file, token) => Interlocked.Add(ref total,
+                await PendingBlockBytesAsync(baseUri, file, blocks, meter, token)));
+        return total;
     }
 
     private static string WorldSetRoot(string gameDirectory) =>
@@ -186,6 +207,91 @@ public sealed partial class ChannelInstaller
         }
     }
 
+    /// <summary>Every installed set a new one can take files and blocks from: the same DAT source's
+    /// first, then other worlds', because most of a server's land is retail's.</summary>
+    private static IReadOnlyList<InstalledWorldSet> ReadInstalledWorldSets(string gameDirectory,
+        string? previousGameDirectory, string sourceIdentity)
+    {
+        var sets = new List<InstalledWorldSet>();
+        string[] roots = [.. new[] { gameDirectory, previousGameDirectory }.OfType<string>().Select(WorldSetRoot)
+            .Where(Directory.Exists)];
+        foreach (string source in roots.SelectMany(ActiveWorldSources).Distinct(StringComparer.Ordinal)
+                     .OrderBy(source => source != sourceIdentity).ThenBy(source => source, StringComparer.Ordinal))
+        {
+            sets.AddRange(roots.Select(root => ReadInstalledWorldSet(root, source)).OfType<InstalledWorldSet>());
+        }
+        return sets;
+    }
+
+    private static string[] ActiveWorldSources(string root) =>
+        [.. Directory.EnumerateFiles(root, "active-*.json").Select(Path.GetFileNameWithoutExtension)
+            .Select(name => name!["active-".Length..]).Where(WorldSetManifest.IsSourceIdentity)];
+
+    private static InstallSeed CombinedSeed(IReadOnlyList<InstalledWorldSet> sets)
+    {
+        var byHash = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string hash, string path) in sets.SelectMany(set => set.Seed.PathBySha256))
+        {
+            byHash.TryAdd(hash, path);
+        }
+        return new InstallSeed("installed world sets", "", "", byHash);
+    }
+
+    /// <summary>Remove the sets of DAT sources no installed game files use any more, and generations a
+    /// newer one replaced, so a server that updates often does not fill the disk. Retail's set always
+    /// stays: the sets of servers that patch retail are built from its blocks. While a source in use has no usable set
+    /// of its own (its server updated and ours is not published yet), the game falls back per landblock to an older
+    /// set of the server's patches, so those stay too. Nothing is removed while a game of this version runs: it opens its set's files as the player travels.</summary>
+    internal static void RemoveUnusedWorldSets(string gameDirectory, IReadOnlySet<string> sourcesInUse,
+        Action<string>? note = null)
+    {
+        string root = WorldSetRoot(gameDirectory);
+        string gameLock = Path.Combine(gameDirectory, "install.lock");
+        try
+        {
+            if (!Directory.Exists(root)
+                || (File.Exists(gameLock) && RunningGame.Check(gameLock) != InstallLockState.Free))
+            {
+                return;
+            }
+            RequireNoReparsePoint(root);
+            var kept = new HashSet<string>(StringComparer.Ordinal);
+            var unused = new List<string>();
+            string[] installed = ActiveWorldSources(root);
+            WorldSetManifest?[] setsInUse =
+                [.. sourcesInUse.Select(source => ReadInstalledWorldSet(root, source)?.Manifest)];
+            foreach (string source in installed)
+            {
+                string pointer = WorldSetPointer(root, source);
+                if (source != RetailWorldSource && !sourcesInUse.Contains(source)
+                    && !(ReadInstalledWorldSet(root, source) is { } older && setsInUse.Any(older.Manifest.CanStandInBeside)))
+                {
+                    unused.Add(pointer);
+                    continue;
+                }
+                using JsonDocument active = JsonDocument.Parse(File.ReadAllBytes(pointer));
+                kept.Add(active.RootElement.GetProperty("set_id").GetString()
+                    ?? throw new InvalidDataException($"{pointer} names no world set"));
+            }
+            // Pointers first: a set that is only partly removed is then never active.
+            unused.ForEach(File.Delete);
+            foreach (string directory in Directory.EnumerateDirectories(root))
+            {
+                string id = Path.GetFileName(directory);
+                if (PlayerRelease.IsSha256(id) && !kept.Contains(id)
+                    && !File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint))
+                {
+                    Directory.Delete(directory, recursive: true);
+                    note?.Invoke($"world set: removed {id}, which nothing uses any more");
+                }
+            }
+        }
+        catch (Exception exception) when (IsWorldComponentFailure(exception))
+        {
+            note?.Invoke($"world set: could not remove unused sets yet: {exception.Message}");
+        }
+    }
+
     internal async Task StageWorldSetAsync(Uri releaseBase, WorldComponentEntry entry,
         string gameDirectory, string? previousGameDirectory, CancellationToken ct)
     {
@@ -195,45 +301,56 @@ public sealed partial class ChannelInstaller
         {
             throw new InvalidDataException("world set does not match the selected DAT source or runtime");
         }
-        InstallSeed? seed = ReadInstalledWorldSet(WorldSetRoot(gameDirectory), entry.SourceIdentity)?.Seed;
-        if (seed is null && previousGameDirectory is not null)
-        {
-            seed = ReadInstalledWorldSet(WorldSetRoot(previousGameDirectory), entry.SourceIdentity)?.Seed;
-        }
-        await InstallWorldSetAsync(releaseBase, gameDirectory, manifest, bytes, entry.ManifestSha256, seed, ct);
+        await InstallWorldSetAsync(releaseBase, gameDirectory, manifest, bytes, entry.ManifestSha256,
+            ReadInstalledWorldSets(gameDirectory, previousGameDirectory, entry.SourceIdentity), ct);
+        await RetainFallbackWorldSetsAsync(releaseBase, manifest, gameDirectory, previousGameDirectory, ct);
     }
 
     internal async Task<bool> RetainWorldSetAsync(Uri releaseBase, string sourceIdentity,
         string gameDirectory, string? previousGameDirectory, CancellationToken ct)
     {
-        InstalledWorldSet? existing = ReadInstalledWorldSet(WorldSetRoot(gameDirectory), sourceIdentity);
-        if (existing is not null && existing.Manifest.Compatible)
+        InstalledWorldSet? own = ReadInstalledWorldSet(WorldSetRoot(gameDirectory), sourceIdentity);
+        if (own is not { Manifest.Compatible: true } && previousGameDirectory is not null
+            && ReadInstalledWorldSet(WorldSetRoot(previousGameDirectory), sourceIdentity)
+                is { Manifest.Compatible: true } previous)
         {
-            return true;
+            await InstallWorldSetAsync(releaseBase, gameDirectory, previous.Manifest, previous.Bytes,
+                previous.Digest, [previous], ct);
+            own = previous;
         }
-        if (previousGameDirectory is null)
+        await RetainFallbackWorldSetsAsync(releaseBase, own?.Manifest, gameDirectory, previousGameDirectory, ct);
+        return own is { Manifest.Compatible: true };
+    }
+
+    /// <summary>Carry over the sets the game falls back to per landblock beside a source's own set.</summary>
+    private async Task RetainFallbackWorldSetsAsync(Uri releaseBase, WorldSetManifest? own, string gameDirectory,
+        string? previousGameDirectory, CancellationToken ct)
+    {
+        string previousRoot = previousGameDirectory is null ? "" : WorldSetRoot(previousGameDirectory);
+        foreach (string source in Directory.Exists(previousRoot) ? ActiveWorldSources(previousRoot) : [])
         {
-            return false;
+            if (ReadInstalledWorldSet(previousRoot, source) is { } older && older.Manifest.CanStandInBeside(own)
+                && ReadInstalledWorldSet(WorldSetRoot(gameDirectory), source) is null)
+            {
+                await InstallWorldSetAsync(releaseBase, gameDirectory, older.Manifest, older.Bytes, older.Digest, [older], ct);
+            }
         }
-        InstalledWorldSet? previous = ReadInstalledWorldSet(WorldSetRoot(previousGameDirectory), sourceIdentity);
-        if (previous is null || !previous.Manifest.Compatible)
-        {
-            return false;
-        }
-        await InstallWorldSetAsync(releaseBase, gameDirectory, previous.Manifest, previous.Bytes,
-            previous.Digest, previous.Seed, ct);
-        return true;
     }
 
     private async Task InstallWorldSetAsync(Uri releaseBase, string gameDirectory, WorldSetManifest manifest,
-        byte[] bytes, string manifestDigest, InstallSeed? seed, CancellationToken ct)
+        byte[] bytes, string manifestDigest, IReadOnlyList<InstalledWorldSet> installed, CancellationToken ct)
     {
         string root = WorldSetRoot(gameDirectory);
         string directory = Path.Combine(root, manifest.Id);
         var checkedFolders = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         string activePath = WorldSetPointer(root, manifest.SourceIdentity);
         CreateParents(gameDirectory, activePath, checkedFolders);
-        await DownloadFilesAsync(ComponentsBase(releaseBase), manifest.Files, directory, DefaultWorkers, ct, seed);
+        BlockFetch blocks = new(installed);
+        DownloadSummary summary = await DownloadFilesAsync(ComponentsBase(releaseBase), manifest.Files, directory,
+            DefaultWorkers, ct, CombinedSeed(installed), blocks: blocks, countDownload: true);
+        Note?.Invoke($"world set: {summary.Kept + summary.Linked:N0} files were already here, {blocks.FilesBuilt:N0} built "
+            + $"from installed blocks, {summary.Fetched - blocks.FilesBuilt:N0} fetched whole; {blocks.RequestCount:N0} "
+            + $"part requests, {summary.ReceivedBytes / 1e6:N1} MB received in {summary.Elapsed.TotalSeconds:N0} s");
         ct.ThrowIfCancellationRequested();
         PlayerLayout.WriteAtomically(Path.Combine(directory, WorldSetManifest.FileName), bytes);
         byte[] pointer = JsonSerializer.SerializeToUtf8Bytes(new ActiveWorldSet(manifest.Id, manifestDigest),

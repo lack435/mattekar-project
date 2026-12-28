@@ -503,6 +503,131 @@ bool AcChatTabs::CountsUnread(const FAcLayoutChatTab& Tab)
 	return !Tab.Id.Equals(CombatTabId, ESearchCase::IgnoreCase);
 }
 
+int32 AcChatTabs::FindFreeWindowNumber(TConstArrayView<FAcLayoutChatTab> Tabs)
+{
+	for (int32 Number = 1; Number <= AcLayoutProfileFormat::MaxFloatingChatWindows; ++Number)
+	{
+		if (!Tabs.ContainsByPredicate([Number](const FAcLayoutChatTab& Tab) { return Tab.FloatingWindow == Number; }))
+		{
+			return Number;
+		}
+	}
+	return 0;
+}
+
+FVector2D AcChatTabs::FindWindowPlace(const FBox2D& Screen, const FBox2D& From, double Gap, TConstArrayView<FBox2D> Taken)
+{
+	const FVector2D Size = From.GetSize();
+	const FVector2D Step = Size + FVector2D(Gap, Gap);
+	const auto IsFree = [&Screen, &Size, &Taken](const FVector2D& At)
+	{
+		const FBox2D Place(At, At + Size);
+		return Place.Min.X >= Screen.Min.X && Place.Min.Y >= Screen.Min.Y && Place.Max.X <= Screen.Max.X &&
+			Place.Max.Y <= Screen.Max.Y && !Taken.ContainsByPredicate([&Place](const FBox2D& Other)
+			{
+				// Edges that touch are clear of each other.
+				return Place.Min.X < Other.Max.X && Other.Min.X < Place.Max.X && Place.Min.Y < Other.Max.Y &&
+					Other.Min.Y < Place.Max.Y;
+			});
+	};
+	const int32 Above = FMath::FloorToInt32((From.Min.Y - Screen.Min.Y) / Step.Y);
+	const int32 Below = FMath::FloorToInt32((Screen.Max.Y - From.Min.Y) / Step.Y);
+	const int32 Across = FMath::CeilToInt32((Screen.Max.X - Screen.Min.X) / Step.X);
+	for (int32 Row = 1; Row <= Above + Below + 1; ++Row)
+	{
+		const double Y = From.Min.Y + Step.Y * (Row <= Above ? -Row : Row - Above - 1);
+		for (int32 Column = 0; Column <= Across; ++Column)
+		{
+			for (const int32 Side : {1, -1})
+			{
+				const FVector2D At(From.Min.X + Step.X * Column * Side, Y);
+				if (IsFree(At))
+				{
+					return At;
+				}
+			}
+		}
+	}
+	// The nearest place there is lines up with From, or lies against an edge of the screen or of a window, each way.
+	TArray<double> Lefts = {From.Min.X, Screen.Min.X, Screen.Max.X - Size.X};
+	TArray<double> Tops = {From.Min.Y, Screen.Min.Y, Screen.Max.Y - Size.Y};
+	for (const FBox2D& Other : Taken)
+	{
+		Lefts.Append({Other.Max.X, Other.Min.X - Size.X});
+		Tops.Append({Other.Max.Y, Other.Min.Y - Size.Y});
+	}
+	TOptional<FVector2D> Nearest;
+	for (const double Left : Lefts)
+	{
+		for (const double Top : Tops)
+		{
+			const FVector2D At(Left, Top);
+			if (IsFree(At) && (!Nearest || FVector2D::DistSquared(At, From.Min) < FVector2D::DistSquared(*Nearest, From.Min)))
+			{
+				Nearest = At;
+			}
+		}
+	}
+	if (Nearest)
+	{
+		return *Nearest;
+	}
+	// A screen full of chat windows: just above it, on whatever stands there, its top on the screen.
+	return FVector2D(From.Min.X, FMath::Max(From.Min.Y - Step.Y, Screen.Min.Y));
+}
+
+bool AcChatTabs::NumberWindows(TArray<FAcLayoutChatTab>& Tabs, const TSet<FString>& Mains)
+{
+	bool bChanged = false;
+	TSet<int32> Used;
+	TSet<FString> Numbered;
+	for (FAcLayoutChatTab& Tab : Tabs)
+	{
+		if (Tab.FloatingWindow == 0)
+		{
+			continue;
+		}
+		if (Tab.FloatingWindow < 0 || Tab.FloatingWindow > AcLayoutProfileFormat::MaxFloatingChatWindows ||
+			Used.Contains(Tab.FloatingWindow))
+		{
+			Tab.FloatingWindow = 0;
+			bChanged = true;
+			continue;
+		}
+		Used.Add(Tab.FloatingWindow);
+		Numbered.Add(Mains.Contains(Tab.Id) ? Tab.Id : Tab.Window);
+	}
+	for (FAcLayoutChatTab& Tab : Tabs)
+	{
+		if (!Mains.Contains(Tab.Id) || Numbered.Contains(Tab.Id))
+		{
+			continue;
+		}
+		const int32 Free = FindFreeWindowNumber(Tabs);
+		if (Free == 0)
+		{
+			break;
+		}
+		Tab.FloatingWindow = Free;
+		bChanged = true;
+	}
+	return bChanged;
+}
+
+TArray<FString> AcChatTabs::FiltersForWindow(int32 Number)
+{
+	TArray<FString> Filters = {ChatGroupKey};
+	switch (Number)
+	{
+	case 1: Filters.Add(KeyFor(EAcChatKind::PluginFloating1)); break;
+	case 2: Filters.Add(KeyFor(EAcChatKind::PluginFloating2)); break;
+	case 3: Filters.Add(KeyFor(EAcChatKind::PluginFloating3)); break;
+	case 4: Filters.Add(KeyFor(EAcChatKind::PluginFloating4)); break;
+	default: break;
+	}
+	return Filters;
+}
+
 FString AcChatTabs::MakeTabId(FRandomStream& Random, TFunctionRef<bool(const FString&)> IsTaken)
 {
 	constexpr int32 MaxTries = 64;

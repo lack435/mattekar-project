@@ -185,10 +185,11 @@ namespace AcCore
 			return false;
 		}
 		// Retail's view ignores a garment that does not apply and still shows the character (gmCG3DView_Update).
-		ApplyCreationClothing(Portal, Appearance.SetupId, Gender->Shirts, Choice.Shirt, Preview.Parts);
-		ApplyCreationClothing(Portal, Appearance.SetupId, Gender->Trousers, Choice.Trousers, Preview.Parts);
-		ApplyCreationClothing(Portal, Appearance.SetupId, Gender->Footwear, Choice.Footwear, Preview.Parts);
+		// Its order too: a later garment covers an earlier one, so the shirt hangs over the trousers (#10030).
 		ApplyCreationClothing(Portal, Appearance.SetupId, Gender->Headgear, Choice.Headgear, Preview.Parts);
+		ApplyCreationClothing(Portal, Appearance.SetupId, Gender->Trousers, Choice.Trousers, Preview.Parts);
+		ApplyCreationClothing(Portal, Appearance.SetupId, Gender->Shirts, Choice.Shirt, Preview.Parts);
+		ApplyCreationClothing(Portal, Appearance.SetupId, Gender->Footwear, Choice.Footwear, Preview.Parts);
 		Catalog.ComposePalette(Portal, Preview);
 		OutSetupId = Appearance.SetupId;
 		OutPreview = std::move(Preview);

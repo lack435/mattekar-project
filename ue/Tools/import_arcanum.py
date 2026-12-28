@@ -123,7 +123,9 @@ def lods(owner, role):
     if owner == '0100228B':
         first = .40 if role == 'slate' else .75 if role == 'footing' else 1.
         return ((first, 1.), (.52, .48), (.23, .22), (.10, .085))
-    first = .50 if owner == 'bonsai' else .38 if owner == 'pewter_plate' else 1.
+    if owner == 'bonsai':
+        return ((.50, 1.), (.55, .14), (.25, .05), (.12, .02))
+    first = .38 if owner == 'pewter_plate' else 1.
     return ((first, 1.), (.55, .28), (.25, .10), (.12, .035))
 
 
@@ -152,7 +154,7 @@ def build():
                 materials[key] = promote(prop_intent(key, candidate), PROPS+'M_'+key)
             mat = materials[key]
         data = json.loads((SOURCE/entry['file']).read_text(encoding='ascii'))
-        guard_surfaces = owner in ('0100228B', '01002383')
+        guard_surfaces = owner in ('0100228B', '01002383', 'bonsai')
         asset = mesh(data, mat, root+'SM_'+owner+'_'+role, lods(owner, role), preserve_surfaces=guard_surfaces)
         report['meshes'][asset.get_path_name()] = dict(
             triangles=[asset.get_num_triangles(i) for i in range(asset.get_num_lods())],

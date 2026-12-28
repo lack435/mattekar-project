@@ -34,6 +34,8 @@ public:
 	void CopyBareHeaded(FAcPreWorldCreationStateState& OutState) const;
 	/** How the draft's character looks, as the world will show it; false when the DATs cannot dress it. */
 	bool CopyLook(FAcNativeCharacterLook& OutLook) const;
+	/** How large the draft's people stand, as the server makes them: an Empyrean man is 1.2 times his setup. */
+	float GetBodyScale() const;
 	bool BuildSubmission(const AcPreWorldCreationProposal& Proposal, AcCore::FCharacterCreation& OutChoice,
 		FString& OutReason) const;
 	/** What the server's own skill table says of a skill, or null for one it lacks. */
@@ -46,6 +48,10 @@ private:
 	friend class FAcPreWorldNativeRandomScopeTest;
 	friend class FAcPreWorldNativeCustomDatTest;
 	friend class FAcCharacterLeaveQuestionTest;
+	/** The heritages the creator lists, in order, up to id Last. */
+	TArray<uint32> FindOfferedHeritages(uint32 Last) const;
+	/** One of them at random, of those the server's random draw covers; 0 for none. */
+	uint32 DrawHeritage() const;
 	bool Refit(AcCore::FCharacterCreation& InOutChoice, bool bResetBuild, bool bResetStartingArea) const;
 	void BuildCatalog();
 	void RandomizeFace(AcCore::FCharacterCreation& InOutChoice) const;

@@ -10,9 +10,11 @@ from import_shared_town_art import save_material
 from preview_holtburg_tavern_patch import material
 import authored_roof_weather as weather
 from material_weather_intent import exempt
+import section_preserving_lods
 
 SOURCE = Path(__file__).resolve().parents[1]/'SourceArt/Mattekar/Rendition/Holtburg/TowerHouse'
 ROOT = '/Game/Mattekar/Rendition/Holtburg/Town/TowerHouse/'
+GUARDED_PARTS = frozenset(('footing', 'stone', 'slate', 'iron'))
 FINISHES = ('stone', 'plaster', 'oak', 'slate', 'mortar', 'iron', 'glass', 'footing')
 # Exterior parts take rain once the runtime binds them to the native shell's coverage (#2770); the
 # interior rooms reuse the oak finish unbound, so it stays dry there. Slate is the roof skin.
@@ -55,6 +57,26 @@ def set_lods(mesh, part):
     # Aggregate reduction at distance deletes disconnected stones/slates. Use
     # authored, coverage-preserving LODs and only reduce the close source mesh.
     fraction = 1 if part['name'] in ('plaster','mortar','glass') else .65
+    if part['name'] in GUARDED_PARTS:
+        # Authored coarse levels for stone, footing, slate and iron shifted/flipped
+        # at 24-27 m (#9871); reduce from the kept 0.65 LOD0 under the surface guard.
+        # SM_stone keeps a 0.77 L1 share (~17.8k tris) at 24 m so wall blocks stay crisp.
+        if part['name'] == 'stone':
+            section_preserving_lods.build(mesh, ((fraction, 1.), (.77, .50)), weighted=True, preserve_surfaces=False)
+            section_preserving_lods.weigh(editor, mesh, 1, highest=True)
+        else:
+            levels = tuple((round(scale * fraction, 4), screen)
+                           for scale, screen in ((1., 1.), (.65, .50), (.40, .22), (.20, .085)))
+            section_preserving_lods.build(mesh, levels, preserve_surfaces=True)
+        for lod in range(mesh.get_num_lods()):
+            settings = editor.get_lod_build_settings(mesh, lod)
+            settings.use_full_precision_u_vs = True
+            settings.use_mikk_t_space = False
+            editor.set_lod_build_settings(mesh, lod, settings)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
+            raise RuntimeError('Failed to save '+mesh.get_path_name())
+        print('TOWER_HOUSE_MESH', mesh.get_name(), [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())])
+        return
     options.reduction_settings = [unreal.StaticMeshReductionSettings(percent_triangles=fraction, screen_size=1)]
     if editor.set_lods(mesh, options) < 0 or mesh.get_num_lods() != 1:
         raise RuntimeError('Failed to build tower-house LODs: '+mesh.get_path_name())

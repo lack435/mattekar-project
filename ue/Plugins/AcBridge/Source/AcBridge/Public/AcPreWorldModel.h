@@ -95,6 +95,11 @@ public:
 	{
 		return OperationStatus;
 	}
+	/** The request to create the character was refused. A request that got lost or no clear answer is no refusal. */
+	bool IsCreationRefusal() const
+	{
+		return bCreationAnswer && OperationStatus == EAcPreWorldOperationStatus::Rejected;
+	}
 	UFUNCTION(BlueprintPure, Category = "Mattekar|PreWorld")
 	FString GetStatusMessage() const
 	{
@@ -157,7 +162,7 @@ private:
 		const FString& InMessage, bool bPreserveRoster);
 	void SetOperationState(
 		EAcPreWorldOperationStatus InStatus,
-		const FString& InMessage);
+		const FString& InMessage, bool bInCreationAnswer = false);
 	void ReplaceCreationCatalog(
 		FAcPreWorldCreationCatalogState&& InCatalog);
 	void ReplaceCreationState(
@@ -175,6 +180,7 @@ private:
 	UPROPERTY(Transient) TArray<FAcPreWorldIdentityValue> Identities;
 	UPROPERTY(Transient) EAcPreWorldOperationStatus OperationStatus =
 		EAcPreWorldOperationStatus::Idle;
+	UPROPERTY(Transient) bool bCreationAnswer = false;
 	UPROPERTY(Transient) FString TransportStatusMessage;
 	UPROPERTY(Transient) FString OperationStatusMessage;
 	UPROPERTY(Transient) bool bCanCreate = false;

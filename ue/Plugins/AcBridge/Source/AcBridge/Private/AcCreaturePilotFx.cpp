@@ -198,6 +198,39 @@ static bool ReadDustPoint(const TSharedPtr<FJsonValue>& Value, TConstArrayView<F
 	return true;
 }
 
+static bool ReadWaterRim(const TSharedPtr<FJsonValue>& Value, TConstArrayView<FName> BoneNames,
+	FAcCreaturePilotWaterRim& OutRim, FString& OutError)
+{
+	const TSharedPtr<FJsonObject>* Object = nullptr;
+	if (!Value || !Value->TryGetObject(Object) || (*Object)->Values.Num() != 4)
+	{
+		OutError = TEXT("each fx.json water_rim needs bone, center, radius_cm and slosh_hz");
+		return false;
+	}
+	if (!ReadNamedAnchor(**Object,TEXT("bone"),TEXT("center"),BoneNames,TEXT("water rim"),
+			OutRim.Bone,OutRim.Center,OutError))
+	{
+		return false;
+	}
+	double Radius = 0.0;
+	if (!ReadBoundedNumber(**Object, TEXT("radius_cm"), FAcCreaturePilotFx::MinWaterRadiusCm,
+		FAcCreaturePilotFx::MaxWaterRadiusCm, Radius))
+	{
+		OutError = TEXT("fx.json water_rim radius_cm must be 1 to 80");
+		return false;
+	}
+	double SloshHz = 0.0;
+	if (!ReadBoundedNumber(**Object,TEXT("slosh_hz"),FAcCreaturePilotFx::MinWaterSloshHz,
+			FAcCreaturePilotFx::MaxWaterSloshHz,SloshHz))
+	{
+		OutError = TEXT("fx.json water_rim slosh_hz must be 0.3 to 3.0");
+		return false;
+	}
+	OutRim.RadiusCm = static_cast<float>(Radius);
+	OutRim.SloshHz = static_cast<float>(SloshHz);
+	return true;
+}
+
 static bool ReadBindings(const FJsonObject& Object, TConstArrayView<FName> BoneNames,
 	FAcCreaturePilotBindings& OutBindings, FString& OutError)
 {
@@ -208,7 +241,7 @@ static bool ReadBindings(const FJsonObject& Object, TConstArrayView<FName> BoneN
 		FString StyleName;
 		if (!Object.TryGetStringField(TEXT("style"),StyleName))
 		{
-			OutError = TEXT("fx.json bindings style must be stone, magma or crystal");
+			OutError = TEXT("fx.json bindings style must be stone, magma, crystal or water");
 			return false;
 		}
 		if (StyleName == TEXT("stone"))
@@ -223,17 +256,23 @@ static bool ReadBindings(const FJsonObject& Object, TConstArrayView<FName> BoneN
 		{
 			OutBindings.Style = EAcCreatureBindingStyle::Crystal;
 		}
+		else if (StyleName == TEXT("water"))
+		{
+			OutBindings.Style = EAcCreatureBindingStyle::Water;
+		}
 		else
 		{
-			OutError = TEXT("fx.json bindings style must be stone, magma or crystal");
+			OutError = TEXT("fx.json bindings style must be stone, magma, crystal or water");
 			return false;
 		}
 		ExpectedFields += 1;
 	}
-	if (Object.Values.Num() != ExpectedFields)
+	const bool bWater = OutBindings.Style == EAcCreatureBindingStyle::Water;
+	if (Object.Values.Num() != (bWater ? 4 : ExpectedFields))
 	{
-		OutError = TEXT("fx.json bindings needs colour, strength, width_cm, strands, dust_colour, dust_rate, "
-			"pebble_colour, pebble_count, links and dust_points (plus optional style)");
+		OutError = bWater ? TEXT("water bindings need style, colour, strength and water_rims")
+			: TEXT("fx.json bindings needs colour, strength, width_cm, strands, dust_colour, dust_rate, "
+				"pebble_colour, pebble_count, links and dust_points (plus optional style)");
 		return false;
 	}
 	double Strength = 0.0;
@@ -250,6 +289,26 @@ static bool ReadBindings(const FJsonObject& Object, TConstArrayView<FName> BoneN
 	{
 		OutError = TEXT("fx.json bindings strength is 0 to 8");
 		return false;
+	}
+	OutBindings.Strength = static_cast<float>(Strength);
+	if (bWater)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Rims = nullptr;
+		if (!Object.TryGetArrayField(TEXT("water_rims"),Rims) || Rims->IsEmpty() ||
+			Rims->Num() > FAcCreaturePilotFx::MaxWaterRims)
+		{
+			OutError = TEXT("fx.json bindings water_rims must be a list of 1 to 8 water outlets");
+			return false;
+		}
+		OutBindings.WaterRims.Reset(Rims->Num());
+		for (const TSharedPtr<FJsonValue>& Entry : *Rims)
+		{
+			if (!ReadWaterRim(Entry,BoneNames,OutBindings.WaterRims.AddDefaulted_GetRef(),OutError))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 	if (!ReadBoundedNumber(Object,TEXT("width_cm"),FAcCreaturePilotFx::MinBindingWidthCm,
 			FAcCreaturePilotFx::MaxBindingWidthCm,WidthCm))
@@ -310,7 +369,6 @@ static bool ReadBindings(const FJsonObject& Object, TConstArrayView<FName> BoneN
 			return false;
 		}
 	}
-	OutBindings.Strength = static_cast<float>(Strength);
 	OutBindings.WidthCm = static_cast<float>(WidthCm);
 	OutBindings.Strands = Strands;
 	OutBindings.DustRate = static_cast<float>(DustRate);
@@ -366,7 +424,7 @@ bool AcReadCreaturePilotFx(const FString& Json, TConstArrayView<FName> BoneNames
 				Field.Key == TEXT("glow_wave_speed") || Field.Key == TEXT("wet_coat") ||
 				Field.Key == TEXT("drool_style"))) &&
 			!(bFx7 && (Field.Key == TEXT("bindings") || Field.Key == TEXT("magma_flow") ||
-				Field.Key == TEXT("crystal_optical"))))
+				Field.Key == TEXT("crystal_optical") || Field.Key == TEXT("water_optical"))))
 		{ OutError = FString::Printf(TEXT("fx.json has an unknown field %s"),*Field.Key); return false; }
 	}
 	FAcCreaturePilotFx Parsed;
@@ -405,6 +463,13 @@ bool AcReadCreaturePilotFx(const FString& Json, TConstArrayView<FName> BoneNames
 		if (!ReadBoundedNumber(*Root,TEXT("crystal_optical"),0.0,FAcCreaturePilotFx::MaxCrystalOptical,CrystalOptical))
 		{ OutError = TEXT("fx.json crystal_optical is 0 to 2"); return false; }
 		Parsed.CrystalOptical = static_cast<float>(CrystalOptical);
+	}
+	if (Root->HasField(TEXT("water_optical")))
+	{
+		double WaterOptical = 0.0;
+		if (!ReadBoundedNumber(*Root,TEXT("water_optical"),0.0,FAcCreaturePilotFx::MaxWaterOptical,WaterOptical))
+		{ OutError = TEXT("fx.json water_optical is 0 to 2"); return false; }
+		Parsed.WaterOptical = static_cast<float>(WaterOptical);
 	}
 	if (Root->HasField(TEXT("drool_style")))
 	{

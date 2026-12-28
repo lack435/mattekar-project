@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcHoltburgDetailMesh.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Math/Box.h"
@@ -98,14 +99,17 @@ namespace AcTerrainMeshRep
 
 	// A block's mesh descriptions, filled off the game thread (#8357): the subdivided lava LOD0 of a
 	// volcanic block took ~160 ms to fill on the game thread. The static mesh is then built from
-	// them on the game thread.
+	// them on the game thread, or over render data prepared from them on the same worker (#9989).
 	struct FTerrainMeshDescriptions
 	{
 		FMeshDescription Lod0;
 		FMeshDescription Lod1;
 		bool bHasLod1 = false;
 		float Lod1ScreenSize = 0.0f;
+		/** Cells drawn as a second section, slot "terrain_quiet" (AcQuietVolcanicGround); set before filling. */
+		uint64 QuietCells = 0;
 		FString Error;
+		AcHoltburgDetailMesh::FRenderData Prepared;
 	};
 
 	// Thread-safe: touches no UObject. CoarseLod1 and Lod1ScreenSize as BuildTerrainStaticMesh.
@@ -119,10 +123,15 @@ namespace AcTerrainMeshRep
 		float Lod1ScreenSize,
 		FTerrainMeshDescriptions& Out);
 
-	// Game thread: the static mesh BuildTerrainStaticMesh makes, from descriptions already filled.
+	// A worker's last step for filled descriptions: their render data, graphics buffers and collision body, which
+	// took the game thread another ~190 ms for a subdivided lava block. The descriptions are emptied into it.
+	void PrepareTerrainRenderData(FTerrainMeshDescriptions& InOut);
+
+	// Game thread: the static mesh BuildTerrainStaticMesh makes, from descriptions already filled or the render
+	// data prepared from them, which it takes.
 	UStaticMesh* BuildTerrainStaticMeshFromDescriptions(
 		const UObject* Owner,
-		const FTerrainMeshDescriptions& In,
+		FTerrainMeshDescriptions& In,
 		float ProjectedRepeatCentimeters,
 		FString& OutError);
 

@@ -322,8 +322,41 @@ bool FAcAmbientScheduler::TickTerrain(
 	return TickStb(ResolveStbIndex(TerrainWord), NowSeconds, Out);
 }
 
+bool FAcAmbientScheduler::IsSettlementSound(uint32 SoundDid)
+{
+	switch (SoundDid)
+	{
+	case 0x0A000206u: // a rooster
+	case 0x0A00022Bu: // wind chimes
+	case 0x0A00022Cu: // a hammer on an anvil
+	case 0x0A000230u: // a crowd talking
+	case 0x0A000231u: // a crowd talking
+	case 0x0A0002F1u: // a crowd talking
+	case 0x0A000332u: // a crowd, one of them laughing
+	case 0x0A000335u: // a crowd, one of them laughing
+	case 0x0A0004C2u: // Timaru's low horn
+	case 0x0A0003E9u: // a mechanical sound with creaking wood, in Timaru
+	case 0x0A00045Cu: // Tumerok drums, in Timaru and on a few islands' forest floor (STB 24)
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool FAcAmbientScheduler::HasSettlementSounds(int32 StbIndex) const
+{
+	return Profiles.IsValidIndex(StbIndex) && Profiles[StbIndex].Descriptors.ContainsByPredicate(
+		[](const FDescriptor& Descriptor)
+		{
+			return Descriptor.Candidates.ContainsByPredicate([](const FCandidate& Candidate)
+			{
+				return IsSettlementSound(Candidate.SoundDid);
+			});
+		});
+}
+
 bool FAcAmbientScheduler::TickStb(
-	int32 StbIndex, double NowSeconds, TArray<FAcAmbientPlayDecision>& Out)
+	int32 StbIndex, double NowSeconds, TArray<FAcAmbientPlayDecision>& Out, bool bSettlementOnly)
 {
 	Out.Reset();
 	if (!bLoaded || !Profiles.IsValidIndex(StbIndex) || !FMath::IsFinite(NowSeconds))
@@ -372,7 +405,10 @@ bool FAcAmbientScheduler::TickStb(
 		Decision.StbIndex = StbIndex;
 		Decision.DescriptorIndex = Descriptor.DescriptorIndex;
 		Decision.bContinuous = Descriptor.bContinuous;
-		Out.Add(Decision);
+		if (!bSettlementOnly || IsSettlementSound(Decision.SoundDid))
+		{
+			Out.Add(Decision);
+		}
 	}
 	return true;
 }

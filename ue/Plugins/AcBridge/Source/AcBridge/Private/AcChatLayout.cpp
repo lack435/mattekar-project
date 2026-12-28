@@ -39,6 +39,7 @@
 static const FName GAcChatMenuFilters(TEXT("Filters"));
 static const FName GAcChatMenuRename(TEXT("Rename"));
 static const FName GAcChatMenuNewTab(TEXT("NewTab"));
+static const FName GAcChatMenuNewWindow(TEXT("NewWindow"));
 static const FName GAcChatMenuMoveLeft(TEXT("MoveLeft"));
 static const FName GAcChatMenuMoveRight(TEXT("MoveRight"));
 static const FName GAcChatMenuPopOut(TEXT("PopOut"));
@@ -136,6 +137,27 @@ void UAcChatWidget::BuildChatTree()
 	{
 		TabsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		TabsSlot->SetVerticalAlignment(VAlign_Bottom);
+	}
+	if (IsPrimaryWindow())
+	{
+		AddButton = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("ChatAdd"));
+		AddButton->SetRole(EAcUiButtonRole::Compact);
+		AddButton->SetLabel(FText::AsCultureInvariant(TEXT("+")));
+		AddButton->SetAccessibleLabel(LOCTEXT("AddTabOrWindow", "New Chat Tab or Window"));
+		AddButton->OnPayloadClicked().AddUObject(this, &UAcChatWidget::HandleAddClicked);
+		// Plated, as the strip stands over the world in Classic; the size the radar's "+" has, the least a Compact
+		// control shows its glyph in.
+		USizeBox* AddBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ChatAddBox"));
+		AddBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		AddBox->SetWidthOverride(28.0f);
+		AddBox->SetHeightOverride(22.0f);
+		AddBox->AddChild(AddButton);
+		if (UHorizontalBoxSlot* AddSlot = Header->AddChildToHorizontalBox(AddBox))
+		{
+			AddSlot->SetHorizontalAlignment(HAlign_Right);
+			AddSlot->SetVerticalAlignment(VAlign_Center);
+			AddSlot->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
+		}
 	}
 	UAcUiButton* Return = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("DetachedCloseButton"));
 	Return->SetRole(EAcUiButtonRole::Icon);
@@ -322,6 +344,9 @@ void UAcChatWidget::BuildChatMenus(UCanvasPanel& Canvas)
 	TabMenu = WidgetTree->ConstructWidget<UAcUiContextMenu>(UAcUiContextMenu::StaticClass(), TEXT("ChatTabMenu"));
 	TabMenu->OnItemChosen().AddUObject(this, &UAcChatWidget::HandleTabMenuChosen);
 
+	AddMenu = WidgetTree->ConstructWidget<UAcUiContextMenu>(UAcUiContextMenu::StaticClass(), TEXT("ChatAddMenu"));
+	AddMenu->OnItemChosen().AddUObject(this, &UAcChatWidget::HandleAddMenuChosen);
+
 	// Two columns of headed check boxes (ADR 0046 P3-27c): every kind, grouped as a player looks for it.
 	UHorizontalBox* Filters = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ChatFilterList"));
 	FilterBoxes.Reset();
@@ -389,7 +414,8 @@ void UAcChatWidget::BuildChatMenus(UCanvasPanel& Canvas)
 	NameMenu = WidgetTree->ConstructWidget<UAcUiContextMenu>(UAcUiContextMenu::StaticClass(), TEXT("ChatNameMenu"));
 	NameMenu->OnItemChosen().AddUObject(this, &UAcChatWidget::HandleNameMenuChosen);
 
-	for (UAcUiContextMenu* Menu : {TabMenu.Get(), FilterMenu.Get(), RenameMenu.Get(), LogMenu.Get(), NameMenu.Get()})
+	for (UAcUiContextMenu* Menu : {TabMenu.Get(), FilterMenu.Get(), RenameMenu.Get(), LogMenu.Get(), NameMenu.Get(),
+		AddMenu.Get()})
 	{
 		if (UCanvasPanelSlot* MenuSlot = Canvas.AddChildToCanvas(Menu))
 		{
@@ -450,6 +476,7 @@ void UAcChatWidget::OpenTabMenu(const FString& InTabId, const FVector2D& ScreenP
 		FAcUiMenuItem& Add = Items.Add_GetRef(Entry(GAcChatMenuNewTab, LOCTEXT("MenuNewTab", "New Tab"),
 			OwnerDomain->WhyCannotAddTab()));
 		Add.bSeparatorBefore = true;
+		Items.Add(Entry(GAcChatMenuNewWindow, LOCTEXT("MenuNewWindow", "New Window"), OwnerDomain->WhyCannotAddTab()));
 		AddMoves(false);
 		FAcUiMenuItem& PopOut = Items.Add_GetRef(Entry(GAcChatMenuPopOut, LOCTEXT("MenuPopOut", "Pop Out"),
 			OwnerDomain->WhyCannotDetachTab(MenuTabId)));
@@ -508,13 +535,11 @@ void UAcChatWidget::HandleTabMenuChosen(UAcUiContextMenu& Menu, const FAcUiPaylo
 	}
 	else if (Payload.Key == GAcChatMenuNewTab)
 	{
-		// A new tab is named at once: its rename opens where the menu was.
-		const FString Added = OwnerDomain->AddTab();
-		if (!Added.IsEmpty())
-		{
-			MenuTabId = Added;
-			OpenRenameMenu();
-		}
+		AddNamedTab();
+	}
+	else if (Payload.Key == GAcChatMenuNewWindow)
+	{
+		OwnerDomain->AddWindow();
 	}
 	else if (Payload.Key == GAcChatMenuMoveLeft || Payload.Key == GAcChatMenuMoveRight)
 	{
@@ -532,6 +557,60 @@ void UAcChatWidget::HandleTabMenuChosen(UAcUiContextMenu& Menu, const FAcUiPaylo
 	else if (Payload.Key == GAcChatMenuRemove)
 	{
 		OwnerDomain->RemoveTab(Id);
+	}
+}
+
+void UAcChatWidget::AddNamedTab()
+{
+	const FString Added = OwnerDomain != nullptr ? OwnerDomain->AddTab() : FString();
+	if (!Added.IsEmpty())
+	{
+		MenuTabId = Added;
+		OpenRenameMenu();
+	}
+}
+
+void UAcChatWidget::HandleAddClicked(UAcUiButton& Button, const FAcUiPayload& Payload)
+{
+	(void)Payload;
+	// Under the button, as a menu button's menu opens.
+	const FGeometry& Geometry = Button.GetCachedGeometry();
+	OpenAddMenu(FVector2D(Geometry.LocalToAbsolute(FVector2D(0.0, Geometry.GetLocalSize().Y))));
+}
+
+void UAcChatWidget::OpenAddMenu(const FVector2D& ScreenPosition)
+{
+	if (AddMenu == nullptr || OwnerDomain == nullptr)
+	{
+		return;
+	}
+	MenuPoint = ScreenPosition;
+	const FText Refusal = OwnerDomain->WhyCannotAddTab();
+	TArray<FAcUiMenuItem> Items;
+	for (const TPair<FName, FText>& Choice : {
+		TPair<FName, FText>(GAcChatMenuNewTab, LOCTEXT("MenuNewTab", "New Tab")),
+		TPair<FName, FText>(GAcChatMenuNewWindow, LOCTEXT("MenuNewWindow", "New Window"))})
+	{
+		FAcUiMenuItem& Item = Items.AddDefaulted_GetRef();
+		Item.Label = Choice.Value;
+		Item.Payload.Key = Choice.Key;
+		Item.bEnabled = Refusal.IsEmpty();
+		Item.DisabledReason = Refusal;
+	}
+	AddMenu->SetItems(Items);
+	AddMenu->OpenAt(ScreenPosition);
+}
+
+void UAcChatWidget::HandleAddMenuChosen(UAcUiContextMenu& Menu, const FAcUiPayload& Payload)
+{
+	(void)Menu;
+	if (Payload.Key == GAcChatMenuNewTab)
+	{
+		AddNamedTab();
+	}
+	else if (OwnerDomain != nullptr && Payload.Key == GAcChatMenuNewWindow)
+	{
+		OwnerDomain->AddWindow();
 	}
 }
 
@@ -945,7 +1024,8 @@ void UAcChatWidget::CloseMenus()
 	RightPressedSpeaker = INDEX_NONE;
 	RightPressedName.Reset();
 	RightPressedIid = 0;
-	for (UAcUiContextMenu* Menu : {TabMenu.Get(), FilterMenu.Get(), RenameMenu.Get(), LogMenu.Get(), NameMenu.Get()})
+	for (UAcUiContextMenu* Menu : {TabMenu.Get(), FilterMenu.Get(), RenameMenu.Get(), LogMenu.Get(), NameMenu.Get(),
+		AddMenu.Get()})
 	{
 		if (Menu != nullptr)
 		{

@@ -159,9 +159,15 @@ namespace AcUiZBands
 		Count,
 	};
 
+	/**
+	 * #10037: a HUD panel lying over the others for now (the target frame while its details have no room beside Chat):
+	 * over every row but the world tooltip's, which leaves this one free (UAcUiWindowManager::RaiseHudPanel).
+	 */
+	constexpr int32 HudRaised = HudFirst + static_cast<int32>(EHudRow::WorldTooltip);
+
 	constexpr int32 HudZ(EHudRow Row)
 	{
-		return HudFirst + static_cast<int32>(Row);
+		return HudFirst + static_cast<int32>(Row) + (Row == EHudRow::WorldTooltip ? 1 : 0);
 	}
 
 	/**
@@ -180,7 +186,9 @@ namespace AcUiZBands
 		return Index < 0 ? WindowFirst : (Index > WindowLast - WindowFirst ? WindowLast : WindowFirst + Index);
 	}
 
-	static_assert(HudZ(EHudRow::Count) - 1 <= HudLast, "the HUD rows fit their band");
+	static_assert(HudZ(EHudRow::Experience) < HudRaised && HudRaised < HudZ(EHudRow::WorldTooltip),
+		"a raised HUD panel over the other rows and under the world tooltip");
+	static_assert(HudZ(EHudRow::WorldTooltip) <= HudLast, "the HUD rows fit their band");
 	static_assert(HudEditFirst + static_cast<int32>(EHudRow::Count) - 1 <= HudEditLast,
 		"the edited HUD rows fit their band");
 

@@ -108,8 +108,23 @@ struct FAcMusicParameters
 	bool bMainTheme = false;
 };
 
+enum class EAcMusicSampleInstrument : uint8;
+
+// A note no recording covers: its instrument and pitch, and what the score was playing.
+struct FAcMusicMissingNote
+{
+	EAcMusicSampleInstrument Instrument{};
+	int32 MidiNote = 0;
+	const TCHAR* ScorePart = TEXT("");
+	double Seconds = 0.0;
+	uint64 ScoreBar = 0;
+	EAcMusicDangerDrive Drive = EAcMusicDangerDrive::None;
+	FAcMusicParameters Score{};
+};
+
 struct FAcMusicDiagnostics
 {
+	static constexpr int32 MaxMissingNotes = 8;
 	uint64 RenderedFrames = 0;
 	uint64 Bar = 0;
 	uint64 ScoreBar = 0;
@@ -129,6 +144,9 @@ struct FAcMusicDiagnostics
 	int32 LoadedSamples = 0;
 	int32 SampleVoices = 0;
 	uint64 MissingSamples = 0;
+	// The first notes that had no recording, each instrument and pitch once (LogAcMusicMissingNotes).
+	FAcMusicMissingNote MissingNotes[MaxMissingNotes]{};
+	int32 MissingNoteCount = 0;
 	// The missing samples that were notes faded out early, because the disk was too slow for them (#9629).
 	uint64 LateStreams = 0;
 	EAcMusicPhrase Phrase = EAcMusicPhrase::Passage;

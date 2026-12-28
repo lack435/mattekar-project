@@ -122,7 +122,8 @@ client-authored lore prose. It joins the character-generation UI layouts
 (`re/tools/copy_dats.py` copies it). It exits non-zero if required art is missing, a join
 is unresolved, or a passage is **ambiguous** -- it never ships a guess. Lore that is
 merely **absent** is not a failure: a passage is assigned only when the option is one of
-its subjects (its whole name in retail's subject capitals, first or conjoined by "and");
+its subjects (its whole name in retail's subject capitals, first or conjoined by "and"),
+or names its people in capitals and the option itself in full (the TUMEROK, for Aun Tumerok);
 the rest are listed in `options_without_lore`. `datpipe preworld-lore-self-test` pins
 these rules. The pre-world screens join the art to the client's published catalog by
 heritage key, template index and start-area index, and fall back to client text when the

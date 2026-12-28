@@ -912,7 +912,8 @@ bool UAcCreaturePilotComponent::HasPresentedSourcePose() const
 
 bool UAcCreaturePilotComponent::ApplyPose(const TArray<FTransform>& Pose)
 {
-	bool bChanged = bReviewDirty || bWaitingForPose || LastPose.Num() != Pose.Num();
+	// The falling water can still be settling after the source comes to rest.
+	bool bChanged = WaterPose.IsValid() || bReviewDirty || bWaitingForPose || LastPose.Num() != Pose.Num();
 	for (int32 Index = 0; !bChanged && Index < Pose.Num(); ++Index) { bChanged = !Pose[Index].Equals(LastPose[Index],0.000001); }
 	if (bChanged)
 	{
@@ -934,6 +935,20 @@ bool UAcCreaturePilotComponent::ApplyPose(const TArray<FTransform>& Pose)
 		{
 			HoldPose(Error);
 			return false;
+		}
+		if (WaterPose)
+		{
+			WaterPose->Apply(Targets, GetComponentTransform(), GetWorld()->GetTimeSeconds());
+			// A punch can separate the arm parts. Re-express the water pose
+			// in the attached frame so each cut edge also follows its island.
+			if (!PartMotion.IsEmpty() && !SeamGhosts.IsEmpty())
+			{
+				for (int32 Bone = 0; Bone < Targets.Num(); ++Bone)
+				{
+					const int32 Part = Fit.GetBoneParts()[Bone];
+					PartMotion.Attached[Bone] = Targets[Bone].GetRelativeTransform(PartMotion.Motion[Part]);
+				}
+			}
 		}
 		// Seam ghosts follow their island's part, so a part retail carries away comes off whole (#4491).
 		{

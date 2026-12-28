@@ -166,17 +166,6 @@ void UAcAudioDomain::UpdateAmbientAudio(const FAcFrameContextV2& Ctx, double Now
 		StopAmbientAudio();
 		return;
 	}
-	if (bWinterBedOwnsAmbience)
-	{
-		// The Winter bed stands in for the region's ambience on Winter ground (UpdateSeasonAudio). Stand the
-		// scheduler down without stopping the bus: surf shares it, and a region one-shot already sounding ends.
-		if (bAmbientRuntimeActive)
-		{
-			AmbientScheduler.Reset();
-			bAmbientRuntimeActive = false;
-		}
-		return;
-	}
 
 	// Do not begin the authored clocks until every frozen ambience wave is resident. This prevents
 	// the first due decision after an ownership arm from being silently lost to an async load.
@@ -196,13 +185,27 @@ void UAcAudioDomain::UpdateAmbientAudio(const FAcFrameContextV2& Ctx, double Now
 	}
 
 	uint16 TerrainWord = 0;
-	if (!WorldStreamer->SampleTerrainWord(Ctx.PresentationFrame().PlayerLandblock, Ctx.PresentationFrame().PlayerAcLocalOrigin, TerrainWord))
+	const bool bHasTerrain = WorldStreamer->SampleTerrainWord(
+		Ctx.PresentationFrame().PlayerLandblock, Ctx.PresentationFrame().PlayerAcLocalOrigin, TerrainWord);
+	const int32 StbIndex = bHasTerrain ? AmbientScheduler.ResolveStbIndex(TerrainWord) : INDEX_NONE;
+	if (bWinterBedOwnsAmbience && !AmbientScheduler.HasSettlementSounds(StbIndex))
+	{
+		// The Winter bed stands in for the region's weather and wildlife on Winter ground (UpdateSeasonAudio), and
+		// only a settlement's own sounds stay. Stand the scheduler down without stopping the bus: surf shares it,
+		// and a region one-shot already sounding ends.
+		if (bAmbientRuntimeActive)
+		{
+			AmbientScheduler.Reset();
+			bAmbientRuntimeActive = false;
+		}
+		return;
+	}
+	if (!bHasTerrain)
 	{
 		++AmbientTerrainUnavailable;
 		StopAmbientAudio();
 		return;
 	}
-	const int32 StbIndex = AmbientScheduler.ResolveStbIndex(TerrainWord);
 	if (StbIndex == INDEX_NONE)
 	{
 		++AmbientProfileUnavailable;
@@ -212,13 +215,17 @@ void UAcAudioDomain::UpdateAmbientAudio(const FAcFrameContextV2& Ctx, double Now
 
 	if (!bAmbientRuntimeActive || AmbientScheduler.GetCurrentStbIndex() != StbIndex)
 	{
-		StopAmbientAudio();
+		// In Winter only settlement one-shots are left to end by themselves, and stopping the bus would cut surf off.
+		if (!bWinterBedOwnsAmbience)
+		{
+			StopAmbientAudio();
+		}
 		AmbientScheduler.Reset(0x414d4249u ^ Ctx.BridgeEpoch ^ Ctx.PresentationFrame().PlayerLandblock);
 		bAmbientRuntimeActive = true;
 	}
 
 	TArray<FAcAmbientPlayDecision> Decisions;
-	if (!AmbientScheduler.TickStb(StbIndex, NowSeconds, Decisions))
+	if (!AmbientScheduler.TickStb(StbIndex, NowSeconds, Decisions, bWinterBedOwnsAmbience))
 	{
 		++AmbientProfileUnavailable;
 		StopAmbientAudio();

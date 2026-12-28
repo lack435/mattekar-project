@@ -28,6 +28,7 @@ import preview_wall_lantern
 import authored_prop_materials
 import import_forged_chest
 import collision_lod
+import section_preserving_lods
 
 # Auditions can keep an earlier module revision cached for the whole editor session.
 # Always save the current recipe, even when importing directly after art iteration.
@@ -43,6 +44,9 @@ importlib.reload(import_forged_chest)
 
 
 def lod_levels(entry):
+    if entry['role'] in ('fire-ring', 'cooking-stove', 'haystack'):
+        # Small outdoor props swapped within 1-3 m at 0.35 (#9871); push switches out to small-prop distances.
+        return ((1., 1.), (.4, .14), (.12, .05), (.035, .02))
     if entry['family'] in ('cooperage', 'bed'):
         # The wood and close-fitting hoops are separate meshes. Aggressive,
         # independent reduction pushes stave faces through the iron bands.
@@ -142,18 +146,8 @@ def build(roles=None):
                     vertices, geometry['triangles'], colors, uvs, materials[key], root+name, vertex_color_encoding=unreal.AcPreviewVertexColorEncoding.LEGACY_SRGB)
             if not mesh:
                 raise RuntimeError('Could not import '+name)
-            options = unreal.StaticMeshReductionOptions()
-            options.auto_compute_lod_screen_size = False
-            reductions = []
             levels = lod_levels(entry)
-            for fraction, screen in levels:
-                reduction = unreal.StaticMeshReductionSettings()
-                reduction.percent_triangles = fraction
-                reduction.screen_size = screen
-                reductions.append(reduction)
-            options.reduction_settings = reductions
-            if editor.set_lods(mesh, options) < 0 or mesh.get_num_lods() != len(levels):
-                raise RuntimeError('LOD generation failed: '+name)
+            section_preserving_lods.build(mesh, levels, preserve_surfaces=True)
             # A dense part answers the camera from a lighter LOD (#3510), as the save check expects.
             collision_lod.apply(mesh)
             if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):

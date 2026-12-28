@@ -103,7 +103,7 @@ struct FAcParticleCard
  *
  * Each particle's displacement and selectively local A/B/C parameters are converted into
  * AC world axes at birth. is_parent_local chooses the live or birth parent ORIGIN; turning
- * a parent does not rotate an already-born trajectory again. Only rotating particle types
+ * a parent does not rotate an already-born trajectory again (SetHookTurnsWithPart turns its hook only). Only rotating particle types
  * inherit the selected parent rotation before their axis-angle spin and draw-facing policy.
  * The component represents the parent part BEFORE the hook offset, with unit world scale.
  * Every instance is submitted in world space, independent of the component's later motion.
@@ -148,6 +148,9 @@ public:
 	/** A retail glow card or a fixture's halo (AcParticleGlowCard.h), or a haze card (AcParticleHazeCard.h),
 	 *  draws as its toggle and rendition decide, whatever the fixture's own presentation asks of its other emitters. */
 	void SetRetailCardReplaced(bool bReplaced) { bRetailCard = true; bRetailCardReplaced = bReplaced; }
+	/** A living parent-local particle keeps its hook on the part as the part turns, so an eye's glow stays on the eye
+	 *  (#10017). Retail leaves the hook at its birth heading; velocity and acceleration do so either way. */
+	void SetHookTurnsWithPart(bool bTurns) { bHookTurnsWithPart = bTurns; }
     bool IsEmitting() const { return !bStopped; }
 	/** The particle mesh (0x01 GfxObj) this emitter spawns, whether or not a particle is alive. */
 	uint32 GetEmitterGfxId() const { return Spec.GfxId; }
@@ -199,6 +202,10 @@ public:
 	 *  hard DestroyComponent did: the cast's sparkle vanished instantly at cast end instead of
 	 *  trailing off). Idempotent. */
 	void Stop();
+
+	/** Draw the living particles where the part stands now, with no time passing: for a picture taken before this
+	 *  frame's tick, which would show them where the part stood a frame ago. */
+	void RedrawInPlace();
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
@@ -292,6 +299,7 @@ private:
 	bool bRetailCardReplaced = false;
 	bool bScheduleDark = false;
 	bool bManagedByProgram = false;
+	bool bHookTurnsWithPart = false;
 	bool bReceivesAirborneWind = false;
 	FRandomStream Rand;
 };

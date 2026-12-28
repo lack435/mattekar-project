@@ -82,6 +82,14 @@ bool FMattekarLocalDatSourceSelectionTest::RunTest(const FString& Parameters)
 	Stamp(OverlayPath, TEXT("a later patch"));
 	TestTrue(TEXT("read custom slot after another patch"), ReadLocalSourceKey(Root, Custom, ServerOverlay, Key, Error));
 	TestEqual(TEXT("a changed overlay uses the base slot"), Key, CustomKey);
+	FString Asked;
+	TestTrue(TEXT("offer the earlier slot"), ReadLocalSourceKey(Root, Custom, ServerOverlay, Key, Error,
+		[&Asked](const FString& SlotRoot) { Asked = SlotRoot; return true; }));
+	TestEqual(TEXT("the caller is asked about the slot's folder"), Asked, Root / PatchedKey);
+	TestEqual(TEXT("one that still serves the session wins over the base slot"), Key, PatchedKey);
+	TestTrue(TEXT("refuse the earlier slot"), ReadLocalSourceKey(Root, Custom, ServerOverlay, Key, Error,
+		[](const FString&) { return false; }));
+	TestEqual(TEXT("one that does not gives way to it"), Key, CustomKey);
 	Stamp(Custom / TEXT("client_cell_1.dat"), TEXT("changed custom base"));
 	TestTrue(TEXT("read index after base replacement"), ReadLocalSourceKey(Root, Custom, ServerOverlay, Key, Error));
 	TestTrue(TEXT("the replaced folder has no matching slot"), Key.IsEmpty());

@@ -65,10 +65,11 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSelectionKeyTestAccessTag>
 
 	/** #9506: a gamepad's target or use button, taken as Press takes a key. */
 	static EAcNativeGameplayResult PressFocus(FAcNativeSessionWorker& Worker, EAcNativeFocusAction Action,
-		uint32 AimSourceId = 0, TArray<uint32> BehindWall = {}, double Now = 0.0, bool bToGive = false)
+		uint32 AimSourceId = 0, TArray<uint32> BehindWall = {}, double Now = 0.0, bool bToGive = false,
+		TOptional<TArray<uint32>> InSight = {})
 	{
 		const EAcNativeGameplayResult Result = Worker.RequestFocusAction(Action, AimSourceId, /*bHelpsOthers=*/false, bToGive,
-			MoveTemp(BehindWall));
+			MoveTemp(BehindWall), MoveTemp(InSight));
 		FAcNativeGameplayCommand Command;
 		if (Worker.GameplayCommands.Dequeue(Command))
 		{
@@ -400,6 +401,26 @@ bool FAcNativeFocusActionTest::RunTest(const FString&)
 	Access::PressFocus(*Worker, EAcNativeFocusAction::PreviousLockTarget);
 	Access::PressFocus(*Worker, EAcNativeFocusAction::NextLockTarget);
 	TestEqual(TEXT("but none too far to stay locked on to"), Access::Selection(*Worker), Near);
+
+	// #10019: who is in sight comes first, and one lost from sight on the way keeps its place for a moment.
+	constexpr uint32 Hidden = 0x80001208;
+	Access::PlaceCreature(*Worker, Far, 18.0f, 0);
+	Access::PlaceCreature(*Worker, Hidden, 12.0f, 0);
+	const auto Press = [&Worker](EAcNativeFocusAction Action, double Now, TArray<uint32> InSight)
+	{
+		Access::PressFocus(*Worker, Action, 0, {}, Now, false, MoveTemp(InSight));
+		return Access::Selection(*Worker);
+	};
+	TestEqual(TEXT("in sight before the nearer one behind a wall"),
+		Press(EAcNativeFocusAction::NearestTarget, 10.0, {Near, Far}), Near);
+	TestEqual(TEXT("the next in sight, though it just went out of it"), Press(EAcNativeFocusAction::NextTarget, 11.0, {Near}), Far);
+	TestEqual(TEXT("then the one behind the wall"), Press(EAcNativeFocusAction::NextTarget, 12.0, {Near}), Hidden);
+	TestEqual(TEXT("and round again"), Press(EAcNativeFocusAction::NextTarget, 13.0, {Near}), Near);
+	Press(EAcNativeFocusAction::NextTarget, 14.0, {Near});
+	TestEqual(TEXT("much later, from one out of sight: the nearest in sight"),
+		Press(EAcNativeFocusAction::NextTarget, 30.0, {Near}), Near);
+	Access::PlaceCreature(*Worker, Hidden, 200.0f, 0);
+	Access::PlaceCreature(*Worker, Far, 55.0f, 0);
 
 	// A healing kit waits for its target: other players alone, and none selects nothing.
 	constexpr uint32 Kit = 0x80001203;

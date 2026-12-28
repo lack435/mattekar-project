@@ -180,6 +180,13 @@ void UAcBarberDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	Advance(bSessionRead ? &NewSession : nullptr, bCatalogRead ? &NewCatalog : nullptr,
 		bStateRead ? &NewState : nullptr, Dt);
 	RefreshRetailSurface();
+	if (PreviewStage)
+	{
+		// Size 1 without a player row, never the last player's size.
+		const FAcAnimatedObjectPresentationFrameV1* Player =
+			Ctx.bInWorld ? Ctx.PresentationFrame().FindObject(Ctx.PlayerGuid) : nullptr;
+		PreviewStage->SetFigureScale(Player ? Player->Object.scale : 1.0f);
+	}
 	UpdatePreview(Dt);
 	if (!bInWorld && !bWindowInjected)
 	{

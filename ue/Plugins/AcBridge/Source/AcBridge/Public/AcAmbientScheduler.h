@@ -48,7 +48,15 @@ public:
 
 	void Reset(uint32 Seed = 0x414d4249u);
 	bool TickTerrain(uint16 TerrainWord, double NowSeconds, TArray<FAcAmbientPlayDecision>& Out);
-	bool TickStb(int32 StbIndex, double NowSeconds, TArray<FAcAmbientPlayDecision>& Out);
+	/** With bSettlementOnly the clocks and draws run as usual, but only settlement sounds come out. */
+	bool TickStb(int32 StbIndex, double NowSeconds, TArray<FAcAmbientPlayDecision>& Out, bool bSettlementOnly = false);
+
+	/**
+	 * Whether a region ambience wave is the life of a settlement (people, a smithy, chimes, a rooster) rather than
+	 * weather or wildlife. Winter's bed replaces every other region wave and keeps these (#10010).
+	 */
+	static bool IsSettlementSound(uint32 SoundDid);
+	bool HasSettlementSounds(int32 StbIndex) const;
 
 	int32 ResolveStbIndex(uint16 TerrainWord) const;
 	bool IsLoaded() const { return bLoaded; }

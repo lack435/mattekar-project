@@ -9,7 +9,6 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dungeon_lod
 import earth_cut_finish
-from holtburg_texture_settings import compress
 from import_cottage_props import save
 from import_earth_tunnel_materials import (
     SOURCE, EARTH_ROOT, LANTERN_ROOT, hidden_material,
@@ -149,7 +148,10 @@ def build():
     result = build_earth()
     check_payload(SOURCE / 'StandingLantern')
     iron = texture(SOURCE / 'StandingLantern', LANTERN_ROOT, 'T_WorkedIron', 'worked-iron.png')
-    compress(iron)
+    iron.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
+    iron.set_editor_property('power_of_two_mode', unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
+    iron.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
+    iron.set_editor_property('never_stream', False)
     save(iron)
     lantern = lantern_materials(iron)
     hidden_material(LANTERN_ROOT)

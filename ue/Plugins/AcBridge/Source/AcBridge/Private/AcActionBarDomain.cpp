@@ -553,17 +553,18 @@ void UAcActionBarDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	}
 	else if (bShowCombat)
 	{
-		HandleCombatKeys(*State);
+		HandleCombatKeys(*State, Dt);
 	}
 }
 
-void UAcActionBarDomain::HandleCombatKeys(const FAcUiActionBarState& Bar)
+void UAcActionBarDomain::HandleCombatKeys(const FAcUiActionBarState& Bar, float DeltaSeconds)
 {
 	UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
 	if (Input == nullptr)
 	{
 		return;
 	}
+	Input->StepGamepadAttackPower(Bar.Combat.DesiredPower, DeltaSeconds);
 	// #3698: retail's power / accuracy keys step the desired-power bar a sixth (re/offsets/combat-bar.md).
 	const bool bIncrease = Input->ConsumeActionPressed(TEXT("combat.power_increase"));
 	const bool bDecrease = !bIncrease && Input->ConsumeActionPressed(TEXT("combat.power_decrease"));

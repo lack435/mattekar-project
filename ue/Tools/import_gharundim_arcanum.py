@@ -12,11 +12,16 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import gharundim_arcanum_materials as finishes
 from import_cottage_props import save
 from lod_chain import kept_levels
+import lod_surface_guard
 from material_graph_edit import require_no_play_session
 from manifest_io import write_json_atomic
+import section_preserving_lods
 
 SOURCE=Path(__file__).resolve().parents[1]/'SourceArt/Mattekar/Rendition/WorldArt/Gharundim/Arcanum25E3'
 ROOT='/Game/Mattekar/Rendition/WorldArt/Gharundim/Arcanum25E3/'
+# Authored coarse LODs of SM_tower shatter its vaulted stone soffit (#9871);
+# drop any authored LOD past LOD0 that fails the exterior-surface guard.
+SURFACE_GUARDED_MESHES=frozenset(('tower',))
 
 
 def payload():
@@ -60,14 +65,28 @@ def mesh(name,materials,policy):
     editor=unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     # A LOD3 that keeps most of LOD2 is left out (lod_chain, #4995).
     levels=kept_levels(policy['triangles'],drop_weak_lod2=False,drop_weak_lod3=True)
-    reductions=unreal.StaticMeshReductionOptions()
-    reductions.auto_compute_lod_screen_size=False
-    reductions.reduction_settings=[unreal.StaticMeshReductionSettings(percent_triangles=1.,screen_size=s)
-        for s in [(1.,.6,.25,.10)[level] for level in levels]]
-    if editor.set_lods(asset,reductions)<0 or asset.get_num_lods()!=len(levels):raise RuntimeError('LOD build failed: '+name)
-    for index,level in enumerate([policy['authored_lods'][kept-1] for kept in levels[1:]],1):
-        if editor.import_lod(asset,index,str(SOURCE/level['file']))!=index:
-            raise RuntimeError('Authored Arcanum LOD import failed: '+level['file'])
+    def apply_authored_levels(keep):
+        reductions=unreal.StaticMeshReductionOptions()
+        reductions.auto_compute_lod_screen_size=False
+        reductions.reduction_settings=[unreal.StaticMeshReductionSettings(percent_triangles=1.,screen_size=s)
+            for s in [(1.,.6,.25,.10)[level] for level in keep]]
+        if editor.set_lods(asset,reductions)<0 or asset.get_num_lods()!=len(keep):
+            raise RuntimeError('LOD build failed: '+name)
+        for index,level in enumerate([policy['authored_lods'][kept-1] for kept in keep[1:]],1):
+            if editor.import_lod(asset,index,str(SOURCE/level['file']))!=index:
+                raise RuntimeError('Authored Arcanum LOD import failed: '+level['file'])
+
+    apply_authored_levels(levels)
+    if name in SURFACE_GUARDED_MESHES and len(levels)>1:
+        probes=section_preserving_lods._exterior_probes(asset)
+        clean=[levels[0]]
+        for index,kept in enumerate(levels[1:],1):
+            p95,bad=section_preserving_lods._measure_surface(asset,index,probes)
+            if lod_surface_guard.is_clean(p95,bad):
+                clean.append(kept)
+        if clean!=levels:
+            levels=clean
+            apply_authored_levels(levels)
     slots=list(asset.static_materials)
     for slot in slots:
         role=re.sub(r'[._]\d+$', '', str(slot.material_slot_name).removeprefix('GH_'))
@@ -81,13 +100,24 @@ def mesh(name,materials,policy):
     return asset
 
 
-def build():
+def build(only=None):
     require_no_play_session('Importing the Gharundim Arcanum')
     manifest=payload()
     counts=json.loads((SOURCE/'counts.json').read_text(encoding='ascii'))
-    importlib.reload(finishes)
-    materials=finishes.build()
-    names=manifest['meshes']
+    if only is not None:
+        names=list(only)
+        materials={}
+        for name in names:
+            existing=unreal.load_asset(ROOT+'SM_'+name)
+            if not existing:
+                raise RuntimeError('Missing saved Arcanum mesh for partial rebuild: '+name)
+            for slot in existing.static_materials:
+                role=re.sub(r'[._]\d+$', '', str(slot.material_slot_name).removeprefix('GH_'))
+                materials[role]=slot.material_interface
+    else:
+        importlib.reload(finishes)
+        materials=finishes.build()
+        names=manifest['meshes']
     flag='Interchange.FeatureFlags.Import.FBX'
     previous=unreal.SystemLibrary.get_console_variable_int_value(flag)
     unreal.SystemLibrary.execute_console_command(None,flag+' 0')

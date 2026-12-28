@@ -140,9 +140,10 @@ public:
 	/** #5765: retail's keyboard selection keys (Closest, Next and Previous Monster, ...), by retail input action. */
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
 	/** #9506: a gamepad's use and target buttons. With AimSourceId, the target ones step among what that item can be used on.
-	 *  BehindWall: objects near the player whose corpses the use one leaves alone. */
+	 *  BehindWall: objects near the player whose corpses the use one leaves alone. InSight: all the player
+	 *  sees, which the target ones take first; unset when nobody looked. */
 	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0, bool bHelpsOthers = false,
-		bool bToGive = false, TArray<uint32> BehindWall = {});
+		bool bToGive = false, TArray<uint32> BehindWall = {}, TOptional<TArray<uint32>> InSight = {});
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	/** The object's name and weenie facts as retail's world-name query returns them; false when unknown. */

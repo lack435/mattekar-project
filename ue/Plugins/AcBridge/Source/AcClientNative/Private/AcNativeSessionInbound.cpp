@@ -125,6 +125,11 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 		{
 			UE_LOG(LogAcNativeSession, Log, TEXT("Server ended the active native character session (error %u)"),
 				CharacterError.Error);
+			FString Text = CharacterLoginFailureText(CharacterError.Error, true);
+			{
+				FScopeLock Lock(&UpdateMutex);
+				Update.ErrorText = MoveTemp(Text);
+			}
 			Error = EAcNativeSessionError::ConnectionLost;
 			Publish(EAcNativeSessionPhase::Closing);
 			Disconnect();

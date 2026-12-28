@@ -2,6 +2,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Internationalization/Text.h"
 
 struct FAcCharacterSceneSpot;
 
@@ -35,6 +36,19 @@ public:
 	void DropAhead() { Ahead = nullptr; }
 	/** Lets go of the kept place wanted least; false when none is kept. */
 	bool DropLast();
+
+	/** Asked is not shown and does not stand, so the place shown goes dark for it. Once Veil has begun to cover that place
+	 *  it stays covered until the change: a place left does not come back for the moments before the new one shows. */
+	bool GoesDarkFor(const FAcCharacterSceneSpot* Asked, double Veil) const
+	{
+		return Asked && Shown && Asked != Shown && (!IsStanding(Asked) || Veil > 0.0);
+	}
+	/** Veil (1 hides the place, 0 none of it) after Seconds more of the place shown going dark, or coming up. */
+	static double AdvanceVeil(double Veil, bool bGoesDark, double Seconds);
+	/** One asked for close after another, a moment ago: a third may follow, so neither its figure nor its place comes yet. */
+	static bool MayBeInPassing(double BeforeSeconds, double AskedSeconds, double Now);
+	/** What a player calls Spot's place, as in "Loading Shoushi"; empty for a place with no name here. */
+	static FText FindName(const FAcCharacterSceneSpot& Spot);
 
 	/** What Want asked for, first to last. */
 	TConstArrayView<const FAcCharacterSceneSpot*> GetWanted() const { return Wanted; }

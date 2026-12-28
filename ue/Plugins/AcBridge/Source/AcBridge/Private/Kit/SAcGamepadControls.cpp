@@ -344,8 +344,17 @@ static TSharedRef<SWidget> MakeAttackHeight(const FAcInputBindingSet& Live, floa
 		const FAcInputChord* const Chord = Live.Find(TEXT("combat.attack_medium"), EAcInputBindingDevice::Gamepad, Slot);
 		if (Chord && Chord->IsValid())
 		{
-			return MakeHeldLine(Chord->Key, {EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down},
-				LOCTEXT("ControlsHeight", "Attack higher or lower, with the attack button held"), Scale);
+			return SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					MakeHeldLine(Chord->Key, {EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down},
+						LOCTEXT("ControlsHeight", "Attack higher or lower, with the attack button held"), Scale)
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					MakeHeldLine(Chord->Key, {EKeys::Gamepad_DPad_Left, EKeys::Gamepad_DPad_Right},
+						LOCTEXT("ControlsPower", "Less or more attack power or accuracy, with the attack button held"), Scale)
+				];
 		}
 	}
 	return SNullWidget::NullWidget;

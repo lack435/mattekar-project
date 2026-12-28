@@ -67,6 +67,7 @@ def import_rust():
     if not texture:
         raise RuntimeError('Missing coastal corrosion texture')
     for name, value in dict(srgb=True, never_stream=False,
+                            compression_settings=unreal.TextureCompressionSettings.TC_BC7,
                             address_x=unreal.TextureAddress.TA_WRAP, address_y=unreal.TextureAddress.TA_WRAP,
                             power_of_two_mode=unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO,
                             mip_gen_settings=unreal.TextureMipGenSettings.TMGS_SHARPEN2).items():

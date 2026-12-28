@@ -72,6 +72,7 @@ bool UAcBridgeInput::DispatchNativeBinding(const FRuntimeBinding& Runtime, bool 
 			// The pad's one attack button goes at the height last chosen with it.
 			Height = static_cast<int32>(GamepadAttackHeight);
 			GamepadAttackHeldFrom = FPlatformTime::Seconds();
+			bGamepadSetPower = false;
 		}
 		SetAttackSourceHeld(bDecal ? bDecalAttackHeld : bAttackKeyHeld, Height, true);
 		return true;

@@ -161,7 +161,14 @@ void FAcMusicRenderer::AddAcidElementalCue(uint64 Bar, int32 Eighth, float GainS
 	{
 		return;
 	}
-	const int32 Tone = Shape[Index];
+	int32 Tone = Shape[Index];
+	// Its highest recording is G3 (MIDI 55): where a score's key lifts the climb's top past its
+	// reach, the C and the D it climbs to sound an octave lower. Both, though in E the C alone
+	// would fit: a C left up there would fall ten semitones to its D instead of stepping home.
+	if (Tone > 7 && ScoreParameters.RootMidi + 12 > 55 + 8)
+	{
+		Tone -= 12;
+	}
 	const uint32 Swell = Variation(Bar);
 	const int32 Beats = bThreatened ? 1 + static_cast<int32>(Swell & 1u) : 2 + static_cast<int32>(Swell & 1u);
 	const float Seconds = Beats * 3 * NormalizedEighthSeconds();

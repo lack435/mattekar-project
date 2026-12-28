@@ -585,6 +585,9 @@ public:
 	/** Outside both regional treatments; fallback is the non-volcanic set, then full. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> CommonTerrainVariants;
+	/** Kept loaded for AcQuietVolcanicGround, which finds them by name. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInterface>> QuietTerrainVariants;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> SurfaceShaderFamilyBases;
 	TMap<TWeakObjectPtr<UMaterialInterface>, int32> SurfaceShaderFamilyByBase;
@@ -679,6 +682,7 @@ private:
 	friend class FAcActorSnowShelterTest;
 	friend class FAcTranslucentActorWeatherTest;
 	friend class FAcTerrainTierRefreshTest;
+	friend class FAcQuietGroundOwnerTest;
 	friend class FAcWorldMaterialWeatherSweepTest;
 	friend class FAcPresentationSurfaceTierTest;
 	friend class UAcSetupMeshResolver;

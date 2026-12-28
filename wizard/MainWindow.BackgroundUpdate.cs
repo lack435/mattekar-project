@@ -338,11 +338,11 @@ public partial class MainWindow
         bool quitDuringDownload = false;
         double lastDownloadPct = 0;
 
-        installer.Progress += (done, total, _label) =>
+        installer.Progress += progress =>
         {
-            if (total > 0)
+            if (progress.Total > 0)
             {
-                lastDownloadPct = 100.0 * done / total;
+                lastDownloadPct = progress.Percent;
                 if (quitDuringDownload)
                 {
                     state.ShowOrUpdateNotice(n => n.ShowDownloading(version, lastDownloadPct), version);

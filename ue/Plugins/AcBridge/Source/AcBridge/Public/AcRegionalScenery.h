@@ -68,6 +68,7 @@ private:
 	friend class FAcCanyonStream;
 	friend class FAcObsidianStream;
 	TSharedPtr<FAcObsidianStream> Obsidian;
+	TSharedPtr<class FAcQuietGroundLoads> QuietGround;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> ObsidianSurface = nullptr;
 	friend class FAcTundraStream;
 	friend class FAcWetlandStream;

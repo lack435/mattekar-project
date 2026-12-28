@@ -27,6 +27,8 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "Misc/DateTime.h"
+#include "Misc/ScopeExit.h"
+#include "Widgets/SViewport.h"
 
 using AcBridgeToolsetPrivate::RaiseError;
 using AcBridgeToolsetPrivate::GetActiveWorld;
@@ -605,6 +607,42 @@ static FString AcToolsetSettingsSyntheticInputAction(UMattekarSettingsSubsystem&
 			bResult = Category == TEXT("sample") && Setting.IsNumeric() &&
 				Input->QueueDiagnosticOriginalViewMouse(FVector2f(Value, FCString::Atof(*Setting)));
 		}
+	}
+	else if (Normalized == TEXT("viewport_mouse_button"))
+	{
+		UWorld* ActiveWorld = GetActiveWorld();
+		UAcBridgeSubsystem* Bridge = GetMirrorSubsystem();
+		UAcBridgeInput* Input = Bridge ? Bridge->GetInputSource() : nullptr;
+		UGameViewportClient* Viewport = ActiveWorld ? ActiveWorld->GetGameViewport() : nullptr;
+		const TSharedPtr<SViewport> Widget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+		if (!Input || !Widget.IsValid() || !FSlateApplication::IsInitialized())
+		{
+			return TEXT("ERROR: viewport or input source unavailable");
+		}
+		const FKey Button{FName(*Category)};
+		if (!Button.IsMouseButton())
+		{
+			return TEXT("ERROR: expected a mouse button key");
+		}
+		const bool bDown = Setting == TEXT("down") || Setting == TEXT("double_click");
+		const bool bDoubleClick = Setting == TEXT("double_click");
+		const FGeometry Geometry = Widget->GetCachedGeometry();
+		const FVector2D Center = Geometry.LocalToAbsolute(FVector2D(Geometry.GetLocalSize()) * 0.5);
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const bool bPriorInactive = Slate.GetHandleDeviceInputWhenApplicationNotActive();
+		Slate.SetHandleDeviceInputWhenApplicationNotActive(true);
+		ON_SCOPE_EXIT { Slate.SetHandleDeviceInputWhenApplicationNotActive(bPriorInactive); };
+		TSet<FKey> Pressed = Slate.GetPressedMouseButtons();
+		if (bDown) { Pressed.Add(Button); }
+		else { Pressed.Remove(Button); }
+		const FPointerEvent Event(Slate.GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex,
+			Center, Center, Pressed, Button, 0.0f, FModifierKeysState());
+		bool bHandled = false;
+		if (bDoubleClick) { bHandled = Slate.ProcessMouseButtonDoubleClickEvent(nullptr, Event); }
+		else if (bDown) { bHandled = Slate.ProcessMouseButtonDownEvent(nullptr, Event); }
+		else { bHandled = Slate.ProcessMouseButtonUpEvent(Event); }
+		return FString::Printf(TEXT("handled=%d mouse_look=%d mouse_run=%d"),
+			bHandled ? 1 : 0, Input->IsMouseLook() ? 1 : 0, Input->IsMouseRunActive() ? 1 : 0);
 	}
 	else
 	{

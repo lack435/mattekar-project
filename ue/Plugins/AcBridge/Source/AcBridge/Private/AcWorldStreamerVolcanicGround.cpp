@@ -87,7 +87,7 @@ namespace
 
 }
 
-bool AcWorldStreamerPrivate::ShowsObsidianGround(uint32 LandblockWord, const TArray<uint8>& TypePlane)
+bool AcWorldStreamerPrivate::IsObsidianRimBlock(uint32 LandblockWord)
 {
 	// regional_exposures.hlsl dresses every ground type inside this circle (metres east, metres south);
 	// everywhere else the plains draw only on their own terrain type.
@@ -95,12 +95,17 @@ bool AcWorldStreamerPrivate::ShowsObsidianGround(uint32 LandblockWord, const TAr
 	constexpr double RimSouth = 11760.0;
 	constexpr double RimRadius = 1130.0;
 	constexpr double BlockSize = 192.0;
-	constexpr uint8 ObsidianPlainsType = 6;
 	const double West = ((LandblockWord >> 8) & 0xFFu) * BlockSize;
 	const double North = (LandblockWord & 0xFFu) * BlockSize;
 	const double East = FMath::Clamp(RimEast, West, West + BlockSize) - RimEast;
 	const double South = FMath::Clamp(RimSouth, North, North + BlockSize) - RimSouth;
-	return East * East + South * South < RimRadius * RimRadius || TypePlane.Contains(ObsidianPlainsType);
+	return East * East + South * South < RimRadius * RimRadius;
+}
+
+bool AcWorldStreamerPrivate::ShowsObsidianGround(uint32 LandblockWord, const TArray<uint8>& TypePlane)
+{
+	constexpr uint8 ObsidianPlainsType = 6;
+	return IsObsidianRimBlock(LandblockWord) || TypePlane.Contains(ObsidianPlainsType);
 }
 
 static FAcVolcanicGroundEnvelope MakeStudyIslandEnvelope()

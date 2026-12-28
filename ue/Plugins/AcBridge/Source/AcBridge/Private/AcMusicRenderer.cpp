@@ -722,6 +722,7 @@ void FAcMusicRenderer::AddAmbientScore(uint64 Bar, int32 Eighth)
 
 void FAcMusicRenderer::BeginRegionTransition(int32 EighthsRemaining)
 {
+	ScorePart = TEXT("region transition");
 	if (bTransitionStarted || !Parameters.bActive)
 	{
 		return;
@@ -908,6 +909,7 @@ void FAcMusicRenderer::AdvanceScore()
 	const uint64 Bar = GetPlayingScoreBar();
 	if (!bTransitionStarted)
 	{
+		ScorePart = TEXT("ambient score");
 		AddAmbientScore(Bar, Eighth);
 	}
 	int32 PhraseBar = 0;
@@ -936,6 +938,7 @@ void FAcMusicRenderer::AdvanceScore()
 		: bFourFour ? EighthOfBar % 2 == 1 : EighthOfBar % 3 == 2);
 	const bool bSpanishCanyon = ScoreParameters.Region == EAcMusicRegion::Biome
 		&& GetAcMusicRegionScore(ScoreParameters) == EAcMusicNamedRegion::NorthernDirelands;
+	ScorePart = TEXT("danger beat");
 	if (bEnvironment && bMainBeat)
 	{
 		AddVoice(bSpanishCanyon ? ETimbre::Cajon : ETimbre::Drum, bSpanishCanyon ? 0 : -18,
@@ -974,16 +977,19 @@ void FAcMusicRenderer::AdvanceScore()
 	if (bResidentHint && bOnEighth)
 	{
 		bAddingResidentVoices = true;
+		ScorePart = TEXT("resident hint");
 		AddCreatureCue(ScoreParameters.ResidentCreature, Bar, EighthOfBar, 0.5f);
 		bAddingResidentVoices = false;
 	}
 	if ((bEnvironment || bRestPresence) && bOnEighth && ScoreParameters.Creature != EAcMusicCreature::None
 		&& !IsAcMusicVenue(ScoreParameters))
 	{
+		ScorePart = TEXT("creature cue");
 		AddCreatureCue(ScoreParameters.Creature, Bar, EighthOfBar, bEnvironment ? 1.0f : 0.6f);
 		// Servants fall silent in the rests; only the leader keeps watch there.
 		if (bEnvironment && ScoreParameters.Servant != ScoreParameters.Creature)
 		{
+			ScorePart = TEXT("servant accent");
 			AddServantAccent(Bar, EighthOfBar);
 		}
 	}
@@ -992,10 +998,12 @@ void FAcMusicRenderer::AdvanceScore()
 		bStingerPending = false;
 		bStingerPlayed = true;
 		LastStingerBar = ClockBar;
+		ScorePart = TEXT("danger stinger");
 		AddEscalationStinger();
 	}
 	if (bOnEighth)
 	{
+		ScorePart = TEXT("danger drive");
 		AddDangerDrive(EighthOfBar);
 	}
 	// In 4/4, the six-slot local figure follows a full bar with two breath slots.
@@ -1003,6 +1011,7 @@ void FAcMusicRenderer::AdvanceScore()
 	const int32 PlayerDegree = bOnEighth && EighthOfBar < 6 ? MusicCells[ScoreParameters.Melody][EighthOfBar] : -1;
 	if (PlayerDegree >= 0 && !bTransitionStarted)
 	{
+		ScorePart = TEXT("player instrument");
 		switch (ScoreParameters.Instrument)
 		{
 		case EAcMusicInstrument::Lute:
@@ -1125,6 +1134,11 @@ FAcMusicDiagnostics FAcMusicRenderer::GetDiagnostics() const
 			? RegionTheme(GetAcLandscapePosition(Result.ScoreBar).Piece) : -1;
 	Result.LoadedSamples = SampleBank ? SampleBank->Num() : 0;
 	Result.MissingSamples = MissingSamples;
+	for (int32 Index = 0; Index < MissingNoteCount; ++Index)
+	{
+		Result.MissingNotes[Index] = MissingNotes[Index];
+	}
+	Result.MissingNoteCount = MissingNoteCount;
 	Result.LateStreams = LateStreams;
 	Result.Phrase = GetMusicPhrase(Result.ScoreBar, Meter, Result.PhraseBar, Result.PhraseBarsRemaining);
 	for (const FVoice& Voice : Voices)

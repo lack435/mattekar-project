@@ -82,6 +82,8 @@ public:
 	void ReloadLocalWorldData();
 	/** Cancels pending async asset handles and terrain mesh-rep tasks before PIE FlushAsyncLoading (#7359). */
 	void CancelPendingLoadsForTeardown();
+	/** Footprints of the objects in the landblocks around Word that its baked ground cover does not know. */
+	void AppendUncoveredFootprints(uint32 Word, TArray<struct FAcCharacterSceneClearing>& OutClearings) const;
 	float SampleTownWear(uint32 Word, double Xcm, double Ycm) const;
 	FAcBiomeDigest GetTownWearIdentity() const;
 	/** The immutable ACBW artifact, shared with the biome planner's worker; null when absent. */
@@ -89,6 +91,8 @@ public:
 
 	/** The current streamer window has finished realizing its requested actors. */
 	bool IsStreamingSettled() const;
+	/** What it waits for, for the log and ac.Stream.Status. */
+	const TCHAR* GetUnsettledStream() const;
 	/** Something that left the window is still being let go of. */
 	bool IsRetiring() const;
 	/** Anything of the world still stands, whether it streams or is being let go of. */
@@ -126,6 +130,8 @@ public:
 	bool SnapshotNativeDungeonMap(uint32 LandblockWord, uint16 StartCell, TArray<TPair<uint32, FAcEnvCell>>& OutCells, bool& bOutPending);
 	uint64 GetDatRoomGeometryRevision() const;
 	bool UsesDatOutdoors(uint32 LandblockWord) const;
+	/** Read which server records the session's content (its slot's folder) was prepared from. */
+	void LoadPreparedOverlay(const FString& SlotRoot);
 	/** Authoring preview: retire every streamed EnvCell; the next ticks build them again, dressed afresh. */
 	void RebuildEnvCells();
 	/** The authored placement record of one cell (landblock-local AC metres), or null. */
@@ -385,6 +391,8 @@ public:
 	/** Site load at an AC landblock-local position, before season weight. Can exceed one. Zero on unknown terrain. */
 	float SampleWinterLoad(uint32 LandblockWord, const FVector& AcLocalOrigin) const;
 	float SampleWinterCover(uint32 LandblockWord, const FVector& AcLocalOrigin) const; // The load capped at full cover.
+	/** Winter cover the ground itself draws: none on a server's own terrain, whose plain material has no season (#10025). */
+	float SampleWinterGroundCover(uint32 LandblockWord, const FVector& AcLocalOrigin) const;
 	float SampleSpringAridity(double AcXM, double AcYM) const; // #8111: 0..1 at absolute AC metres (AcSpringAridity.h).
 	float SampleWinterShelter(double AcXM, double AcYM) const; // #8155: 0..1 at absolute AC metres (AcWinterShelter.h).
 	/** One landblock's value of each field, which the samples above blend. */
@@ -585,6 +593,7 @@ private:
 	friend class FAcWorldStreamerHeldDepartureTest;
 	friend class FAcTeleportHoldStartPredicateTest;
 	friend class FAcNativeLogoutWorldSourceSyncTest;
+	friend class FAcPreparedOverlayTest;
 	friend class FAcWorldTeardownSkipsRedundantDestroyTest;
 	friend class FAcNativeParticleRoomAdmissionTest;
 	friend class FAcWorldStreamerInteriorAmbientTest;
@@ -613,6 +622,7 @@ private:
 	friend class FAcTranslucentActorWeatherTest;
 	friend class FAcTerrainTierRefreshTest;
 	friend class FAcGroundShadowWaterCutTest;
+	friend class FAcQuietGroundOwnerTest;
 	friend class FAcSceneryAmbientReceiverTest;
 	bool PublishWaterLifecycle(EAcWaterLandblockLifecycleV1 Kind, uint32 Landblock, uint64 StreamGeneration);
 	static bool BuildWaterOwnershipBinding(const FAcWaterArtifactGroup& Artifacts, uint32 BoundLandblock,
@@ -735,12 +745,16 @@ private:
 	void LoadLandblockSceneryMap();
 	bool AdvanceScenery(uint32 LandblockWord, double DeadlineSeconds);
 	void CancelPendingScenery(uint32 LandblockWord);
+	/** Whether a scenery block, built or being built, has plants where a character scene now wants none, or the reverse. */
+	bool HasOldClearing(uint32 LandblockWord);
 	// Kick async loads for every placement's mesh; true only when all are resident-or-absent (none still
 	// loading). Gate a block's spawn on this so it appears complete, not half-built (ADR 0014 P2b).
 	bool PlacementMeshesReady(uint32 LandblockWord, const TArray<FAcScenePlacement>& Placements);
 	// Mark a building placement's shell before its mesh is first requested, with its rooms: the
 	// cells of its landblock that share its frame (a building's cells do), in its mesh space.
 	void MarkBuildingShell(uint32 LandblockWord, const FAcScenePlacement& Building);
+	static void AddUncoveredFootprint(struct FAcPendingSceneBuild& Pending, const FAcScenePlacement& Placement,
+		const class UStaticMesh& Mesh);
 	// False when the landblock's cells could not be read (the rooms are then unknown).
 	bool GatherBuildingShellRooms(uint32 LandblockWord, const FAcScenePlacement& Building,
 		TArray<FAcShellRoom>& OutRooms) const;
@@ -817,6 +831,8 @@ private:
 	void RetireDatTerrain(uint32 Word);
 	const TArray<FAcScenePlacement>* ResolveScenePlacements(uint32 Word);
 	const FAcLandblockTerrain* FindRenderTerrain(uint32 Word) const;
+	/** Standing ground needs the catalog's new mesh. Ground built from the world's own data never does: it is marked current. */
+	bool TakesNewTerrainMesh(uint32 Word, uint64 MeshGeneration);
 	/** Cover at the ground height under a placement, independent of the roof, plant or probe's own Z. */
 	float WinterPlacementLoad(float TerrainAffinity, double AcXM, double AcYM) const;
 	float RenderTerrainHeight(uint32 Word, int32 X, int32 Y, const FAcLandblockTerrain& Terrain) const;
@@ -861,7 +877,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcRoadPavingStreamer> RoadPaving = nullptr;
 	void TickRoadPaving(bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors, bool bDeferUnseen);
 	bool GetTerrainGridPositions(uint32 Word, TArray<FVector>& OutGrid) const;
-	class UMaterialInstanceDynamic* FindTerrainSplatMid(uint32 Word) const;
+	class UMeshComponent* FindTerrainSplatSurface(uint32 Word) const;
 
 	friend class UAcHoltburgDetailStreamer;
 	UPROPERTY(Transient) TObjectPtr<UAcHoltburgDetailStreamer> HoltburgDetail = nullptr;
@@ -1066,6 +1082,8 @@ private:
 	friend class FAcRoomsSeenFromOutsideTest;
 	friend class FAcObjectsInUnseenRoomsTest;
 	friend class FAcDatOutdoorTerrainTest;
+	friend class FAcDatOutdoorWinterGroundTest;
+	friend class FAcTerrainNewCatalogTest;
 	friend class FAcTerrainHeightSampleMatchesMeshTest;
 	/** Log and reset EnvCellBuildProfile when this tick advanced any cell. */
 	void LogEnvCellBuildProfile(int32 DesiredCells);
@@ -1085,6 +1103,10 @@ private:
 	 *  retrying, so none may be pending), no incremental build in flight, nothing retiring, every
 	 *  realized block at the current generations, and the keep-alive pass complete. */
 	bool IsStreamRealizationSettled(const FAcStreamSteadyKey& Key, bool bHavePlayerLandblock,
+		const TSet<uint32>& DesiredTerrain, const TSet<uint32>& DesiredScene,
+		const TSet<uint32>& DesiredScenery, const TSet<uint32>& DesiredEnvCells) const;
+	/** What such a pass still waits for, as ac.Stream.Status names it; null when nothing. */
+	const TCHAR* FindUnsettledStream(const FAcStreamSteadyKey& Key, bool bHavePlayerLandblock,
 		const TSet<uint32>& DesiredTerrain, const TSet<uint32>& DesiredScene,
 		const TSet<uint32>& DesiredScenery, const TSet<uint32>& DesiredEnvCells) const;
 	/** Forget the retained window after the resolver's keys were cleared (bridge loss, deinit). */

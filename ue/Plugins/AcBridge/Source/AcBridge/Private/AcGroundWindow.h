@@ -46,15 +46,35 @@ namespace AcGroundWindow
 		FVector FigureCm = FVector::ZeroVector;
 		/** The Unreal yaw the camera looks along, in degrees. */
 		double CameraYaw = 0.0;
+		/** How far before the figure no plants stand (AcCharacterSceneClearing); 0 clears nothing. */
+		double ClearCm = 0.0;
+		/** Half the widest view its camera takes on this screen, to either side of that, in degrees. */
+		double HalfView = 38.0;
+		/** How far before the figure that view is taken from: far enough for all that the camera sees, wherever it stands. */
+		double ViewBehindCm = 2500.0;
+		/** The most landblocks of its window: a wall or a slope may close the view, and then a wide one shows nothing. */
+		int32 MostRadius = MaxRadius;
 		bool operator==(const FScenePlace& Other) const = default;
 	};
-	/** Streams Places, the one shown first, each with a window of Radius (under MinRadius), in the player's stead. */
+	/** The window of each place of a character scene: ac.CharacterScene.Radius, or by this PC's memory. */
+	int32 FindSceneRadius();
+	/** The same for what the console variable asks (under 0: nothing) and so many bytes of memory (video 0: unknown). */
+	int32 ChooseSceneRadius(int32 Asked, int64 VideoMemory, uint64 PhysicalMemory);
+	/** Ground cover past this many blocks from a scene's figure is too small to see. */
+	constexpr int32 SceneCoverRadius = 1;
+	/** Streams Places, the one shown first, each with a window of Radius, in the player's stead. */
 	void SetScene(int32 Radius, TConstArrayView<FScenePlace> Places);
 	/** The window is the player's again. */
 	void ClearScene();
 	/** A character scene is drawn. */
 	bool IsScene();
 	TConstArrayView<FScenePlace> GetScenePlaces();
+	/** The window of Place. */
+	int32 GetRadius(const FScenePlace& Place);
+	/** A scene's Radius for a place that needs MostRadius at most. */
+	int32 LimitRadius(int32 Radius, int32 MostRadius);
+	/** The window round what is shown now: the player's, or that of a scene's first place. */
+	int32 GetShownRadius();
 	/** The places to dress: the scene's, else the player's one. */
 	int32 CountViews();
 	/** Changes with the places streamed. */
@@ -63,21 +83,20 @@ namespace AcGroundWindow
 	int32 DistanceTo(uint32 Landblock, uint32 PlayerLandblock);
 	/** Landblock is within Radius of the player's, or of any place of a scene. */
 	bool IsNear(uint32 Landblock, uint32 PlayerLandblock, int32 Radius);
-	/** Landblock's buildings and scenery are wanted: always the player's, a scene's only where its camera may see them. */
-	bool WantsPlacements(uint32 Landblock);
+	/** Landblock's ground, buildings and scenery are wanted: always the player's, a scene's only where its camera may see them. */
+	bool WantsLandblock(uint32 Landblock);
 	/** The box, in absolute Unreal centimetres, may be in a scene's view; always so without one. */
 	bool MaySee(const FBox2D& AbsoluteCm);
 	/** Place's camera may see ground in the landblocks (MinX, MinY) to (MaxX, MaxY). */
 	bool MaySeeBlocks(const FScenePlace& Place, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
-	/** The same for the room at Local, in metres in Landblock: one out of sight shows through no window. */
+	/** The same for the room at Local, in metres in Landblock: one out of sight or far off shows through no window. */
 	bool WantsRoom(uint32 Landblock, const FVector2D& Local);
 	/** Calls Visit(landblock, its distance from its window's centre) for the window around PlayerLandblock, and for
 	 *  every place of a scene (they may overlap). */
 	template <typename VisitType>
 	void ForEachLandblock(uint32 PlayerLandblock, VisitType&& Visit)
 	{
-		const int32 Radius = GetRadius();
-		const auto VisitWindow = [Radius, &Visit](uint32 Center)
+		const auto VisitWindow = [&Visit](uint32 Center, int32 Radius)
 		{
 			const int32 CenterX = (Center >> 8) & 0xFF;
 			const int32 CenterY = Center & 0xFF;
@@ -89,17 +108,21 @@ namespace AcGroundWindow
 				}
 			}
 		};
-		VisitWindow(PlayerLandblock);
+		bool bVisitedPlayer = false;
 		for (const FScenePlace& Place : GetScenePlaces())
 		{
-			if (Place.Landblock != PlayerLandblock)
-			{
-				VisitWindow(Place.Landblock);
-			}
+			VisitWindow(Place.Landblock, GetRadius(Place));
+			bVisitedPlayer |= Place.Landblock == PlayerLandblock;
+		}
+		if (!bVisitedPlayer)
+		{
+			VisitWindow(PlayerLandblock, GetRadius());
 		}
 	}
 	/** ac.FarTerrainRadius, clamped to [0, MaxFarRadius]; 0 when ac.FarTerrain is off. */
 	int32 GetFarRadius();
+	/** The far terrain reaches past the window, or past that of any place of a scene. */
+	bool HasFarGround();
 	/** How far ground reaches in landblocks: the larger of the window and the far terrain. */
 	int32 GetVisibleRadius();
 

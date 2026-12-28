@@ -37,12 +37,20 @@ struct FAcDungeonFrameBay
 	UPROPERTY(EditAnywhere)
 	bool bFlatRoof = false;
 
+	/** A shaft starts on a deck and can have any number of wall-only lifts. */
+	UPROPERTY(EditAnywhere)
+	bool bShaft = false;
+
 	/** Low passages carry two exposed wall courses and their own ceiling. */
 	UPROPERTY(EditAnywhere)
 	int64 UpperWall = 0;
 
 	UPROPERTY(EditAnywhere)
 	int64 Roof = 0;
+
+	/** The excavated section widens above the tread, then closes into a vault. */
+	UPROPERTY(EditAnywhere)
+	bool bSplayed = false;
 
 	bool IsPassage() const { return Roof != 0; }
 	bool Matches(const FAcEnvCell& Cell) const;

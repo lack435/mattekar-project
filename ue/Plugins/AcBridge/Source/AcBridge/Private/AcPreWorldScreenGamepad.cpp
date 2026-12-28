@@ -10,6 +10,7 @@
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldPresentationPolicy.h"
+#include "AcProjectLinks.h"
 #include "AcShellGamepad.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiListRow.h"
@@ -17,6 +18,7 @@
 #include "Kit/AcUiTabStrip.h"
 
 #include "Components/EditableTextBox.h"
+#include "Components/ScrollBox.h"
 #include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "MattekarPreWorld"
@@ -138,8 +140,8 @@ public:
 		return Model && Model->GetMode() == EAcPreWorldPresentationMode::Creating;
 	}
 
-	/** Character select's camera, which the pad alone brings nearer, and whose character it is for. */
-	float CloseUp = 0.0f;
+	/** Character select's camera, which the stick or the wheel brings nearer, and whose character it is for. */
+	float CloseUp = AcCharacterSceneFraming::Usual;
 	uint64 CloseUpGid = 0;
 	/** Steps one held press has made. */
 	int32 HeldSteps = 0;
@@ -179,13 +181,13 @@ void UAcPreWorldScreen::TickPad(float DeltaSeconds)
 	const bool bCreating = Pad.IsCreating();
 	UAcCharacterSceneDomain* const Scene = FindScene();
 	const uint64 Gid = bCreating ? 0 : Domain->GetPresentedSelectedGid();
-	if (Pad.CloseUp > 0.0f && Gid != Pad.CloseUpGid)
+	if (Pad.CloseUp != AcCharacterSceneFraming::Usual && Gid != Pad.CloseUpGid)
 	{
-		// Each character is met whole. The creator frames its own.
-		Pad.CloseUp = 0.0f;
+		// Each character is met in the usual frame. The creator has its own.
+		Pad.CloseUp = AcCharacterSceneFraming::Usual;
 		if (Scene && !bCreating)
 		{
-			Scene->SetCloseUp(0.0f);
+			Scene->SetCloseUp(Pad.CloseUp);
 		}
 	}
 	if (AcShellGamepad::IsLeading())
@@ -231,11 +233,9 @@ void UAcPreWorldScreen::TickPad(float DeltaSeconds)
 	{
 		return;
 	}
-	/** At full tilt: a turn in a little over two seconds, and from the whole figure to the face in one. */
-	static constexpr float DegreesPerSecond = 160.0f;
+	/** At full tilt: from the whole figure to the face in a second. */
 	static constexpr float NotchesPerSecond = 5.0f;
-	// The side facing the camera follows the stick, as it follows a drag.
-	const float Degrees = -static_cast<float>(Stick.X) * DegreesPerSecond * DeltaSeconds;
+	const float Degrees = FAcCharacterFigureTurn::FindStickDegrees(static_cast<float>(Stick.X), DeltaSeconds);
 	const float Nearer = static_cast<float>(Stick.Y) * DeltaSeconds;
 	if (Scene && SelectStage)
 	{
@@ -251,10 +251,21 @@ void UAcPreWorldScreen::TickPad(float DeltaSeconds)
 	}
 	else if (Scene && SelectStage && !AreRosterControlsHidden())
 	{
-		Pad.CloseUp = FMath::Clamp(Pad.CloseUp + Nearer, 0.0f, 1.0f);
-		Pad.CloseUpGid = Gid;
-		Scene->SetCloseUp(Pad.CloseUp);
+		ZoomSelected(Nearer);
 	}
+}
+
+void UAcPreWorldScreen::ZoomSelected(float Nearer)
+{
+	UAcCharacterSceneDomain* const Scene = FindScene();
+	if (!PadShell || !Domain || !Scene)
+	{
+		return;
+	}
+	FAcPreWorldPadShell& Pad = static_cast<FAcPreWorldPadShell&>(*PadShell);
+	Pad.CloseUp = FMath::Clamp(Pad.CloseUp + Nearer, AcCharacterSceneFraming::FullFigure, AcCharacterSceneFraming::Face);
+	Pad.CloseUpGid = Domain->GetPresentedSelectedGid();
+	Scene->SetCloseUp(Pad.CloseUp);
 }
 
 void UAcPreWorldScreen::FocusPadStep()
@@ -362,15 +373,17 @@ bool UAcPreWorldScreen::HandlePadKey(const FKeyEvent& KeyEvent)
 		{
 			return false;
 		}
-		// The characters and the buttons under them are one column, which goes round. As between two rows, the character moved to is chosen.
-		UAcUiButton* const Foot = DeleteButton->GetIsEnabled() && DeleteButton->IsVisible() ? DeleteButton : CreateButton;
+		// The characters, the buttons under them and Mattekar's links are one column, which goes round. As between two rows,
+		// the character moved to is chosen.
+		const UAcProjectLinks& Links = SelectStage->GetLinks();
+		UAcUiButton& Foot = Links.GetWebsite();
 		const TObjectPtr<UAcPreWorldRosterButton>* const First = RosterButtons.FindByPredicate(
 			[](const UAcPreWorldRosterButton* Row) { return Row && Row->GetIsEnabled(); });
-		if (!First || !Foot->GetIsEnabled())
+		if (!First)
 		{
 			return false;
 		}
-		if (Way > 0 && Foot->HasKeyboardFocus())
+		if (Way > 0 && (Foot.HasKeyboardFocus() || Links.GetDiscord().HasKeyboardFocus()))
 		{
 			FocusControl(*First);
 			RosterListScroll->ScrollWidgetIntoView(*First);
@@ -379,7 +392,7 @@ bool UAcPreWorldScreen::HandlePadKey(const FKeyEvent& KeyEvent)
 		}
 		if (Way < 0 && (*First)->HasKeyboardFocus())
 		{
-			FocusControl(Foot);
+			FocusControl(&Foot);
 			return true;
 		}
 		return false;

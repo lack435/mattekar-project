@@ -190,18 +190,43 @@ bool FAcGamepadMovementDirectionTest::RunTest(const FString&)
 		TestEqual(FString::Printf(TEXT("%.0f degrees from up"), Row.Key), Player.Take(), TArray<uint32>{Row.Value | AC_IN_RUN});
 		TestEqual(TEXT("and the character faces as before"), Player.Last.Get({}).HeadingDeg, 90.0f, 0.1f);
 	}
+	// A thumb already pushing somewhere else reaches every diagonal, well before and well past the middle of it (#10021).
+	const TPair<double, uint32> Diagonals[] = {{45.0, Up | Right}, {-45.0, Up | Left}, {135.0, Down | Right}, {-135.0, Down | Left}};
+	for (const TPair<double, uint32>& Diagonal : Diagonals)
+	{
+		for (const double From : {0.0, 90.0, 180.0, -90.0})
+		{
+			for (const double Off : {-14.0, 0.0, 14.0})
+			{
+				Player.Hold(FVector2D::ZeroVector, Frame);
+				Player.Hold(Way(From), 0.3f);
+				Player.Take();
+				Player.Hold(Way(Diagonal.Key + Off), 0.1f);
+				TestEqual(FString::Printf(TEXT("from %.0f to %.0f degrees"), From, Diagonal.Key + Off),
+					Player.Take(), TArray<uint32>{Diagonal.Value | AC_IN_RUN});
+			}
+		}
+	}
 	Player.Hold(FVector2D::ZeroVector, Frame);
-	Player.Hold(Way(66.0), 0.1f);
+	Player.Hold(Way(0.0), 0.3f);
 	Player.Take();
 	for (int32 Step = 0; Step < 60; ++Step)
 	{
-		Player.Place(Way(Step % 2 ? 50.0 : 62.0));
+		Player.Place(Way(Step % 2 ? -27.0 : 27.0));
+	}
+	TestEqual(TEXT("a run is easy to hold straight"), Player.Take().Num(), 0);
+	Player.Hold(FVector2D::ZeroVector, Frame);
+	Player.Hold(Way(75.0), 0.1f);
+	Player.Take();
+	for (int32 Step = 0; Step < 60; ++Step)
+	{
+		Player.Place(Way(Step % 2 ? 63.0 : 72.0));
 	}
 	TestEqual(TEXT("a sidestep drifting over the edge does not flicker"), Player.Take().Num(), 0);
-	Player.Hold(Way(40.0), 0.1f);
-	Player.Hold(Way(58.0), 0.1f);
+	Player.Hold(Way(55.0), 0.1f);
+	Player.Hold(Way(72.0), 0.1f);
 	TestEqual(TEXT("a clear turn does go forward, and takes as clear a one back"), Player.Take(), TArray<uint32>{Up | Right | AC_IN_RUN});
-	Player.Hold(Way(70.0), 0.1f);
+	Player.Hold(Way(78.0), 0.1f);
 	TestEqual(TEXT("to sidestep again"), Player.Take(), TArray<uint32>{Right | AC_IN_RUN});
 	return true;
 }

@@ -56,6 +56,10 @@ internal static partial class Program
                 + " pack=" + ready.Manifest.Pack.Sha256);
             return 0;
         }
+        if (args.Length == 6 && args[0] == "install-world-set")
+        {
+            return await InstallWorldSetForReal(args[1], args[2], args[3], args[4], args[5]);
+        }
         if (args.Length == 1 && args[0] == SystemCheck.ProbeOption)
         {
             // SystemCheck.RunAsync starts its own process with this option; under test that is this one.
@@ -180,6 +184,11 @@ internal static partial class Program
             ("failed export detail is the last setup log line", ProcessorFailureEndsWithExportDetail),
             ("setup waits for the incomplete DAT decision", ProcessorWaitsForIncompleteDatDecision),
             ("world set activation reuses verified files", WorldSetActivationReusesVerifiedFiles),
+            ("world set files are built from installed blocks", WorldSetFilesAreBuiltFromInstalledBlocks),
+            ("a world set block problem falls back to the whole file", WorldSetBlockProblemsFetchTheWholeFile),
+            ("an interrupted world set update keeps what it built", InterruptedWorldSetUpdateResumes),
+            ("unused world sets are removed", UnusedWorldSetsAreRemoved),
+            ("an older server set stays until the new one is installed", OlderServerSetStaysUntilTheNewOneIsInstalled),
             ("server map selects and activates one world", ServerMapSelectsAndActivatesOneWorldAsync),
             ("world update prompt names each component", WorldUpdatePromptNamesEachComponent),
             ("gzip objects decompress and verify", GzipObjectsDecompressAndVerify),

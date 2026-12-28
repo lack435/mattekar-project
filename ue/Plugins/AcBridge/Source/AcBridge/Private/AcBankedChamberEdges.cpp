@@ -4,6 +4,105 @@
 #include "AcWorldStreamerTypes.h"
 #include "ProceduralMeshComponent.h"
 
+TArray<FVector> AcDarkChamber::BankOutline(const FAcEnvCellPatch& Patch)
+{
+	const FVector Along = AcEnvCellPatch::Along(Patch.Normal);
+	const FVector Up = FVector::CrossProduct(Patch.Normal, Along);
+	TArray<FVector> Points;
+	for (const FVector2D& UV : Patch.Outline)
+	{
+		Points.Add((Patch.Normal * Patch.Distance + Along * UV.X + Up * UV.Y) * FVector(100., -100., 100.));
+	}
+	return Points;
+}
+
+FTransform AcDarkChamber::BankFrame(const FAcEnvCell& Cell, const FAcEnvCell& Root)
+{
+	const FVector Axis = Root.AcRot.UnrotateVector(Cell.AcRot.RotateVector(FVector::XAxisVector));
+	const FVector Offset = Root.AcRot.UnrotateVector(Cell.AcPos - Root.AcPos) * FVector(100., -100., 100.);
+	const double Yaw = 90. * FMath::RoundToInt(FMath::Atan2(-Axis.Y, Axis.X) / UE_HALF_PI);
+	return FTransform(FRotator(0., Yaw, 0.), Offset.GridSnap(10.));
+}
+
+// A landing and the face of the drop can be in diagonally adjacent
+// cells with only air joining them. Match the actual patch edges in room
+// space. Both faces must extend behind the other, excluding inside corners.
+TArray<AcDarkChamber::FLedge> AcDarkChamber::FindBankLedges(TConstArrayView<uint16> Members,
+	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, const FAcEnvCell& Root)
+{
+	struct FEdge
+	{
+		FVector Center = FVector::ZeroVector;
+		FVector Normal = FVector::ZeroVector;
+		FVector Inside = FVector::ZeroVector;
+		FVector Half = FVector::ZeroVector;
+	};
+	TMultiMap<FIntVector, FEdge> Walls;
+	TArray<FEdge> Flats;
+	for (const uint16 Id : Members)
+	{
+		const FAcEnvCell& Part = *FindCell(Id);
+		const FTransform Frame = BankFrame(Part, Root);
+		for (const FAcEnvCellPatch& Patch : Part.Patches)
+		{
+			const double Rise = FMath::Abs(Patch.Normal.Z);
+			if (Rise > .001 && Rise < .999) { continue; }
+			const FVector Normal = Frame.TransformVectorNoScale(Patch.Normal * FVector(1., -1., 1.));
+			const TArray<FVector> Points = AcDarkChamber::BankOutline(Patch);
+			FVector Center = FVector::ZeroVector;
+			for (const FVector& Point : Points) { Center += Point; }
+			Center = Frame.TransformPosition(Center / Points.Num());
+			for (int32 I = 0; I < Points.Num(); ++I)
+			{
+				const FVector A = Frame.TransformPosition(Points[I]);
+				const FVector B = Frame.TransformPosition(Points[(I + 1) % Points.Num()]);
+				if (FMath::Abs(A.Z - B.Z) > .1 || FVector::DistSquared(A, B) < 200. * 200.) { continue; }
+				// Quantize only the lookup. The roll tests the actual edge
+				// to a millimetre, including on slightly pitched soffits.
+				const FVector Mid = (A + B) * .5;
+				const FEdge Edge{Mid, Normal, Center - Mid, (B - A) * .5};
+				if (Rise > .999) { Flats.Add(Edge); }
+				else { Walls.Add(FIntVector(Mid.GridSnap(1.)), Edge); }
+			}
+		}
+	}
+	TArray<AcDarkChamber::FLedge> Ledges;
+	for (const FEdge& Flat : Flats)
+	{
+		const FIntVector Key(Flat.Center.GridSnap(1.));
+		for (auto It = Walls.CreateConstKeyIterator(Key); It; ++It)
+		{
+			const FEdge& Wall = It.Value();
+			if (!Wall.Center.Equals(Flat.Center, .05)) { continue; }
+			if (!Wall.Half.Equals(Flat.Half, .1) && !Wall.Half.Equals(-Flat.Half, .1)) { continue; }
+			if (FVector::DotProduct(Wall.Normal, Flat.Inside) >= -1. ||
+				FVector::DotProduct(Flat.Normal, Wall.Inside) >= -1.) { continue; }
+			// Taper only at a real end. A straight run may continue
+			// through several rotated tiles, in any discovery order.
+			AcDarkChamber::FLedge Run{Flat.Center, Wall.Normal, Flat.Half.Size(), Flat.Normal.Z < 0.};
+			const FVector Tangent = FVector::CrossProduct(Run.Outward, FVector::UpVector);
+			for (int32 I = 0; I < Ledges.Num();)
+			{
+				const AcDarkChamber::FLedge& Other = Ledges[I];
+				const FVector Delta = Other.Center - Run.Center;
+				const double Sign = FMath::Sign(FVector::DotProduct(Delta, Tangent));
+				if (Other.bCeiling == Run.bCeiling && Other.Outward.Equals(Run.Outward, .001) &&
+					Delta.Equals(Tangent * Sign * (Run.HalfWidth + Other.HalfWidth), .1))
+				{
+					Run.Center += Tangent * Sign * Other.HalfWidth;
+					Run.HalfWidth += Other.HalfWidth;
+					Ledges.RemoveAtSwap(I);
+					I = 0;
+				}
+				else { ++I; }
+			}
+			Ledges.Add(Run);
+			break;
+		}
+	}
+	return Ledges;
+}
+
 // A peak is split across four cells. Require all four quarters of the
 // same 10 m wide, 3 m high diamond before changing any shared ridge.
 void AcDarkChamber::FindBankOutcrops(TConstArrayView<uint16> Members,
@@ -142,6 +241,18 @@ void AcDarkChamber::ShapeBankOutcrop(const FBankOutcrop& Rock, const FTransform&
 		Vertex.Color.A = FMath::RoundToInt(FMath::Lerp(double(Vertex.Color.A), 255. * Sample.Grain, Toe));
 		Vertex.Color.G = FMath::RoundToInt(FMath::Lerp(112., 32., FMath::SmoothStep(0., Gravel, Height)));
 	}
+}
+
+double AcDarkChamber::FTile::BankMouthDistance(const FVector& Point) const
+{
+	double Distance = 800.;
+	for (const FVector& Door : Exits)
+	{
+		const FVector Delta = Point - Door;
+		const double Rise = FMath::Max(0., Delta.Z - 375.);
+		Distance = FMath::Min(Distance, FMath::Max(Delta.Size2D() - 270., Rise));
+	}
+	return FMath::Max(0., Distance);
 }
 
 double AcDarkChamber::FTile::BankFootDistance(const FVector& Point) const

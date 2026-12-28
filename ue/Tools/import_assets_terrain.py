@@ -232,6 +232,9 @@ def build_splat_array_material(tools, array_obj, idx_default, wt_default, mpc_ob
             bedrock_mask=bedrock_mask)
         # ADR 0062: settled Winter snow, the same patch every regional copy of this master takes.
         apply_settled_snow(mat)
+    if volcanic_ground:
+        import volcanic_combined_read
+        volcanic_combined_read.apply(mat)
     MEL.delete_unused_expressions(mat)
     pin_runtime_texture_defaults(mat)
     MEL.recompile_material(mat)

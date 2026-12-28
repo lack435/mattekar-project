@@ -288,10 +288,15 @@ MARAE_AUTUMN_COLOUR = '''
     return Tint*lerp(float3(1,1,1),float3(1.13,0.37,0.62),Russet*Autumn.x*LEAF);
 }
 '''
+# These crowns share the pale backlit flush on the Holtburg shore.
+# Keep the choice on the master, independent of mesh level or distance.
+LIMIT_MATURE = (
+    'temperate-wind-broadleaf', 'temperate-woodland-broadleaf-tree',
+    'temperate-open-broadleaf-tree', 'temperate-round-broadleaf-tree', 'yaraq-apple-tree')
 SPRING_COLOUR = '''
 [branch] if (Growth.x>0.0)
 {
-    return AcSpringLeaf(Surface,Growth,Local,LEAF,TRANSMISSION);
+    return AcSpringLeaf(Surface,Growth,Local,LEAF,TRANSMISSION,LIMIT_MATURE);
 }
 '''
 # Blossom opens over the apple's pale leaf cards. Suppress transmitted lime
@@ -304,7 +309,7 @@ SPRING_ORCHARD = '''
         float3 Wood=Surface*1.35+float3(0.042,0.024,0.012);
         return lerp(Surface,Wood,Growth.x*(1.0-TRANSMISSION));
     }
-    float3 Young=AcSpringLeaf(Surface,Growth,Local,1.0,TRANSMISSION);
+    float3 Young=AcSpringLeaf(Surface,Growth,Local,1.0,TRANSMISSION,LIMIT_MATURE);
     float3 Radius=(Local-float3(0,26.6,564))/float3(413,413,245);
     float Exposed=smoothstep(0.35,0.99,length(Radius));
     float Shade=lerp(0.48,0.93,Exposed)*lerp(1.0,0.58,TRANSMISSION);
@@ -975,6 +980,7 @@ def bare_broadleaf(material, asset, leaf, lift=False, orchard=False, palette=Non
         return code.replace('LEAF', mask_code).replace('TIMBER', timber)
 
     pigment = SPRING_ORCHARD if orchard else SPRING_COLOUR
+    pigment = pigment.replace('LIMIT_MATURE', 'true' if asset in LIMIT_MATURE else 'false')
     colour_inputs = []
     if palette:
         variant = helper(unreal.MaterialExpressionScalarParameter, 2850, 1490)
@@ -1273,7 +1279,8 @@ def dusted_wetland_leaves(material, asset):
     def shader(transmission):
         t = '1.0' if transmission else '0.0'
         gain = '0.55' if transmission else '1.0'
-        pigment = (SPRING_COLOUR + AUTUMN_COLOUR).replace('LEAF', '1.0').replace('TRANSMISSION', t)
+        spring = SPRING_COLOUR.replace('LIMIT_MATURE', 'false')
+        pigment = (spring + AUTUMN_COLOUR).replace('LEAF', '1.0').replace('TRANSMISSION', t)
         return pigment + WETLAND_DUST_WEIGHT + WETLAND_DUST_CODE.replace('Gain', gain)
 
     static = _wetland_static_affinity(material, mel)

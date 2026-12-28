@@ -678,7 +678,7 @@ private:
 	// Player motion through water on the World bus, independent of shoreline ambience.
 	UPROPERTY(Transient) TObjectPtr<UAcWadingAudio> WadingAudio = nullptr;
 	// Seasonal footsteps on the World bus, and a winter bed that owns the ambience on Winter
-	// ground (the region's terrain ambience is mode-scoped away while it plays).
+	// ground (the region's terrain ambience is mode-scoped away while it plays, except a settlement's own sounds).
 	UPROPERTY(Transient) TObjectPtr<UAcWinterAudio> WinterAudio = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcSpringDawnAudio> SpringDawnAudio = nullptr;
 	TWeakObjectPtr<UAudioComponent> CricketVoice;

@@ -192,6 +192,8 @@ struct FAcFrameContextV2
 	bool bStreamsAhead = false;
 	/** Of a character scene that streams ahead: the player is at the controls, which come first, so nothing is built. */
 	bool bStreamRests = false;
+	/** The rest is for the place left to be destroyed, so that must not wait for the rest to end. */
+	bool bStreamClears = false;
 	/** It builds under a loading screen: in larger slices, as nothing moves that they could disturb. */
 	bool bStreamsCovered = false;
 	FAcPresentationFrameProviderHandleV1 PresentationProvider;

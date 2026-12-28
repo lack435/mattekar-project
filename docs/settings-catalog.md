@@ -365,8 +365,13 @@ modifiers. While the entry has the keyboard, Up and Down recall the lines sent b
 
 `ui.chat_entry_toggle` switches the keyboard between the main chat entry and the world,
 retaining the draft. Classic and Original View bind it to Tab. `ui.floating_chat.1` through
-`.4` toggle Original View's four floating chat windows and their numbered buttons, on
-Alt+1 through Alt+4 in those sets. Modern leaves these five actions unbound.
+`.4` toggle chat windows 1 to 4, on Alt+1 through Alt+4 in those sets. In Original View they are retail's four floating
+chat windows, with their numbered buttons. In Remastered (#10035) each key owns one window of Chat's: it hides or shows
+it, saved in the layout profile as Edit HUD's "Show on the HUD" is; it makes the window when there is none ("Window 2",
+showing chat and what Decal plugins send to that floating window), and pops it out again after it was returned to Chat.
+A window the player popped out themselves takes the lowest free number
+([the layout profile format](ui/layout-profile-format.md#chat-tabs)). A key that can't make its window says why in chat.
+Modern leaves these five actions unbound.
 
 `ui.chat_window_toggle` (unbound in every preset; #8565) hides the Chat window, or shows it again,
 saved in the layout profile as Edit HUD's "Show on the HUD" is. Hidden Chat still receives every line
@@ -542,6 +547,12 @@ On, `AcGamepad::DefaultButtons` (`AcGamepad.cpp`, the one table to edit) gives u
 | D-pad right | Inventory. In the magic stance the next spell |
 | View | World Map, as it is let go; held 0.25 s, the wheel of windows (`gamepad.windows`), below |
 
+LB, RB and D-pad up take what the player sees before anything else: on screen, with no wall between
+(`AcGamepadSight::FindInSight`, asked at the press). In peace the monsters in sight are among their targets, counted 4 m
+farther away than they are, so someone to talk to just as near comes first; one out of sight is no target there. From a
+target out of sight the step starts at the nearest in sight, unless the last press was under 3 s ago, so quick presses still
+reach everyone. A lock, target mode and a spell that helps others do not ask what is in sight.
+
 What A picks by itself is selected but does not hold the next press, which looks again at what is in front; a target
 chosen with LB, RB, the D-pad, a lock or the mouse does, and a corpse only until it has been opened. A looks 4 m ahead,
 then for a corpse still to be opened within 8 m on any side, on the same floor and behind no wall
@@ -560,7 +571,12 @@ then for a corpse still to be opened within 8 m on any side, on the same floor a
 
 While X holds a melee or missile attack, D-pad up and down choose its height, a step at a time (`HandleGamepadAttackHeightPress`,
 `EAcNativeCombatInputKind::Height`): the attack goes there when X is let go, and so do the next ones until it is changed or
-the weapon put away, which is medium again. Held 0.25 s, a line at the foot of the screen names it. Only the button on
+the weapon put away, which is medium again. D-pad left and right step the power or accuracy slider by a sixth, as retail's
+keys do, and go on while held (`HandleGamepadAttackPowerPress`, `StepGamepadAttackPower`); the slider stays there for the
+next attacks. The held attack goes at the slider then: it builds on to a higher value, and one already charged past a lower
+value goes at that value. With the slider left alone, holding on past it still charges further, as in retail. With the
+advanced combat interface the held attack goes at its charge, and only the slider changes. Held 0.25 s, a line at the foot
+of the screen names both. While the attack is held the D-pad does nothing else, at the slider's ends too. Only the button on
 Attack Medium does this; Attack High and Attack Low on a button of their own keep their heights.
 
 With a helpful spell selected that is cast on others (`UAcGamepadCrossDomain::HelpsOthers`), LB and RB in the
@@ -598,12 +614,12 @@ AC's own speeds:
 
 | Left stick | Movement |
 |---|---|
-| Up, within 22 degrees | Run |
-| Down, within 22 degrees | Backstep |
-| Within 35 degrees of sideways | Sidestep |
-| Between | Run or backstep with a sidestep |
+| Up, within 22.5 degrees | Run |
+| Down, within 22.5 degrees | Backstep |
+| Within 22.5 degrees of sideways | Sidestep |
+| The 45 degrees between | Run or backstep with a sidestep, as W with a sidestep key |
 
-A push keeps what it does 8 degrees further, and has to come as much nearer to change, because every new direction breaks
+A push keeps what it does 6 degrees further, and has to come as much nearer to change, because every new direction breaks
 off a repeating attack, as a key does. A push that begins with the character turned more than 50 degrees away turns it first,
 at 720 degrees a second, so it never starts off the wrong way. The stick only runs, whatever Run as Default Movement says;
 Settings > Gamepad > Light Push Walks (off) makes a light push walk, and Gait Modifier (`move.run`), held on a key or a

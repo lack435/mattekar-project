@@ -9,6 +9,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from authored_roof_weather import OAK, compose_exterior
 from material_graph_edit import batch, quiet, require_no_play_session
+import section_preserving_lods
 
 SOURCE = Path(__file__).resolve().parents[1] / 'SourceArt/Mattekar/Rendition/WorldArt/RoadArrowSign'
 ROOT = '/Game/Mattekar/Rendition/WorldArt/RoadArrowSign'
@@ -169,24 +170,16 @@ def mesh(finish, manifest):
     editor.set_lod_build_settings(value, 0, settings)
     if editor.get_num_uv_channels(value, 0) != 2 or value.get_num_triangles(0) != manifest['triangles']:
         raise RuntimeError('Base attributes/count differ from source')
-    # UE's reducer preserves atlas seams and the ink receiver. Geometry-only
-    # Blender collapse produced visible UV smearing on the low distance levels.
-    options = unreal.StaticMeshReductionOptions()
-    options.auto_compute_lod_screen_size = False
-    options.reduction_settings = [unreal.StaticMeshReductionSettings(percent_triangles=ratio, screen_size=screen)
-        for ratio, screen in zip(manifest['lod_ratios'], manifest['screen_sizes'])]
-    if editor.set_lods(value, options) != 4:
-        raise RuntimeError('Cannot generate road-arrow distance LODs')
-    for level in range(4):
-        target = manifest['triangles'] * manifest['lod_ratios'][level]
-        if abs(value.get_num_triangles(level) - target) > max(4, target * .01):
-            raise RuntimeError('Distance reduction missed its triangle budget')
+    # UE's reducer preserves atlas seams and the ink receiver; the surface guard
+    # raises any level whose normals flip or collapse.
+    levels = list(zip(manifest['lod_ratios'], manifest['screen_sizes']))
+    section_preserving_lods.build(value, levels, preserve_surfaces=True)
+    for level in range(value.get_num_lods()):
         for section in range(value.get_num_sections(level)):
             editor.set_lod_material_slot(value, level, section, 0)
-    editor.set_lod_screen_sizes(value, manifest['screen_sizes'])
     editor.remove_collisions(value)
     value.set_editor_property('has_navigation_data', False)
-    value.set_editor_property('lod_for_collision', 3)
+    value.set_editor_property('lod_for_collision', min(3, value.get_num_lods() - 1))
     return save(value)
 
 

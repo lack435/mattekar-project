@@ -54,14 +54,15 @@ internal static partial class PreWorldArt
             new[] { (1u, $"The LUGIANS are a race of giants. {filler}") },
             "Lugian");
 
-        // Retail's TUMEROK passage names "Aun Tumerok" only in ordinary case, so it is
-        // refused: ordinary-case mention is what town prose does to heritages
-        // ("Holtburg is a picturesque Aluvian hill town"), and it is not a statement
-        // about the option's own subject. Accepted cost -- that heritage carries no
-        // prose rather than possibly the wrong prose.
+        // Retail's TUMEROK passage names its people in capitals and the Aun Tumerok in
+        // ordinary case (#10052). Both together are the evidence; either alone is not.
+        Check("people in capitals, full name in ordinary case",
+            new[] { "Aun Tumerok" },
+            new[] { (1u, $"The TUMEROK are lizard folk; the Aun Tumerok returned. {filler}") },
+            "Aun Tumerok");
         Check("full name only in ordinary case",
             new[] { "Aun Tumerok" },
-            new[] { (1u, $"The TUMEROK are lizard folk; the Aun Tumerok returned. {filler}") });
+            new[] { (1u, $"The town was raised by the Aun Tumerok. {filler}") });
 
         // A word-only anchor with one authored copy per sharing option: retail
         // stores the Olthoi race passage twice, once per Olthoi heritage.
@@ -194,10 +195,11 @@ internal static partial class PreWorldArt
     /// so the client selects this prose in code by means not present in the data. Two
     /// consequences are accepted deliberately: retail's shared OLTHOI race passage,
     /// which never names either Olthoi heritage in full, is left unassigned so those
-    /// heritages present only the variant sentence that does name them; and the TUMEROK
-    /// passage, which names "Aun Tumerok" only in ordinary case, is left unassigned
-    /// too, because ordinary-case mention is exactly what town prose does to heritages
-    /// ("a picturesque Aluvian hill town") and is not a statement of subject.
+    /// heritages present only the variant sentence that does name them; and an
+    /// ordinary-case mention alone is refused, because that is what town prose does to
+    /// heritages ("a picturesque Aluvian hill town"). The one passage that names its
+    /// people in capitals and the option in full in ordinary case (the TUMEROK, for
+    /// "Aun Tumerok") goes to an option left without one (MatchPeopleLore).
     ///
     /// A single passage may legitimately serve several options -- retail's
     /// "The UMBRAEN and PENUMBRAEN are ..." names both -- and duplicate copies of one
@@ -217,6 +219,8 @@ internal static partial class PreWorldArt
         foreach (var entry in ordered)
         {
             var matches = MatchLore(entry.DisplayName, pool, allNames);
+            if (matches.Count == 0)
+                matches = MatchPeopleLore(entry.DisplayName, pool, allNames);
             if (matches.Count == 0)
             {
                 unresolved.Add(entry.DisplayName);
@@ -285,6 +289,27 @@ internal static partial class PreWorldArt
         }
         return pool
             .Where(candidate => IsSubjectOf(candidate.Text, displayName, allDisplayNames))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Passages about the people this option belongs to that also name the option in full:
+    /// its final word in capitals, its whole name in ordinary case, and no option as the
+    /// passage's own subject.
+    /// </summary>
+    private static List<(uint Id, string Text)> MatchPeopleLore(
+        string displayName, IReadOnlyList<(uint Id, string Text)> pool,
+        IReadOnlyList<string> allDisplayNames)
+    {
+        var words = displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2)
+        {
+            return new List<(uint, string)>();
+        }
+        return pool
+            .Where(candidate => SubjectIndex(candidate.Text, words[^1]) >= 0 &&
+                WordIndex(candidate.Text, displayName) >= 0 &&
+                !allDisplayNames.Any(name => IsSubjectOf(candidate.Text, name, allDisplayNames)))
             .ToList();
     }
 
@@ -416,30 +441,6 @@ internal static partial class PreWorldArt
         problems.Add(
             $"lore for town \"{town.Name}\" resolved {matches.Count} passages " +
             $"({string.Join(", ", matches.Select(m => $"0x{m.Id:X8}"))})");
-    }
-
-    /// <summary>
-    /// The capitalised anchors retail uses for an option: the whole name, its final
-    /// word (Aun Tumerok -&gt; TUMEROK), and their plurals.
-    /// </summary>
-    private static List<string> LoreAnchors(string displayName)
-    {
-        var anchors = new List<string>();
-        void Add(string value)
-        {
-            if (value.Length < 3)
-                return;
-            var upper = value.ToUpperInvariant();
-            if (!anchors.Contains(upper))
-                anchors.Add(upper);
-            if (!anchors.Contains(upper + "S"))
-                anchors.Add(upper + "S");
-        }
-        Add(displayName);
-        var words = displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length > 1)
-            Add(words[^1]);
-        return anchors;
     }
 
     /// <summary>Case-sensitive whole-word containment (PENUMBRAEN is not UMBRAEN).</summary>

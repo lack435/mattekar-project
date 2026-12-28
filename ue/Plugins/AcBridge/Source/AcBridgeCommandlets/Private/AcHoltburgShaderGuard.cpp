@@ -123,6 +123,18 @@ TArray<FString> AcHoltburgShaderGuard::CheckQualities(UMaterialInterface& Materi
 	return Problems;
 }
 
+void UAcHoltburgPreviewLibrary::SubmitMaterialShaderMaps(const TArray<UMaterialInterface*>& Materials)
+{
+	for (UMaterialInterface* Material : Materials)
+	{
+		FMaterialResource* Resource = Material ? Material->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
+		if (Resource && !Resource->IsGameThreadShaderMapComplete())
+		{
+			Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::High);
+		}
+	}
+}
+
 TArray<FString> UAcHoltburgPreviewLibrary::VerifyMaterialShaderMaps(UMaterialInterface* Material)
 {
 	if (!Material)
