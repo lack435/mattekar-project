@@ -745,6 +745,25 @@ static bool BuildWinterGrade()
 	});
 }
 
+// ---- M_AcUngradedEffects: keeps After DOF effects out of the Winter grade (UAcLightingController) --------
+// Passes the After DOF translucency layer through unchanged. The engine composes that layer after the
+// BL_SceneColorAfterDOF materials whenever a BL_TranslucencyAfterDOF material is present, whatever the depth
+// of field setting, so the grade recolours the world and never a spell in front of it (#10073).
+static bool BuildUngradedEffects()
+{
+	return BuildPostProcessMaterial(TEXT("M_AcUngradedEffects"), BL_TranslucencyAfterDOF, [](const FAcSkyMaterialGraph& Graph)
+	{
+		// The layer's alpha is how much of the scene shows through it.
+		Graph.Material.BlendableOutputAlpha = true;
+		UMaterialExpressionSceneTexture* Layer = AddSkyExpression<UMaterialExpressionSceneTexture>(Graph.Material);
+		Layer->SceneTextureId = PPI_PostProcessInput1;
+		UMaterialExpressionCustom* Alpha = Graph.Custom(TEXT("Layer alpha"), CMOT_Float1, TEXT("return Layer.a;"),
+			{ { TEXT("Layer"), Layer } });
+		Graph.Material.GetEditorOnlyData()->EmissiveColor.Connect(0, Layer);
+		Graph.Material.GetEditorOnlyData()->Opacity.Connect(0, Alpha);
+	});
+}
+
 // ---- M_AcVolumetricCloud: dual-layer phase-driven volumetric clouds (UAcWeatherDomain, #8814) ----
 // Volume material using the shared 2D macro coverage field in AcCloudField.ush (also shared by
 // simulated directional cloud shadows in #8815) plus UE's cooked 3D Perlin-Worley shape and
@@ -1051,6 +1070,10 @@ int32 UAcStarSkyAssetGenCommandlet::Main(const FString& Params)
 	{
 		return BuildWinterGrade() ? 0 : 1;
 	}
+	if (FParse::Param(*Params, TEXT("UngradedEffectsOnly")))
+	{
+		return BuildUngradedEffects() ? 0 : 1;
+	}
 	if (FParse::Param(*Params, TEXT("VolumetricCloudOnly")))
 	{
 		return BuildVolumetricCloudMaterial() ? 0 : 1;
@@ -1111,6 +1134,7 @@ int32 UAcStarSkyAssetGenCommandlet::Main(const FString& Params)
 		Graph.Material.GetEditorOnlyData()->EmissiveColor.Connect(0, Rays);
 	});
 	bOk &= BuildWinterGrade();
+	bOk &= BuildUngradedEffects();
 	bOk &= BuildSkyMaterial(TEXT("M_AcStars"), BLEND_Additive, MTP_AfterDOF, [](const FAcSkyMaterialGraph& Graph)
 	{
 		UMaterialExpressionCustom* Stars = Graph.Custom(

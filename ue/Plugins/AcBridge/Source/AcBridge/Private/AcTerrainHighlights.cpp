@@ -1,8 +1,44 @@
 #include "AcTerrainHighlights.h"
 
 #include "AcWorldStreamer.h"
+#include "MattekarPlayerSettings.h"
+#include "Misc/AutomationTest.h"
 #include "Util/AcFrameMath.h"
 #include "Util/AcTerrainMath.h"
+
+/** The normal opacities (#8413), which Highlight Opacity scales together. */
+static constexpr uint8 SlopeAlpha = 150;
+static constexpr uint8 WaterAlpha = 120;
+
+FColor AcTerrainHighlights::GetTint(EAcTerrainHighlightColor Color, uint8 NormalAlpha, float OpacityPercent)
+{
+	const uint8 Alpha = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(NormalAlpha * OpacityPercent / 100.0f), 0, 255));
+	switch (Color)
+	{
+	case EAcTerrainHighlightColor::Orange:
+		return FColor(255, 130, 0, Alpha);
+	case EAcTerrainHighlightColor::Yellow:
+		return FColor(255, 225, 0, Alpha);
+	case EAcTerrainHighlightColor::SkyBlue:
+		return FColor(60, 190, 255, Alpha);
+	case EAcTerrainHighlightColor::Blue:
+		return FColor(0, 70, 255, Alpha);
+	case EAcTerrainHighlightColor::Magenta:
+		return FColor(255, 0, 255, Alpha);
+	default:
+		return FColor(255, 24, 24, Alpha);
+	}
+}
+
+FColor AcTerrainHighlights::GetSlopeTint(const UMattekarPlayerSettings& Settings)
+{
+	return GetTint(Settings.GetSlopeHighlightColor(), SlopeAlpha, Settings.GetTerrainHighlightOpacity());
+}
+
+FColor AcTerrainHighlights::GetWaterTint(const UMattekarPlayerSettings& Settings)
+{
+	return GetTint(Settings.GetWaterHighlightColor(), WaterAlpha, Settings.GetTerrainHighlightOpacity());
+}
 
 bool AcTerrainHighlights::BuildBlock(const UAcWorldStreamer& Streamer, uint32 Block, const FBuildOptions& Options,
 	FBlockTriangles& Out)
@@ -58,3 +94,26 @@ bool AcTerrainHighlights::BuildBlock(const UAcWorldStreamer& Streamer, uint32 Bl
 	}
 	return true;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTerrainHighlightTintTest, "Mattekar.TerrainHighlights.Tint",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTerrainHighlightTintTest::RunTest(const FString&)
+{
+	UMattekarPlayerSettings* const Settings = NewObject<UMattekarPlayerSettings>();
+	Settings->ResetPlayerFacingDefaults();
+	TestEqual(TEXT("slopes keep the red they had before the colours could change"),
+		AcTerrainHighlights::GetSlopeTint(*Settings), FColor(255, 24, 24, 150));
+	TestEqual(TEXT("and water its magenta"), AcTerrainHighlights::GetWaterTint(*Settings), FColor(255, 0, 255, 120));
+	Settings->SetSlopeHighlightColor(EAcTerrainHighlightColor::Yellow);
+	Settings->SetTerrainHighlightOpacity(1000.0f);
+	const FColor Slope = AcTerrainHighlights::GetSlopeTint(*Settings);
+	TestTrue(TEXT("a colour changes only its own highlight"), Slope.B == 0 && Slope.G > 200 &&
+		AcTerrainHighlights::GetWaterTint(*Settings).B == 255);
+	TestTrue(TEXT("the strongest still lets the ground through"), Slope.A > 150 && Slope.A < 255);
+	Settings->SetTerrainHighlightOpacity(0.0f);
+	TestTrue(TEXT("the weakest still shows"), AcTerrainHighlights::GetWaterTint(*Settings).A >= 40);
+	return true;
+}
+#endif

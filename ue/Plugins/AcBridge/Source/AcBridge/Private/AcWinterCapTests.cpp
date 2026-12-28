@@ -110,4 +110,29 @@ bool FAcWinterCapWallLoadTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterCapStreetCoverTest,
+	"Mattekar.Seasons.WinterCaps.StreetCover",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWinterCapStreetCoverTest::RunTest(const FString&)
+{
+	// Mild-band grass outlier surrounded by a packed-dirt town square (Dryreach smithy) matches its street.
+	const float DirtSquare[8] = {0.5f, 0.5f, 0.5f, 0.5f, 0.85f, 0.85f, 1.0f, 1.0f};
+	TestEqual(TEXT("mild grass outlier in a dirt square drops to street cover"),
+		AcWinterCap::ResolveStreetCover(1.0f, 0.53f, DirtSquare), 0.5f);
+
+	// Full-winter roofs (>= 0.60) and bare roofs (< 0.22) stay untouched even next to dirt or water.
+	const float WaterAndDirt[8] = {0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 1.0f};
+	TestEqual(TEXT("full-winter roof keeps its own cover"),
+		AcWinterCap::ResolveStreetCover(1.0f, 0.85f, WaterAndDirt), 1.0f);
+	TestEqual(TEXT("bare roof stays bare"),
+		AcWinterCap::ResolveStreetCover(0.0f, 0.0f, DirtSquare), 0.0f);
+
+	// Water, barren rock and cliff neighbors (< 0.45) are ignored so snowy towns beside rivers or cliffs stay snowy.
+	const float CliffSide[8] = {0.0f, 0.0f, 0.0f, 0.15f, 0.20f, 1.0f, 1.0f, 1.0f};
+	TestEqual(TEXT("mild roof beside water or cliff ignores non-snow neighbors"),
+		AcWinterCap::ResolveStreetCover(1.0f, 0.52f, CliffSide), 1.0f);
+	return true;
+}
+
 #endif

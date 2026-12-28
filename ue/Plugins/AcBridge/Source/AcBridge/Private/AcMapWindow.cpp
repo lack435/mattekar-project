@@ -5,8 +5,10 @@
 #include "AcMapInteraction.h"
 #include "AcMapLabels.h"
 #include "AcMapModel.h"
+#include "AcMapRecall.h"
 #include "AcInventoryHelpers.h"
 #include "AcMapSurface.h"
+#include "AcPortalGlyphs.h"
 #include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
@@ -53,6 +55,7 @@ static const FName GAcMapZoomInKey(TEXT("ZoomIn"));
 static const FName GAcMapZoomOutKey(TEXT("ZoomOut"));
 static const FName GAcMapFollowKey(TEXT("Follow"));
 static const FName GAcMapSettingsKey(TEXT("Settings"));
+static const FName GAcMapRecallKey(TEXT("Recall"));
 static const FName GAcMapReloadKey(TEXT("Reload"));
 static const FName GAcMapCanonicalKey(TEXT("canonical"));
 static const FName GAcMapUserKey(TEXT("user"));
@@ -100,7 +103,7 @@ bool UAcMapWindow::HasRequiredMapBindings() const
 	return MapFrame && WindowChrome && MapSurface && MapState && MapCoordinates && MapPoiSearch && MapPoiReload &&
 		PoiFilters.Num() == 12 && MapPoiDetails && MapMarkerMenu && MapMarkerDialog && MapMarkerDialogTitle &&
 		MapMarkerName && MapMarkerNote && MapMarkerIcon && MapMarkerColor && MapMarkerPrompt && MapMarkerSave &&
-		MapMarkerCancel && MapZoomOut && MapZoomIn && MapFollow && MapSettings && MapSettingsMenu && MapClickZoom;
+		MapMarkerCancel && MapZoomOut && MapZoomIn && MapFollow && MapRecall && MapRecallMenu && MapSettings && MapSettingsMenu && MapClickZoom;
 }
 
 void UAcMapWindow::SetMapPresentationVisible(bool bVisible)
@@ -116,7 +119,7 @@ void UAcMapWindow::SetMapPresentationVisible(bool bVisible)
 		// A hidden Map asks nothing: its menus close, and the marker dialog goes as Cancel would (a Remove question
 		// unanswered, the marker kept).
 		CloseMarkerDialog();
-		for (UAcUiContextMenu* Menu : {MapSettingsMenu.Get(), MapMarkerMenu.Get()})
+		for (UAcUiContextMenu* Menu : {MapSettingsMenu.Get(), MapMarkerMenu.Get(), MapRecallMenu.Get()})
 		{
 			if (Menu)
 			{
@@ -402,6 +405,15 @@ UWidget* UAcMapWindow::BuildHeaderActions()
 		}
 		return Button;
 	};
+	// Recall first and apart from the rest: it moves the character, not the map.
+	MapRecall = AddAction(TEXT("MapRecall"), GAcMapRecallKey);
+	MapRecall->SetAccessibleLabel(LOCTEXT("Recall", "Recall"));
+	UAcTooltipWidget::Apply(MapRecall, LOCTEXT("Recall", "Recall"));
+	MapRecall->AddChild(AcPortalGlyphs::MakeRecall(Tree, TEXT("MapRecallGlyph"), 22.0f));
+	if (UHorizontalBoxSlot* RecallSlot = Cast<UHorizontalBoxSlot>(MapRecall->Slot))
+	{
+		RecallSlot->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
+	}
 	// Zoom out, zoom in (the stepper's glyphs), then Follow: a crosshair drawn from whole-pixel
 	// marks, four ticks in the muted text colour around a dot in the text colour.
 	MapZoomOut = AddAction(TEXT("MapZoomOut"), GAcMapZoomOutKey);
@@ -622,9 +634,11 @@ TSharedRef<SWidget> UAcMapWindow::RebuildWidget()
 		// shown above every window while open (the Salvage and Inventory settings menus' pattern).
 		MapSettingsMenu = Tree.ConstructWidget<UAcUiContextMenu>(UAcUiContextMenu::StaticClass(), TEXT("MapSettingsMenu"));
 		MapSettingsMenu->SetContent(BuildSettingsMenuItems());
+		MapRecallMenu = Tree.ConstructWidget<UAcUiContextMenu>(UAcUiContextMenu::StaticClass(), TEXT("MapRecallMenu"));
+		MapRecallMenu->OnItemChosen().AddUObject(this, &UAcMapWindow::HandleRecallChosen);
 		MapMarkerMenu = Tree.ConstructWidget<UAcUiContextMenu>(UAcUiContextMenu::StaticClass(), TEXT("MapMarkerMenu"));
 		MapMarkerMenu->OnItemChosen().AddUObject(this, &UAcMapWindow::HandleMarkerMenuChosen);
-		for (UAcUiContextMenu* Menu : {MapSettingsMenu.Get(), MapMarkerMenu.Get()})
+		for (UAcUiContextMenu* Menu : {MapSettingsMenu.Get(), MapMarkerMenu.Get(), MapRecallMenu.Get()})
 		{
 			if (UCanvasPanelSlot* MenuSlot = Canvas->AddChildToCanvas(Menu))
 			{
@@ -797,6 +811,11 @@ void UAcMapWindow::HandleButtonClicked(UAcUiButton& Button, const FAcUiPayload& 
 		ToggleSettingsMenu();
 		return;
 	}
+	if (Key == GAcMapRecallKey)
+	{
+		ToggleRecallMenu();
+		return;
+	}
 	if (bShowingDungeon && (Key == GAcMapZoomInKey || Key == GAcMapZoomOutKey || Key == GAcMapFollowKey))
 	{
 		HandleDungeonControl(Key == GAcMapZoomInKey ? 1 : Key == GAcMapZoomOutKey ? -1 : 0);
@@ -872,6 +891,40 @@ void UAcMapWindow::ToggleSettingsMenu()
 	}
 	// Under the button, its right edge on the button's (the title row's right end).
 	MapSettingsMenu->OpenBelow(*MapSettings, true);
+}
+
+void UAcMapWindow::ToggleRecallMenu()
+{
+	if (!MapRecallMenu || !MapRecall || !Owner)
+	{
+		return;
+	}
+	if (MapRecallMenu->IsOpen())
+	{
+		MapRecallMenu->Close();
+		return;
+	}
+	TArray<FAcUiMenuItem> Items;
+	for (const EAcMapRecall Recall : Owner->GetRecalls())
+	{
+		FAcUiMenuItem& Item = Items.AddDefaulted_GetRef();
+		Item.Label = AcMapRecall::GetLabel(Recall);
+		Item.Payload.Aux = static_cast<int32>(Recall);
+	}
+	if (!Items.IsEmpty())
+	{
+		MapRecallMenu->SetItems(Items);
+		MapRecallMenu->OpenBelow(*MapRecall, true);
+	}
+}
+
+void UAcMapWindow::HandleRecallChosen(UAcUiContextMenu& Menu, const FAcUiPayload& Payload)
+{
+	(void)Menu;
+	if (Owner)
+	{
+		Owner->RequestRecall(static_cast<EAcMapRecall>(Payload.Aux));
+	}
 }
 
 void UAcMapWindow::HandleClickZoomChanged(UAcUiCheckBox& CheckBox, bool bChecked, const FAcUiPayload& Payload)

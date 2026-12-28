@@ -197,6 +197,11 @@ private:
 	double PsoWaitStartSeconds = 0.0;
 	double PsoWaitHoldStart = 0.0;
 	bool bPsoGraceLogged = false;
+	/** The way out plays or is over: what streams in now must not keep the player from moving. */
+	bool IsWorldShowing() const { return bInboundExitPlaying || bVisualCompleteAwaitingRelease; }
+	/** Whether portal space may open onto the ground there is: bHolesCovered as UAcWorldStreamer::AreGroundHolesCovered,
+	 *  bFinished when no block wears a stand-in. */
+	bool ResolveGroundReadiness(bool bHolesCovered, bool bFinished, double NowSeconds) const;
 	/** Remembers when each part of readiness was last open in this hold; ReadyMask has a bit for each. */
 	void NoteOpenParts(uint8 ReadyMask, uint32 PendingPipelines, double NowSeconds);
 	/** What was noted belongs to another destination. */
@@ -211,6 +216,7 @@ private:
 	friend class FAcWeatherArrivalTest;
 	friend class FAcTeleportGateBiomeGraceTest;
 	friend class FAcTeleportGatePsoDrainTest;
+	friend class FAcTeleportGateGroundStandInTest;
 	friend class FAcPartTextureRemapCompositionTest;
 	friend class FAcPortalWorldRenderingTest;
 	friend class FAcPortalLogoutLifecycleTest;
@@ -222,6 +228,7 @@ private:
 	friend class FAcWorldHibernationTeleportGateTest;
 	friend class FAcWorldStreamerHeldDepartureTest;
 	friend class FAcTeleportHoldStartPredicateTest;
+	friend class FAcBiomeDressingStaticRuntimeTest;
 	FAcTeleportHoldStartEvaluation EvaluateHoldStart(const FAcFrameContextV2& Ctx, bool bHaveT,
 		const FAcTeleportState& T, double NowSeconds) const;
 	const FAcCachedTickTeleport& GetOrEvaluateTickTeleport(const FAcFrameContextV2& Ctx) const;
@@ -246,6 +253,8 @@ private:
 	/** Has those pipelines made ahead, while a character is chosen. */
 	void ReadyEntryPipelines();
 	void TickHudShare(bool bInWorld, float DeltaSeconds);
+	/** Once a hold, into the world or within it: a long one says that it still loads. */
+	void SayStillLoading(double NowSeconds);
 	/** The way in opens onto the world: past the cut from portal space, or over. */
 	bool ShowsArrival(double NowSeconds) const;
 	void EndSceneHandOver();

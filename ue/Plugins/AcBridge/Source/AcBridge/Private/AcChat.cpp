@@ -280,10 +280,24 @@ bool UAcChatWidget::GetCursorCertTextFixture(
 	return true;
 }
 
+void UAcChatWidget::ApplyEntryPlaceholder()
+{
+	if (UAcUiTextField* Field = Cast<UAcUiTextField>(ChatEntry))
+	{
+		Field->SetPlaceholder(AcShellGamepad::ForDevice(LOCTEXT("EntryPlaceholder", "Enter to Chat"),
+			LOCTEXT("EntryPlaceholderPad", "Chat")));
+	}
+}
+
 void UAcChatWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	AcShellGamepad::FollowDevice(*this, [this]() { RefreshText(bLogFollowsEnd); });
+	ApplyEntryPlaceholder();
+	AcShellGamepad::FollowDevice(*this, [this]()
+	{
+		ApplyEntryPlaceholder();
+		RefreshText(bLogFollowsEnd);
+	});
 	if (HudPanelId.IsNone())
 	{
 		HudPanelId = TEXT("Chat");

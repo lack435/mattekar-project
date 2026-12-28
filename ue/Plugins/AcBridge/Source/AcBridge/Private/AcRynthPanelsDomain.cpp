@@ -370,7 +370,8 @@ void UAcRynthPanelsDomain::TickDomain(const FAcFrameContextV2& Context, float)
 	bApplicationActive = bActive;
 
 	UGameViewportClient* Viewport = Context.World ? Context.World->GetGameViewport() : nullptr;
-	const bool bShow = Viewport && CVarRynthPanels.GetValueOnGameThread() && Session->IsRynthUiReady();
+	const bool bShow = Viewport && CVarRynthPanels.GetValueOnGameThread() && Session->IsRynthUiReady()
+		&& !AcHudVisibility::IsCleanFeedActive(Context.World);
 	FAcNativeRynthUiView View;
 	if (bShow)
 	{

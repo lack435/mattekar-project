@@ -1,6 +1,7 @@
 """Compile the accepted finishes by role, with weather only on exposed owners."""
 from pathlib import Path
 import unreal
+from autumn_birch_material import custom
 from material_graph_edit import batch, mesh_position, model_normal, quiet, surface_node
 from canvas_pavilion_material import add_cloth_motion
 from preview_holtburg_tavern_patch import material
@@ -28,6 +29,19 @@ def wet(mat, colour, roughness, normal, specular, cloth=False):
                 name = str(expression.get_editor_property('parameter_name'))
                 if name in values:
                     quiet(expression, 'default_value', values[name])
+
+
+# The sun rakes along a turning sail, so the billowed canvas darkened itself in triangles (#9945). Draw its shadow
+# farther down the light, which leaves the shadow it casts on the ground and tower alone. The pinned edges stay put
+# to keep shading the battens. The atmosphere light follows the shadow-casting sun or moon; the shadow pass's own
+# view can belong to another light.
+SAIL_SHADOW = """
+#if SHADOW_DEPTH_SHADER
+return Offset - View.AtmosphereLightDirection[0].xyz*dot(Offset, Offset)*.2;
+#else
+return Offset;
+#endif
+"""
 
 
 def finish(source, family, role, exterior=False):
@@ -96,6 +110,10 @@ def finish(source, family, role, exterior=False):
             quiet(transform, 'transform_source_type', unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE)
             quiet(transform, 'transform_type', unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
             link(local, transform, '')
+            if family == 'Windmill':
+                # Culling must cover the full 28 cm billow plus the 157 cm its shadow then moves.
+                quiet(mat, 'max_world_position_offset_displacement', 190.)
+                transform = custom(mat, 'Sail shadow clears the sail', SAIL_SHADOW, [('Offset', transform, '')])
             editing.connect_material_property(transform, '', unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     return mat
 

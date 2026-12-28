@@ -1,10 +1,12 @@
 #include "AcDatScenery.h"
 
+#include "AcCore/AcDatLandScenery.h"
 #include "AcDatReader.h"
 #include "AcObjectFrame.h"
 #include "AcTransitionGeometry.h"
 
 #include <cmath>
+#include <unordered_map>
 #include <utility>
 
 namespace AcCore
@@ -290,5 +292,78 @@ namespace AcCore
 			}
 		}
 		return Placements;
+	}
+
+	std::optional<uint32_t> FindBuildingCell(const FDatVector& Origin)
+	{
+		if (!(Origin.X >= 0.0f && Origin.X < 192.0f && Origin.Y >= 0.0f && Origin.Y < 192.0f))
+		{
+			return std::nullopt;
+		}
+		return 8u * static_cast<uint32_t>(Origin.X / 24.0) + static_cast<uint32_t>(Origin.Y / 24.0);
+	}
+
+	std::array<bool, 64> FindBuildingCells(const std::vector<FDatBuilding>& Buildings)
+	{
+		std::array<bool, 64> Cells{};
+		for (const FDatBuilding& Building : Buildings)
+		{
+			if (const std::optional<uint32_t> Cell = FindBuildingCell(Building.Position.Origin))
+			{
+				Cells[*Cell] = true;
+			}
+		}
+		return Cells;
+	}
+
+	struct FDatLandScenery::FTables
+	{
+		std::array<float, 256> Heights{};
+		FDatSceneryLookup Lookup;
+		std::unordered_map<uint32_t, FDatSceneryScene> Scenes;
+	};
+
+	FDatLandScenery::FDatLandScenery(FReadRecord InReadPortal)
+		: ReadPortal(std::move(InReadPortal)), Tables(std::make_unique<FTables>())
+	{
+		constexpr uint32_t RegionId = 0x13000000;
+		std::vector<uint8_t> Bytes;
+		if (ReadPortal(RegionId, Bytes))
+		{
+			FDatReader Region(Bytes.data(), Bytes.size());
+			std::vector<FDatAmbientProfile> Ambient;
+			if (ReadDatRegionHeights(Region, Tables->Heights))
+			{
+				ReadDatSceneryLookup(Region, Tables->Lookup, Ambient);
+			}
+		}
+	}
+
+	FDatLandScenery::~FDatLandScenery() = default;
+
+	std::vector<FDatGrownObject> FDatLandScenery::Grow(const FDatLandBlock& Land, const std::vector<FDatBuilding>& Buildings)
+	{
+		std::vector<FDatGrownObject> Grown;
+		if (Tables->Lookup.ScenesByType.empty())
+		{
+			return Grown;
+		}
+		const std::vector<FDatSceneryPlacement> Placements = GenerateDatScenery(Land, Tables->Heights,
+			FindBuildingCells(Buildings), Tables->Lookup, [this](uint32_t Id) -> const FDatSceneryScene&
+			{
+				const auto [Entry, bNew] = Tables->Scenes.try_emplace(Id);
+				std::vector<uint8_t> Bytes;
+				if (bNew && ReadPortal(Id, Bytes))
+				{
+					DecodeDatSceneryScene(Bytes.data(), Bytes.size(), Entry->second);
+				}
+				return Entry->second;
+			});
+		Grown.reserve(Placements.size());
+		for (const FDatSceneryPlacement& Placement : Placements)
+		{
+			Grown.push_back({Placement.Object, Placement.Scale});
+		}
+		return Grown;
 	}
 }

@@ -313,6 +313,12 @@ bool FFXFrameInterpolationCustomPresent::InitSwapChain(IFFXSharedBackend* InBack
     return (Result == FFX_OK);
 }
 
+uint32 FFXFrameInterpolationCustomPresent::GetSwapchainNotifyFlags()
+{
+	const bool bOverrideSwapChain = CVarFSROverrideSwapChainDX12.GetValueOnAnyThread() != 0 || FParse::Param(FCommandLine::Get(), TEXT("fsrswapchain"));
+	return bOverrideSwapChain ? 0u : FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY;
+}
+
 // Called when viewport is resized.
 void FFXFrameInterpolationCustomPresent::OnBackBufferResize()
 {
@@ -328,6 +334,7 @@ void FFXFrameInterpolationCustomPresent::OnBackBufferResize()
 			ConfigDesc.header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;
 			ConfigDesc.swapChain = Backend->GetSwapchain(RHIViewport->GetNativeSwapChain());
 			ConfigDesc.frameGenerationEnabled = false;
+			ConfigDesc.flags |= GetSwapchainNotifyFlags();
 			ConfigDesc.allowAsyncWorkloads = false;
 
 			Backend->UpdateSwapChain(GetContext(), ConfigDesc);
@@ -401,6 +408,7 @@ bool FFXFrameInterpolationCustomPresent::Present(int32& InOutSyncInterval)
 			ConfigDesc.header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;
 			ConfigDesc.swapChain = GetBackend()->GetSwapchain(RHIViewport->GetNativeSwapChain());
 			ConfigDesc.frameGenerationEnabled = false;
+			ConfigDesc.flags |= GetSwapchainNotifyFlags();
 			ConfigDesc.allowAsyncWorkloads = false;
 			GetBackend()->UpdateSwapChain(GetContext(), ConfigDesc);
 		}

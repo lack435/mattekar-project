@@ -36,6 +36,15 @@ uint32 UAcBridgeInput::GetGamepadAimTarget() const
 	return GetNativeSelectedObjectId();
 }
 
+bool UAcBridgeInput::OffersGamepadUse() const
+{
+	return GamepadSettings.bShowUse && CanUseGamepadLockOn() && CanUseGamepadCursor() &&
+		GetLastInputDevice() == EAcInputDevice::Gamepad && !GamepadCursor.IsOn() && !IsAnyGamepadWheelOpen() &&
+		!GamepadCrosses.IsAsking() && GamepadCrosses.GetSet() == EAcGamepadCrossSet::None && !GamepadFocus.GetQuestion() &&
+		!GamepadSpellPlacer.IsOn() && !GamepadSpellAim.IsChoosing() && !IsGamepadAttackHeld() && !FindGamepadAim() &&
+		!AcOnScreenKeyboard::IsOpen() && FindGamepadKey(TEXT("gamepad.use")).IsValid();
+}
+
 bool UAcBridgeInput::IsGamepadButtonOf(FName ActionId, const FKey& Key) const
 {
 	return CommittedBindings.Entries.ContainsByPredicate([ActionId, &Key](const FAcInputBindingEntry& Entry)

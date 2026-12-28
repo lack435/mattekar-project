@@ -14,6 +14,7 @@ class UMaterialInstanceDynamic;
 struct FAcPlacedContentCount;
 struct FAcRegionalSceneryCell;
 class FAcCanyonStream;
+class FAcGroundCards;
 class FAcTundraStream;
 class FAcObsidianStream;
 class FAcWetlandStream;
@@ -48,9 +49,11 @@ public:
 	 *  compiles. The first request also asks for the shaders the material is missing. Without bLumenCards it leaves out
 	 *  the pipeline of its Lumen cards, the other of the two slow ones. */
 	static FGraphEventArray RequestGroundPipelines(UMaterialInterface& Material, const UStaticMeshComponent& Surface,
-		EPSOPrecachePriority Priority, bool bLumenCards = true);
+		EPSOPrecachePriority Priority, bool bLumenCards);
 	/** Whether Material's shaders are compiled, as a packaged game's always are. Before, its pipelines can't be. */
 	static bool HasGroundShaders(const UMaterialInterface& Material);
+	/** Which landblocks' ground is part of Lumen's bounced light. */
+	FAcGroundCards& GetGroundCards();
 	void BindObsidianSurface(UMaterialInstanceDynamic& Material);
 	/** How many of the first view's early requests (RequestFirstViewPipelines) still load or compile. */
 	uint32 CountFirstViewPipelines();
@@ -69,6 +72,7 @@ private:
 	friend class FAcObsidianStream;
 	TSharedPtr<FAcObsidianStream> Obsidian;
 	TSharedPtr<class FAcQuietGroundLoads> QuietGround;
+	TSharedPtr<FAcGroundCards> GroundCards;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> ObsidianSurface = nullptr;
 	friend class FAcTundraStream;
 	friend class FAcWetlandStream;

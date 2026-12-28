@@ -88,7 +88,7 @@ def _build_surface(source,textures,role,sheltered):
 
 def banner_material(source):
     """The banner cloth (#2770): its owner binds it to the native shell's weather."""
-    cloth=weather.compose_exterior(banner(source),{'response':weather.PLASTER})
+    cloth=weather.compose_exterior(banner(source,(0.,1.,0.)),{'response':weather.PLASTER})
     unreal.MaterialEditingLibrary.recompile_material(cloth)
     return promote(cloth,ROOT+'M_banner_cloth')
 

@@ -46,5 +46,6 @@ void UAcWorldStreamer::InvalidateDatOutdoorMeshes()
 			RetireDatOutdoorPlacements(Block.Key);
 		}
 	}
+	RetireSceneryOf([this](uint32 ModelId) { return State().DatOutdoorMeshes.Contains(ModelId); });
 	State().DatOutdoorMeshes.Reset();
 }

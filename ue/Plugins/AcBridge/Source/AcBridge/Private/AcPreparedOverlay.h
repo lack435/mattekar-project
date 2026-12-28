@@ -2,6 +2,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/StaticArray.h"
 #include "Containers/UnrealString.h"
 
@@ -30,12 +31,19 @@ public:
 	bool IsLandblockPrepared(uint32 LandblockWord) const;
 	/** The slot was prepared from this cell record, whatever the server's is now. */
 	bool IsCellRecordListed(uint32 Id) const;
+	/** The landblock's heights and ground types alone are the ones the slot was prepared from. */
+	bool IsLandPrepared(uint32 LandblockWord) const;
+	/** Whether both were prepared from the same object list of a landblock. */
+	bool HasSameObjects(const FAcPreparedOverlay& Other, uint32 LandblockWord) const;
 	/**
-	 * A slot prepared before the server's latest records can still serve the session: every model or text record
-	 * it was prepared from is unchanged, and every later one is new to the DATs too, so nothing prepared can hold
-	 * an earlier one. Its land records may have changed (they are asked one by one above) but not vanished.
+	 * A slot prepared before the server's latest records can still serve the session: its land and models may have
+	 * changed (they are asked one by one), but no land record vanished and the Region, which every prepared
+	 * landblock's ground was built with, is the same.
 	 */
 	bool IsUsableWithLaterRecords(const FString& DatDirectory) const;
+	/** The slot holds the portal record's content in an earlier state. */
+	bool HasPortalRecordChanged(const FString& DatDirectory, uint32 Id) const;
+	TSet<uint32> FindChangedPortalRecords(const FString& DatDirectory) const;
 	/** How many of the landblocks patched now or in the list are not prepared. */
 	int32 CountUnpreparedLandblocks() const;
 

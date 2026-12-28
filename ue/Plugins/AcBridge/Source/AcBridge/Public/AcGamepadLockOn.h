@@ -27,6 +27,8 @@ public:
 		uint32 SelectedId = 0;
 		/** The selection is there and is nobody to lock on to now, as a hostile player is not in peace. */
 		bool bRefused = false;
+		/** A friend is being chosen: an enemy passed on the way is not the one the lock comes back to. */
+		bool bHelping = false;
 		/** From the character to the target, in UE centimeters. */
 		FVector Offset{FVector::ZeroVector};
 		bool bInSight = false;
@@ -59,6 +61,10 @@ private:
 
 	FFacts Latest;
 	uint32 LockedId = 0;
+	/** The target it was on when the player turned to a friend in a fight (#10029): selected again, it is locked on to again. */
+	uint32 LeftId = 0;
+	/** The enemy selected when the player last helped, for as long as it stays selected. */
+	uint32 PassedId = 0;
 	/** Let go by the player: the setting does not take it back until the next fight. */
 	bool bLetGo = false;
 	float UnseenSeconds = 0.0f;

@@ -176,43 +176,13 @@ bool FAcInstancedLodMatchTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInstancedLodFadeDefaultTest,
-	"Mattekar.WorldArt.InstancedLodFade.OnForTestOnly",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInstancedLodFadeSwitchTest,
+	"Mattekar.WorldArt.InstancedLodFade.SwitchDrivesEngine",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FAcInstancedLodFadeDefaultTest::RunTest(const FString&)
+bool FAcInstancedLodFadeSwitchTest::RunTest(const FString&)
 {
 	IConsoleManager& Console = IConsoleManager::Get();
-	const TCHAR* const Name = TEXT("Mattekar.Test.FoliageLodFade");
-	ON_SCOPE_EXIT
-	{
-		Console.UnregisterConsoleObject(Name, false);
-	};
-	for (const TCHAR* Channel : {TEXT("test"), TEXT("beta"), TEXT("stable"), TEXT("")})
-	{
-		const bool bExpectedOn = FCString::Strcmp(Channel, TEXT("test")) == 0;
-		IConsoleVariable* Fresh = Console.RegisterConsoleVariable(Name, 0, TEXT("test only"), ECVF_Default);
-		if (!TestNotNull(TEXT("registered"), Fresh))
-		{
-			return false;
-		}
-		AcInstancedLod::ApplyLodFadeChannelDefault(*Fresh, Channel);
-		TestEqual(FString::Printf(TEXT("the default on '%s'"), Channel), Fresh->GetInt() != 0, bExpectedOn);
-		Fresh->Set(TEXT("0"), ECVF_SetByConsole);
-		TestEqual(FString::Printf(TEXT("turned off after the default on '%s'"), Channel), Fresh->GetInt(), 0);
-		Console.UnregisterConsoleObject(Name, false);
-
-		for (const int32 PlayerValue : {0, 1})
-		{
-			IConsoleVariable* Player = Console.RegisterConsoleVariable(Name, 0, TEXT("test only"), ECVF_Default);
-			Player->Set(*FString::FromInt(PlayerValue), ECVF_SetBySystemSettingsIni);
-			AcInstancedLod::ApplyLodFadeChannelDefault(*Player, Channel);
-			TestEqual(FString::Printf(TEXT("the player's %d kept on '%s'"), PlayerValue, Channel),
-				Player->GetInt(), PlayerValue);
-			Console.UnregisterConsoleObject(Name, false);
-		}
-	}
-
 	// Toggling ac.Foliage.LodFade drives the three engine fade cvars and cleanly restores them on off.
 	IConsoleVariable* const LodFade = Console.FindConsoleVariable(TEXT("ac.Foliage.LodFade"));
 	IConsoleVariable* const Range = Console.FindConsoleVariable(TEXT("r.InstanceCulling.LODFadeRange"));
@@ -225,19 +195,36 @@ bool FAcInstancedLodFadeDefaultTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	const float OriginalRange = Range->GetFloat();
-	const float OriginalMaxWidth = MaxWidth->GetFloat();
-	const float OriginalLargeScreen = LargeScreen->GetFloat();
 	FAcConsoleVariableOverride SavedFade;
-	SavedFade.Apply(TEXT("ac.Foliage.LodFade"), TEXT("1"));
+	SavedFade.Apply(TEXT("ac.Foliage.LodFade"), TEXT("0"));
 	ON_SCOPE_EXIT
 	{
 		SavedFade.Restore();
 	};
+	// The fade is on by default, so the engine's own values show only while it is off.
+	const float OriginalRange = Range->GetFloat();
+	const float OriginalMaxWidth = MaxWidth->GetFloat();
+	const float OriginalLargeScreen = LargeScreen->GetFloat();
+	TestEqual(TEXT("off: the engine does not fade"), OriginalRange, 0.0f, 1.0e-5f);
+	AcInstancedLod::ApplyLodFadeStartupDefault();
+	TestEqual(TEXT("startup leaves a fade that was turned off alone"), Range->GetFloat(), 0.0f, 1.0e-5f);
+
+	SavedFade.Set(TEXT("1"));
 	TestTrue(TEXT("enabled state reflects switch"), AcInstancedLod::IsLodFadeEnabled());
 	TestEqual(TEXT("range set when on"), Range->GetFloat(), 0.08f, 1.0e-5f);
 	TestEqual(TEXT("max world width set when on"), MaxWidth->GetFloat(), 400.0f, 1.0e-3f);
 	TestEqual(TEXT("large screen taper set when on"), LargeScreen->GetFloat(), 0.40f, 1.0e-5f);
+
+	// A start has the switch on by its default, which runs no callback: startup itself sets the engine's values.
+	for (IConsoleVariable* const Variable : {Range, MaxWidth, LargeScreen})
+	{
+		Variable->Unset(ECVF_SetByGameOverride);
+	}
+	TestEqual(TEXT("range before startup"), Range->GetFloat(), OriginalRange, 1.0e-5f);
+	AcInstancedLod::ApplyLodFadeStartupDefault();
+	TestEqual(TEXT("range set by startup"), Range->GetFloat(), 0.08f, 1.0e-5f);
+	TestEqual(TEXT("max world width set by startup"), MaxWidth->GetFloat(), 400.0f, 1.0e-3f);
+	TestEqual(TEXT("large screen taper set by startup"), LargeScreen->GetFloat(), 0.40f, 1.0e-5f);
 
 	SavedFade.Set(TEXT("0"));
 	TestFalse(TEXT("disabled state reflects switch"), AcInstancedLod::IsLodFadeEnabled());

@@ -546,6 +546,7 @@ bool FAcSettingsGamepadPageTest::RunTest(const FString&)
 	Sticks.VibrationStrength = 0.0f;
 	Sticks.bLockOnInCombat = true;
 	Sticks.bLightPushWalks = true;
+	Sticks.bShowUse = false;
 	Shell.Settings->SetDraftGamepad(Sticks);
 	Shell.Button(TEXT("ResetGamepad"))->OnClicked.Broadcast();
 	TestEqual(TEXT("Reset gives Jump its button"), Shown(Jump), EKeys::Gamepad_FaceButton_Top);
@@ -555,6 +556,7 @@ bool FAcSettingsGamepadPageTest::RunTest(const FString&)
 		FAcGamepadSettings::DefaultVibrationStrength);
 	TestFalse(TEXT("and the lock waits for its button again"), Shell.Model->GetDraft().Gamepad.bLockOnInCombat);
 	TestFalse(TEXT("and the stick only runs again"), Shell.Model->GetDraft().Gamepad.bLightPushWalks);
+	TestTrue(TEXT("and what the use button uses shows again"), Shell.Model->GetDraft().Gamepad.bShowUse);
 	TestEqual(TEXT("and leaves the keys"), Shell.Draft(SelectPrevious), Display(Other));
 
 	Switch.Set(false);

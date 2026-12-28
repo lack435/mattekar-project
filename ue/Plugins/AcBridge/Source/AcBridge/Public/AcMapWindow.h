@@ -133,6 +133,9 @@ private:
 	void HandleFilterChanged(UAcUiCheckBox& CheckBox, bool bChecked, const FAcUiPayload& Payload);
 	/** The settings button: open its menu under it with the options as they are, or close it. */
 	void ToggleSettingsMenu();
+	/** The Recall button (#10120): open the list of recalls under it, or close it. A choice there asks for the recall. */
+	void ToggleRecallMenu();
+	void HandleRecallChosen(UAcUiContextMenu& Menu, const FAcUiPayload& Payload);
 	void HandleClickZoomChanged(UAcUiCheckBox& CheckBox, bool bChecked, const FAcUiPayload& Payload);
 	void HandleRevealAllChanged(UAcUiCheckBox& CheckBox, bool bChecked, const FAcUiPayload& Payload);
 
@@ -247,6 +250,11 @@ private:
 	TObjectPtr<UAcUiButton> MapZoomIn = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<UAcUiButton> MapFollow = nullptr;
+	/** The title row's Recall button and the list of recalls under it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiButton> MapRecall = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UAcUiContextMenu> MapRecallMenu = nullptr;
 	/** The title row's settings button and the Map's options menu under it. */
 	UPROPERTY(Transient)
 	TObjectPtr<UAcUiButton> MapSettings = nullptr;

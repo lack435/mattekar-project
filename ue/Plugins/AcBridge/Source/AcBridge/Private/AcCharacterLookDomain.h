@@ -30,9 +30,10 @@ struct FAcComposedLook
 };
 
 /**
- * The look records (#9476): remembers how the character in world looks on the native backend, while ac.CharacterScreens
- * is on, and answers character select from what was remembered. FAcCharacterLookRecorder says when a record is written;
- * files are read and written on workers.
+ * The look records (#9476): remembers how the character in world looks on the native backend, whatever
+ * ac.CharacterScreens is, so the records are there once the character screens are. Only with that switch on are they read
+ * and does this answer character select from them. FAcCharacterLookRecorder says when a record is written; files are read
+ * and written on workers.
  *
  * Game thread. The records are of the account logged in now. The server's roster says which characters exist: ask for
  * those, by the roster's id and name, and never list a character because of a record.
@@ -88,9 +89,15 @@ private:
 	FString ResolveDirectory(const FString& Scope) const;
 	/** Brings Looks in line with the account logged in: starts its load, or takes a finished one. */
 	void Synchronize();
+	/** Deletes the records of characters not in Roster (empty: unknown, so none) and, with the screens on, reads the rest. */
+	void StartLoading(TArray<uint32>&& Roster);
 	void FlushPendingCreatedSaves();
 	void DrainPendingCreatedSaves();
 	void Remember(const FAcCharacterLook& Look);
+	/** Records CharacterId from their Entry into the world on. True when it is time to look at them again. */
+	bool FollowCharacter(uint32 CharacterId, uint64 Entry, double Now);
+	/** The followed character as they are at Now. True when a write of it started. */
+	bool Observe(FAcCharacterLook&& Look, double Now);
 	void EndRecording();
 	bool ReadCharacter(const FAcFrameContextV2& Ctx, FAcCharacterLook& Out) const;
 	FAcCharacterPlace ReadPlace(const FAcFrameContextV2& Ctx) const;
@@ -99,7 +106,12 @@ private:
 	FAcCharacterLookRecorder Recorder;
 	/** The account whose records Looks holds or is loading. */
 	FString LoadedScope;
+	/** LoadedScope's files; until they are read (bFilesRead), only those recorded in this login. */
 	TMap<uint32, FAcCharacterLook> Looks;
+	/** Looks' files were read, or are being read. */
+	bool bFilesRead = false;
+	/** The character screens are on, so FindLook answers. */
+	bool bAnswers = false;
 	/** Created characters whose disk write waits for Loading (and its DeleteOthers pass) to finish. */
 	TArray<FAcCharacterLook> PendingCreatedSaves;
 	UE::Tasks::TTask<TMap<uint32, FAcCharacterLook>> Loading;

@@ -74,14 +74,28 @@ uint32 FAcNativeSessionWorker::ReadRequestedCombatMode() const
 	return 0u;
 }
 
-EAcNativeGameplayResult FAcNativeSessionWorker::RequestSpellCast(uint32 SpellId)
+EAcNativeGameplayResult FAcNativeSessionWorker::RequestSpellCast(uint32 SpellId, uint32 TargetId)
 {
 	FScopeLock Lock(&UpdateMutex);
 	if (bCloseRequested.load() || bCharacterLogoffRequested.load() || Update.Phase != EAcNativeSessionPhase::InWorld)
 	{
 		return EAcNativeGameplayResult::Unavailable;
 	}
-	return GameplayCommands.Enqueue(FAcNativeCastCommand{SpellId});
+	return GameplayCommands.Enqueue(FAcNativeCastCommand{SpellId, TargetId});
+}
+
+bool FAcNativeSessionWorker::FindHelpfulSpellAim(uint32 SpellId, uint32& OutTarget, TArray<uint32>& OutChoices) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	// The phase first: it orders the table's load before this read (SpellDat).
+	if (Update.Phase != EAcNativeSessionPhase::InWorld || !bSpellDatReady)
+	{
+		return false;
+	}
+	OutTarget = AcCore::FindHelpfulSpellTarget(SpellDat, WorldState, SpellId, SelectedObjectId);
+	const std::vector<uint32_t> Choices = AcCore::FindHelpfulSpellChoices(SpellDat, WorldState, SpellId);
+	OutChoices = TArray<uint32>(Choices.data(), static_cast<int32>(Choices.size()));
+	return OutTarget != 0;
 }
 
 bool FAcNativeSessionWorker::IsMagicStancePending() const
@@ -90,8 +104,25 @@ bool FAcNativeSessionWorker::IsMagicStancePending() const
 		AcCore::GetPlayerCombatMode(WorldState) != AcCore::ECombatMode::Magic;
 }
 
-void FAcNativeSessionWorker::DispatchSpellCast(const FAcNativeCastCommand& Cast, uint32 Selection)
+void FAcNativeSessionWorker::DispatchSpellCast(const FAcNativeCastCommand& Cast, uint32 Selection, double Now)
 {
+	if (NextCast.IsKeeping() && (HeldSpellCast || NextCast.IsCasting(Now)) && (IsMagicStancePending() ||
+		AcCore::GetPlayerCombatMode(WorldState) == AcCore::ECombatMode::Magic))
+	{
+		const AcCore::FSpellCastDecision Plan = AcCore::PlanSpellCast(SpellDat, WorldState, Cast.SpellId, Selection, AccountBytes);
+		const bool bTargeted = Plan.Outcome == AcCore::ESpellCastOutcome::SendTargeted;
+		if (bSpellDatReady && (bTargeted || Plan.Outcome == AcCore::ESpellCastOutcome::SendUntargeted))
+		{
+			uint32 Selected = 0;
+			{
+				FScopeLock Lock(&UpdateMutex);
+				Selected = SelectedObjectId;
+			}
+			NextCast.Keep(Cast, Selected, bTargeted && Plan.TargetId == Selected, Now);
+			return;
+		}
+		// One that can't be cast at all says so at once, below.
+	}
 	if (IsMagicStancePending())
 	{
 		if (HeldSpellCast)
@@ -113,7 +144,7 @@ void FAcNativeSessionWorker::DispatchSpellCast(const FAcNativeCastCommand& Cast,
 	}
 }
 
-void FAcNativeSessionWorker::PumpHeldSpellCast()
+void FAcNativeSessionWorker::PumpHeldSpellCast(double Now)
 {
 	if (!HeldSpellCast)
 	{
@@ -139,7 +170,34 @@ void FAcNativeSessionWorker::PumpHeldSpellCast()
 	const FAcNativeCastCommand Cast = *HeldSpellCast;
 	HeldSpellCast.Reset();
 	// Sent, the stance is the player's mode and the cast goes; a stance change that ended otherwise refuses it.
-	DispatchSpellCast(Cast, HeldSpellCastSelection);
+	DispatchSpellCast(Cast, HeldSpellCastSelection, Now);
+}
+
+void FAcNativeSessionWorker::PumpNextSpellCast(double Now)
+{
+	if (HeldSpellCast)
+	{
+		return;
+	}
+	uint32 Selection = 0;
+	bool bInPortal = false;
+	{
+		FScopeLock Lock(&UpdateMutex);
+		Selection = ConfirmedCombatDeaths.Contains(SelectedObjectId) ? 0u : SelectedObjectId;
+		bInPortal = PlayerMovement.GetPendingTeleport().has_value();
+	}
+	using AcCore::ECombatMode;
+	const ECombatMode Requested = Combat.GetRequestedMode();
+	const bool bMagicStance = AcCore::GetPlayerCombatMode(WorldState) == ECombatMode::Magic &&
+		(Requested == ECombatMode::Unknown || Requested == ECombatMode::Magic);
+	if (bInPortal)
+	{
+		NextCast.Drop(TEXT("the player entered portal space"));
+	}
+	else if (const TOptional<FAcNativeCastCommand> Cast = NextCast.Take(Selection, bMagicStance, Now))
+	{
+		DispatchSpellCast(*Cast, Cast->TargetId ? Cast->TargetId : Selection, Now);
+	}
 }
 
 AcDecal::EResult FAcNativeSessionWorker::SendSpellCast(uint32 SpellId, uint32 Selection, uint32* OutTarget,
@@ -223,6 +281,7 @@ AcDecal::EResult FAcNativeSessionWorker::SendSpellCast(uint32 SpellId, uint32 Se
 		UE_LOG(LogAcNativeSession, Log, TEXT("Spell cast sent spell=%u target=0x%08X sequence=%u"), SpellId,
 			Cast.Outcome == AcCore::ESpellCastOutcome::SendTargeted ? Cast.TargetId : 0u, Sequence);
 		CastAwaitingDone = SpellId;
+		NextCast.NoteSent(FPlatformTime::Seconds());
 		// As in retail, the server decides whether the mode allows it (#9043).
 		bCastIgnoredOutsideMagic = AcCore::GetPlayerCombatMode(WorldState) != AcCore::ECombatMode::Magic;
 		return AcDecal::EResult::Succeeded;
@@ -375,6 +434,7 @@ void FAcNativeSessionWorker::ObserveCombatAutoTargetLocked(const AcCore::FInboun
 		bCombatAutoTargetPending = false;
 		// The dead cast nothing: a cast still waiting for its stance goes with the stance.
 		HeldSpellCast.Reset();
+		NextCast.Drop(TEXT("the player died"));
 	}
 	else if (Event->Type == EMagicCombatEventType::KillerNotification)
 	{
@@ -406,12 +466,21 @@ void FAcNativeSessionWorker::PumpCombatAutoTargetLocked(double Now, bool bInPort
 	const bool bEarlySelectionTrigger = bEarlyAutoTargetPending && bEarly && bHasAutoTarget;
 	bCombatAutoTargetPending = false;
 	bEarlyAutoTargetPending = false;
-	if ((!bModeChanged && !bSelectionTrigger && !bEarlySelectionTrigger) ||
-		(Mode != ECombatMode::Melee && Mode != ECombatMode::Missile))
+	const bool bWeapon = Mode == ECombatMode::Melee || Mode == ECombatMode::Missile;
+	// #10117: retail leaves magic out. With a gamepad the next enemy comes there too, but entering the stance picks none.
+	const bool bMagic = Mode == ECombatMode::Magic && NextCast.IsAutoTargeting();
+	if (Mode == ECombatMode::Magic && !bMagic && (bSelectionTrigger || bEarlySelectionTrigger) && NextCast.IsKeeping())
+	{
+		// A heal in the middle of the fight is selected: the next enemy comes with the attack spell.
+		bCombatAutoTargetPending = bSelectionTrigger;
+		bEarlyAutoTargetPending = bEarlySelectionTrigger;
+		return;
+	}
+	if ((!(bModeChanged && bWeapon) && !bSelectionTrigger && !bEarlySelectionTrigger) || (!bWeapon && !bMagic))
 	{
 		return;
 	}
-	if (bModeChanged && !bEarlySelectionTrigger)
+	if (bModeChanged && bWeapon && !bEarlySelectionTrigger)
 	{
 		const uint32 AttackTarget = AcCore::ResolveCombatTarget(WorldState, SelectedObjectId);
 		if (SelectedObjectId != PlayerId)
@@ -439,7 +508,7 @@ void FAcNativeSessionWorker::PumpCombatAutoTargetLocked(double Now, bool bInPort
 		}
 	}
 	const bool bPreferReach = Mode == ECombatMode::Melee && bNearestMeleeTarget.load();
-	const bool bClosest = bPreferReach || (Mode == ECombatMode::Missile && bClosestMissileTarget.load());
+	const bool bClosest = bPreferReach || (Mode != ECombatMode::Melee && bClosestMissileTarget.load());
 	constexpr double RecentAttackerSeconds = 15.0;
 	const bool bPreferAttacker = !bClosest && LastDefendedAttackTime.IsSet() &&
 		Now - LastDefendedAttackTime.GetValue() < RecentAttackerSeconds;

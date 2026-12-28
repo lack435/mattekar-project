@@ -40,6 +40,8 @@ public:
 		FString& OutReason) const;
 	/** What the server's own skill table says of a skill, or null for one it lacks. */
 	const FAcCharacterCatalogEntry* FindSkillDefinition(uint32 SkillId) const { return SkillDefinitions.Find(SkillId); }
+	/** The server's skill table lets a character train Bow, Sword or another weapon skill older than ACE's. */
+	bool OffersOlderWeaponSkills() const;
 
 private:
 	/** Heritage: the one to roll a character of; 0 for any. */

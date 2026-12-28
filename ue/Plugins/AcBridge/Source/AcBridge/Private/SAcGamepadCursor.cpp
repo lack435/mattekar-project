@@ -84,6 +84,7 @@ void SAcGamepadCursor::Show(const FState& NewState, float DeltaSeconds)
 	// Centered in what the padding leaves of the screen's width.
 	const float Aside = static_cast<float>(Center - Middle) * 2.0f;
 	Hints->SetPadding(FMargin(FMath::Max(Aside, 0.0f), 0.0f, FMath::Max(-Aside, 0.0f), static_cast<float>(State.Foot.Y)));
+	Hints->SetRenderOpacity(State.HintsOpacity);
 	Fitted->SetMaxDesiredWidth(static_cast<float>(Room));
 	// Placed by the screen's size, which its first frame does not have yet.
 	const bool bPlaced = GetTickSpaceGeometry().GetLocalSize().X > 1.0f;

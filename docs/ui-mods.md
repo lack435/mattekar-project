@@ -192,6 +192,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     units, centred inside the role's padding, tinted by the button's foreground (`color.text` at rest,
     the role's muted colour disabled) and in `color.accent` while toggled, at every Text Scale;
     `GetLabelImage` is that image, and a null texture returns the text label.
+    `SetSkinPlated(true)` (C++ only) has a skin (ACUI) draw a `Compact` button as its grey button in place of a round
+    gem, for a label of more than one character (the character creator's skill costs, "+12") and the "-" beside it.
     `SetToggled(bool)` / `IsToggled()` (#2038) show a button as on, for a mode it switches (the
     Map's Follow while the map follows you): an `Icon` or `Compact` button is lit on the
     active-toggle plate (`color.accentPlate`, a `color.accent` edge, `color.accentStrong` under the

@@ -94,3 +94,15 @@ TArray<UAcCharacterCreateChoiceButton*> UAcCharacterCreateChoices::GetRows() con
 	}
 	return Shown;
 }
+
+int32 UAcCharacterCreateChoices::FindPointed(bool bByPointer) const
+{
+	for (int32 Index = 0; Index < ShownCount; ++Index)
+	{
+		if (bByPointer ? Rows[Index]->IsHovered() : Rows[Index]->HasKeyboardFocus())
+		{
+			return Rows[Index]->GetValue();
+		}
+	}
+	return INDEX_NONE;
+}

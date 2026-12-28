@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Delegates/IDelegateInstance.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
@@ -105,6 +106,10 @@ public:
 	void RebuildSurfaceWeatherSourceRoots();
 	/** The deferred rebuild ReleaseSurfaceWeatherInstance asks for, once per stream tick. */
 	void RebuildSurfaceWeatherSourceRootsIfDirty();
+	/** Rebuild SourceRoots after garbage collection drops retired wrappers (#10012). */
+	void RegisterPostGarbageCollect();
+	void UnregisterPostGarbageCollect();
+	virtual void BeginDestroy() override;
 	/** Domain teardown: forget every wrapper. */
 	void Reset();
 	/** Bridge loss: drop the session's cache, window and roots. The key map stays, as it always has;
@@ -137,4 +142,5 @@ private:
 	TArray<TObjectPtr<UMaterialInterface>> SourceRoots;
 	bool bSourceRootsDirty = false;
 	FAcAuthoredTierRefreshScope* ActiveTierRefresh = nullptr;
+	FDelegateHandle PostGarbageCollectHandle;
 };

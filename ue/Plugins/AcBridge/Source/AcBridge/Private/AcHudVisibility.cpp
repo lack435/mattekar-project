@@ -1,6 +1,7 @@
 #include "AcHudVisibility.h"
 
 #include "AcBridgeSubsystem.h"
+#include "AcCinematicCameraDomain.h"
 #include "AcLegacyViewDomain.h"
 #include "AcPreWorldDomain.h"
 #include "AcTeleportGate.h"
@@ -49,6 +50,13 @@ float AcHudVisibility::GetPluginShare(const UWorld* World)
 	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
 	const UAcTeleportGate* Portal = Bridge ? Bridge->GetTeleportGate() : nullptr;
 	return Portal ? Portal->GetPluginShare() : 1.0f;
+}
+
+bool AcHudVisibility::IsCleanFeedActive(const UWorld* World)
+{
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	const UAcCinematicCameraDomain* Cinematic = Bridge ? Bridge->GetDomain<UAcCinematicCameraDomain>() : nullptr;
+	return Cinematic && Cinematic->IsCleanFeedActive();
 }
 
 bool AcHudVisibility::IsEffectivelyVisible(

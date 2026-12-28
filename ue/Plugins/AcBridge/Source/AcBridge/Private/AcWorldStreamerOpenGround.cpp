@@ -73,7 +73,7 @@ void UAcWorldStreamer::ForgetOpenGround(uint32 LandblockWord)
 
 TSharedPtr<const FAcTerrainGroundCoverage> UAcWorldStreamer::FindOpenGround(uint32 LandblockWord)
 {
-	if (UsesDatOutdoors(LandblockWord))
+	if (!UsesPreparedOpenings(LandblockWord))
 	{
 		return nullptr;
 	}

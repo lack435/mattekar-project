@@ -13,6 +13,9 @@ static constexpr double PlaceLeavesSeconds = 0.35;
 /** Choices closer together than this are of someone still looking for theirs. */
 static constexpr double InPassingSeconds = 0.25;
 
+/** A pointer on a choice this long is not on its way over it. */
+static constexpr double PointedAtSeconds = 0.15;
+
 double FAcCharacterScenePlaces::AdvanceVeil(double Veil, bool bGoesDark, double Seconds)
 {
 	return FMath::Clamp(Veil + (bGoesDark ? Seconds / PlaceLeavesSeconds : -Seconds / PlaceRisesSeconds), 0.0, 1.0);
@@ -93,6 +96,24 @@ bool FAcCharacterScenePlaces::StartAhead()
 		}
 	}
 	return false;
+}
+
+void FAcCharacterScenePlaces::PointAt(const FAcCharacterSceneSpot* Spot, double Now)
+{
+	if (Spot != Pointed)
+	{
+		Pointed = Spot;
+		PointedSeconds = Now;
+	}
+}
+
+const FAcCharacterSceneSpot* FAcCharacterScenePlaces::FindPointedToBuild(double Now) const
+{
+	// One not wanted would be built, and let go of at the next Want. However far down the list it is, it is built: the
+	// number made ready unasked does not bound what the player asks for, as it does not bound the places visited.
+	const bool bDue = Pointed && Now - PointedSeconds >= PointedAtSeconds && Pointed != Shown && Pointed != Ahead &&
+		!Kept.Contains(Pointed) && Wanted.Contains(Pointed);
+	return bDue ? Pointed : nullptr;
 }
 
 void FAcCharacterScenePlaces::FinishAhead()

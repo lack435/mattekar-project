@@ -55,17 +55,7 @@ void UAcWorldStreamer::AddUncoveredFootprint(FAcPendingSceneBuild& Pending, cons
 		Footprint.Figure = FVector2D(Tilted.GetCenter());
 		Footprint.HalfSize = FVector2D(Tilted.GetExtent());
 	}
-	constexpr double BlockCm = static_cast<double>(AcUtil::AcLandblockMeters) * AcUtil::AcToUe;
-	for (int32 Next = 0; Next < 9; ++Next)
-	{
-		FAcCharacterSceneClearing Moved = Footprint;
-		Moved.Figure -= FVector2D(Next / 3 - 1, 1 - Next % 3) * BlockCm;
-		if (Next != 4 && Moved.TouchesLandblock())
-		{
-			Pending.Footprints.Add(Footprint);
-			return;
-		}
-	}
+	Pending.Footprints.Add(Footprint);
 }
 
 void UAcWorldStreamer::AppendUncoveredFootprints(uint32 Word, TArray<FAcCharacterSceneClearing>& OutClearings) const
@@ -81,8 +71,8 @@ void UAcWorldStreamer::AppendUncoveredFootprints(uint32 Word, TArray<FAcCharacte
 		for (int32 NearY = FMath::Max(Y - 1, 0); NearY <= FMath::Min(Y + 1, 0xFF); ++NearY)
 		{
 			const uint32 Near = static_cast<uint32>((NearX << 8) | NearY);
-			const TArray<FAcCharacterSceneClearing>* Footprints = Near != Word ? State().UncoveredFootprints.Find(Near) : nullptr;
-			if (!Footprints || AcWorldSet::CoversLandblock(Near))
+			const TArray<FAcCharacterSceneClearing>* Footprints = State().UncoveredFootprints.Find(Near);
+			if (!Footprints || AcWorldSet::CoversObjects(Near))
 			{
 				continue;
 			}

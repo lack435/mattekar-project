@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryWriter.h"
+#include "../../AcClientCoreTests/DatTestFile.h"
 
 using AcCore::EDatOverlayFile;
 
@@ -111,7 +112,7 @@ bool FAcPreparedOverlayTest::RunTest(const FString& Parameters)
 
 	// A prepared room keeps the slot's; a changed one is read from the overlay.
 	UAcWorldStreamer* Streamer = NewObject<UAcWorldStreamer>();
-	Streamer->LoadPreparedOverlay(Root);
+	Streamer->LoadPreparedOverlay(Root, Root);
 	Streamer->State().EnvCellsByCell.Add(TownRoom); // the slot's placement, at the origin
 	Streamer->ApplyWorldDatEnvCell(TownRoom);
 	TestFalse(TEXT("a prepared room is not overridden"), Streamer->State().OverriddenEnvCells.Contains(TownRoom));
@@ -135,13 +136,35 @@ bool FAcPreparedOverlayTest::RunTest(const FString& Parameters)
 		StoreRecord(EDatOverlayFile::Cell, EmptiedInfo, LaterLand) &&
 		AcCore::PurgeDatOverlayRecord(EDatOverlayFile::Cell, (Untouched << 16) | 0xFFFE, 2));
 	TestFalse(TEXT("a changed block"), Prepared.IsLandblockPrepared(Town));
+	TestFalse(TEXT("its ground too"), Prepared.IsLandPrepared(Town));
+	TestTrue(TEXT("a block with only its objects changed keeps its ground"), Prepared.IsLandPrepared(Emptied));
 	TestFalse(TEXT("a block whose deleted record came back"), Prepared.IsLandblockPrepared(Emptied));
 	TestFalse(TEXT("a block with a newly deleted record"), Prepared.IsLandblockPrepared(Untouched));
 	TestTrue(TEXT("land is asked block by block, so the slot still serves"), Prepared.IsUsableWithLaterRecords(Root));
 	TestTrue(TEXT("a model new to the DATs arrives"), StoreRecord(EDatOverlayFile::Portal, Model + 1, Mesh));
-	TestTrue(TEXT("nothing prepared can hold an earlier one"), Prepared.IsUsableWithLaterRecords(Root));
+	TestTrue(TEXT("nothing prepared can hold an earlier one"), Prepared.FindChangedPortalRecords(Root).IsEmpty());
 	TestTrue(TEXT("a prepared model changes"), StoreRecord(EDatOverlayFile::Portal, Model, Land));
-	TestFalse(TEXT("the slot no longer serves"), Prepared.IsUsableWithLaterRecords(Root));
+	TestTrue(TEXT("the slot still serves"), Prepared.IsUsableWithLaterRecords(Root));
+	const TSet<uint32> Changed = Prepared.FindChangedPortalRecords(Root);
+	TestTrue(TEXT("without that model"), Changed.Num() == 1 && Changed.Contains(Model));
+	const std::map<uint32_t, std::vector<uint8_t>> Installed{{Model, {Mesh.GetData(), Mesh.GetData() + Mesh.Num()}}};
+	TestTrue(TEXT("write the installed DAT"), AcCoreTest::WriteMovementDat(
+		std::filesystem::path(*(Root / TEXT("client_portal.dat"))), Installed));
+	const FAcPreparedOverlay Retail;
+	const TSet<uint32> ChangedSinceRetail = Retail.FindChangedPortalRecords(Root);
+	TestTrue(TEXT("content prepared without an overlay notices a model the server changed"),
+		ChangedSinceRetail.Num() == 1 && ChangedSinceRetail.Contains(Model));
+	Streamer->LoadPreparedOverlay(Root, Root);
+	TestTrue(TEXT("which its places draw from the DATs"), Streamer->IsChangedModel(Model));
+	TestFalse(TEXT("and no other"), Streamer->IsChangedModel(Model + 1));
+	TestTrue(TEXT("the server restores the model in mid-session"), StoreRecord(EDatOverlayFile::Portal, Model, Mesh));
+	Streamer->RefreshDatRoomPortalOverlay();
+	TestFalse(TEXT("so its prepared mesh stands again"), Streamer->IsChangedModel(Model));
+	TestTrue(TEXT("and changes it again"), StoreRecord(EDatOverlayFile::Portal, Model, Land));
+	Streamer->RefreshDatRoomPortalOverlay();
+	TestTrue(TEXT("which is noticed without a new session"), Streamer->IsChangedModel(Model));
+	TestTrue(TEXT("the Region changes"), StoreRecord(EDatOverlayFile::Portal, 0x13000000, Land));
+	TestFalse(TEXT("all prepared ground was built with it, so the slot no longer serves"), Prepared.IsUsableWithLaterRecords(Root));
 
 	AcCore::DeactivateDatOverlay();
 	TestFalse(TEXT("nor does it once the server's records are gone"), Prepared.IsUsableWithLaterRecords(Root));
@@ -153,6 +176,49 @@ bool FAcPreparedOverlayTest::RunTest(const FString& Parameters)
 	FFileHelper::SaveArrayToFile(Damaged, *(Root / TEXT("overlay-records-v1.bin")));
 	AddExpectedMessage(TEXT("is damaged"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	TestFalse(TEXT("a damaged list is refused"), Prepared.Load(Root));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreparedOpeningsTest, "AcBridge.Native.PreparedOverlay.Openings",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreparedOpeningsTest::RunTest(const FString& Parameters)
+{
+	// Two of the 64 ground cells hold what a building's floor left of them: one sliver each.
+	TArray<float> Cut = {0, 0, 24, 0, 0, 1, 48, 48, 72, 48, 48, 49};
+	FAcDatOutdoorBlock Block;
+	Block.LostOpenings.Add(FBox2D(FVector2D(50.0, 50.0), FVector2D(60.0, 70.0)));
+	NewObject<UAcWorldStreamer>()->FillLostOpenings(Block, 0xB268, Cut);
+	const auto AreaIn = [&Cut](float West, float South)
+	{
+		double Area = 0.0;
+		for (int32 Index = 0; Index + 5 < Cut.Num(); Index += 6)
+		{
+			const float* At = &Cut[Index];
+			if ((At[0] + At[2] + At[4]) / 3 > West && (At[0] + At[2] + At[4]) / 3 < West + 24 &&
+				(At[1] + At[3] + At[5]) / 3 > South && (At[1] + At[3] + At[5]) / 3 < South + 24)
+			{
+				Area += 0.5 * ((At[2] - At[0]) * (At[5] - At[1]) - (At[4] - At[0]) * (At[3] - At[1]));
+			}
+		}
+		return Area;
+	};
+	TestEqual(TEXT("the ground is whole where the building left"), AreaIn(48, 48), 576.0);
+	TestEqual(TEXT("and still open under one that stands"), AreaIn(0, 0), 12.0);
+
+	// The server's new list: the house and a crate still stand, a second crate is new.
+	constexpr uint32 Object = 0x40000000u;
+	const FQuat Turned(0.0, 0.0, 0.9239, 0.3827);
+	const FAcScenePlacement Prepared[] = {{7, 0x01000BC3, FVector(31.5, 159.5, 66.0), Turned}, {Object | 3, 0x020000A5, FVector(1.0, 2.0, 3.0)}};
+	Block.Placements = {{Object | 1, 0x020000A5, FVector(9.0, 2.0, 3.0)}, {Object | 2, 0x020000A5, FVector(1.0, 2.0, 3.0)},
+		{3, 0x01000BC3, FVector(31.5, 159.5, 66.0), -Turned.GetNormalized()}};
+	TestTrue(TEXT("the same house under another id"), FAcDatOutdoorBlock::IsSameObject(Block.Placements[2], Prepared[0]));
+	TestFalse(TEXT("a crate that moved"), FAcDatOutdoorBlock::IsSameObject(Block.Placements[0], Prepared[1]));
+	Block.KeepStandingPlacements(Prepared);
+	TestEqual(TEXT("the standing objects take their prepared ids"), Block.StandingPlacements.Num(), 2);
+	TestEqual(TEXT("the crate"), Block.Placements[1].PlacementId, Object | 3);
+	TestEqual(TEXT("the house, whichever sign its rotation has"), Block.Placements[2].PlacementId, 7u);
+	TestFalse(TEXT("a new object is none of the prepared ones"), Block.StandingPlacements.Contains(Block.Placements[0].PlacementId));
 	return true;
 }
 
@@ -233,7 +299,18 @@ bool FAcPreparedOverlayWorldSetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the same iterations over other DATs are another world"), Find(Current, Retail), Older);
 	Install(Current, TEXT('b'), TEXT(",\"overlay\":[]"));
 	TestEqual(TEXT("a damaged list is refused"), Find(Current, Retail), Older);
-	const FString Exact = InstallPatched(Current, TEXT('a'), Retail, {{Same, Land}, {Changed, LaterLand}});
+
+	constexpr uint32 Objects = 0xB268FFFE;
+	FAcPreparedOverlay Slot;
+	const TMap<uint32, TArray<uint8>> SlotFiles[] = {{}, {{Same, Land}, {Objects, Land}}, {}};
+	TestTrue(TEXT("content prepared from a later object list"), Slot.Read(MakePreparedRecords(SlotFiles)));
+	TestFalse(TEXT("has other objects than the set"), Records && Records->HasSameObjects(Slot, Same >> 16));
+	TestTrue(TEXT("but the same where neither saw a patch"), Records && Records->HasSameObjects(Slot, 0xA9B4));
+	TestTrue(TEXT("a new object list"), StoreRecord(EDatOverlayFile::Cell, Objects, Land));
+	TestTrue(TEXT("leaves the ground under the plants as it was"), Records && Records->IsLandPrepared(Same >> 16));
+	TestFalse(TEXT("but not the objects among them"), Records && Records->IsLandblockPrepared(Same >> 16));
+
+	const FString Exact = InstallPatched(Current, TEXT('a'), Retail, {{Same, Land}, {Objects, Land}, {Changed, LaterLand}});
 	TestEqual(TEXT("the server's own set"), Find(Current, Retail), Exact);
 	TestEqual(TEXT("covers every patched landblock"), Records ? Records->CountUnpreparedLandblocks() : INDEX_NONE, 0);
 	TestTrue(TEXT("a custom world without a set has none"), Find(TEXT("6000-5000-994"), TEXT("6000-5000-994")).IsEmpty());

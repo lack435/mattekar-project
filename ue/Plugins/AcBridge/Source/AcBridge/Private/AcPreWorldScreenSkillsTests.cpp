@@ -630,20 +630,20 @@ bool FAcPreWorldLockedSkillTest::RunTest(const FString& Parameters)
 		FlushRenderingCommands();
 	}
 
-	UAcUiButton* AxeRaise = Find<UAcUiButton>(*Screen, TEXT("CreationSkill0Raise"));
-	if (!TestNotNull(TEXT("Axe's raise button"), AxeRaise))
+	UAcUiButton* BowRaise = Find<UAcUiButton>(*Screen, TEXT("CreationSkill1Raise"));
+	if (!TestNotNull(TEXT("Bow's raise button"), BowRaise))
 	{
 		return false;
 	}
 	TestTrue(TEXT("Life Magic can go neither way"), !IsEnabled(*Screen, TEXT("CreationSkill3Lower")) &&
 		!IsEnabled(*Screen, TEXT("CreationSkill3Raise")));
-	AxeRaise->SetKeyboardFocus();
+	BowRaise->SetKeyboardFocus();
 	FAcUiSlateTestHost::PressKey(EKeys::Down, FModifierKeysState());
-	TestEqual(TEXT("Down from Axe: Life Magic's row"), Screen->GetFocusedControlName(), FString(TEXT("CreationSkill3")));
+	TestEqual(TEXT("Down from Bow: Life Magic's row"), Screen->GetFocusedControlName(), FString(TEXT("CreationSkill3")));
 	TestEqual(TEXT("and the detail is its"), TextOf(*Screen, TEXT("PreWorldCreateRightHeadingTitle")), FString(TEXT("Life Magic")));
 	FAcUiSlateTestHost::PressKey(EKeys::Up, FModifierKeysState());
-	TestTrue(FString::Printf(TEXT("Up goes back to Axe (%s)"), *Screen->GetFocusedControlName()),
-		Screen->GetFocusedControlName().StartsWith(TEXT("CreationSkill0")));
+	TestTrue(FString::Printf(TEXT("Up goes back to Bow (%s)"), *Screen->GetFocusedControlName()),
+		Screen->GetFocusedControlName().StartsWith(TEXT("CreationSkill1")));
 	return true;
 }
 

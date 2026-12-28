@@ -17,7 +17,30 @@ namespace AcDecal
 	// v5 adds a selection snapshot after the ring data (ac_decal_message_ring.h). v6 grows the ring
 	// data to NativeMessageDataBytes. v7 adds the replay log. v8 appends the game clock. v9 appends the busy state.
 	// v10 appends the simulated player pose. v11 adds ground contact and run rate to that snapshot.
-	inline constexpr wchar_t MessagesPrefix[] = L"Local\\Mattekar.Decal.Messages.v12.";
+	// The last number is ActionVersion: a host from another version finds no ring and stops at once. With the ring's
+	// own version alone it attached, loaded the plugins, and then none of their actions reached the session (#10095).
+	inline constexpr wchar_t MessagesPrefix[] = L"Local\\Mattekar.Decal.Messages.v12.28.";
+
+	// Whether a name above ends in ActionVersion and a dot.
+	template <uint32_t Size>
+	constexpr bool EndsInActionVersion(const wchar_t (&Name)[Size])
+	{
+		uint32_t End = Size - 2;
+		if (Name[End] != L'.')
+		{
+			return false;
+		}
+		for (uint32_t Left = ActionVersion; Left != 0; Left /= 10)
+		{
+			if (End == 0 || Name[--End] != static_cast<wchar_t>(L'0' + Left % 10))
+			{
+				return false;
+			}
+		}
+		return End != 0 && (Name[End - 1] == L'v' || Name[End - 1] == L'.');
+	}
+	static_assert(EndsInActionVersion(ActionsPrefix) && EndsInActionVersion(CommandsPrefix)
+		&& EndsInActionVersion(MessagesPrefix), "ActionVersion and the names that carry it change together");
 	// An automatic host's independent, manual-reset lifecycle event. Signaling requests normal cleanup.
 	inline constexpr wchar_t StopPrefix[] = L"Local\\Mattekar.Decal.Stop.v1.";
 	// Private records on the native ring. They never enter Decal's network filters.

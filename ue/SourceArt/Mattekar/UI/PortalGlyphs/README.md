@@ -8,6 +8,9 @@ white layers, each tinted from the theme on the rich tooltip's Badges line
 - `<Glyph>Motif`: the hand or the arrow, in `color.text`;
 - `<Glyph>Strike`: a bar across the portal alone, in `color.negative`.
 
+The map's Recall button (#10120) draws the recall glyph whole, with no strike and no gap: `RecallPortal` in
+`color.portal` and `RecallMotif` in `color.text`.
+
 They are MIT-licensed and project-authored, promoted from the `portal-restriction-glyphs`
 source in mattekar-art-lab. `provenance.json` records the source revision and digests, and
 `python -m tools.interface_art.portal_glyphs` checks the bytes against it. No retail pixels

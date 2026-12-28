@@ -177,7 +177,8 @@ public:
 	bool RequestHousingPayment(const FAcNativeHousingPayment& Payment);
 	bool RequestHousingManagement(const FAcNativeHousingManagement& Request);
 	bool TakeHousingResult(uint64 RequestId, FAcNativeHousingResult& Out);
-	EAcNativeGameplayResult RequestSpellCast(uint32 SpellId);
+	EAcNativeGameplayResult RequestSpellCast(uint32 SpellId, uint32 TargetId = 0);
+	bool FindHelpfulSpellAim(uint32 SpellId, uint32& OutTarget, TArray<uint32>& OutChoices) const;
 	bool CopyVendor(uint32& InOutRevision, AcVendorSnapshot& Out) const;
 	bool CopyVendorStage(FAcNativeVendorStageView& InOut);
 	uint64 EditVendorStage(const FAcNativeVendorStageEdit& Edit);
@@ -221,7 +222,10 @@ public:
 		TFunctionRef<bool(uint32)> WasDrawn);
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
 	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0, bool bHelpsOthers = false,
-		bool bToGive = false, TArray<uint32> BehindWall = {}, TOptional<TArray<uint32>> InSight = {});
+		bool bToGive = false, TArray<uint32> BehindWall = {}, TOptional<TArray<uint32>> InSight = {},
+		bool bTakesCaster = false, uint32 ShownUseId = 0);
+	void AskUseHint(TArray<uint32> BehindWall, uint32 ShownId);
+	bool CopyUseHint(uint32& InOutRevision, FAcNativeUseHint& Out) const;
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	bool QueryWorldName(uint32 ObjectId, FAcNativeWorldName& Out) const;
@@ -272,6 +276,7 @@ public:
 	// #8743: build the nearby list with the next world frame; CopyNearby takes it once it changed.
 	void RequestNearby() { bNearbyRequested.store(true); }
 	bool CopyNearby(uint32& InOutSerial, TArray<FAcNativeNearbyObject>& Out) const;
+	FAcNativeNextCast& GetNextCast() { return NextCast; }
 	void SetAutoTargetOptions(bool bEarly, bool bNearestMelee, bool bClosestMissile)
 	{
 		bEarlyAutoTarget.store(bEarly);
@@ -421,8 +426,9 @@ private:
 	/** Worker thread: a magic stance is requested and not yet sent, so the player is not in magic mode yet. */
 	bool IsMagicStancePending() const;
 	/** The player's queued cast: sent now, or held until a pending magic stance is sent. */
-	void DispatchSpellCast(const FAcNativeCastCommand& Cast, uint32 Selection);
-	void PumpHeldSpellCast();
+	void DispatchSpellCast(const FAcNativeCastCommand& Cast, uint32 Selection, double Now);
+	void PumpHeldSpellCast(double Now);
+	void PumpNextSpellCast(double Now);
 	void LogDecalCast(uint32 SpellId, uint32 Target, AcDecal::EResult Result);
 	/** Worker thread: counts and logs a plugin's refused or busy action; true when it starts a run. */
 	bool NotePluginRefusal(FAcNativePluginRefusal&& Refusal, double Now);
@@ -596,6 +602,7 @@ private:
 	void TickBook(double Now);
 	// Rebuilds the selection indicator on the transport thread, which owns the Setup cache.
 	void TickSelectionIndicator();
+	void TickUseHint(double Now);
 	void TickLinkStatus(double Now);
 	void ApplyBookRequest(const FAcNativeBookCommand& Command);
 	bool SendBookAction(AcCore::EBookActionType Type, uint32 BookId, int32 Page, std::string_view Text);
@@ -663,6 +670,9 @@ private:
 		uint32 OwnedPreviousSelection, double Now);
 	AcCore::FSelectionKeyContext MakeSelectionContextLocked() const;
 	void ApplySelectionKey(uint32 RetailAction, double Now);
+	void ReturnToTarget(bool bToFriend, uint32 AimSourceId);
+	/** What the gamepad's use button uses, pressed (bPressed) or only shown (#10023). */
+	std::optional<uint32> FindUsePickLocked(const TArray<uint32>& BehindWall, uint32 ShownId, bool bPressed, double Now) const;
 	void ApplyFocusAction(const FAcNativeFocusCommand& Command, double Now);
 	void ObserveSelectionQueriesLocked(const AcCore::FInboundMessage& Message);
 	void PumpRequests(double Now);
@@ -1157,6 +1167,11 @@ private:
 	uint32 PreviousSelectedObjectId = 0;
 	/** The selection while the gamepad's use button looks past it (#9506): what it picked itself, or a corpse it opened; else 0. */
 	uint32 UsePickedId = 0;
+	/** The last player or fellow, and the last enemy, selected (#10029). UpdateMutex. */
+	uint32 LastFriendId = 0;
+	uint32 LastEnemyId = 0;
+	/** The last target a step for a helpful spell came to: only from there does a step go on among the enemies. UpdateMutex. */
+	uint32 HelpStepId = 0;
 	/** Transport thread: the gamepad's last use (#9506), sent again for a moment while the server is too busy for it. */
 	struct FFocusUse
 	{
@@ -1275,6 +1290,14 @@ private:
 	uint32 SelectionIdentityRevision = 0; // Only changes when the selected object changes. UpdateMutex.
 	AcSelectionIndicator PublishedSelectionIndicator{}; // UpdateMutex
 	uint32 SelectionIndicatorRevision = 0; // UpdateMutex; unique across sessions in this process
+	struct FUseHintQuestion
+	{
+		TArray<uint32> BehindWall;
+		uint32 ShownId = 0;
+	};
+	TOptional<FUseHintQuestion> UseHintQuestion; // UpdateMutex
+	FAcNativeUseHint PublishedUseHint; // UpdateMutex
+	uint32 UseHintRevision = 0; // UpdateMutex; one per answer
 	FAcNativeLinkStatusTracker LinkStatus; // transport thread
 	AcLinkStatusSnapshot PublishedLinkStatus{}; // UpdateMutex
 	uint32 LinkStatusRevision = 0; // UpdateMutex; unique across sessions in this process
@@ -1297,6 +1320,7 @@ private:
 	// Worker thread: the player's cast waiting for its magic stance to be sent, and the selection it was queued at.
 	TOptional<FAcNativeCastCommand> HeldSpellCast;
 	uint32 HeldSpellCastSelection = 0;
+	FAcNativeNextCast NextCast;
 	bool bUseDoneUncertain = false;
 	/** Under UpdateMutex: the player stood on nothing walkable at the last movement tick. */
 	bool bPlayerAirborne = false;

@@ -47,6 +47,39 @@ namespace AcWinterCap
 	}
 
 	/**
+	 * Smooth a mild-band building's terrain winter cover across its snowy-ground street neighborhood (#9688).
+	 * Leaves bare (< MinRoofAffinity) and full-winter (>= 0.60) buildings unchanged, and ignores non-snow
+	 * terrain (water, cliff, bare rock < 0.45) so snowy towns beside rivers or cliffs never lose roof snow.
+	 */
+	inline float ResolveStreetCover(float PointCover, float PointAffinity, TConstArrayView<float> NeighborCovers)
+	{
+		constexpr float MildBandCeiling = 0.60f;
+		constexpr float SnowyGroundFloor = 0.45f;
+		if (PointAffinity < MinRoofAffinity || PointAffinity >= MildBandCeiling)
+		{
+			return PointCover;
+		}
+		TArray<float, TInlineAllocator<9>> Snowy;
+		if (PointCover >= SnowyGroundFloor)
+		{
+			Snowy.Add(PointCover);
+		}
+		for (const float Sample : NeighborCovers)
+		{
+			if (Sample >= SnowyGroundFloor)
+			{
+				Snowy.Add(Sample);
+			}
+		}
+		if (Snowy.Num() < 3)
+		{
+			return PointCover;
+		}
+		Snowy.Sort();
+		return FMath::Min(PointCover, Snowy[Snowy.Num() / 4]);
+	}
+
+	/**
 	 * The winter load of a wall built from sections on the 24 m terrain grid: the most at the four corners of the
 	 * section's cell. One point under each section can fall either side of a snow edge, which left bare sections
 	 * beside white ones; neighbours share their corners. SampleCover takes a landblock-local AC position.

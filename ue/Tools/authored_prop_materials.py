@@ -67,6 +67,9 @@ TWO_SIDED_BAKED = frozenset({'haystack'})
 # Baked parts with a lower specular than the engine's 0.5: weathered timber caught the sky at grazing angles as a
 # white sheen over its grain, which retail's unlit-specular wood never shows (the batch-18 wreckage).
 SPECULAR_BAKED = {'wreckage': 0.15, 'tumerok_torch': 0.15, 'tiki_torch': 0.15, 'orb_staff': 0.15}
+# A milky sky reflection hides the marbling when looking straight down into the pot.
+HOT_STEWS = ('violet_stew', 'amber_stew', 'teal_stew', 'green_stew')
+SPECULAR_BAKED.update(dict.fromkeys(HOT_STEWS, 0.10))
 # Opaque baked parts painted as glass, whose wall seen edge-on is dark: toward the silhouette the paint loses this much
 # and the pale reflection of the room goes. Its metal keeps both.
 GLASS_RIM_BAKED = {'bottle': 0.9}
@@ -97,8 +100,15 @@ def weather_intent(candidate, family, part):
         return candidate
     response = BAKED_RESPONSE if family == 'baked' else EXTERIOR.get(family, {}).get(part)
     if response:
-        weather.compose_exterior(candidate, {'response': response,
-                                             'allow_snow': prop_snow.shows('M_' + family + '_' + part)})
+        options = {'response': response, 'allow_snow': prop_snow.shows('M_' + family + '_' + part)}
+        if family == 'baked' and part in HOT_STEWS:
+            # The split pot handles its own snow. Declaring the broth bare would request
+            # a winter slab over the whole opening. Melt it at the hot surface instead.
+            heat = unreal.MaterialEditingLibrary.create_material_expression(
+                candidate, unreal.MaterialExpressionConstant)
+            heat.set_editor_property('r', 1.0)
+            options['snow_override_weight'] = heat
+        weather.compose_exterior(candidate, options)
         unreal.MaterialEditingLibrary.recompile_material(candidate)
     elif (family, part) in DRY:
         intent.exempt(candidate, DRY[(family, part)])

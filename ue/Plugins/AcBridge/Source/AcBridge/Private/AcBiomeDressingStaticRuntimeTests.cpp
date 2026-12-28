@@ -1,6 +1,7 @@
 #include "AcBiomeDressingArtifact.h"
 #include "AcBiomeDressingDomain.h"
 #include "AcFrameContext.h"
+#include "AcTeleportGate.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
@@ -472,6 +473,10 @@ bool FAcBiomeDressingStaticRuntimeTest::RunTest(const FString&)
 
 	AcBiomeDressingTestsPrivate::CheckStreamOutAndRebuild(
 		*this, Domain, Context, World, AbsoluteMesoLocationBeforeRebase);
+
+	UAcTeleportGate* CoveringGate = NewObject<UAcTeleportGate>();
+	CoveringGate->bHolding = true;
+	AcBiomeDressingTestsPrivate::CheckCoveredArrival(*this, Domain, Context, CoveringGate);
 
 	AcBiomeDressingTestsPrivate::CheckResponseTablePressure(*this, Domain, Context);
 

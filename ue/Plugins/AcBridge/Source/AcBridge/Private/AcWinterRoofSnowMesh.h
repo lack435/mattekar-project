@@ -31,6 +31,10 @@ namespace AcWinterRoofSnowMesh
 		bool bTakesSnow = true;
 		/** A building's bare stone, which sheds snow at a pitch where shingles and thatch still hold it (#9504). */
 		bool bStone = false;
+		/** Painted winter cap thresholds read from the material's WinterCap* parameters (#9688). */
+		float CapEdge = 0.24f;
+		float CapAmount = 1.0f;
+		FVector2f CapSlope{0.20f, 0.48f};
 	};
 
 	struct FDripSite
@@ -118,6 +122,10 @@ namespace AcWinterRoofSnowMesh
 		uint32 Seed = 0;
 		/** The placement's winter cover (Util/AcWinterCap.h): scales every depth. */
 		float Affinity = 1.0f;
+		/** Break up the slab at low affinity with the painted cap's world-space patches (#9688). */
+		bool bMildBreakup = false;
+		/** Placement-local to absolute AC world cm (matches precision_field.add_world_position_cm across rebases). */
+		FTransform PlacementToWorld = FTransform::Identity;
 		int32 MaxCells = 1500000;
 	};
 
@@ -135,6 +143,9 @@ namespace AcWinterRoofSnowMesh
 	 */
 	inline constexpr float DepthColorScaleCm = 0.2f;
 	inline constexpr float ThinColor = 120.0f;
+
+	/** Exact CPU mirror of winter_cap_graph.py PATCH_HLSL at absolute AC world XY in cm (#9688). */
+	float SampleWinterCapPatches(double WorldXCm, double WorldYCm);
 
 	/** Pure; any thread. False, with an empty section, when no top holds snow. */
 	bool Build(TConstArrayView<FTriangle> Triangles, const FSettings& Settings, FProcMeshSection& OutSection,

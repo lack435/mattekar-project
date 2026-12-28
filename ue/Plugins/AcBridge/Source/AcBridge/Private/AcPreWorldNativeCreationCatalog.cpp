@@ -1,6 +1,7 @@
 #include "AcPreWorldNativeCreation.h"
 
 #include "AcBookCodePage.h"
+#include "AcCore/AcStartingGear.h"
 #include "Containers/StringConv.h"
 #include "Math/UnrealMathUtility.h"
 
@@ -149,6 +150,18 @@ void FAcPreWorldNativeCreation::BuildCatalog()
 		Entry.FormulaDivisor = Skill.Formula.Divisor;
 		Entry.MinimumLevel = Skill.MinimumLevel;
 	}
+}
+
+bool FAcPreWorldNativeCreation::OffersOlderWeaponSkills() const
+{
+	for (const auto& [Id, Skill] : Tables.Skills)
+	{
+		if (Skill.Costs.Trained >= 0 && AcCore::IsOlderWeaponSkill(Id))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void FAcPreWorldNativeCreation::CopyPresentation(FAcPreWorldCreationCatalogState& OutCatalog,

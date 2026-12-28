@@ -62,7 +62,7 @@ bool FAcGamepadWheel::Press(const FKey& Key, bool bRepeat)
 	{
 		Close();
 	}
-	else if (Key == EKeys::Gamepad_FaceButton_Top && !bRightStickOnly)
+	else if (Key == EKeys::Gamepad_FaceButton_Top && bOffersChat)
 	{
 		bChat = true;
 		Close();

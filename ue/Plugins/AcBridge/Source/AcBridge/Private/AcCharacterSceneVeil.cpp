@@ -50,6 +50,11 @@ void UAcCharacterSceneVeil::Update(ACameraActor& Camera, const FVector& Feet, fl
 		// The plane's normal is up: turned to the lens.
 		Card->SetRelativeTransform(FTransform(FRotator(90.0, 0.0, 0.0), FVector(CardDistance, 0.0, 0.0), FVector(CardScale)));
 		Card->RegisterComponent();
+		QuietFrames = 0;
+	}
+	if (!IsDrawable())
+	{
+		QuietFrames = Card->CheckPSOPrecachingAndBoostPriority() ? 0 : QuietFrames + 1;
 	}
 	const float Held = CVarVeil.GetValueOnGameThread();
 	Amount = Held >= 0.0f ? FMath::Min(Held, 1.0f) : Amount;

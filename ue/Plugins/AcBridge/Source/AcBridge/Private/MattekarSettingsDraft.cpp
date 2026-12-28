@@ -426,6 +426,19 @@ void UMattekarSettingsSubsystem::SetDraftTerrainHighlightDistance(float Value)
 	ApplyPreviewValues();
 }
 
+void UMattekarSettingsSubsystem::SetDraftTerrainHighlightOpacity(float Value)
+{
+	if (!SettingsModel || bDisplayConfirmationPending || !FMath::IsFinite(Value))
+	{
+		return;
+	}
+	constexpr float Step = UMattekarPlayerSettings::TerrainHighlightOpacityStep;
+	SettingsModel->EditDraft().TerrainHighlightOpacity = FMath::Clamp(FMath::RoundToFloat(Value / Step) * Step,
+		UMattekarPlayerSettings::MinTerrainHighlightOpacity, UMattekarPlayerSettings::MaxTerrainHighlightOpacity);
+	SettingsModel->RefreshDirty();
+	ApplyPreviewValues();
+}
+
 void UMattekarSettingsSubsystem::SetDraftUiStyle(EAcUiStyle Value)
 {
 	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
@@ -918,6 +931,18 @@ void UMattekarSettingsSubsystem::AdjustDraftChoice(FName SettingId, int32 Delta)
 		const int32 Current = static_cast<int32>(SettingsModel->GetDraft().AcuiGround);
 		SettingsModel->EditDraft().AcuiGround =
 			static_cast<EAcUiGround>(FMath::Clamp(Current + Delta, 0, AcUiTheme::GroundCount - 1));
+		SettingsModel->RefreshDirty();
+		ApplyPreviewValues();
+		return;
+	}
+	else if (SettingId == TEXT("SlopeHighlightColor") || SettingId == TEXT("WaterHighlightColor"))
+	{
+		// #9967: previewed at once on the ground, like the highlights themselves.
+		FMattekarLocalSettingsValues& Draft = SettingsModel->EditDraft();
+		EAcTerrainHighlightColor& Color = SettingId == TEXT("SlopeHighlightColor")
+			? Draft.SlopeHighlightColor : Draft.WaterHighlightColor;
+		Color = static_cast<EAcTerrainHighlightColor>(FMath::Clamp(static_cast<int32>(Color) + Delta, 0,
+			static_cast<int32>(UMattekarPlayerSettings::LastTerrainHighlightColor)));
 		SettingsModel->RefreshDirty();
 		ApplyPreviewValues();
 		return;

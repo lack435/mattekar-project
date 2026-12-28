@@ -405,8 +405,7 @@ bool UAcPreWorldScreen::HandlePadKey(const FKeyEvent& KeyEvent)
 		const int32 To = FMath::Clamp(CreationPage + PageStep, 0, AC_PREWORLD_CREATION_PAGE_COUNT - 1);
 		if (To != CreationPage && (Key != EKeys::Gamepad_FaceButton_Right || !KeyEvent.IsRepeat()))
 		{
-			SetCreationPage(To);
-			FocusPadStep();
+			TurnCreationPage(To, /*bPad=*/true);
 		}
 		return true;
 	}

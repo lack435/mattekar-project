@@ -24,6 +24,7 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 	PumpCharacterAdvance(Now);
 	PumpTitleSelection();
 	TickSelectionIndicator();
+	TickUseHint(Now);
 	TickLinkStatus(Now);
 	ExpireSalvage(Now);
 	ExpireCraftingPrompt(Now);
@@ -33,11 +34,12 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 	ExpireInventory(Now);
 	ExpireTimedOutAttack(Now);
 	PumpDeferredItemUse(Now);
-	PumpHeldSpellCast();
+	PumpHeldSpellCast(Now);
 	PumpAppraisals(Now);
 	FAcNativeGameplayCommand Command;
 	uint32 Selection = 0;
 	const TCHAR* CombatNotice = nullptr;
+	bool bHasCommand = false;
 	{
 		FScopeLock Lock(&UpdateMutex);
 		ExternalContainer.ExpireOpen(Now);
@@ -49,10 +51,7 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 		const bool bInPortal = PlayerMovement.GetPendingTeleport().has_value();
 		PumpSelectionRangeLocked(Now, bInPortal);
 		PumpCombatAutoTargetLocked(Now, bInPortal);
-		if (!GameplayCommands.Dequeue(Command))
-		{
-			return;
-		}
+		bHasCommand = GameplayCommands.Dequeue(Command);
 		Selection = SelectedObjectId;
 		if (const FAcNativeCombatInput* Input = std::get_if<FAcNativeCombatInput>(&Command))
 		{
@@ -67,6 +66,12 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 				Decal->PublishRequestedAttackPower(Combat.GetDesiredPower());
 			}
 		}
+	}
+	if (!bHasCommand)
+	{
+		// After every command already given: one of them may call the waiting cast off.
+		PumpNextSpellCast(Now);
+		return;
 	}
 	if (const FAcNativeChatCommand* Chat = std::get_if<FAcNativeChatCommand>(&Command))
 	{
@@ -104,13 +109,21 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 	{
 		SendAbandonContract(Abandon->ContractId);
 	}
-	else if (std::holds_alternative<FAcNativeCombatInput>(Command))
+	else if (const FAcNativeCombatInput* CombatInput = std::get_if<FAcNativeCombatInput>(&Command))
 	{
 		PostGameplayNotice(CombatNotice);
+		if (CombatInput->Kind == EAcNativeCombatInputKind::Cancel || CombatInput->Kind == EAcNativeCombatInputKind::Toggle)
+		{
+			NextCast.Drop(TEXT("the player called it off"));
+		}
+		if (CombatInput->OpeningSpellId && IsMagicStancePending())
+		{
+			DispatchSpellCast({CombatInput->OpeningSpellId}, CombatInput->TargetId, Now);
+		}
 	}
 	else if (const FAcNativeCastCommand* Cast = std::get_if<FAcNativeCastCommand>(&Command))
 	{
-		DispatchSpellCast(*Cast, Selection);
+		DispatchSpellCast(*Cast, Cast->TargetId ? Cast->TargetId : Selection, Now);
 	}
 	else if (const FAcNativeVendorCommand* VendorCommand = std::get_if<FAcNativeVendorCommand>(&Command))
 	{

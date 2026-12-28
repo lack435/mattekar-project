@@ -346,6 +346,8 @@ TArray<UStaticMeshComponent*> AcCragstoneStructures::Attach(UMeshComponent& Sour
 			Visual->ComponentTags.Add(TEXT("CragstoneAuthored"));
 			// The turning sails would yank the camera every revolution; the rest stops it.
 			if (Identity == 0x020003E5) { AcUtil::OptOutOfCameraCollision(*Visual); }
+			// The sun rakes along the billowed canvas, so its contact shadow drew dark triangles on itself (#9945).
+			if (Mesh->GetFName() == TEXT("SM_rotor_3")) { Visual->SetCastContactShadow(false); }
 			Result.Add(Visual);
 		}
 	}

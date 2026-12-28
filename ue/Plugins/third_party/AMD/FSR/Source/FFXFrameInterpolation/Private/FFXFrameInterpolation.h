@@ -90,6 +90,7 @@ private:
 		bool bEnabled;
 	};
 	void CalculateFPSTimings();
+	void ReportWhetherInterpolating(bool bInterpolated, bool bHasPresenter, bool bHasGameView);
 	bool InterpolateView(FRDGBuilder& GraphBuilder, FFXFrameInterpolationCustomPresent* Presenter, const FSceneView* View, FFXFrameInterpolationView const& ViewDesc, FRDGTextureRef FinalBuffer, FRDGTextureRef InterpolatedRDG, FRDGTextureRef BackBufferRDG, uint32 Index);
 
 	FViewportRHIRef GetRHIViewport(SWindow& SlateWindow);
@@ -123,5 +124,8 @@ private:
 	uint64 PresentCount;
 	uint32 Index;
 	uint32 ResetState;
+	uint32 FramesNotInterpolated;
+	bool bReportedNotRunning;
+	bool bLoggedNotRunning;
 	bool bInterpolatedFrame;
 };

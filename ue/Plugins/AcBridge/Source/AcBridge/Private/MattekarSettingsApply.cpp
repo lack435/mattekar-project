@@ -5,6 +5,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcBrightnessCalibration.h"
 #include "AcCharacterLodDomain.h"
+#include "AcCharacterSceneDomain.h"
 #include "AcKeybindPresetPrompt.h"
 #include "AcLightingController.h"
 #include "AcMegaLightsPolicy.h"
@@ -16,6 +17,7 @@
 #include "AcSettingsModel.h"
 #include "AcSettingsWidgetHelpers.h"
 #include "AcSurfaceResponseDomain.h"
+#include "AcTeleportGate.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "AcUpscalerPolicy.h"
@@ -23,6 +25,7 @@
 #include "Containers/StaticArray.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -30,11 +33,33 @@
 #include "MattekarCursorSubsystem.h"
 #include "MattekarGameUserSettings.h"
 #include "MattekarHardwareBenchmark.h"
+#include "MattekarQuietGpuCheck.h"
 #include "MattekarPlayerSettings.h"
 #include "MattekarRenditionSubsystem.h"
 #include "MattekarSettingsRenditionCause.h"
 #include "Misc/CoreDelegates.h"
 #include "DynamicRHI.h"
+#include "RenderingThread.h"
+
+static bool SaveHardwareChecksLeft(int32 Left)
+{
+	UMattekarPlayerSettings* PlayerSettings = UMattekarPlayerSettings::Get();
+	const int32 Before = PlayerSettings->GetHardwareChecksLeft();
+	if (Before == Left)
+	{
+		return true;
+	}
+	PlayerSettings->SetHardwareChecksLeft(Left);
+	FString Error;
+	if (!PlayerSettings->SaveValidated(Error))
+	{
+		UE_LOG(LogAcUi, Warning, TEXT("The hardware checks left could not be saved: %s"), *Error);
+		// Else the next save of anything would take off a check that never ran.
+		PlayerSettings->SetHardwareChecksLeft(Before);
+		return false;
+	}
+	return true;
+}
 
 UMattekarGameUserSettings* UMattekarSettingsSubsystem::GetEngineSettings() const
 {
@@ -56,13 +81,24 @@ void UMattekarSettingsSubsystem::InitializeEngineModel()
 	EngineSettings->AdoptPairScalabilityInEditor();
 	EngineSettings->ValidateSettings();
 	// The editor's settings are the developer's, and automation creates fresh profiles on
-	// purpose; only a player's first run is benchmarked automatically.
-	bFirstRunBenchmarkPending = EngineSettings->ConsumeFreshProfile() && !GIsEditor;
+	// purpose; only a player's first runs are benchmarked automatically.
+	const bool bFreshProfile = EngineSettings->ConsumeFreshProfile();
 	FString RepairError;
 	const bool bRepairsCommitted =
 		EngineSettings->CommitMattekarValidationRepairs(RepairError);
 	SettingsModel->SetEngineCommitted(
 		FMattekarEngineSettingsValues::FromSettings(*EngineSettings));
+	const int32 ChecksLeft = UMattekarPlayerSettings::Get()->GetHardwareChecksLeft();
+	if (!GIsEditor && (bFreshProfile || ChecksLeft > 0))
+	{
+		const bool bCounted = SaveHardwareChecksLeft(bFreshProfile ? UMattekarPlayerSettings::FirstStartHardwareChecksLeft : ChecksLeft - 1);
+		// One of the two must be on disk, or a check that brings the game down would come back at every start.
+		if (bCounted || (bFreshProfile && bRepairsCommitted))
+		{
+			StartupGpuCheck = MakeShared<FMattekarQuietGpuCheck>();
+			StartupGpuCheck->Sample();
+		}
+	}
 	bEngineModelInitialized = true;
 	RefreshAvailableResolutions();
 	if (!bRepairsCommitted)
@@ -214,9 +250,16 @@ bool UMattekarSettingsSubsystem::CommitDraftValues(
 	// lets VSync back on underneath frame generation. The same order holds on rollback.
 	DesiredEngine.ApplyNonResolution(*EngineSettings);
 	ApplyValuesAndRuntime(DesiredLocal);
+	const int32 ChecksLeft = PlayerSettings->GetHardwareChecksLeft();
+	if (!PreviousEngine.Equals(DesiredEngine) || !PreviousLocal.GraphicsEquals(DesiredLocal))
+	{
+		PlayerSettings->SetHardwareChecksLeft(0);
+		StartupGpuCheck.Reset();
+	}
 	FString SaveError;
 	if (!PlayerSettings->SaveValidated(SaveError))
 	{
+		PlayerSettings->SetHardwareChecksLeft(ChecksLeft);
 		FString RestoreBindingError;
 		if (DesiredBindings.IsSet())
 		{
@@ -355,6 +398,8 @@ bool UMattekarSettingsSubsystem::ConfirmDisplayChanges()
 			"Display confirmation was no longer pending; display settings were restored."));
 		return false;
 	}
+	UMattekarPlayerSettings::Get()->SetHardwareChecksLeft(0);
+	StartupGpuCheck.Reset();
 	FString SaveError;
 	if (!EngineSettings->SaveMattekarPair(SaveError))
 	{
@@ -725,55 +770,82 @@ void UMattekarSettingsSubsystem::RunDetectBenchmark()
 			"The hardware check could not measure this PC; settings are unchanged."));
 		return;
 	}
+	SaveHardwareChecksLeft(0);
+	StartupGpuCheck.Reset();
 	SettingsModel->SetDraftOverallPreset(Result.RecommendedTier);
 	SettingsModel->SetStatus(FText::Format(NSLOCTEXT("MattekarSettings",
 		"BenchmarkRecommended", "Recommended for this PC: {0}. Apply to keep it."),
 		AcSettingsWidgetPrivate::QualityText(Result.RecommendedTier)));
 }
 
-void UMattekarSettingsSubsystem::RunFirstRunBenchmark()
+void UMattekarSettingsSubsystem::TickStartupBenchmark()
 {
-	bFirstRunBenchmarkPending = false;
-	UMattekarGameUserSettings* EngineSettings = GetEngineSettings();
-	// Startup has nothing in the draft; anything there is the player's and wins.
-	if (SettingsModel == nullptr || EngineSettings == nullptr || SettingsModel->IsDirty() ||
-		bDisplayConfirmationPending)
+	const FMattekarQuietGpuCheck::EState State = StartupGpuCheck->Poll();
+	// A result under the player's eyes, or under an open Settings page, waits for a moment when neither can show it.
+	if (State == FMattekarQuietGpuCheck::EState::Running ||
+		(State == FMattekarQuietGpuCheck::EState::Done && (!IsDraftSettled() || !IsWorldUnseen())))
+	{
+		return;
+	}
+	float GpuPerfIndex = StartupGpuCheck->GetGpuPerfIndex();
+#if !UE_BUILD_SHIPPING
+	// The engine benchmark's own way to pretend another card.
+	if (const IConsoleVariable* Pretended = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.Test.GPUPerfIndexOverride"));
+		Pretended && Pretended->GetFloat() > 0.0f)
+	{
+		GpuPerfIndex = Pretended->GetFloat();
+	}
+#endif
+	StartupGpuCheck.Reset();
+	if (State != FMattekarQuietGpuCheck::EState::Done)
 	{
 		return;
 	}
 	GetUpscalerAvailability();
-	// The draft equals the committed values here (checked above), so it answers for both.
-	const MattekarHardwareBenchmark::FResult Result = MattekarHardwareBenchmark::Run(
-		SettingsModel->GetCommittedEngine().Resolution,
-		SettingsModel->DraftUsesVendorUpscaler());
-	if (!Result.bValid)
+	// The draft equals the committed values here (it is settled), so it answers for both.
+	const MattekarHardwareBenchmark::FResult Result = MattekarHardwareBenchmark::Judge(
+		GpuPerfIndex, SettingsModel->GetCommittedEngine().Resolution, SettingsModel->DraftUsesVendorUpscaler());
+	if (Result.bValid)
 	{
-		return;
+		ApplyStartupBenchmark(Result.RecommendedTier);
 	}
-	SettingsModel->SetDraftOverallPreset(Result.RecommendedTier);
-	if (!SettingsModel->IsDirty())
+}
+
+bool UMattekarSettingsSubsystem::IsWorldUnseen() const
+{
+	const UWorld* World = GetWorld();
+	const UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	if (!Bridge)
 	{
-		return;
+		return true;
 	}
-	// A load or migration warning from startup outranks this notice; keep it on screen.
+	const UAcTeleportGate* Gate = Bridge->GetTeleportGate();
+	const UAcCharacterSceneDomain* Scene = Bridge->GetDomain<UAcCharacterSceneDomain>();
+	return (Gate && Gate->HidesWorld()) || (!Bridge->WasLastFrameInWorld() && !(Scene && Scene->IsStageInView()));
+}
+
+void UMattekarSettingsSubsystem::ApplyStartupBenchmark(int32 RecommendedTier)
+{
+	const int32 ChecksLeft = MattekarHardwareBenchmark::ChecksLeftAfter(UMattekarPlayerSettings::Get()->GetHardwareChecksLeft(), RecommendedTier);
 	const FText StartupStatus = SettingsModel->GetStatusText();
-	if (!ApplyDraft())
+	SettingsModel->SetDraftOverallPreset(RecommendedTier);
+	if (SettingsModel->IsDirty())
 	{
-		// ApplyDraft reported why (RestoreDraft keeps that unseen status); do not leave
-		// an unsaved recommendation in the draft.
-		SettingsModel->RestoreDraft();
-		return;
+		if (!ApplyDraft())
+		{
+			// ApplyDraft reported why (RestoreDraft keeps that unseen status); do not leave
+			// an unsaved recommendation in the draft.
+			SettingsModel->RestoreDraft();
+			return;
+		}
+		UE_LOG(LogAcUi, Display, TEXT("Hardware benchmark: graphics set to tier %d"), RecommendedTier);
+		// The player did not press Apply, so its "Settings saved." is not for them; a warning of its own stays.
+		if (SettingsModel->IsStatusTransient())
+		{
+			SettingsModel->SetStatus(StartupStatus);
+		}
 	}
-	// Only the plain "Settings saved." confirmation is transient; keep any warning the
-	// apply raised instead of covering it.
-	if (!SettingsModel->IsStatusTransient())
-	{
-		return;
-	}
-	SettingsModel->SetStatus(!StartupStatus.IsEmpty() ? StartupStatus : FText::Format(
-		NSLOCTEXT("MattekarSettings", "BenchmarkFirstRunApplied",
-			"Graphics were set to {0} for this PC. Detect Recommended Settings runs the check again."),
-		AcSettingsWidgetPrivate::QualityText(Result.RecommendedTier)));
+	SaveHardwareChecksLeft(ChecksLeft);
 }
 
 bool UMattekarSettingsSubsystem::IsDraftSettled() const
@@ -1180,6 +1252,19 @@ void UMattekarSettingsSubsystem::HandleEngineLoopInitComplete()
 	}
 	// GIsRunning is true now, so this pass takes the query the session keeps.
 	ApplyUpscalerPolicy();
+	if (StartupGpuCheck)
+	{
+		// The last moment nobody sees. A card that has not answered yet is a slow one, and the first frame would wait
+		// behind a second sample.
+		StartupGpuCheck->Poll();
+		FlushRenderingCommands();
+		if (StartupGpuCheck->Poll() == FMattekarQuietGpuCheck::EState::Done && MattekarHardwareBenchmark::NeedsSecondSample(
+			StartupGpuCheck->GetGpuPerfIndex(), SettingsModel->GetCommittedEngine().Resolution, SettingsModel->DraftUsesVendorUpscaler()))
+		{
+			StartupGpuCheck->Sample();
+			StartupGpuCheck->Poll();
+		}
+	}
 }
 
 AcUpscalerPolicy::FResolved UMattekarSettingsSubsystem::ResolveDraft(

@@ -35,6 +35,8 @@ public:
 	FAcCharacterCreateChosen& OnChosen() { return Chosen; }
 	/** The rows shown now, top to bottom. */
 	TArray<UAcCharacterCreateChoiceButton*> GetRows() const;
+	/** What the row under the pointer, or the one with the focus, stands for; INDEX_NONE for none. */
+	int32 FindPointed(bool bByPointer) const;
 
 private:
 	void AddRow();

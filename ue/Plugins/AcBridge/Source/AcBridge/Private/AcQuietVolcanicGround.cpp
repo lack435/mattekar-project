@@ -1,8 +1,11 @@
 #include "AcQuietVolcanicGround.h"
 
+#include "AcGroundCards.h"
+#include "AcRegionalScenery.h"
 #include "Components/MeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -82,20 +85,25 @@ FSoftObjectPath AcQuietVolcanicGround::FindVariantPath(const FSoftObjectPath& Fu
 
 void AcQuietVolcanicGround::SetMaterial(UMeshComponent& Surface, UMaterialInstanceDynamic& Full)
 {
-	Surface.SetMaterial(FullSlot, &Full);
-	if (Surface.GetNumMaterials() <= QuietSlot)
-	{
-		return;
-	}
+	const bool bHasQuiet = Surface.GetNumMaterials() > QuietSlot;
 	UMaterialInstanceDynamic* Quiet = &Full;
-	const FSoftObjectPath Path = Full.Parent ? FindVariantPath(FSoftObjectPath(Full.Parent)) : FSoftObjectPath();
+	const FSoftObjectPath Path = bHasQuiet && Full.Parent ? FindVariantPath(FSoftObjectPath(Full.Parent)) : FSoftObjectPath();
 	if (UMaterialInterface* Variant = Path.IsValid()
 		? LoadObject<UMaterialInterface>(nullptr, *Path.ToString(), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr)
 	{
 		Quiet = UMaterialInstanceDynamic::Create(Variant, Full.GetOuter());
 		Quiet->CopyMaterialUniformParameters(&Full);
 	}
-	Surface.SetMaterial(QuietSlot, Quiet);
+	const UWorld* World = Surface.GetWorld();
+	if (UAcRegionalScenerySubsystem* Scenery = World ? World->GetSubsystem<UAcRegionalScenerySubsystem>() : nullptr)
+	{
+		Scenery->GetGroundCards().PrepareChange(Surface, {Full.Parent.Get(), Quiet->Parent.Get()});
+	}
+	Surface.SetMaterial(FullSlot, &Full);
+	if (bHasQuiet)
+	{
+		Surface.SetMaterial(QuietSlot, Quiet);
+	}
 }
 
 void AcQuietVolcanicGround::Write(UMeshComponent& Surface, TFunctionRef<void(UMaterialInstanceDynamic&)> Writer)

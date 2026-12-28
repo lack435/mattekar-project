@@ -25,6 +25,8 @@ public:
 	void Update(ACameraActor& Camera, const FVector& Feet, float Amount);
 	/** True while the veil card is actively hiding part or all of the place. */
 	bool IsVisible() const;
+	/** The card is drawn when shown. On a new driver cache its pipelines take a moment, and until then nothing hides the place (#10102). */
+	bool IsDrawable() const { return QuietFrames >= LeastQuietFrames; }
 	/** The scene has ended: nothing is hidden any more. */
 	static void Clear();
 	/** How much of the place shows: 1 outside a scene. For what draws after the card or would show the place through
@@ -37,4 +39,7 @@ private:
 	TObjectPtr<UStaticMeshComponent> Card;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Material;
+	/** Pipelines are asked for by tasks, and what waited for one is drawn a frame after it is there. */
+	static constexpr int32 LeastQuietFrames = 4;
+	int32 QuietFrames = 0;
 };

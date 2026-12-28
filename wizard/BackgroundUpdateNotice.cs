@@ -26,6 +26,9 @@ public sealed class BackgroundUpdateNotice : Window
     private readonly Button _stopButton;
     private bool _finished;
 
+    /// <summary>The player clicked Stop, and the notice says so until it closes.</summary>
+    public bool Stopped { get; private set; }
+
     /// <summary>Raised when the player clicks Stop or closes the notice.</summary>
     public event Action? StopRequested;
 
@@ -140,6 +143,15 @@ public sealed class BackgroundUpdateNotice : Window
         ApplyProgress(percent);
     }
 
+    /// <summary>Switch the notice to preparing a joined server's changed game data after a play session.</summary>
+    public void ShowPreparingServer(string server, int current, int total)
+    {
+        _heading.Text = $"Preparing {server}";
+        _body.Text = (total > 1 ? $"Server {current} of {total}. " : "")
+            + "This server changed some of its game data. It will be ready the next time you play.";
+        ApplyProgress(null);
+    }
+
     /// <summary>Close the notice automatically once preparation ends (never fires StopRequested).</summary>
     public void CloseWhenDone()
     {
@@ -193,7 +205,11 @@ public sealed class BackgroundUpdateNotice : Window
         {
             return;
         }
+        Stopped = true;
         _stopButton.IsEnabled = false;
+        _heading.Text = "Stopped";
+        _body.Text = "You can play as before. Mattekar will try again after you next play.";
+        _progress.Visibility = Visibility.Collapsed;
         StopRequested?.Invoke();
     }
 

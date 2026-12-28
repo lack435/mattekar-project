@@ -32,7 +32,8 @@ bool FAcCharacterCreateSkillsTest::RunTest(const FString& Parameters)
 	using namespace AcPreWorldScreenTests;
 	using AcPreWorldCreationSkills::EGroup;
 	using AcPreWorldCreationSkills::SkillGroup;
-	TestTrue(TEXT("a skill's group is what it is for"), SkillGroup(47u) == EGroup::Weapons && SkillGroup(6u) == EGroup::Defense &&
+	TestTrue(TEXT("a skill's group is what it is for"), SkillGroup(47u) == EGroup::Weapons &&
+		SkillGroup(11u) == EGroup::Weapons && SkillGroup(6u) == EGroup::Defense &&
 		SkillGroup(34u) == EGroup::Magic && SkillGroup(39u) == EGroup::Crafts && SkillGroup(24u) == EGroup::Everyday);
 	if (!FSlateApplication::IsInitialized())
 	{
@@ -61,10 +62,13 @@ bool FAcCharacterCreateSkillsTest::RunTest(const FString& Parameters)
 	FAcPreWorldScreenTestAccess::Tick(*Screen);
 	Host.Prepass();
 
-	const TCHAR* const Rows = TEXT("CreationSkillGroup4Rows");
-	const FString Opened(TEXT("CreationSkill2Row,CreationSkill1Row,CreationSkill0Row,CreationSkill3Row"));
+	// The fixture's skills are numbered 0 to 3, whatever they are called: 1 to 3 are weapon skills by number.
+	const TCHAR* const Rows = TEXT("CreationSkillGroup0Rows");
+	const FString Opened(TEXT("CreationSkill2Row,CreationSkill1Row,CreationSkill3Row"));
+	TestEqual(TEXT("a skill of another group stands in its own"), ChildNames(*Screen, TEXT("CreationSkillGroup4Rows")),
+		FString(TEXT("CreationSkill0Row")));
 	TestEqual(TEXT("what the draft has stands first"), ChildNames(*Screen, Rows), Opened);
-	TestEqual(TEXT("one was chosen: the heritage gives the other"), TextOf(*Screen, TEXT("CreationSkillGroup4HeadingNote")),
+	TestEqual(TEXT("one was chosen: the heritage gives the other"), TextOf(*Screen, TEXT("CreationSkillGroup0HeadingNote")),
 		FString(TEXT("1 chosen")));
 	TestEqual(TEXT("the first one chosen is the one read about"), TextOf(*Screen, TEXT("PreWorldCreateRightHeadingTitle")),
 		FString(TEXT("Bow")));
@@ -74,12 +78,19 @@ bool FAcCharacterCreateSkillsTest::RunTest(const FString& Parameters)
 		FString(TEXT("Your heritage trains this skill.")));
 	TestFalse(TEXT("so it has no way down"), IsShown(*Screen, TEXT("CreationSkill2Lower")));
 
-	// Training moves nothing.
-	Click(*Screen, TEXT("CreationSkill0Raise"));
+	// Training moves nothing, nor does taking it back.
+	Click(*Screen, TEXT("CreationSkill1Lower"));
+	Click(*Screen, TEXT("CreationSkill3Raise"));
 	TestEqual(TEXT("a trained skill keeps its place"), ChildNames(*Screen, Rows), Opened);
-	TestEqual(TEXT("and says so"), TextOf(*Screen, TEXT("CreationSkill0State")), FString(TEXT("Trained")));
-	TestEqual(TEXT("the page is about it"), TextOf(*Screen, TEXT("PreWorldCreateRightHeadingTitle")), FString(TEXT("Axe")));
-	TestEqual(TEXT("two are chosen"), TextOf(*Screen, TEXT("CreationSkillGroup4HeadingNote")), FString(TEXT("2 chosen")));
+	TestEqual(TEXT("and says so"), TextOf(*Screen, TEXT("CreationSkill3State")), FString(TEXT("Trained")));
+	TestEqual(TEXT("the page is about it"), TextOf(*Screen, TEXT("PreWorldCreateRightHeadingTitle")),
+		FString(TEXT("Life Magic")));
+	Click(*Screen, TEXT("CreationSkill3Lower"));
+	Click(*Screen, TEXT("CreationSkill0Raise"));
+	TestEqual(TEXT("each group counts its own"), TextOf(*Screen, TEXT("CreationSkillGroup4HeadingNote")),
+		FString(TEXT("1 chosen")));
+	Click(*Screen, TEXT("CreationSkill0Lower"));
+	Click(*Screen, TEXT("CreationSkill3Raise"));
 
 	// At the top the way up is gone, and the keyboard is on the way back.
 	if (UAcUiButton* Raise = Find<UAcUiButton>(*Screen, TEXT("CreationSkill2Raise")))
@@ -95,7 +106,7 @@ bool FAcCharacterCreateSkillsTest::RunTest(const FString& Parameters)
 	Click(*Screen, PageButtons[1]);
 	Click(*Screen, PageButtons[2]);
 	TestEqual(TEXT("another visit sorts it again"), ChildNames(*Screen, Rows),
-		FString(TEXT("CreationSkill2Row,CreationSkill0Row,CreationSkill1Row,CreationSkill3Row")));
+		FString(TEXT("CreationSkill2Row,CreationSkill3Row,CreationSkill1Row")));
 
 	// With little room the word goes under the name.
 	UAcCharacterCreateSkills* Page = NewObject<UAcCharacterCreateSkills>();

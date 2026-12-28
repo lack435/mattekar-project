@@ -574,6 +574,44 @@ namespace AcFarTerrainMesh
 		}
 	}
 
+	void PaintAshAsNear(uint64 Blocks, TArray<FColor>& AlbedoFeaturePixels)
+	{
+		constexpr uint8 VolcanicAsh = 26;
+		// Bluer than it looks: the far ground's material takes half the colour out (ac.FarTerrain.Saturation).
+		const FColor NearAsh(109, 110, 130);
+		const FColor MapAsh = MattekarMapRuntimePrivate::TerrainColor(VolcanicAsh);
+		if (Blocks == 0 || AlbedoFeaturePixels.Num() != MapResolution * MapResolution)
+		{
+			return;
+		}
+		const auto IsIn = [Blocks](int32 I, int32 J)
+		{
+			// A vertex on the edge between two blocks belongs to both.
+			for (const int32 X : {FMath::Max(I - 1, 0) / 8, FMath::Min(I / 8, TileBlocks - 1)})
+			{
+				for (const int32 Y : {FMath::Max(J - 1, 0) / 8, FMath::Min(J / 8, TileBlocks - 1)})
+				{
+					if (((Blocks >> (X * TileBlocks + Y)) & 1ull) != 0)
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		for (int32 J = 0; J < MapResolution; ++J)
+		{
+			for (int32 I = 0; I < MapResolution; ++I)
+			{
+				FColor& Pixel = AlbedoFeaturePixels[J * MapResolution + I];
+				if (Pixel.R == MapAsh.R && Pixel.G == MapAsh.G && Pixel.B == MapAsh.B && Pixel.A == 0 && IsIn(I, J))
+				{
+					Pixel = FColor(NearAsh.R, NearAsh.G, NearAsh.B, Pixel.A);
+				}
+			}
+		}
+	}
+
 	/** The forest cards' height grid: MapResolution with a border, for slopes and cards that reach past the tile. */
 	static constexpr int32 CardGridPad = 3;
 	static constexpr int32 CardGridDim = MapResolution + CardGridPad * 2;

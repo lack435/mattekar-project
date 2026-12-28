@@ -17,6 +17,8 @@ namespace AcHudVisibility
 	float GetShare(const UWorld* World);
 	/** The same for the plugins' drawing (UAcTeleportGate::GetPluginShare). */
 	float GetPluginShare(const UWorld* World);
+	/** #10104: the cinematic clean feed is on, so nothing a plugin draws shows, in either view. */
+	bool IsCleanFeedActive(const UWorld* World);
 
 	/** Combine a widget's own visibility with presentation for input and layout decisions. */
 	bool IsEffectivelyVisible(bool bWidgetVisible, bool bHasHud, bool bShowHud,

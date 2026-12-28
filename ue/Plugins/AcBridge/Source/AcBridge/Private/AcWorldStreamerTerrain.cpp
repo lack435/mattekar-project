@@ -4,6 +4,7 @@
 // ============================================================================
 
 #include "AcWorldStreamer.h"
+#include "AcGroundCards.h"
 #include "AcWorldStreamerState.h"
 #include "AcPendingTerrainBuild.h"
 #include "AcQuietVolcanicGround.h"
@@ -417,7 +418,7 @@ bool UAcWorldStreamer::BuildTerrainLandblockGeometry(uint32 LandblockWord,
 	// with no cut entry renders the full heightmesh (the two-triangle-per-cell path).
 	TArray<FVector> MeshPos; TArray<FVector> MeshNrm; TArray<FVector2D> MeshUV;
 	TArray<FLinearColor> MeshSurfaceColors; TArray<int32> Tris;
-	const bool bHasCut = !UsesDatOutdoors(LandblockWord) && BakedTerrain->HasTerrainCutRecord(LandblockWord);
+	const bool bHasCut = UsesPreparedOpenings(LandblockWord) && BakedTerrain->HasTerrainCutRecord(LandblockWord);
 	bool bClipped = false;
 	if (bHasCut)
 	{
@@ -514,12 +515,20 @@ bool UAcWorldStreamer::BuildTerrainLandblockGeometry(uint32 LandblockWord,
 
 bool UAcWorldStreamer::ReadTerrainCutPlan(uint32 LandblockWord, TArray<float>& OutMetres)
 {
-	return !UsesDatOutdoors(LandblockWord) && BakedTerrain->ReadTerrainCutPlan(LandblockWord, OutMetres);
+	if (!UsesPreparedOpenings(LandblockWord) || !BakedTerrain->ReadTerrainCutPlan(LandblockWord, OutMetres))
+	{
+		return false;
+	}
+	if (const FAcDatOutdoorBlock* Block = State().DatOutdoorBlocks.Find(LandblockWord))
+	{
+		FillLostOpenings(*Block, LandblockWord, OutMetres);
+	}
+	return true;
 }
 
 TSharedPtr<const FAcTerrainGroundCoverage> UAcWorldStreamer::FindTerrainGround(uint32 LandblockWord)
 {
-	if (UsesDatOutdoors(LandblockWord))
+	if (!UsesPreparedOpenings(LandblockWord))
 	{
 		return nullptr;
 	}
@@ -655,6 +664,14 @@ void UAcWorldStreamer::PrunePendingTerrainBuilds(const TSet<uint32>* Keep)
 			}
 		}
 		It.RemoveCurrent();
+	}
+}
+
+static void LogTerrainSpawn(uint32 LandblockWord, const FAcStreamSplit& Split)
+{
+	if (Split.GetTotalMs() > 0.0)
+	{
+		UE_LOG(LogAcWorldStream, Log, TEXT("[terrain-spawn] 0x%04X %.2fms%s"), LandblockWord, Split.GetTotalMs(), *Split.GetParts());
 	}
 }
 
@@ -840,6 +857,7 @@ AActor* UAcWorldStreamer::SpawnTerrainGenerated(uint32 LandblockWord, bool* bOut
 	// occluded: a hard, view-dependent band along a triangle edge. Terrain still receives them, and
 	// its real shadows come from the shadow maps.
 	TerrainComponent->bCastContactShadow = false;
+	TerrainComponent->bAffectDynamicIndirectLighting = !FAcGroundCards::IsNearOnly();
 	Actor->SetActorLocationAndRotation(Location, FQuat::Identity);
 	TerrainComponent->RegisterComponent();
 
@@ -854,6 +872,8 @@ AActor* UAcWorldStreamer::SpawnTerrainGenerated(uint32 LandblockWord, bool* bOut
 	if (bDat)
 	{
 		ApplyDatTerrainMaterial(*TerrainComponent, LandblockWord);
+		Split.Mark(TEXT("changed ground"));
+		LogTerrainSpawn(LandblockWord, Split);
 		return Actor;
 	}
 
@@ -919,10 +939,7 @@ AActor* UAcWorldStreamer::SpawnTerrainGenerated(uint32 LandblockWord, bool* bOut
 	}
 
 	Split.Mark(TEXT("material"));
-	if (Split.GetTotalMs() > 0.0)
-	{
-		UE_LOG(LogAcWorldStream, Log, TEXT("[terrain-spawn] 0x%04X %.2fms%s"), LandblockWord, Split.GetTotalMs(), *Split.GetParts());
-	}
+	LogTerrainSpawn(LandblockWord, Split);
 	UE_LOG(LogAcWorldStream, Verbose, TEXT("generated terrain landblock 0x%04X at (%.0f,%.0f)"), LandblockWord, Location.X, Location.Y);
 	return Actor;
 }

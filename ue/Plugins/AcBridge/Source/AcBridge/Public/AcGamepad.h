@@ -36,6 +36,8 @@ struct FAcGamepadSettings
 	bool bLockOnInCombat = false;
 	/** A light push of the movement stick walks; off, it only runs. */
 	bool bLightPushWalks = false;
+	/** Mark and name what the use button would use (AcGamepadUseHint.h). */
+	bool bShowUse = true;
 
 	/** In range, with a broken number back at its default. */
 	ACBRIDGE_API FAcGamepadSettings Validated() const;

@@ -185,10 +185,14 @@ struct FAcNativeFocusCommand
 	bool bHelpsOthers = false;
 	/** AimSourceId is to be given to the target, not used on it. */
 	bool bToGive = false;
+	/** That spell goes on the player as well. */
+	bool bTakesCaster = false;
 	/** Objects near the player with a wall between (AcGamepadSight::FindBehindWalls). */
 	TArray<uint32> BehindWall;
 	/** All the player sees (AcGamepadSight::FindInSight); unset when nobody looked. */
 	TOptional<TArray<uint32>> InSight;
+	/** What the player was shown the use button uses (#10023); 0 for nothing. */
+	uint32 ShownUseId = 0;
 };
 
 struct FAcNativeAnimationEmoteCommand

@@ -210,7 +210,9 @@ Render the inner label once and deliver its ID and bare payload on click.
 Recognize the wrapper only when both complete inner tags are identical and
 use the outer tag's ID. Other nested text keeps the existing recovery path.
 
-The native `Mattekar.Decal.Messages.v12` mapping holds a 64 MiB ring (`NativeMessageDataBytes`;
+The mapping's name also ends in `ActionVersion` (`Mattekar.Decal.Messages.v12.28`), so a host built for
+another version finds no ring and stops, instead of loading plugins whose actions reach no pipe (#10095).
+The native mapping holds a 64 MiB ring (`NativeMessageDataBytes`;
 the retail bridge's is 4 MiB), so a sidecar started mid-session still finds the login records to
 replay. Measured native rates are about 50 B/s idle in town, about 0.55 KB/s in steady combat and
 about 30 KB per landblock load, so a normal session does not wrap it. A sidecar that attaches

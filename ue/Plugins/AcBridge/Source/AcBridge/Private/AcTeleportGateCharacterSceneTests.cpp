@@ -103,6 +103,20 @@ bool FAcEntryFromCharacterSceneTest::RunTest(const FString&)
 	Gate->TickHudShare(true, Frame);
 	TestEqual(TEXT("an attack brings it at once"), Gate->GetHudShare(), 1.0f);
 
+	Enter(20.0);
+	Gate->TickHudShare(true, Frame);
+	TestTrue(TEXT("a long way in says that it still loads"), Gate->bSaidStillLoading);
+	Gate->BeginSceneHandOver(false, false);
+	TestTrue(TEXT("once, though the server teleports on the way"), Gate->bSaidStillLoading);
+	Gate->EndSceneHandOver();
+	Gate->BeginSceneHandOver(false, false);
+	Gate->HoldStartSeconds = FPlatformTime::Seconds() - 5.0;
+	Gate->TickHudShare(true, Frame);
+	TestFalse(TEXT("a teleport in the world says nothing at first"), Gate->bSaidStillLoading);
+	Gate->HoldStartSeconds = FPlatformTime::Seconds() - 20.0;
+	Gate->TickHudShare(true, Frame);
+	TestTrue(TEXT("and says it too when it is long"), Gate->bSaidStillLoading);
+
 	Enter(1.0);
 	Gate->BeginSceneHandOver(false, true);
 	Gate->bWorldExitHold = true;

@@ -113,6 +113,7 @@ void SAcGamepadWheel::Construct(const FArguments& InArgs)
 	Title = InArgs._Title;
 	LetGo = InArgs._LetGo;
 	bOverPlay = InArgs._OverPlay;
+	bChat = InArgs._Chat && !bOverPlay;
 	SetVisibility(EVisibility::HitTestInvisible);
 	ForceVolatile(true);
 	ChildSlot[SAssignNew(Hints, SBox)];
@@ -143,7 +144,7 @@ void SAcGamepadWheel::Show(TArray<FPlace> NewPlaces, int32 NewMarked, const FKey
 			Line.Add({EKeys::Gamepad_Left2D, LOCTEXT("Choose", "Choose"), EKeys::Gamepad_Right2D});
 		}
 		Line.Add({HoldKey, LetGo});
-		if (!bOverPlay)
+		if (bChat)
 		{
 			Line.Add({EKeys::Gamepad_FaceButton_Top, LOCTEXT("Chat", "Chat")});
 		}

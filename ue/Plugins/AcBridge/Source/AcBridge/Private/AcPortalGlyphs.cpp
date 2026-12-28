@@ -1,6 +1,13 @@
 #include "AcPortalGlyphs.h"
 
 #include "AcBridgeLog.h"
+#include "AcTextStyle.h"
+#include "AcUiPresentation.h"
+#include "AcUiTheme.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Engine/Texture2D.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
@@ -22,7 +29,7 @@ static UTexture2D* AcPortalGlyph(const FString& Name)
 	UTexture2D* Texture = Cast<UTexture2D>(FSoftObjectPath(FString::Printf(TEXT("%s/%s.%s"), GAcPortalGlyphRoot, *Asset, *Asset)).TryLoad());
 	if (!Texture)
 	{
-		UE_LOG(LogAcUi, Warning, TEXT("WorldTooltip: the portal glyph %s did not load; the tooltip words it instead"), *Asset);
+		UE_LOG(LogAcUi, Warning, TEXT("The portal glyph %s did not load"), *Asset);
 	}
 	// A miss is remembered too (null), so it is reported and tried once.
 	Loaded.Add(Name, TStrongObjectPtr<UTexture2D>(Texture));
@@ -63,6 +70,31 @@ bool AcPortalGlyphs::NoSummon(FAcUiRichTooltipBadge& OutBadge)
 bool AcPortalGlyphs::NoRecall(FAcUiRichTooltipBadge& OutBadge)
 {
 	return AcPortalBadge(TEXT("NoRecall"), LOCTEXT("BadgeNoRecall", "Can't be recalled or linked to"), OutBadge);
+}
+
+UWidget* AcPortalGlyphs::MakeRecall(UWidgetTree& Tree, FName Name, float Side)
+{
+	UOverlay* Layers = Tree.ConstructWidget<UOverlay>(UOverlay::StaticClass(), Name);
+	Layers->SetVisibility(ESlateVisibility::HitTestInvisible);
+	const auto AddLayer = [&Tree, Layers, Side, &Name](const TCHAR* Layer, FName ColorToken)
+	{
+		UImage* Image = Tree.ConstructWidget<UImage>(UImage::StaticClass(), FName(Name.ToString() + Layer));
+		FSlateBrush Brush;
+		Brush.SetResourceObject(AcPortalGlyph(FString(TEXT("Recall")) + Layer));
+		Brush.ImageSize = FVector2D(Side, Side);
+		Brush.DrawAs = Brush.GetResourceObject() ? ESlateBrushDrawType::Image : ESlateBrushDrawType::NoDrawType;
+		Image->SetBrush(Brush);
+		Layers->AddChildToOverlay(Image);
+		const auto Paint = [Image, ColorToken]()
+		{
+			Image->SetBrushTintColor(FSlateColor(AcUiTheme::Get().Get(ColorToken, AcUiPresentation::IsHighContrast())));
+		};
+		Paint();
+		AcTextStyle::OnPresentationRefresh().AddWeakLambda(Image, Paint);
+	};
+	AddLayer(TEXT("Portal"), TEXT("color.portal"));
+	AddLayer(TEXT("Motif"), TEXT("color.text"));
+	return Layers;
 }
 
 #undef LOCTEXT_NAMESPACE

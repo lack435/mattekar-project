@@ -1,8 +1,11 @@
 #pragma once
 
 #include "AcCharacterSceneClearing.h"
+#include "AcCore/AcDatLandScenery.h"
+#include "AcDatGroundPrefetch.h"
 #include "AcEnvCellPortals.h"
 #include "AcEnvCellRoomOverlap.h"
+#include "AcGroundStandIns.h"
 #include "AcLandblockObjectCells.h"
 #include "AcPreparedOverlay.h"
 #include "AcRetailBuildingShells.h"
@@ -123,6 +126,7 @@ struct FAcWorldStreamerState
 	TMap<uint32, uint64> TerrainContextualMeshGenerations;
 	TMap<uint32, uint64> TerrainStreamGenerations;
 	uint64 NextTerrainStreamGeneration = 1;
+	FAcGroundStandIns GroundStandIns;
 	FLinearColor SnowAccumulationScale = FLinearColor::Black;
 	FLinearColor SnowAccumulationOffset = FLinearColor::Black;
 
@@ -175,6 +179,10 @@ struct FAcWorldStreamerState
 	TMap<uint32, TSharedPtr<AcCore::FDatEnvironment>> DatRoomEnvironments;
 	uint64 WorldDatOverlayGeneration = 0;
 	FAcPreparedOverlay PreparedOverlay;
+	FString PreparedDatDirectory;
+	/** Portal records the prepared content holds in an earlier state, and the models asked about them so far. */
+	TSet<uint32> ChangedPortalRecords;
+	TMap<uint32, bool> ChangedModels;
 	uint64 DatRoomPortalOverlayGeneration = 0;
 	uint64 DatRoomGeometryRevision = 0;
 	uint64 PendingDungeonMapGeneration = 0;
@@ -184,7 +192,10 @@ struct FAcWorldStreamerState
 	TSet<uint32> CheckedDatOutdoorBlocks;
 	TSet<uint32> LoggedDatOutdoorBlocks;
 	TArray<float> DatOutdoorHeightTable;
-	TSharedPtr<AcOriginalView::FTerrainTileGenerator> DatOutdoorTiles;
+	TSharedPtr<FAcDatGroundPrefetch> DatGround;
+	/** The trees, rocks and plants of landblocks whose prepared ones may not match what stops the player (#10075). */
+	TMap<uint32, TArray<FAcScenePlacement>> DatScenery;
+	TSharedPtr<AcCore::FDatLandScenery> DatSceneryGenerator;
 	/** landblock words currently parsed into EnvCellsByCell (bin mode only; bounds the resident set). */
 	TSet<uint32> LoadedEnvCellBlocks;
 	/** landblock word (0xXXYY) -> the SeenOutside surface-building cell indices in that block. Filled
@@ -289,7 +300,7 @@ struct FAcWorldStreamerState
 	TMap<uint32, uint64> ScenerySetupMeshGenerations;
 	/** The ground each scenery block was built with kept free of plants, behind character select; none in the world. */
 	TMap<uint32, TArray<FAcCharacterSceneClearing>> SceneryClearings;
-	/** Objects of landblocks without baked ground cover that reach into the next ones, from their own corner (#10013). */
+	/** Objects the baked ground cover does not know, from their landblock's corner (#10013). */
 	TMap<uint32, TArray<FAcCharacterSceneClearing>> UncoveredFootprints;
 	int32 NextTravelSpawnSystem = 0;
 	FAcPortalLayerUse PortalLayerUse;
@@ -313,7 +324,11 @@ inline bool UAcWorldStreamer::BlockHasSceneObjects(uint32 LandblockWord) const
 
 inline bool UAcWorldStreamer::BlockHasScenery(uint32 LandblockWord) const
 {
-	return !UsesDatOutdoors(LandblockWord) &&
+	if (const TArray<FAcScenePlacement>* Grown = State().DatScenery.Find(LandblockWord))
+	{
+		return !Grown->IsEmpty();
+	}
+	return !UsesDatOutdoorTerrain(LandblockWord) &&
 		(State().LandblockScenery.Contains(LandblockWord) || State().SceneryBin.Table.Contains(LandblockWord));
 }
 

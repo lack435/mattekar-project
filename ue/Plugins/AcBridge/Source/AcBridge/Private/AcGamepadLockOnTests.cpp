@@ -159,6 +159,54 @@ bool FAcGamepadLockOnEndsTest::RunTest(const FString&)
 	Scene.Lock.Follow(Scene.Facts, Frame);
 	TestFalse(TEXT("and a portal"), Scene.Lock.IsLocked());
 
+	// #10029: a friend is helped in the middle of the fight.
+	const auto TurnToFriend = [&]()
+	{
+		Relock();
+		Scene.Facts.TargetId = 0;
+		Scene.Facts.SelectedId = 10;
+		Scene.Facts.bRefused = true;
+		Scene.Run(5.0f);
+		return !Scene.Lock.IsLocked();
+	};
+	const auto Pick = [&](uint32 TargetId)
+	{
+		Scene.Facts = Good;
+		Scene.Facts.TargetId = Scene.Facts.SelectedId = TargetId;
+		Scene.Lock.Follow(Scene.Facts, Frame);
+		return Scene.Lock.IsLocked();
+	};
+	TestTrue(TEXT("back on the same enemy the lock is back"), TurnToFriend() && Pick(Good.TargetId));
+	Relock();
+	for (const uint32 Passed : {11u, 12u})
+	{
+		Scene.Facts.bHelping = true;
+		Scene.Facts.TargetId = Scene.Facts.SelectedId = Passed;
+		Scene.Lock.Follow(Scene.Facts, Frame);
+		TestFalse(TEXT("nor does the lock move on to one passed straight from the enemy"), Scene.Lock.IsLocked());
+	}
+	TestTrue(TEXT("back on that enemy it is there again"), Pick(Good.TargetId));
+	TurnToFriend();
+	for (const uint32 Passed : {Good.TargetId, 11u})
+	{
+		Scene.Facts.bHelping = true;
+		Scene.Facts.TargetId = Scene.Facts.SelectedId = Passed;
+		Scene.Facts.bRefused = false;
+		Scene.Lock.Follow(Scene.Facts, Frame);
+		TestFalse(TEXT("enemies passed on the way to a friend are not locked on"), Scene.Lock.IsLocked());
+	}
+	TestFalse(TEXT("one still selected as the fight goes on is not locked on"), Pick(11));
+	TestTrue(TEXT("and leaves the lock to the enemy of the fight"), Pick(Good.TargetId));
+	TestFalse(TEXT("another enemy is not locked on"), !TurnToFriend() || Pick(11));
+	TestFalse(TEXT("nor the first one after that"), Pick(Good.TargetId));
+	TurnToFriend();
+	Scene.Facts.bInCombat = false;
+	Scene.Lock.Follow(Scene.Facts, Frame);
+	TestFalse(TEXT("nor after the fight"), Pick(Good.TargetId));
+	TurnToFriend();
+	Scene.Lock.LetGo();
+	TestFalse(TEXT("nor once cancelled"), Pick(Good.TargetId));
+
 	FLockScene Automatic;
 	Automatic.Facts.bAutomatic = true;
 	Automatic.Facts.bInCombat = false;

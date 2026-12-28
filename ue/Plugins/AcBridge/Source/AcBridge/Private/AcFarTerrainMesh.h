@@ -226,6 +226,11 @@ namespace AcFarTerrainMesh
 	void BuildTileMaps(int32 TileX, int32 TileY, FVertexWordSampler SampleWord, FTileMaps& OutMaps);
 	void BuildTileMaps(int32 TileX, int32 TileY, FVertexWordSampler SampleWord, FTileMaps& OutMaps, FBuildScratch& Scratch);
 
+	/** Give the volcanic ash of a tile's blocks (bits as DrawnBlocks) the grey of the streamed ground's. The map's colour
+	 *  for it, which the far ground takes, is a scorched brown: from up close, on a block this ground stands in for, the
+	 *  change to its own ground showed (#9798). */
+	void PaintAshAsNear(uint64 Blocks, TArray<FColor>& AlbedoFeaturePixels);
+
 	/** Build procedural distant forest ridge silhouette cross-cards on wooded drawn blocks of a tile (#8998). */
 	void BuildForestCards(int32 TileX, int32 TileY, uint64 Drawn, FVertexWordSampler SampleWord,
 		FCoverAffinity CoverAffinity, FSpringArid SpringArid, FWinterShelter WinterShelter, FForestCardsMesh& Out);

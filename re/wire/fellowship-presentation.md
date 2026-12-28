@@ -55,6 +55,9 @@ logout. A full update for a fellowship the player is already in writes nothing; 
 (`Handle_Fellowship_UpdateFellow` raises FellowAdded only for an id that was not a fellow). The recruit line's article
 is the client format's second slot; it reads "a" in every capture.
 
+Retail writes nothing for the player who recruits until the other one answers. Native adds a line of its own there,
+`You ask %s to join your fellowship.`, once the request is sent (#10119).
+
 Native (#6730): the session keeps the fellowship as the last event left it and writes the same lines from it, since the
 world state it reads has already applied the event. Applying it moves the event's names and member list into the world
 state, so names come from the applied fellowship (the kept one for a departure or disband) and the event gives only its

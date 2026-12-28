@@ -47,10 +47,40 @@ bool FAcTeleportGatePsoDrainTest::RunTest(const FString&)
 	TestTrue(TEXT("compiles that never finish release after the grace"), Gate->ResolvePsoReadiness(5, true, 118.5));
 	TestTrue(TEXT("draining inside the grace releases at once"), Gate->ResolvePsoReadiness(0, true, 119.0));
 
+	Gate->bInboundExitPlaying = true;
+	TestTrue(TEXT("compiles that begin on the way out hold nobody"), Gate->ResolvePsoReadiness(5, true, 120.0));
+	Gate->bInboundExitPlaying = false;
+
+	Gate->HoldStartSeconds = 150.0;
+	TestFalse(TEXT("a slow arrival has its grace too"), Gate->ResolvePsoReadiness(5, true, 173.0));
+	TestTrue(TEXT("but opens before the session ends the teleport"), Gate->ResolvePsoReadiness(5, true, 177.5));
+
 	Gate->HoldStartSeconds = 200.0;
 	TestFalse(TEXT("a new hold starts a fresh grace"), Gate->ResolvePsoReadiness(5, true, 201.0));
 	Gate->bFastHold = true;
 	TestTrue(TEXT("a survey tool's fast hold does not wait for compiles"), Gate->ResolvePsoReadiness(5, true, 201.5));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTeleportGateGroundStandInTest,
+	"Mattekar.Streaming.Portal.WaitsForStandInGround",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTeleportGateGroundStandInTest::RunTest(const FString&)
+{
+	UAcTeleportGate* Gate = NewObject<UAcTeleportGate>();
+	Gate->HoldStartSeconds = 100.0;
+	TestTrue(TEXT("ground everywhere never holds"), Gate->ResolveGroundReadiness(true, true, 101.0));
+	TestFalse(TEXT("a stand-in holds while the blocks' own ground compiles"), Gate->ResolveGroundReadiness(true, false, 126.0));
+	TestTrue(TEXT("but opens before the session ends the teleport"), Gate->ResolveGroundReadiness(true, false, 127.5));
+	TestFalse(TEXT("a hole that nothing fills is never ready"), Gate->ResolveGroundReadiness(false, false, 139.0));
+
+	Gate->bInboundExitPlaying = true;
+	TestTrue(TEXT("a block that streams in on the way out holds nobody"), Gate->ResolveGroundReadiness(false, false, 110.0));
+	Gate->bInboundExitPlaying = false;
+	Gate->bFastHold = true;
+	TestTrue(TEXT("a quick hop does not wait for the finished ground"), Gate->ResolveGroundReadiness(true, false, 101.0));
+	TestFalse(TEXT("only for some ground"), Gate->ResolveGroundReadiness(false, false, 101.0));
 	return true;
 }
 

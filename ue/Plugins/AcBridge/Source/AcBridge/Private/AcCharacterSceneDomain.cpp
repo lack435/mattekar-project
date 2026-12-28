@@ -240,6 +240,15 @@ void UAcCharacterSceneDomain::WantPlaces(TConstArrayView<uint32> Heritages, int3
 	State->Places.Want(Spots, AheadCount);
 }
 
+void UAcCharacterSceneDomain::PointAt(uint32 Heritage)
+{
+	if (State)
+	{
+		State->Places.PointAt(Heritage != 0u ? &State->Landmarks.Find(Heritage, AcResolveSessionDatDirectory(Subsystem)) : nullptr,
+			FPlatformTime::Seconds());
+	}
+}
+
 void UAcCharacterSceneDomain::TrySpot(const FAcCharacterSceneSpot& Spot)
 {
 	if (!State)
@@ -295,7 +304,7 @@ bool UAcCharacterSceneDomain::IsReady() const
 
 bool UAcCharacterSceneDomain::IsStageInView() const
 {
-	return bDrawn && State && State->bHaveGround && Veil;
+	return bDrawn && State && State->bHaveGround && Veil && Veil->IsDrawable();
 }
 
 TOptional<bool> UAcCharacterSceneDomain::FindLastPlayed() const
@@ -1353,6 +1362,13 @@ void UAcCharacterSceneDomain::PrepareAhead(bool bSettled)
 	const double Now = FPlatformTime::Seconds();
 	if (Scene.bLeaving)
 	{
+		return;
+	}
+	if (const FAcCharacterSceneSpot* Pointed = Scene.Places.FindPointedToBuild(Now); Pointed && HasRoomAhead())
+	{
+		Scene.Places.BuildNext(Pointed);
+		Scene.Pipelines.Restart();
+		Scene.AheadSeconds = Now;
 		return;
 	}
 	if (Scene.Places.IsBuildingAhead())

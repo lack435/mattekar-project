@@ -290,6 +290,15 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_amber_stew.M_baked_amber_stew",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_amber_stew_SurfaceOff.MI_baked_amber_stew_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_amber_stew_SurfaceLow.MI_baked_amber_stew_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_amber_stew_SurfaceHigh.MI_baked_amber_stew_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_amber_stew_SurfaceUltra.MI_baked_amber_stew_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_amphora.M_baked_amphora",
       "variants": [
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_amphora_SurfaceOff.MI_baked_amphora_SurfaceOff",
@@ -785,6 +794,15 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_crooked_ladle.M_baked_crooked_ladle",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_crooked_ladle_SurfaceOff.MI_baked_crooked_ladle_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_crooked_ladle_SurfaceLow.MI_baked_crooked_ladle_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_crooked_ladle_SurfaceHigh.MI_baked_crooked_ladle_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_crooked_ladle_SurfaceUltra.MI_baked_crooked_ladle_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_crown_aluvian.M_baked_crown_aluvian",
       "variants": [
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_crown_aluvian_SurfaceOff.MI_baked_crown_aluvian_SurfaceOff",
@@ -1145,6 +1163,15 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_fired_clay.M_baked_fired_clay",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_fired_clay_SurfaceOff.MI_baked_fired_clay_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_fired_clay_SurfaceLow.MI_baked_fired_clay_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_fired_clay_SurfaceHigh.MI_baked_fired_clay_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_fired_clay_SurfaceUltra.MI_baked_fired_clay_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_fish.M_baked_fish",
       "variants": [
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_fish_SurfaceOff.MI_baked_fish_SurfaceOff",
@@ -1439,6 +1466,15 @@
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_green_bottle_SurfaceLow.MI_baked_green_bottle_SurfaceLow",
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_green_bottle_SurfaceHigh.MI_baked_green_bottle_SurfaceHigh",
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_green_bottle_SurfaceUltra.MI_baked_green_bottle_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_green_stew.M_baked_green_stew",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_green_stew_SurfaceOff.MI_baked_green_stew_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_green_stew_SurfaceLow.MI_baked_green_stew_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_green_stew_SurfaceHigh.MI_baked_green_stew_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_green_stew_SurfaceUltra.MI_baked_green_stew_SurfaceUltra"
       ]
     },
     {
@@ -2810,6 +2846,15 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_teal_stew.M_baked_teal_stew",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_teal_stew_SurfaceOff.MI_baked_teal_stew_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_teal_stew_SurfaceLow.MI_baked_teal_stew_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_teal_stew_SurfaceHigh.MI_baked_teal_stew_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_teal_stew_SurfaceUltra.MI_baked_teal_stew_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_thorsten_armor.M_baked_thorsten_armor",
       "variants": [
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_thorsten_armor_SurfaceOff.MI_baked_thorsten_armor_SurfaceOff",
@@ -3023,6 +3068,15 @@
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_viamontian_fountain_column_SurfaceLow.MI_baked_viamontian_fountain_column_SurfaceLow",
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_viamontian_fountain_column_SurfaceHigh.MI_baked_viamontian_fountain_column_SurfaceHigh",
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_viamontian_fountain_column_SurfaceUltra.MI_baked_viamontian_fountain_column_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_violet_stew.M_baked_violet_stew",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_violet_stew_SurfaceOff.MI_baked_violet_stew_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_violet_stew_SurfaceLow.MI_baked_violet_stew_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_violet_stew_SurfaceHigh.MI_baked_violet_stew_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_violet_stew_SurfaceUltra.MI_baked_violet_stew_SurfaceUltra"
       ]
     },
     {
@@ -9125,6 +9179,15 @@
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_CreepingLeaf_SurfaceLow.MI_CreepingLeaf_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_CreepingLeaf_SurfaceHigh.MI_CreepingLeaf_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_CreepingLeaf_SurfaceUltra.MI_CreepingLeaf_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_DarkMossLooseLeaf.M_DarkMossLooseLeaf",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_DarkMossLooseLeaf_SurfaceOff.MI_DarkMossLooseLeaf_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_DarkMossLooseLeaf_SurfaceLow.MI_DarkMossLooseLeaf_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_DarkMossLooseLeaf_SurfaceHigh.MI_DarkMossLooseLeaf_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_DarkMossLooseLeaf_SurfaceUltra.MI_DarkMossLooseLeaf_SurfaceUltra"
       ]
     },
     {

@@ -14,6 +14,7 @@
 #include "AcInventoryPackDragOperation.h"
 #include "AcItemExamineLines.h"
 #include "AcItemShortcutDomain.h"
+#include "AcShellGamepad.h"
 #include "AcTargetedUse.h"
 #include "AcUiSlotGrid.h"
 #include "AcUiTheme.h"
@@ -159,7 +160,8 @@ void UAcItemShortcutSlotWidget::SetHotkeyLabel(const FText& Label)
 	HotkeyLabel = Label;
 	if (Tile)
 	{
-		Tile->SetKeyLabel(HotkeyLabel);
+		// No key names with a pad, as on the menu bar.
+		Tile->SetKeyLabel(AcShellGamepad::ForDevice(HotkeyLabel, FText::GetEmpty()));
 	}
 }
 
@@ -173,6 +175,7 @@ void UAcItemShortcutSlotWidget::PreviewForTooling(EAcUiItemSlotDrop Verdict, boo
 void UAcItemShortcutSlotWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	AcShellGamepad::FollowDevice(*this, [this]() { SetHotkeyLabel(HotkeyLabel); });
 	if (Tile)
 	{
 		Tile->OnSlotClicked().RemoveAll(this);
@@ -462,7 +465,7 @@ void UAcItemShortcutSlotWidget::ApplyPresentation()
 	{
 		return;
 	}
-	Tile->SetKeyLabel(HotkeyLabel);
+	Tile->SetKeyLabel(AcShellGamepad::ForDevice(HotkeyLabel, FText::GetEmpty()));
 	FAcUiPayload Payload;
 	Payload.Key = TEXT("ItemShortcut");
 	Payload.Id = ShortcutState.ObjectIid;

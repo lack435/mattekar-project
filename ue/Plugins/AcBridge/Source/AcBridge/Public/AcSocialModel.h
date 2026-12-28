@@ -201,6 +201,7 @@ public:
 	bool CanDismissFellow(int64 ObjectId) const;
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Social")
 	bool CanAssignLeader(int64 ObjectId) const;
+	bool IsFellowshipLocked() const { return bFellowshipLocked; }
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Social")
 	EAcSocialOperationStatus GetOperationStatus() const { return OperationStatus; }
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Social")
@@ -290,6 +291,7 @@ private:
 	UPROPERTY(Transient) bool bValid = false;
 	UPROPERTY(Transient) bool bFellowshipPresent = false;
 	UPROPERTY(Transient) bool bFellowshipOpen = false;
+	UPROPERTY(Transient) bool bFellowshipLocked = false;
 	UPROPERTY(Transient) bool bShareXp = false;
 	UPROPERTY(Transient) bool bIsLeader = false;
 	UPROPERTY(Transient) bool bInvitePending = false;

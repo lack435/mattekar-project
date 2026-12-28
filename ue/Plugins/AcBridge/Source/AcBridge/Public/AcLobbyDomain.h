@@ -34,6 +34,7 @@ struct FAcNativeInventoryResult;
 struct FAcNativeCombatInput;
 enum class EAcNativeMovementAction : uint8;
 enum class EAcNativeFocusAction : uint8;
+struct FAcNativeUseHint;
 struct FAcNativeCharacterData;
 struct FAcNativeBookSnapshot;
 struct FAcNativeBookCommand;
@@ -165,9 +166,16 @@ public:
 	/** #9506: a gamepad's use and target buttons; with AimSourceId, the target ones step among what that item takes, and the use
 	 *  one leaves the corpses in BehindWall alone. The target ones take those InSight first, when it is given. */
 	EAcNativeGameplayResult RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0, bool bHelpsOthers = false,
-		bool bToGive = false, TArray<uint32> BehindWall = {}, TOptional<TArray<uint32>> InSight = {});
+		bool bToGive = false, TArray<uint32> BehindWall = {}, TOptional<TArray<uint32>> InSight = {},
+		bool bTakesCaster = false, uint32 ShownUseId = 0);
+	/** #10023: what the use button would use: FAcNativeSession::AskUseHint and CopyUseHint. */
+	void AskNativeUseHint(TArray<uint32> BehindWall, uint32 ShownId);
+	bool CopyNativeUseHint(uint32& InOutRevision, FAcNativeUseHint& Out) const;
 	EAcNativeGameplayResult RequestNativeAnimationEmote(uint32 Command);
-	EAcNativeGameplayResult RequestNativeSpellCast(uint32 SpellId);
+	EAcNativeGameplayResult RequestNativeSpellCast(uint32 SpellId, uint32 TargetId = 0);
+	void SetNativeGamepadMagic(bool bKeepsNextCast, bool bAutoTargets);
+	/** #10024: FAcNativeSession::FindHelpfulSpellAim. */
+	bool FindNativeHelpfulSpellAim(uint32 SpellId, uint32& OutTarget, TArray<uint32>& OutChoices) const;
 	bool CopyNativeBook(uint32& InOutRevision, FAcNativeBookSnapshot& Out) const;
 	bool RequestNativeBook(uint32 Epoch, FAcNativeBookCommand Command, uint32& OutRequest);
 	bool CopyNativeAppraisals(uint32& InOutRevision, TArray<TSharedRef<const FAcNativeAppraisal>>& Out) const;

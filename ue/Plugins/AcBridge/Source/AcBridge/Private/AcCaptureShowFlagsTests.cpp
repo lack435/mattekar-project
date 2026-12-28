@@ -213,7 +213,8 @@ bool FAcPortalCaptureIgnoresWorldPostProcessTest::RunTest(const FString&)
 			const FColor& A = LeftPixels[Index];
 			const FColor& B = RightPixels[Index];
 			const int32 Delta = FMath::Max3(FMath::Abs(A.R - B.R), FMath::Abs(A.G - B.G), FMath::Abs(A.B - B.B));
-			Differing += Delta > 8 ? 1 : 0;
+			// The output's dither flips pixels of a black ground by one step, 13 of 255, between two shots of one view.
+			Differing += Delta > 24 ? 1 : 0;
 		}
 		return Differing;
 	};

@@ -42,6 +42,26 @@ bool FAcPreWorldTipsTest::RunTest(const FString&)
 	TestEqual(TEXT("a newcomer's first steps: moving, talking, the town, healing"), FirstSteps.Num(), 4);
 	TestTrue(TEXT("with one key for each direction"), FirstSteps[0].ToString().StartsWith(TEXT("Move with W, A, X, D. ")));
 
+	// With a gamepad the same card names its buttons, and no key.
+	Context.bGamepad = true;
+	const TArray<ETip> PadTips = AcPreWorldTips::Applicable(Context);
+	TestFalse(TEXT("a pad has no button for the toggle"), PadTips.Contains(ETip::OriginalViewToggle));
+	TestTrue(TEXT("Edit HUD is in the System Menu"),
+		AcPreWorldTips::Describe(ETip::EditHud, Context).ToString().Contains(TEXT(" press Start and choose Edit HUD.")));
+	TArray<FText> PadSteps = AcPreWorldTips::DescribeFirstSteps(Context);
+	TestEqual(TEXT("as many first steps"), PadSteps.Num(), 4);
+	TestEqual(TEXT("the sticks"), PadSteps[0].ToString(), FString(TEXT("Move with the left stick. Look around with the right stick.")));
+	TestEqual(TEXT("the use button"), PadSteps[1].ToString(), FString(TEXT("Walk up to a person, then press A to talk.")));
+	FAcInputBindingSet Rebound = Classic;
+	if (FAcInputChord* Use = Rebound.FindMutable(TEXT("gamepad.use"), EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary))
+	{
+		Use->Key = EKeys::Gamepad_LeftShoulder;
+	}
+	Context.Bindings = &Rebound;
+	TestEqual(TEXT("the player's own"), AcPreWorldTips::DescribeFirstSteps(Context)[1].ToString(),
+		FString(TEXT("Walk up to a person, then press LB to talk.")));
+	Context.bGamepad = false;
+
 	// A player who unbinds the toggle is never told to press a key that does nothing.
 	FAcInputBindingSet Unbound = Classic;
 	for (const EAcInputBindingSlot Slot : {EAcInputBindingSlot::Primary, EAcInputBindingSlot::Secondary})

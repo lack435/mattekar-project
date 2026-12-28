@@ -101,8 +101,9 @@ Console (through `AcBridgeToolset.ExecConsole` during PIE; a refusal fails the c
   the world or losing the bridge restores it too; Status reports `clean_feed=N`. In Original View
   the clean feed also hides the original client's own UI (protocol v155: UE sets
   `AC_LEGACY_CONTROL_HIDE_CLIENT_UI` on its request and the bridge clears
-  `SceneTool.RenderUIObjects` until it clears; re/offsets/client-functions.md). Decal overlays are
-  not covered.
+  `SceneTool.RenderUIObjects` until it clears; re/offsets/client-functions.md). What plugins draw
+  hides too in both modes and both views: Decal's and RynthCore's windows, which then take no
+  input, and their marks in the world (`AcHudVisibility::IsCleanFeedActive`).
 - `ac.Cine.HoldCells 0x019E [more...]` keeps every cell of those landblocks built wherever the
   player stands (a cell id names its landblock), so a camera flying through a dungeon never meets
   an unbuilt room: the streamer otherwise builds only the player's cell and its PVS. The cells go

@@ -9,6 +9,7 @@
 #include "AcBiomeDressingMaterial.h"
 #include "AcCanyonRelief.h"
 #include "AcDungeonAmbientChannels.h"
+#include "AcGroundCards.h"
 #include "AcQuietVolcanicGround.h"
 #include "AcRegionalSceneryData.h"
 #include "AcSeasonCollisionGuard.h"
@@ -579,9 +580,18 @@ FGraphEventArray UAcRegionalScenerySubsystem::RequestGroundPipelines(UMaterialIn
 	FPSOPrecacheParams Params;
 	Params.bCastShadow = Surface.CastShadow;
 	Params.bCastShadowAsTwoSided = Surface.bCastShadowAsTwoSided;
-	Params.bAffectDynamicIndirectLighting = bLumenCards && Surface.bAffectDynamicIndirectLighting;
+	Params.bAffectDynamicIndirectLighting = bLumenCards;
 	Params.SetMobility(Surface.Mobility);
 	return AcUtil::RequestMeshPipelines(Material, Params, Priority);
+}
+
+FAcGroundCards& UAcRegionalScenerySubsystem::GetGroundCards()
+{
+	if (!GroundCards)
+	{
+		GroundCards = MakeShared<FAcGroundCards>();
+	}
+	return *GroundCards;
 }
 
 bool UAcRegionalScenerySubsystem::HasGroundShaders(const UMaterialInterface& Material)
@@ -604,7 +614,8 @@ static bool IsGroundMaterialReady(UMaterialInterface& Material, const UStaticMes
 	{
 		return true;
 	}
-	const FGraphEventArray Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(Material, Surface, EPSOPrecachePriority::High);
+	const FGraphEventArray Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(Material, Surface, EPSOPrecachePriority::High,
+		/*bLumenCards=*/!FAcGroundCards::IsNearOnly());
 	return Compiling.IsEmpty() && UAcRegionalScenerySubsystem::HasGroundShaders(Material);
 #else
 	return true;
@@ -711,7 +722,7 @@ void UAcRegionalScenerySubsystem::RequestGroundEarly(const UAcWorldStreamer& Str
 			UMaterialInterface* Material = Cast<UMaterialInterface>(Path.ResolveObject());
 			if (Material && WeakSurface.IsValid())
 			{
-				RequestGroundPipelines(*Material, *WeakSurface, EPSOPrecachePriority::Medium);
+				RequestGroundPipelines(*Material, *WeakSurface, EPSOPrecachePriority::Medium, /*bLumenCards=*/!FAcGroundCards::IsNearOnly());
 				EarlyGround.Add(Material);
 			}
 		}

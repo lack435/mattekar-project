@@ -1,6 +1,7 @@
 #include "AcPreWorldCreationSkills.h"
 
 #include "AcCharacterDomain.h"
+#include "AcCore/AcStartingGear.h"
 
 namespace AcPreWorldCreationSkills
 {
@@ -41,7 +42,7 @@ namespace AcPreWorldCreationSkills
 		case 39: // Cooking
 		case 40: // Salvaging
 			return EGroup::Crafts;
-		default: return EGroup::Everyday;
+		default: return AcCore::IsOlderWeaponSkill(SkillId) ? EGroup::Weapons : EGroup::Everyday;
 		}
 	}
 

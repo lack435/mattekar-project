@@ -72,6 +72,9 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.bHighlightUnclimbableSlopes = Settings.GetHighlightUnclimbableSlopes();
 	Values.bHighlightImpassableWater = Settings.GetHighlightImpassableWater();
 	Values.TerrainHighlightDistance = Settings.GetTerrainHighlightDistance();
+	Values.SlopeHighlightColor = Settings.GetSlopeHighlightColor();
+	Values.WaterHighlightColor = Settings.GetWaterHighlightColor();
+	Values.TerrainHighlightOpacity = Settings.GetTerrainHighlightOpacity();
 	Values.UiStyle = Settings.GetUiStyle();
 	Values.AcuiGround = Settings.GetAcuiGround();
 	Values.MattekarEffectsVolume = Settings.GetMattekarEffectsVolume();
@@ -160,6 +163,9 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetHighlightUnclimbableSlopes(bHighlightUnclimbableSlopes);
 	Settings.SetHighlightImpassableWater(bHighlightImpassableWater);
 	Settings.SetTerrainHighlightDistance(TerrainHighlightDistance);
+	Settings.SetSlopeHighlightColor(SlopeHighlightColor);
+	Settings.SetWaterHighlightColor(WaterHighlightColor);
+	Settings.SetTerrainHighlightOpacity(TerrainHighlightOpacity);
 	Settings.SetUiStyle(UiStyle);
 	Settings.SetAcuiGround(AcuiGround);
 	Settings.SetMattekarEffectsVolume(MattekarEffectsVolume);
@@ -304,6 +310,14 @@ void FMattekarLocalSettingsValues::Validate()
 		? FMath::Clamp(TerrainHighlightDistance, UMattekarPlayerSettings::MinTerrainHighlightDistance,
 			UMattekarPlayerSettings::MaxTerrainHighlightDistance)
 		: UMattekarPlayerSettings::DefaultTerrainHighlightDistance;
+	SlopeHighlightColor = SlopeHighlightColor <= UMattekarPlayerSettings::LastTerrainHighlightColor
+		? SlopeHighlightColor : UMattekarPlayerSettings::DefaultSlopeHighlightColor;
+	WaterHighlightColor = WaterHighlightColor <= UMattekarPlayerSettings::LastTerrainHighlightColor
+		? WaterHighlightColor : UMattekarPlayerSettings::DefaultWaterHighlightColor;
+	TerrainHighlightOpacity = FMath::IsFinite(TerrainHighlightOpacity)
+		? FMath::Clamp(TerrainHighlightOpacity, UMattekarPlayerSettings::MinTerrainHighlightOpacity,
+			UMattekarPlayerSettings::MaxTerrainHighlightOpacity)
+		: UMattekarPlayerSettings::DefaultTerrainHighlightOpacity;
 	const int32 CursorBuckets[] = {100, 125, 150, 200};
 	int32 NearestCursorSize = CursorBuckets[0];
 	for (int32 Bucket : CursorBuckets)
@@ -403,6 +417,9 @@ bool FMattekarLocalSettingsValues::Equals(
 		bHighlightUnclimbableSlopes == Other.bHighlightUnclimbableSlopes &&
 		bHighlightImpassableWater == Other.bHighlightImpassableWater &&
 		FMath::IsNearlyEqual(TerrainHighlightDistance, Other.TerrainHighlightDistance) &&
+		SlopeHighlightColor == Other.SlopeHighlightColor &&
+		WaterHighlightColor == Other.WaterHighlightColor &&
+		FMath::IsNearlyEqual(TerrainHighlightOpacity, Other.TerrainHighlightOpacity) &&
 		UiStyle == Other.UiStyle &&
 		AcuiGround == Other.AcuiGround &&
 		FMath::IsNearlyEqual(MattekarEffectsVolume, Other.MattekarEffectsVolume) &&
@@ -556,6 +573,18 @@ void FMattekarEngineSettingsValues::Validate()
 	FoliageQuality = FMath::Clamp(FoliageQuality, 0, 3);
 	ShadingQuality = FMath::Clamp(ShadingQuality, 0, 3);
 	LandscapeQuality = FMath::Clamp(LandscapeQuality, 0, 3);
+}
+
+bool FMattekarLocalSettingsValues::GraphicsEquals(const FMattekarLocalSettingsValues& Other) const
+{
+	return WeatherQuality == Other.WeatherQuality && bSurfaceDetailEnabled == Other.bSurfaceDetailEnabled &&
+		BiomeDressingQuality == Other.BiomeDressingQuality && WaterQuality == Other.WaterQuality &&
+		CharacterDetail == Other.CharacterDetail && Upscaler == Other.Upscaler &&
+		LowLatencyMode == Other.LowLatencyMode && DlssFrameGeneration == Other.DlssFrameGeneration &&
+		FsrFrameGeneration == Other.FsrFrameGeneration && XessFrameGeneration == Other.XessFrameGeneration &&
+		bAutoExposureEnabled == Other.bAutoExposureEnabled && bDepthOfFieldEnabled == Other.bDepthOfFieldEnabled &&
+		NightMode == Other.NightMode && DungeonMode == Other.DungeonMode &&
+		UnfocusedMode == Other.UnfocusedMode && bLetScreenTurnOff == Other.bLetScreenTurnOff;
 }
 
 bool FMattekarEngineSettingsValues::Equals(

@@ -44,6 +44,7 @@ public:
 		/** How far the button held for the window's action is, from 0 to 1. */
 		float MainHeld = 0.0f;
 		TArray<FAcGamepadHint> Hints;
+		float HintsOpacity = 1.0f;
 		/** In layout units: how far right of the screen's bottom center the hints are, and how far over it they end. */
 		FVector2D Foot{FVector2D::ZeroVector};
 		/** Instead: close under this point, in absolute pixels. */

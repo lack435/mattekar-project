@@ -45,6 +45,10 @@ bool UAcTeleportGate::ResolveBiomeReadiness(bool bBiomeReady, bool bOthersReady,
 	return true;
 }
 
+// Compiling pipelines and ground hold portal space no longer than this, counted from its start: the way out takes 2 s more,
+// and must be over before the session ends the teleport by itself after 30 s (FAcNativeTeleportHold).
+static constexpr double LongestPipelineHoldSeconds = 27.0;
+
 // How long background PSO compiles may hold a destination that is otherwise ready (#8607). The
 // player would rather wait in a smooth tunnel than reveal onto frames that stall on pipeline
 // creation; the bound keeps a driver that never finishes a compile from trapping them.
@@ -52,6 +56,10 @@ static constexpr double PsoDrainGraceSeconds = 8.0;
 
 bool UAcTeleportGate::ResolvePsoReadiness(uint32 PendingPsoPrecaches, bool bOthersReady, double NowSeconds)
 {
+	if (IsWorldShowing())
+	{
+		return true;
+	}
 	const bool bDrained = PendingPsoPrecaches == 0;
 	if (bDrained && PsoWaitStartSeconds > 0.0 && PsoWaitHoldStart == HoldStartSeconds)
 	{
@@ -72,18 +80,30 @@ bool UAcTeleportGate::ResolvePsoReadiness(uint32 PendingPsoPrecaches, bool bOthe
 	{
 		PsoWaitStartSeconds = NowSeconds;
 	}
-	if (NowSeconds - PsoWaitStartSeconds < PsoDrainGraceSeconds)
+	if (NowSeconds - PsoWaitStartSeconds < PsoDrainGraceSeconds && NowSeconds - HoldStartSeconds < LongestPipelineHoldSeconds)
 	{
 		return false;
 	}
 	if (!bPsoGraceLogged)
 	{
 		UE_LOG(LogAcTeleport, Warning,
-			TEXT("[teleport] %u PSO precache request(s) still compiling for lb=0x%04X after %.1f s; revealing without them"),
-			PendingPsoPrecaches, DestLandblock, PsoDrainGraceSeconds);
+			TEXT("[teleport] %u PSO precache request(s) still compiling for lb=0x%04X after %.1f s; no longer waiting for them"),
+			PendingPsoPrecaches, DestLandblock, NowSeconds - PsoWaitStartSeconds);
 		bPsoGraceLogged = true;
 	}
 	return true;
+}
+
+bool UAcTeleportGate::ResolveGroundReadiness(bool bHolesCovered, bool bFinished, double NowSeconds) const
+{
+	if (IsWorldShowing())
+	{
+		return true;
+	}
+	// The blocks' own ground takes 27 to 45 s on a new driver cache, on a fast machine. After the limit portal space opens
+	// onto the ground that stands in, which changes once. With neither it stays until the session or the gate's own longest
+	// hold ends it: the ground that stands in is asked for on the server list, so that takes a driver that never finishes it.
+	return bHolesCovered && (bFinished || bFastHold || NowSeconds - HoldStartSeconds >= LongestPipelineHoldSeconds);
 }
 
 /** The bits of the readiness mask. The unnamed one is the exit request, which holds nothing. */
@@ -170,9 +190,10 @@ bool UAcTeleportGate::AreDestinationAssetsReady()
 	const UWorld* World = GetWorld();
 	const uint32 PendingPipelines = (World ? AcUtil::BoostWorldPipelines(*World) : 0) +
 		(Assets ? Assets->CountSnowPipelines() : 0);
-	const bool bPsosReady = ResolvePsoReadiness(PendingPipelines,
-		bLandblockReady && bWindowReady && bObjectsReady && bCharactersReady && bDungeonReady && bBiomeReady,
-		FPlatformTime::Seconds());
+	const bool bOthersReady = bLandblockReady && bWindowReady && bObjectsReady && bCharactersReady && bDungeonReady && bBiomeReady;
+	const bool bGroundReady = ResolveGroundReadiness(!Streamer || Streamer->AreGroundHolesCovered(),
+		!Streamer || Streamer->CountGroundStandIns() == 0, FPlatformTime::Seconds());
+	const bool bPsosReady = ResolvePsoReadiness(PendingPipelines, bOthersReady, FPlatformTime::Seconds()) && bGroundReady;
 	const uint8 Mask = uint8(bLandblockReady) | (uint8(bWindowReady) << 1) |
 		(uint8(bObjectsReady) << 2) | (uint8(bBiomeReady) << 3) | (uint8(bInboundExitRequested) << 4) |
 		(uint8(bCharactersReady) << 5) | (uint8(bDungeonReady) << 6) | (uint8(bPsosReady) << 7);

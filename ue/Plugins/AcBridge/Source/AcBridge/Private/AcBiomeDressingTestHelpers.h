@@ -10,6 +10,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 class FAutomationTestBase;
+class UAcTeleportGate;
 class UWorld;
 
 // Fakes and byte helpers shared by the split biome dressing automation tests
@@ -85,6 +86,11 @@ void CheckBuildAndCull(
 void CheckStreamOutAndRebuild(
 	FAutomationTestBase& Test, UAcBiomeDressingDomain* Domain, const FAcFrameContextV2& Context,
 	UWorld* World, const TOptional<FVector>& AbsoluteMesoLocationBeforeRebase);
+
+// CoveringGate hides the world.
+void CheckCoveredArrival(
+	FAutomationTestBase& Test, UAcBiomeDressingDomain* Domain, const FAcFrameContextV2& Context,
+	UAcTeleportGate* CoveringGate);
 
 void CheckResponseTablePressure(
 	FAutomationTestBase& Test, UAcBiomeDressingDomain* Domain, const FAcFrameContextV2& Context);

@@ -78,11 +78,23 @@ SIZE_T FAcTerrainControlPrefetch::GetCachedScratchBytes() const
 	return Total;
 }
 
-void FAcTerrainControlPrefetch::Request(uint32 LandblockWord, int32 Padding, bool bKeepPaddedIdx)
+void FAcTerrainControlPrefetch::Request(uint32 LandblockWord, int32 Padding, bool bKeepPaddedIdx, bool bHeld)
 {
-	if (Tasks.Contains(LandblockWord))
+	if (const UE::Tasks::TTask<FAcTerrainControlPlanes>* const Task = Tasks.Find(LandblockWord))
 	{
-		return;
+		if (!bHeld || !BackgroundWords.Contains(LandblockWord) || Task->IsCompleted())
+		{
+			return;
+		}
+		Superseded.Add(*Task);
+	}
+	if (bHeld)
+	{
+		BackgroundWords.Remove(LandblockWord);
+	}
+	else
+	{
+		BackgroundWords.Add(LandblockWord);
 	}
 	Tasks.Add(LandblockWord, UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LandblockWord, Padding, bKeepPaddedIdx]()
 	{
@@ -90,7 +102,7 @@ void FAcTerrainControlPrefetch::Request(uint32 LandblockWord, int32 Padding, boo
 		FAcTerrainControlPlanes Result = BuildWithScratch(Reader, LandblockWord, Padding, bKeepPaddedIdx, *Scratch);
 		ReleaseScratch(MoveTemp(Scratch));
 		return Result;
-	}, UE::Tasks::ETaskPriority::BackgroundNormal));
+	}, bHeld ? UE::Tasks::ETaskPriority::Normal : UE::Tasks::ETaskPriority::BackgroundNormal));
 }
 
 FAcTerrainControlPlanes FAcTerrainControlPrefetch::Take(uint32 LandblockWord, int32 Padding, bool bKeepPaddedIdx)
@@ -98,6 +110,7 @@ FAcTerrainControlPlanes FAcTerrainControlPrefetch::Take(uint32 LandblockWord, in
 	UE::Tasks::TTask<FAcTerrainControlPlanes> Task;
 	if (Tasks.RemoveAndCopyValue(LandblockWord, Task))
 	{
+		BackgroundWords.Remove(LandblockWord);
 		// Waiting runs a task no worker has started here, so this never takes longer than Build itself.
 		FAcTerrainControlPlanes Result = MoveTemp(Task.GetResult());
 		if (Tasks.IsEmpty())
@@ -129,6 +142,7 @@ void FAcTerrainControlPrefetch::Prune(TFunctionRef<bool(uint32 LandblockWord)> K
 		// A running task reads through the reader, so it stays known until it ends (Reset waits for it).
 		if (!Keep(It.Key()) && It.Value().IsCompleted())
 		{
+			BackgroundWords.Remove(It.Key());
 			It.RemoveCurrent();
 		}
 	}
@@ -138,13 +152,24 @@ void FAcTerrainControlPrefetch::Prune(TFunctionRef<bool(uint32 LandblockWord)> K
 	}
 }
 
+void FAcTerrainControlPrefetch::DropSuperseded()
+{
+	Superseded.RemoveAllSwap([](const UE::Tasks::TTask<FAcTerrainControlPlanes>& Task) { return Task.IsCompleted(); });
+}
+
 void FAcTerrainControlPrefetch::Reset()
 {
 	for (TPair<uint32, UE::Tasks::TTask<FAcTerrainControlPlanes>>& Entry : Tasks)
 	{
 		Entry.Value.Wait();
 	}
+	for (UE::Tasks::TTask<FAcTerrainControlPlanes>& Task : Superseded)
+	{
+		Task.Wait();
+	}
 	Tasks.Empty();
+	BackgroundWords.Empty();
+	Superseded.Empty();
 	TrimScratch();
 }
 

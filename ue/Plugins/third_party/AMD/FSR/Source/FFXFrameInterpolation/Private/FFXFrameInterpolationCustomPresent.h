@@ -183,6 +183,10 @@ public:
 	void SetCustomPresentStatus(FFXFrameInterpolationCustomPresentStatus Flag);
 	EFFXFrameInterpolationPresentMode GetMode() const { return Mode; }
 	bool GetUseFFXSwapchain() const { return bUseFFXSwapchain; }
+	// MATTEKAR PATCH (issue #10107; see ue/Plugins/third_party/README.md): without AMD's own swapchain,
+	// switching interpolation off must not notify it either, or ffxConfigure fails and a check stops the
+	// game. Every configure call takes its flag from here, so on and off cannot disagree.
+	static uint32 GetSwapchainNotifyFlags();
 	void SetUseFFXSwapchain(bool const bEnabled) override final;;
 
 	FFXFIResourceRef UpdateContexts(FRDGBuilder& GraphBuilder, uint32 UniqueID, ffxDispatchDescFrameGenerationPrepareV2 const& FsrDesc, ffxCreateContextDescFrameGeneration const& FgDesc);

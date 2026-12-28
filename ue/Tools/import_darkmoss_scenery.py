@@ -32,10 +32,12 @@ return v*v < width*margin ? 1.0 : 0.0;
 
 
 MOUNDS = ('darkmoss-crescent', 'darkmoss-cushion', 'darkmoss-lobe')
+LOOSE_LEAF_ASSET = 'darkmoss-loose-leaf'
+LOOSE_LEAF_MATERIAL = 'M_DarkMossLooseLeaf'
 
 
-def material(mound=False):
-    name = 'M_DarkMossMound' if mound else 'M_CreepingLeaf'
+def material(mound=False, loose=False):
+    name = LOOSE_LEAF_MATERIAL if loose else ('M_DarkMossMound' if mound else 'M_CreepingLeaf')
     path = ROOT+'/TemperateCorner/'+name
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         result = unreal.load_asset(path)
@@ -53,12 +55,22 @@ def material(mound=False):
         quiet(result, 'tangent_space_normal', False)
         quiet(result, 'used_with_instanced_static_meshes', True)
         quiet(result, 'shading_model', unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
-        quiet(result, 'dithered_lod_transition', True)
+        quiet(result, 'dithered_lod_transition', not loose)
         pigment = node(unreal.MaterialExpressionVertexColor)
+        color_source = pigment
+        if loose:
+            # Match the per-blade shade spread on darkmoss-cushion across instanced loose leaves.
+            rand = node(unreal.MaterialExpressionPerInstanceRandom)
+            shade = seasons.custom_node(
+                result, 'Loose leaf blade shade',
+                'return Color * lerp(0.84, 1.18, Rand);',
+                [('Color', pigment, ''), ('Rand', rand, '')],
+                unreal.CustomMaterialOutputType.CMOT_FLOAT3, -520, 120)
+            color_source = shade
         stable = node(unreal.MaterialExpressionWorldPosition)
         quiet(stable, 'world_position_shader_offset',
               unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
-        bindings = dict(UV=node(unreal.MaterialExpressionTextureCoordinate), Color=pigment,
+        bindings = dict(UV=node(unreal.MaterialExpressionTextureCoordinate), Color=color_source,
                         Local=seasons.instance_position(result, stable, False, -750, 300),
                         P=node(unreal.MaterialExpressionWorldPosition),
                         NormalWS=node(unreal.MaterialExpressionVertexNormalWS))
@@ -81,7 +93,7 @@ def material(mound=False):
         specular = node(unreal.MaterialExpressionConstant)
         quiet(specular, 'r', .24)
         editing.connect_material_property(specular, '', unreal.MaterialProperty.MP_SPECULAR)
-        if not mound:
+        if not mound and not loose:
             motion = node(unreal.MaterialExpressionMaterialFunctionCall)
             motion.set_material_function(unreal.load_asset('/Game/Mattekar/RuntimeContent/MF_AcBiomeMotion'))
             for pin, value in dict(Archetype=.25, CalmBreeze=0, Rooted=1, RootHeightCm=1,
@@ -104,6 +116,116 @@ def material(mound=False):
     if errors or not unreal.EditorAssetLibrary.save_loaded_asset(result, only_if_is_dirty=False):
         raise RuntimeError(f'Cannot save {path}: {errors}')
     return result
+
+
+def build_loose_leaf():
+    """Build M_DarkMossLooseLeaf and a single curved creeping-leaf blade mesh for #9844."""
+    import math
+    import struct
+    import tempfile
+
+    require_no_play_session('Importing DarkMoss loose leaf')
+    corner = ROOT+'/TemperateCorner'
+    mat = material(mound=False, loose=True)
+
+    # Single arched blade matching darkmoss-scenery/generate.py broad rounded mound leaves
+    # (LOD0 length 0.16..0.32 m, W = 0.29..0.49 * length -> ~0.27 m long x ~0.24 m wide across +/-1.16*W).
+    length = 0.27
+    half_width = 0.105
+    arch = 0.056
+    base_rgb = (0.082 * 1.115, 0.205 * 1.115, 0.052 * 1.115)
+    positions, normals, uvs, colors, indices = [], [], [], [], []
+    ts = (0.0, 0.29, 0.67, 1.0)
+    for i, t in enumerate(ts):
+        for side in (-1.0, 1.0):
+            offset = 1.16 * side
+            x = (t - 0.5) * length
+            y = offset * half_width
+            z = arch * (4.0 * t * (1.0 - t) - 0.44 * t * t) - 0.014
+            # glTF is Y-up right-handed (X, Z, -Y) matching darkmoss-scenery/generate.py.
+            positions.append((x, z, -y))
+            tx = length
+            tz = arch * (4.0 - 8.88 * t)
+            ay = 2.0 * half_width
+            az = -0.11 * side * length
+            nx = -tz * ay
+            ny = tx * az
+            nz = tx * ay + 0.37 * math.sqrt(nx * nx + ny * ny + (tx * ay) ** 2)
+            nlen = max(1e-6, math.sqrt(nx * nx + ny * ny + nz * nz))
+            normals.append((nx / nlen, nz / nlen, -ny / nlen))
+            uvs.append((t, 0.5 + 0.5 * offset))
+            shade = 0.65 + 0.39 * t
+            colors.append((min(1.0, base_rgb[0] * shade), min(1.0, base_rgb[1] * shade),
+                           min(1.0, base_rgb[2] * shade), 0.08 + 0.92 * t))
+        if i > 0:
+            j = i * 2
+            indices.extend((j - 2, j, j + 1, j - 2, j + 1, j - 1))
+
+    def pack_f32(rows):
+        return b''.join(struct.pack('<' + 'f' * len(r), *r) for r in rows)
+
+    buf_pos = pack_f32(positions)
+    buf_nrm = pack_f32(normals)
+    buf_uv = pack_f32(uvs)
+    buf_col = pack_f32(colors)
+    buf_idx = struct.pack('<' + 'H' * len(indices), *indices)
+    if len(buf_idx) % 4:
+        buf_idx += b'\x00' * (4 - len(buf_idx) % 4)
+    chunks = [buf_pos, buf_nrm, buf_uv, buf_col, buf_idx]
+    offsets = []
+    cur = 0
+    for c in chunks:
+        offsets.append((cur, len(c)))
+        cur += len(c)
+    blob = b''.join(chunks)
+    pmin = [min(p[a] for p in positions) for a in range(3)]
+    pmax = [max(p[a] for p in positions) for a in range(3)]
+    gltf = {
+        'asset': {'version': '2.0'},
+        'scene': 0,
+        'scenes': [{'nodes': [0]}],
+        'nodes': [{'mesh': 0, 'name': LOOSE_LEAF_ASSET}],
+        'meshes': [{
+            'name': LOOSE_LEAF_ASSET,
+            'primitives': [{
+                'attributes': {'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2, 'COLOR_0': 3},
+                'indices': 4,
+            }],
+        }],
+        'buffers': [{'byteLength': len(blob)}],
+        'bufferViews': [
+            {'buffer': 0, 'byteOffset': offsets[0][0], 'byteLength': offsets[0][1], 'target': 34962},
+            {'buffer': 0, 'byteOffset': offsets[1][0], 'byteLength': offsets[1][1], 'target': 34962},
+            {'buffer': 0, 'byteOffset': offsets[2][0], 'byteLength': offsets[2][1], 'target': 34962},
+            {'buffer': 0, 'byteOffset': offsets[3][0], 'byteLength': offsets[3][1], 'target': 34962},
+            {'buffer': 0, 'byteOffset': offsets[4][0], 'byteLength': offsets[4][1], 'target': 34963},
+        ],
+        'accessors': [
+            {'bufferView': 0, 'componentType': 5126, 'count': len(positions), 'type': 'VEC3', 'min': pmin, 'max': pmax},
+            {'bufferView': 1, 'componentType': 5126, 'count': len(normals), 'type': 'VEC3'},
+            {'bufferView': 2, 'componentType': 5126, 'count': len(uvs), 'type': 'VEC2'},
+            {'bufferView': 3, 'componentType': 5126, 'count': len(colors), 'type': 'VEC4'},
+            {'bufferView': 4, 'componentType': 5123, 'count': len(indices), 'type': 'SCALAR'},
+        ],
+    }
+    js = json.dumps(gltf, separators=(',', ':')).encode('ascii')
+    if len(js) % 4:
+        js += b' ' * (4 - len(js) % 4)
+    total = 12 + 8 + len(js) + 8 + len(blob)
+    glb_bytes = (struct.pack('<III', 0x46546C67, 2, total)
+                 + struct.pack('<II', len(js), 0x4E4F534A) + js
+                 + struct.pack('<II', len(blob), 0x004E4942) + blob)
+    with tempfile.TemporaryDirectory() as tmp:
+        glb = Path(tmp) / f'{LOOSE_LEAF_ASSET}.glb'
+        glb.write_bytes(glb_bytes)
+        mesh = tree_mesh_import.import_mesh(corner, LOOSE_LEAF_ASSET, glb)
+    mesh.set_material(0, mat)
+    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    editor.remove_collisions(mesh)
+    if not unreal.EditorAssetLibrary.save_loaded_asset(mesh, only_if_is_dirty=False):
+        raise RuntimeError('Cannot save ' + LOOSE_LEAF_ASSET)
+    print('DARKMOSS_LOOSE_LEAF_SAVED', mesh.get_path_name(), mat.get_path_name())
+    return mesh, mat
 
 
 def stand_fir(donor):
@@ -189,6 +311,7 @@ def build(mounds_only=False):
         if not unreal.EditorAssetLibrary.save_loaded_asset(mesh, only_if_is_dirty=False):
             raise RuntimeError('Cannot save '+asset)
         print('DARKMOSS_SAVED', asset)
+    build_loose_leaf()
 
 
 if __name__ == '__main__':

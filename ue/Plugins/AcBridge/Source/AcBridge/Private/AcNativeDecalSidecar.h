@@ -83,6 +83,8 @@ public:
 	bool IsRunning() const { return Process.IsValid(); }
 	bool IsStopping() const { return StopDeadline.IsSet(); }
 	bool HasWineAddressConflict() const { return bWineAddressConflict; }
+	/** #10095: the last host was built for another version of the game, so it found no session and stopped. */
+	bool HasVersionMismatch() const { return bVersionMismatch; }
 	/** Whether a host was started this login (GetExitReport is then not empty). */
 	bool HasStarted() const { return Exit != EExit::NeverStarted; }
 	/**
@@ -168,6 +170,8 @@ private:
 	bool bAnnouncedInstallationFailure = false;
 	bool bWineAddressConflict = false;
 	bool bAnnouncedWineAddressConflict = false;
+	bool bVersionMismatch = false;
+	bool bAnnouncedVersionMismatch = false;
 	/** The running process is an earlier login's host, still exiting: it reports nothing into this login's report. */
 	bool bEarlierLoginHost = false;
 	bool bUnexpectedExit = false;

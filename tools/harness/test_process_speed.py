@@ -5,9 +5,11 @@ process in its tree out of throttling every two seconds -- this test's children 
 So no test asserts a child's throttling state *before* it acts: priority, which the sweep never
 changes, carries the before-state, and the throttling assertions are on the after-state only.
 """
+import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from tools.rendition import process_speed
 
@@ -29,6 +31,18 @@ class FullSpeedTests(unittest.TestCase):
         self.assertTrue(process_speed.describe_speed(child.pid).startswith("priority below normal, "))
         self.assertTrue(process_speed.run_at_full_speed(child.pid))
         self.assertTrue(process_speed.describe_speed(child.pid).startswith("priority normal, speed throttling off, "))
+
+    def test_quiet_work_stays_below_other_programs(self):
+        child = self._child(0)
+        with mock.patch.dict(os.environ, {process_speed.LOW_PRIORITY_VARIABLE: "1"}):
+            self.assertTrue(process_speed.run_at_full_speed(child.pid))
+        self.assertTrue(process_speed.describe_speed(child.pid).startswith(
+            "priority below normal, speed throttling off"))
+        with process_speed._Process(child.pid) as process:
+            disk = process.ctypes.c_ulong(0xFF)
+            self.assertEqual(process.ctypes.WinDLL("ntdll").NtQueryInformationProcess(
+                process.ctypes.c_void_p(process.handle), 33, process.ctypes.byref(disk), 4, None), 0)
+        self.assertEqual(disk.value, 1, "low disk priority")
 
     def test_a_higher_priority_is_kept(self):
         child = self._child(ABOVE_NORMAL_PRIORITY_CLASS)

@@ -286,8 +286,8 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice GAcCineFreeCommand(
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice GAcCineCleanFeedCommand(
 	TEXT("ac.Cine.CleanFeed"),
-	TEXT("Clean feed for capture: ac.Cine.CleanFeed 1 hides HUD, nameplates, markers, damage numbers, the cursor and ")
-	TEXT("Original View's own client UI; 2 keeps damage numbers; 0 restores them."),
+	TEXT("Clean feed for capture: ac.Cine.CleanFeed 1 hides HUD, nameplates, markers, damage numbers, plugin windows ")
+	TEXT("and marks, the cursor and Original View's own client UI; 2 keeps damage numbers; 0 restores them."),
 	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&RunCineCleanFeed));
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice GAcCineBookmarkCommand(

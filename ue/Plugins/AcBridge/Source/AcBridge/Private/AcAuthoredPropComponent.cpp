@@ -976,7 +976,7 @@ bool UAcAuthoredPropComponent::LoadParts()
 		}
 		if (!Instances)
 		{
-			Part->SetRelativeTransform(PartRelativeMount);
+			Part->SetRelativeTransform(AcAuthoredPropCatalog::OrientPart(Role, Names[Index], PartRelativeMount));
 			Part->AddWorldOffset(FVector(0.0, 0.0, FloorLiftCm));
 		}
 		if (AcAuthoredProp::IsFortFixture(Role))
@@ -1088,7 +1088,7 @@ bool UAcAuthoredPropComponent::LoadParts()
 				const FTransform InstanceMount = IsTurnedByPlace(Role)
 					? PlaceTurn(Source->GetComponentTransform().TransformPosition(Transform.GetLocation()), *GetWorld()) * Mount
 					: Mount;
-				Replacement->AddInstance(InstanceMount * Transform);
+				Replacement->AddInstance(AcAuthoredPropCatalog::OrientPart(Role, Names[Index], InstanceMount) * Transform);
 			}
 		}
 		if (((AcAuthoredProp::IsHearth(Role) || Role == AcAuthoredProp::ERole::FortBrazier) &&

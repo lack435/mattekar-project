@@ -246,6 +246,9 @@ namespace AcUpscalerPolicy
 	 */
 	void SetFrameGenerationSuspended(bool bSuspended);
 
+	/** FSR frame generation is on, but the plugin reports that it generates no frames (#10107). */
+	bool IsFsrFrameGenerationNotRunning();
+
 	/** Player-facing name of a resolved (never Auto) upscaler. */
 	FText UpscalerDisplayName(EAcUpscaler Upscaler);
 

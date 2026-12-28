@@ -18,9 +18,11 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "PSOPrecache.h"
 #include "StaticMeshResources.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -65,9 +67,14 @@ static UStaticMesh* BuildQuietTestBlock(const UObject& Owner, uint64 QuietCells,
 	}
 	AcTerrainMeshRep::FTerrainMeshDescriptions Descriptions;
 	Descriptions.QuietCells = QuietCells;
-	return AcTerrainMeshRep::PopulateTerrainMeshDescriptions(
-			Positions, Normals, Uvs, Colors, Triangles, nullptr, 0.0f, Descriptions)
-		? AcTerrainMeshRep::BuildTerrainStaticMeshFromDescriptions(&Owner, Descriptions, 0.0f, OutError) : nullptr;
+	if (!AcTerrainMeshRep::PopulateTerrainMeshDescriptions(Positions, Normals, Uvs, Colors, Triangles, nullptr, 0.0f, Descriptions))
+	{
+		OutError = Descriptions.Error;
+		return nullptr;
+	}
+	// As the streamer's worker does. A block built without it has its slots numbered by its sections in an editor that draws.
+	AcTerrainMeshRep::PrepareTerrainRenderData(Descriptions);
+	return AcTerrainMeshRep::BuildTerrainStaticMeshFromDescriptions(&Owner, Descriptions, 0.0f, OutError);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcQuietGroundCellsTest, "Mattekar.World.VolcanicTerrain.QuietCells",
@@ -139,6 +146,26 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcQuietGroundOwnerTest, "Mattekar.World.Volcan
 bool FAcQuietGroundOwnerTest::RunTest(const FString&)
 {
 	constexpr uint32 Word = 0xA9B4;
+	// An editor that draws keeps a block's ground until the region's pipelines are ready, which can take minutes; the game does not.
+	IConsoleVariable* const Waits = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.ProxyCreationStrategy"));
+	if (!TestNotNull(TEXT("the wait for pipelines can be turned off"), Waits))
+	{
+		return false;
+	}
+	const int32 WaitsBefore = Waits->GetInt();
+	const bool bWaitsByConsole = (Waits->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole;
+	Waits->Set(static_cast<int32>(EPSOPrecacheProxyCreationStrategy::AlwaysCreate), ECVF_SetByConsole);
+	ON_SCOPE_EXIT
+	{
+		if (bWaitsByConsole)
+		{
+			Waits->Set(WaitsBefore, ECVF_SetByConsole);
+		}
+		else
+		{
+			Waits->Unset(ECVF_SetByConsole);
+		}
+	};
 	UWorld::InitializationValues Initialization;
 	Initialization.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(false)
 		.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false)

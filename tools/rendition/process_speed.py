@@ -1,5 +1,6 @@
 """Keep long CPU-bound processes off Windows' background throttling (#7304): the first-install
-processor, the biome tier bakes and their workers, and detached release steps.
+processor, the biome tier bakes and their workers, and detached release steps. Setup's quiet work
+after a play session sets LOW_PRIORITY_VARIABLE instead: its processes stay below other programs.
 
 Windows 11 treats a windowless background process as low-importance work (EcoQoS): on a hybrid
 Intel CPU it runs on the efficiency cores at low clocks. A datpipe export took 5x longer that way
@@ -19,6 +20,11 @@ import threading
 
 from tools import commit_charge
 
+# Setup's quiet background work sets this to 1; every process the processor starts inherits it.
+LOW_PRIORITY_VARIABLE = "MATTEKAR_LOW_PRIORITY"
+_PROCESS_IO_PRIORITY = 33  # PROCESSINFOCLASS ProcessIoPriority
+_IO_PRIORITY_LOW = 1
+_BELOW_NORMAL_PRIORITY_CLASS = 0x4000
 _PROCESS_POWER_THROTTLING = 4  # PROCESS_INFORMATION_CLASS ProcessPowerThrottling
 _PROCESS_SET_INFORMATION = 0x0200
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -80,6 +86,9 @@ def run_at_full_speed(pid: int | None = None, *, raise_priority: bool = True) ->
     `raise_priority` raise it to normal priority when it runs below it (a scheduled task starts
     below normal; a higher class is kept).
 
+    Under LOW_PRIORITY_VARIABLE the process runs below normal priority, with low disk priority.
+    It still opts out of the throttling, so it finishes in good time on an idle machine.
+
     Best effort: returns False, keeping the default, on another OS, on a Windows build without
     the class, or when the process cannot be opened (it already exited)."""
     if os.name != "nt":
@@ -87,7 +96,13 @@ def run_at_full_speed(pid: int | None = None, *, raise_priority: bool = True) ->
     with _Process(pid) as process:
         if not process.handle:
             return False
-        if raise_priority and process.kernel32.GetPriorityClass(process.handle) in _BELOW_NORMAL_PRIORITY_CLASSES:
+        if os.environ.get(LOW_PRIORITY_VARIABLE) == "1":
+            process.kernel32.SetPriorityClass(process.handle, _BELOW_NORMAL_PRIORITY_CLASS)
+            priority = process.ctypes.c_ulong(_IO_PRIORITY_LOW)
+            process.ctypes.WinDLL("ntdll").NtSetInformationProcess(
+                process.ctypes.c_void_p(process.handle), _PROCESS_IO_PRIORITY,
+                process.ctypes.byref(priority), process.ctypes.sizeof(priority))
+        elif raise_priority and process.kernel32.GetPriorityClass(process.handle) in _BELOW_NORMAL_PRIORITY_CLASSES:
             process.kernel32.SetPriorityClass(process.handle, _NORMAL_PRIORITY_CLASS)
         # Control execution speed, with its state off: the process is never speed-throttled.
         state = process.state_type(1, _THROTTLE_EXECUTION_SPEED, 0)

@@ -71,10 +71,14 @@ void UAcTerrainHighlightDomain::TickDomain(const FAcFrameContextV2& Context, flo
 		return;
 	}
 	const uint32 Landblock = Presentation.PlayerLandblock & 0xFFFFu;
-	if (!bDrawn || bSlopes != bDrawnSlopes || bWater != bDrawnWater || Landblock != DrawnLandblock ||
+	const FColor SlopeTint = AcTerrainHighlights::GetSlopeTint(Settings);
+	const FColor WaterTint = AcTerrainHighlights::GetWaterTint(Settings);
+	if (!bDrawn || SlopeTint != DrawnSlopeTint || WaterTint != DrawnWaterTint || bSlopes != bDrawnSlopes || bWater != bDrawnWater || Landblock != DrawnLandblock ||
 		Streamer->GetResidencyRevision() != DrawnResidency || Context.World->OriginLocation != DrawnOrigin ||
 		(Mesh && Mesh->GetWorld() != Context.World))
 	{
+		DrawnSlopeTint = SlopeTint;
+		DrawnWaterTint = WaterTint;
 		Rebuild(*Context.World, Landblock, bSlopes, bWater);
 	}
 	HighlightRange.Center = FVector2D(Presentation.PlayerUeLocation.X, Presentation.PlayerUeLocation.Y);
@@ -182,8 +186,8 @@ void UAcTerrainHighlightDomain::Rebuild(UWorld& World, uint32 PlayerLandblock, b
 	};
 	for (const FDrawnBlock& Drawn : DrawnBlocks)
 	{
-		Append(Drawn.SlopeCorners, AcTerrainHighlights::SlopeColor);
-		Append(Drawn.WaterCorners, AcTerrainHighlights::WaterColor);
+		Append(Drawn.SlopeCorners, DrawnSlopeTint);
+		Append(Drawn.WaterCorners, DrawnWaterTint);
 	}
 	Mesh->ClearAllMeshSections();
 	if (!Positions.IsEmpty())
@@ -231,11 +235,11 @@ void UAcTerrainHighlightDomain::VisitTriangles(int32 MaxBlockDistance,
 		}
 		if (!Drawn.SlopeCorners.IsEmpty())
 		{
-			Visitor(Drawn.SlopeCorners, AcTerrainHighlights::SlopeColor, HighlightRange);
+			Visitor(Drawn.SlopeCorners, DrawnSlopeTint, HighlightRange);
 		}
 		if (!Drawn.WaterCorners.IsEmpty())
 		{
-			Visitor(Drawn.WaterCorners, AcTerrainHighlights::WaterColor, HighlightRange);
+			Visitor(Drawn.WaterCorners, DrawnWaterTint, HighlightRange);
 		}
 	}
 }

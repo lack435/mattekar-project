@@ -140,14 +140,17 @@ private:
 	uint64 TileSourcesRevision = 0;
 	/** The 64-bit drawn-block mask currently present in each built tile mesh (for urgent seam-change detection). */
 	TMap<FIntPoint, uint64> TileDrawnMasks;
-	/** Whether each tile's static 24 m maps have already been baked (maps depend only on TileX, TileY). */
-	TSet<FIntPoint> TilesWithMaps;
+	/** The tiles whose 24 m maps are baked. They depend on TileX, TileY and this alone: the blocks the tile stands in for
+	 *  up close (FAcGroundStandIns), as in TileDrawnMasks. */
+	TMap<FIntPoint, uint64> TilesWithMaps;
 	/** A tile the last rebuild queued: its drawn blocks and the signature it is built for. */
 	struct FPendingTile
 	{
 		FIntPoint Key{0, 0};
 		uint64 Drawn = 0;
 		uint64 Signature = 0;
+		/** Those of its blocks that it stands in for up close. */
+		uint64 StandsIn = 0;
 		bool bUrgentSeamUpdate = false;
 		bool bWindowNear = false;
 		/** The window whose edge its skirts follow: of the place nearest to it. */

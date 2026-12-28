@@ -12,6 +12,7 @@
 #include "Util/AcConsoleVariableOverride.h"
 
 #include "Components/EditableTextBox.h"
+#include "Containers/Ticker.h"
 #include "Components/TextBlock.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Components/UniformGridSlot.h"
@@ -22,6 +23,7 @@
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
 #include "Slate/WidgetRenderer.h"
+#include "Widgets/Text/STextBlock.h"
 #include "UObject/StrongObjectPtr.h"
 
 // #9476: the creator over its scene. The lists, the segmented gender and Back / Next drive the same draft and pages as
@@ -128,6 +130,7 @@ bool FAcCharacterCreateStageTest::RunTest(const FString& Parameters)
 		Focused() == TEXT("CreationSubmit") || Focused() == TEXT("CreationConfirmAttributes"));
 	Click(*Screen, TEXT("CreationBack"));
 	FAcUiSlateTestHost::PressKey(EKeys::Gamepad_FaceButton_Right, FModifierKeysState());
+	FTSTicker::GetCoreTicker().Tick(0.0f);
 	TestEqual(TEXT("and so is the pad's B"), Screen->GetCreationPage(), 3);
 
 	// Face and clothing: each in its panel, with its own swatches only.
@@ -298,6 +301,64 @@ bool FAcCharacterCreateRefusalTest::RunTest(const FString& Parameters)
 	TestNotEqual(TEXT("Tab leaves it"), Screen->GetFocusedControlName(), Submit);
 	FAcUiSlateTestHost::PressKey(EKeys::Tab, FModifierKeysState(true, false, false, false, false, false, false, false, false));
 	TestEqual(TEXT("Shift+Tab comes back"), Screen->GetFocusedControlName(), Submit);
+	return true;
+}
+
+// #10118: Attributes and Skills share one column, which changes sides. Moved under a key press that holds it, its numbers
+// stayed what they were.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterCreateStepKeyTest, "Mattekar.UI.PreWorld.CreateStepByKeyKeepsNumbers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterCreateStepKeyTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldScreenTests;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddWarning(TEXT("No Slate application: the creator's keys are skipped"));
+		return true;
+	}
+	FAcConsoleVariableOverride Switch;
+	ON_SCOPE_EXIT { Switch.Restore(); };
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	ExpectNoPlayerFocus(*this);
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = CreateWidget<UAcPreWorldScreen>(Viewport.World, UAcPreWorldScreen::StaticClass());
+	if (!TestNotNull(TEXT("the screen"), Screen))
+	{
+		return false;
+	}
+	FAcPreWorldScreenTestAccess::Initialize(*Screen);
+	FAcUiSlateTestHost Host(Screen->TakeWidget(), FVector2D(1920.0, 1080.0));
+	ON_SCOPE_EXIT { static_cast<UWidget*>(Screen)->ReleaseSlateResources(true); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	Screen->SetPreWorldDomain(Domain);
+	OpenCreation(*Domain->GetModel());
+	// The stage comes up before it follows the draft.
+	FAcPreWorldScreenTestAccess::Tick(*Screen);
+	Click(*Screen, PageButtons[1]);
+	Host.Prepass();
+	UWidget* const Arrow = Find<UWidget>(*Screen, TEXT("CreationAttribute1/Decrease"));
+	const UTextBlock* const Points = Find<UTextBlock>(*Screen, TEXT("PreWorldCreationPointsValue"));
+	if (!TestNotNull(TEXT("an attribute's arrow"), Arrow) || !TestNotNull(TEXT("the points"), Points))
+	{
+		return false;
+	}
+	const auto Painted = [Points]()
+	{
+		const TSharedPtr<SWidget> Text = Points->GetCachedWidget();
+		return Text ? StaticCastSharedPtr<STextBlock>(Text)->GetText().ToString() : FString();
+	};
+	Arrow->SetKeyboardFocus();
+	TestTrue(TEXT("holds the keyboard"), Arrow->HasKeyboardFocus());
+	FAcUiSlateTestHost::PressKey(EKeys::PageDown);
+	TestEqual(TEXT("under the press the step stays"), Screen->GetCreationPage(), 1);
+	FTSTicker::GetCoreTicker().Tick(0.0f);
+	Host.Prepass();
+	TestEqual(TEXT("Page Down: the skills"), Screen->GetCreationPage(), 2);
+	TestEqual(TEXT("with their credits"), Painted(), FString(TEXT("12")));
+	TestTrue(TEXT("a skill is trained"), Domain->StepCreation(EAcPreWorldCreationField::Skill, 0, 1));
+	TestEqual(TEXT("which its credits show"), Points->GetText().ToString(), FString(TEXT("6")));
+	TestEqual(TEXT("and the credits on the screen follow"), Painted(), FString(TEXT("6")));
 	return true;
 }
 

@@ -3,9 +3,13 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcCore/AcDatLandScenery.h"
+#include "AcDatGroundPrefetch.h"
+#include "AcOriginalViewTerrain.h"
 #include "AcWorldStreamerHelpers.h"
 #include "AcWorldStreamerTerrainMeshRep.h"
 #include "Misc/AutomationTest.h"
+#include "../../AcClientCoreTests/DatTestFile.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTerrainNewCatalogTest, "AcBridge.WorldStreamer.TerrainFollowsNewCatalog",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -98,6 +102,96 @@ bool FAcDatOutdoorTerrainTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("bridge loss clears the cached placements"), Streamer->BlockHasSceneObjects(East));
 	TestTrue(TEXT("the installed terrain is available after bridge loss"), Streamer->GetTerrainVertex(East, 0, 5, Height, Type));
 	TestEqual(TEXT("a later world cannot inherit the previous overlay height"), Height, 1200.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDatOutdoorSceneryTest, "AcBridge.Native.DatOutdoors.TreesGrowWhereTheyStopThePlayer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDatOutdoorSceneryTest::RunTest(const FString& Parameters)
+{
+	using namespace AcCoreTest;
+	const std::vector<uint8> LandBytes = OneTree::MakeLand();
+	AcCore::FDatLandBlock Land;
+	if (!TestTrue(TEXT("decode the landblock"), AcCore::DecodeDatLandBlock(LandBytes.data(), LandBytes.size(), Land)))
+	{
+		return false;
+	}
+	constexpr uint32 Word = OneTree::LandId >> 16;
+	UAcWorldStreamer* Streamer = NewObject<UAcWorldStreamer>();
+	Streamer->State().LandblockScenery.Add(Word).AddDefaulted(2); // prepared for the earlier ground
+	Streamer->State().DatOutdoorBlocks.Add(Word).Terrain.Emplace();
+	TestTrue(TEXT("the prepared trees do not stand on the server's new ground"), Streamer->ResolveScenery(Word) == nullptr);
+	Streamer->State().DatSceneryGenerator = MakeShared<AcCore::FDatLandScenery>([](uint32_t Id, std::vector<uint8_t>& OutBytes)
+	{
+		OutBytes = Id == OneTree::SceneId ? OneTree::MakeScene(0.8660254f) : OneTree::MakeRegion();
+		return true;
+	});
+	Streamer->GrowDatScenery(Word, &Land, {});
+	const TArray<FAcScenePlacement>* Grown = Streamer->ResolveScenery(Word);
+	if (TestTrue(TEXT("its own tree does"), Streamer->BlockHasScenery(Word) && Grown && Grown->Num() == 1))
+	{
+		TestEqual(TEXT("with the scene's model"), (*Grown)[0].ModelId, OneTree::SetupId);
+		TestTrue(TEXT("where collision has it"), (*Grown)[0].AcPos.Equals(FVector(139.457, 160.72156, 23.393463), 0.0001));
+	}
+	Streamer->OnBridgeLost();
+	TestEqual(TEXT("a later world has the prepared ones again"), Streamer->ResolveScenery(Word) ? Streamer->ResolveScenery(Word)->Num() : 0, 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDatGroundPictureTest, "AcBridge.Native.DatOutdoors.GroundPicture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDatGroundPictureTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	constexpr int32 Cells = FAcDatGroundPrefetch::Cells;
+	constexpr uint32 Grass = 1;
+	constexpr uint32 Road = 2;
+	constexpr uint32 Unknown = 3;
+	const FColor GrassSouth(10, 90, 10), GrassNorth(20, 180, 20), RoadColor(120, 110, 100);
+	FAcDatGroundPrefetch::FCodes Codes(InPlace, Grass);
+	Codes[2 * Cells + 5] = Road; // east 2, north 5
+	Codes[7 * Cells + 0] = Unknown;
+	int32 Composed = 0;
+	const auto Compose = [&](uint32 Code, AcOriginalView::FTerrainTileLevels& OutTile)
+	{
+		++Composed;
+		if (Code == Unknown) { return false; }
+		// Rows run from the north, as the retail tiles are stored.
+		const FColor Texels[] = {Code == Road ? RoadColor : GrassNorth, Code == Road ? RoadColor : GrassNorth,
+			Code == Road ? RoadColor : GrassSouth, Code == Road ? RoadColor : GrassSouth};
+		OutTile.Size = 2;
+		OutTile.Bytes.Append(reinterpret_cast<const uint8*>(Texels), sizeof(Texels));
+		return true;
+	};
+	FAcRuntimeTextureData Picture;
+	if (!TestTrue(TEXT("the picture is painted"), FAcDatGroundPrefetch::Paint(Codes, Compose, Picture)) ||
+		!TestEqual(TEXT("in one level"), Picture.Mips.Num(), 1))
+	{
+		return false;
+	}
+	TestEqual(TEXT("each kind of tile is composed once"), Composed, 3);
+	const int32 Side = Picture.Width / Cells;
+	const FColor* const Pixels = reinterpret_cast<const FColor*>(Picture.Mips[0].Bytes.GetData());
+	const auto At = [&](int32 X, int32 Y, int32 Row) { return Pixels[((Cells - 1 - Y) * Side + Row) * Picture.Width + X * Side + Side / 2]; };
+	TestEqual(TEXT("a cell keeps its tile's north side up"), At(0, 0, 0), GrassNorth);
+	TestEqual(TEXT("and its south side down"), At(0, 0, Side - 1), GrassSouth);
+	TestEqual(TEXT("the road lies in its own cell"), At(2, 5, Side / 2), RoadColor);
+	TestEqual(TEXT("and not in the mirrored one"), At(2, 2, 0), GrassNorth);
+	TestEqual(TEXT("a cell without a tile is plain ground"), At(7, 0, 0), FAcDatGroundPrefetch::PlainGround);
+	Codes = FAcDatGroundPrefetch::FCodes(InPlace, Unknown);
+	TestFalse(TEXT("no tile at all makes no picture"), FAcDatGroundPrefetch::Paint(Codes, Compose, Picture));
+
+	FAcDatGroundPrefetch Prefetch({TEXT("no such folder"), false});
+	Prefetch.Request(0x1234, Codes);
+	Prefetch.Request(0x1234, Codes);
+	Prefetch.Request(0x1235, Codes);
+	TestEqual(TEXT("a block is painted once"), Prefetch.Num(), 2);
+	TestFalse(TEXT("a block nobody asked for is not ready"), Prefetch.IsReady(0x1236));
+	Prefetch.Take(0x1234, Codes);
+	Prefetch.Prune([](uint32 Word) { return Word != 0x1235; });
+	TestEqual(TEXT("a taken and a dropped block are forgotten"), Prefetch.Num(), 0);
 	return true;
 }
 

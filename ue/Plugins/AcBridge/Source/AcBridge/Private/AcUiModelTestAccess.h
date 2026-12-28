@@ -257,9 +257,9 @@ struct FAcUiModelTestAccess
 	 * LeaderIid leads it, and an empty Name means no fellowship (OnSocialChanged fires).
 	 */
 	static void SetSocialFellowship(UAcSocialModel& Model, uint32 PlayerIid, uint32 LeaderIid, const FString& Name,
-		TArray<FAcFellowshipMemberValue> Members, const FString& InviterName = FString())
+		TArray<FAcFellowshipMemberValue> Members, const FString& InviterName = FString(), uint32 Flags = 0u)
 	{
-		Model.ReplaceSnapshot(1u, 1u, static_cast<uint64>(Model.GetGeneration() + 1), PlayerIid, LeaderIid, 0u,
+		Model.ReplaceSnapshot(1u, 1u, static_cast<uint64>(Model.GetGeneration() + 1), PlayerIid, LeaderIid, Flags,
 			!Name.IsEmpty(), Name, !InviterName.IsEmpty(), InviterName.IsEmpty() ? 0u : 0x51u, InviterName,
 			MoveTemp(Members));
 	}

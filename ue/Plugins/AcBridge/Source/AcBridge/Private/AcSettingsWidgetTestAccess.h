@@ -37,6 +37,13 @@ struct FAcSettingsWidgetTestAccess
 		UMattekarSettingsSubsystem::ApplyBridgeRuntimeValues(Bridge, UMattekarPlayerSettings::Get()->GetSeasonSetting());
 	}
 
+	/** #10102: a startup hardware check that recommends Tier for Model's settings. */
+	static void FinishStartupCheck(UMattekarSettingsSubsystem& Settings, UAcSettingsModel& Model, int32 Tier)
+	{
+		Settings.SettingsModel = &Model;
+		Settings.ApplyStartupBenchmark(Tier);
+	}
+
 	/** UUserWidget initializes a native widget only for a player; the preview world has none. */
 	static void Initialize(UAcSettingsWidget& Shell) { Shell.NativeOnInitialized(); }
 

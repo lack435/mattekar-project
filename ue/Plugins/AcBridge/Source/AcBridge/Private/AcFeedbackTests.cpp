@@ -571,6 +571,18 @@ bool FAcFeedbackDecalHostReportTest::RunTest(const FString& Parameters)
 	FAcNativeDecalReportTestAccess::Line(WineHost, TEXT("Decal sidecar startup blocked by Wine address layout"));
 	TestFalse(TEXT("an earlier host's Wine address failure stays out"), WineHost.HasWineAddressConflict());
 
+	// #10095: a host built for another version of the game finds no session.
+	FAcNativeDecalSidecar OutdatedHost;
+	const FString NoRing(TEXT("System.InvalidOperationException: No message ring matched the live writer and session."));
+	FAcNativeDecalReportTestAccess::Line(OutdatedHost, NoRing);
+	TestTrue(TEXT("a host from another version is recognized"), OutdatedHost.HasVersionMismatch());
+	OutdatedHost.BeginLogin();
+	TestFalse(TEXT("the next login starts afresh"), OutdatedHost.HasVersionMismatch());
+	FAcNativeDecalSidecar ClosingHost;
+	FAcNativeDecalReportTestAccess::EarlierLoginHostExiting(ClosingHost);
+	FAcNativeDecalReportTestAccess::Line(ClosingHost, NoRing);
+	TestFalse(TEXT("an earlier login's host, whose session is gone, is no mismatch"), ClosingHost.HasVersionMismatch());
+
 	// The attachment redacts as the log does.
 	AcFeedback::FRedactor Redactor;
 	Redactor.Add(TEXT("Sir Bob"), TEXT("<character>"));

@@ -58,20 +58,30 @@ void UAcSpringPetalDomain::Initialize(UAcBridgeSubsystem& Owner)
 	Water = Owner.GetDomain<UAcWaterDomain>();
 	WeatherDomain = Owner.GetDomain<UAcWeatherDomain>();
 	Streamer = Owner.GetDomain<UAcWorldStreamer>();
+	EnvironmentInteraction = Owner.GetDomain<UAcEnvironmentInteractionDomain>();
 }
 
 void UAcSpringPetalDomain::Deinitialize()
 {
+	ReleaseMoundDemand();
+	NearbyMounds.Reset();
+	ActiveMoundContacts.Reset();
+	MoundMovers.Reset();
 	ClearBlossom();
 	DestroyRig();
 	Season = nullptr;
 	Water = nullptr;
 	WeatherDomain = nullptr;
 	Streamer = nullptr;
+	EnvironmentInteraction = nullptr;
 }
 
 void UAcSpringPetalDomain::OnBridgeLost()
 {
+	ReleaseMoundDemand();
+	NearbyMounds.Reset();
+	ActiveMoundContacts.Reset();
+	MoundMovers.Reset();
 	ClearBlossom();
 	DestroyRig();
 }
@@ -249,36 +259,75 @@ bool UAcSpringPetalDomain::IsEnabled(const FAcFrameContextV2& Ctx) const
 void UAcSpringPetalDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
 	UpdateBlossom(Ctx);
-	bEnabled = IsEnabled(Ctx);
+	const bool bReducedMotion = UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion();
+	UWorld* WorldPtr = Ctx.bInWorld ? Ctx.World : nullptr;
+	const APlayerController* Controller = WorldPtr ? WorldPtr->GetFirstPlayerController() : nullptr;
+	const APlayerCameraManager* Camera = Controller ? Controller->PlayerCameraManager.Get() : nullptr;
+	bool bMoundExtrasAllowed = false;
+	if (WorldPtr && Camera)
+	{
+		FollowOrigin(*WorldPtr);
+		bMoundExtrasAllowed = UpdateMoundInteractions(Ctx, *WorldPtr, Camera->GetCameraLocation(), bReducedMotion);
+	}
+	else
+	{
+		ActiveMoundContacts.Reset();
+		NearbyMounds.Reset();
+		NearbyMoundsUnion.Init();
+		MoundMovers.Reset();
+		ReleaseMoundDemand();
+	}
+	bEnabled = WorldPtr && Camera && IsEnabled(Ctx);
+	const bool bMoundLeavesActive = bMoundExtrasAllowed && !bReducedMotion && HasAnyMoundLeaf();
 	CrownCount = 0;
 	PeakBloom = 0.0f;
-	if (!bEnabled)
+	if (!bEnabled && !bMoundLeavesActive)
 	{
-		Clear();
+		if (!Simulation.GetPetals().IsEmpty() || !FloatingLeaves.IsEmpty() || MoundLeafActiveCount > 0)
+		{
+			Clear();
+		}
 		return;
 	}
-	UWorld& World = *Ctx.World;
-	const APlayerController* Controller = World.GetFirstPlayerController();
-	const APlayerCameraManager* Camera = Controller ? Controller->PlayerCameraManager.Get() : nullptr;
-	if (!Camera || !EnsureRig(World))
+	UWorld& World = *WorldPtr;
+	if (bEnabled)
 	{
-		Clear();
-		return;
+		if (!EnsureRig(World))
+		{
+			Clear();
+			return;
+		}
 	}
-	FollowOrigin(World);
 	CachedCrowns.Reset();
-	const FVector Wind = GatherCrowns(World, Camera->GetCameraLocation(), Camera->GetCameraRotation().Vector(), CachedCrowns);
-	if (LeafMesh && Water)
+	FVector Wind = FVector::ZeroVector;
+	if (bEnabled)
 	{
-		GatherFloatingLeaves(World, Camera->GetCameraLocation());
+		Wind = GatherCrowns(World, Camera->GetCameraLocation(), Camera->GetCameraRotation().Vector(), CachedCrowns);
+		if (LeafMesh && Water && Season->GetAutumnWeight() > 0.0f)
+		{
+			GatherFloatingLeaves(World, Camera->GetCameraLocation());
+		}
+	}
+	else if (UMaterialParameterCollectionInstance* Collection = Weather ? World.GetParameterCollectionInstance(Weather) : nullptr)
+	{
+		FLinearColor RawWind = FLinearColor::Transparent;
+		if (Collection->GetVectorParameterValue(TEXT("BiomeWind"), RawWind))
+		{
+			Wind = FVector(RawWind.R, RawWind.G, 0.0) * AcUtil::AcToUe;
+		}
 	}
 	CrownCount = CachedCrowns.Num();
 	for (const AcSpringPetals::FCrown& Crown : CachedCrowns)
 	{
 		PeakBloom = FMath::Max(PeakBloom, Crown.Bloom);
 	}
+	const double SimStart = (!bEnabled && bMoundLeavesActive) ? FPlatformTime::Seconds() : 0.0;
 	Simulation.Tick(World.GetTimeSeconds(), Dt, CachedCrowns, Wind, true,
 		[this, &World](const FVector& From, float& OutGroundZ) { return FindGround(World, From, OutGroundZ); });
+	if (SimStart > 0.0)
+	{
+		MoundPerf.LeafSimUs += (FPlatformTime::Seconds() - SimStart) * 1e6;
+	}
 	Draw();
 }
 
@@ -351,7 +400,7 @@ int32 UAcSpringPetalDomain::ScatterAutumnLeaves(UWorld& World, const FVector& Gr
 int32 UAcSpringPetalDomain::ScatterSpringMeadowPetals(UWorld& World, const FVector& GroundAbsoluteCm,
 	const FVector& Direction, float RadiusCm, int32 MaxBurst, bool bStrong, bool bTrail)
 {
-	if (!bEnabled || LeafMesh || !Rig || Rig->GetWorld() != &World || !Season || Season->GetSpringWeight() <= 0.0f ||
+	if (!bEnabled || !Instances || !Rig || Rig->GetWorld() != &World || !Season || Season->GetSpringWeight() <= 0.0f ||
 		MaxBurst <= 0)
 	{
 		return 0;
@@ -368,9 +417,19 @@ int32 UAcSpringPetalDomain::ScatterSpringMeadowPetals(UWorld& World, const FVect
 
 FString UAcSpringPetalDomain::DescribeStatus() const
 {
-	return FString::Printf(TEXT("petals enabled=%d crowns=%d peak_bloom=%.2f falling=%d resting=%d fitted=%d leaves=%d floating=%d"),
+	int32 MoundLeaves = 0;
+	for (const AcSpringPetals::FPetal& Petal : Simulation.GetPetals())
+	{
+		if (Petal.MoundWinterCover.IsSet())
+		{
+			++MoundLeaves;
+		}
+	}
+	return FString::Printf(
+		TEXT("petals enabled=%d crowns=%d peak_bloom=%.2f falling=%d resting=%d fitted=%d leaves=%d floating=%d mounds=%d mound_bodies=%d mound_leaves=%d"),
 		bEnabled ? 1 : 0, CrownCount, PeakBloom, Simulation.CountFalling(), Simulation.CountResting(), Blossoms.Num(),
-		LeafMesh && bEnabled ? 1 : 0, FloatingLeaves.Num());
+		LeafMesh && bEnabled ? 1 : 0, FloatingLeaves.Num(),
+		NearbyMounds.Num(), ActiveMoundContacts.Num(), MoundLeaves);
 }
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice GSeasonsPetalsStatusCommand(
@@ -622,24 +681,28 @@ void UAcSpringPetalDomain::FollowOrigin(const UWorld& World)
 	{
 		Simulation.Shift(FVector(CachedOrigin - World.OriginLocation));
 		CachedOrigin = World.OriginLocation;
+		NextMoundSearch = 0.0;
 	}
 }
 
 bool UAcSpringPetalDomain::EnsureRig(UWorld& World)
 {
 	const bool bAutumn = Season->GetAutumnWeight() > 0.0f;
-	if (Rig && ((bAutumn && LeafMesh) || (!bAutumn && Instances)) && Rig->GetWorld() == &World)
+	if (Rig && Rig->GetWorld() != &World)
+	{
+		DestroyRig();
+	}
+	if (bAutumn)
+	{
+		return EnsureLeafMesh(World);
+	}
+	if (Rig && Instances)
 	{
 		return true;
 	}
-	if (bRigFailed && !bAutumn)
+	if (bRigFailed)
 	{
 		return false;
-	}
-	DestroyRig();
-	if (bAutumn)
-	{
-		return CreateLeafRig(World);
 	}
 	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, PetalMeshPath);
 	UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, PetalMaterialPath);
@@ -649,13 +712,21 @@ bool UAcSpringPetalDomain::EnsureRig(UWorld& World)
 		bRigFailed = true;
 		return false;
 	}
-	FActorSpawnParameters Params;
-	Params.ObjectFlags |= RF_Transient;
-	Rig = World.SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
 	if (!Rig)
 	{
-		bRigFailed = true;
-		return false;
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		Rig = World.SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
+		if (!Rig)
+		{
+			bRigFailed = true;
+			return false;
+		}
+		USceneComponent* NeutralRoot = NewObject<USceneComponent>(Rig, TEXT("FoliageRigRoot"), RF_Transient);
+		NeutralRoot->SetMobility(EComponentMobility::Movable);
+		Rig->SetRootComponent(NeutralRoot);
+		NeutralRoot->RegisterComponent();
+		CachedOrigin = World.OriginLocation;
 	}
 	auto MakePetalIsm = [this, Mesh, Parent](const TCHAR* Name, const FColor& Tint, USceneComponent* AttachTo)
 	{
@@ -677,20 +748,25 @@ bool UAcSpringPetalDomain::EnsureRig(UWorld& World)
 		return Comp;
 	};
 	// Petal blush (DIRECTION.md); meadow buttercup gold and stitchwort white for Spring meadow spell trails (#8503).
-	Instances = MakePetalIsm(TEXT("SpringPetals"), FColor(0xF1, 0xB7, 0xB1), nullptr);
-	Rig->SetRootComponent(Instances);
+	Instances = MakePetalIsm(TEXT("SpringPetals"), FColor(0xF1, 0xB7, 0xB1), Rig->GetRootComponent());
+	if (!Rig->GetRootComponent())
+	{
+		Rig->SetRootComponent(Instances);
+	}
 	ButtercupInstances = MakePetalIsm(TEXT("SpringButtercupPetals"), FColor(0xF2, 0xD0, 0x4B), Instances);
 	StitchwortInstances = MakePetalIsm(TEXT("SpringStitchwortPetals"), FColor(0xF7, 0xF8, 0xF3), Instances);
-	CachedOrigin = World.OriginLocation;
 	return true;
 }
 
 void UAcSpringPetalDomain::Draw()
 {
+	if (MoundLeafInstances)
+	{
+		DrawMoundLeaves();
+	}
 	if (LeafMesh)
 	{
 		DrawLeaves();
-		return;
 	}
 	if (!Instances)
 	{
@@ -717,6 +793,10 @@ void UAcSpringPetalDomain::Draw()
 	const FVector Scale = FVector(PetalLengthCm, PetalWidthCm, PetalThicknessCm) / (2.0 * PetalMeshRadiusCm);
 	for (const AcSpringPetals::FPetal& Petal : Petals)
 	{
+		if (Petal.LeafTurn.IsSet() || Petal.MoundWinterCover.IsSet())
+		{
+			continue;
+		}
 		// A falling petal tumbles about a tilted axis; a resting one lies flat, turned by its phase.
 		const FQuat Facing(FVector::UpVector, Petal.Phase);
 		const FQuat Rotation = Petal.bResting ? Facing
@@ -755,7 +835,7 @@ void UAcSpringPetalDomain::Clear()
 	CachedCrowns.Reset();
 	LeafHosts.Reset();
 	NextLeafSearch = 0.0;
-	const bool bDrawn = !Simulation.GetPetals().IsEmpty() || !FloatingLeaves.IsEmpty();
+	const bool bDrawn = !Simulation.GetPetals().IsEmpty() || !FloatingLeaves.IsEmpty() || MoundLeafActiveCount > 0;
 	FloatingLeaves.Reset();
 	NextWaterSearch = 0.0;
 	Simulation.Reset();
@@ -781,6 +861,14 @@ void UAcSpringPetalDomain::DestroyRig()
 	ButtercupInstances = nullptr;
 	StitchwortInstances = nullptr;
 	LeafMesh = nullptr;
+	MoundLeafInstances = nullptr;
+	MoundLeafMeshAsset = nullptr;
+	MoundLeafActiveCount = 0;
+	MoundLeafLastWinterAffinity = -1.0f;
+	MoundLeafLandblock = MAX_uint32;
+	bMoundLeafRigFailed = false;
+	MoundLeafTransforms.Reset();
+	MoundLeafCoverCache.Reset();
 	LeafHosts.Reset();
 	NextLeafSearch = 0.0;
 }

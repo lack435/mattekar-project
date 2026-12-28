@@ -482,7 +482,6 @@ namespace AcCore
 			ResidentBlocks.insert(Block);
 			World->AddLandBlock(Land);
 		}
-		std::array<bool, 64> BuildingCells{};
 		if (!ReadCellRecord(Block | BlockInfoSuffix, Bytes))
 		{
 			AddBlockCells(Block);
@@ -492,7 +491,7 @@ namespace AcCore
 				{
 					MissingBlockInfo.insert(Block);
 				}
-				AddScenery(Land, BuildingCells);
+				AddScenery(Land, {});
 			}
 			return;
 		}
@@ -532,14 +531,9 @@ namespace AcCore
 					Entrances.push_back(Destination);
 				}
 			}
-			const FDatVector Origin = Building.Position.Origin;
-			if (Reader.IsValid() && Origin.X >= 0.0f && Origin.X < 192.0f && Origin.Y >= 0.0f && Origin.Y < 192.0f)
+			if (const std::optional<uint32_t> CellIndex = FindBuildingCell(Building.Position.Origin); CellIndex && Reader.IsValid())
 			{
-				const uint32_t X = static_cast<uint32_t>(Origin.X / 24.0);
-				const uint32_t Y = static_cast<uint32_t>(Origin.Y / 24.0);
-				const uint32_t CellIndex = 8u * X + Y;
-				BuildingCells[CellIndex] = true;
-				AddBuilding(Block | (1u + CellIndex), Building, Entrances);
+				AddBuilding(Block | (1u + *CellIndex), Building, Entrances);
 			}
 		}
 		if (bHasLand && (BuildingFlags & 0x10000u) && Reader.IsValid())
@@ -557,7 +551,10 @@ namespace AcCore
 		}
 		if (bHasLand)
 		{
-			AddScenery(Land, BuildingCells);
+			// Read as for the drawn scenery, so that a damaged record keeps the same cells clear in both: none.
+			std::vector<FDatBuilding> Buildings;
+			DecodeDatBuildingEntrances(Bytes.data(), Bytes.size(), Buildings);
+			AddScenery(Land, FindBuildingCells(Buildings));
 		}
 	}
 

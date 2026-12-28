@@ -154,6 +154,10 @@ void FAcGamepadFocus::DescribeButtons(const FScene& Scene, TArray<FAcGamepadHint
 			Hint.bHeld = true;
 		}
 	}
+	if (Window && Window->Offer.Other)
+	{
+		Out.Add({EKeys::Gamepad_RightThumbstick, Window->Offer.OtherLabel});
+	}
 	AddShoulders();
 	Out.Add({B, Scene.bCancelsFirst || (Window && Window->Offer.Over) ? LOCTEXT("Cancel", "Cancel") : LOCTEXT("Close", "Close")});
 	Out.Add({EKeys::Gamepad_LeftThumbstick, LOCTEXT("Cursor", "Cursor")});

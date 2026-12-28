@@ -218,6 +218,19 @@ bool FAcUiSkinControlPiecesTest::RunTest(const FString& Parameters)
 	AcUiPresentation::SetHighContrastOverride(false);
 	TestTrue(TEXT("normal contrast restores the vital picture"),
 		AcUiSkinMeter::Find(TEXT("vital_mana_full"), 15.0f).FillToken.IsNone());
+
+	// The creator's skill steps: a cost of three characters has no room on a gem, so it asks for the ordinary button.
+	UAcUiButton* Step = NewObject<UAcUiButton>();
+	Step->SetRole(EAcUiButtonRole::Compact);
+	Step->SetLabel(FText::FromString(TEXT("+16")));
+	Step->SetAccessibleLabel(FText::FromString(TEXT("Train")));
+	Step->TakeWidget();
+	ON_SCOPE_EXIT { Step->ReleaseSlateResources(true); };
+	const auto SkinOf = [Step]() { return StaticCastSharedPtr<SAcUiPlateButton>(Step->GetSlateButton())->GetSkin(); };
+	TestTrue(TEXT("a compact button is a gem"), SkinOf().Kind == FAcUiButtonSkin::EKind::Gem);
+	Step->SetSkinPlated(true);
+	TestTrue(TEXT("one with a number is the grey button"), SkinOf().Kind == FAcUiButtonSkin::EKind::Plate &&
+		SkinOf().Role == EAcUiButtonRole::Secondary);
 	return true;
 }
 

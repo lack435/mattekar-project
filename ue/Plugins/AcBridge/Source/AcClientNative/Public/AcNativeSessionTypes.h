@@ -263,7 +263,35 @@ enum class EAcNativeFocusAction : uint8
 	NextTarget,
 	// While locked on: only among targets near enough to stay locked on to.
 	PreviousLockTarget,
-	NextLockTarget
+	NextLockTarget,
+	// #10029: back to the last friend or enemy selected, if the selection is on the other side and it is still there.
+	ReturnToFriend,
+	ReturnToEnemy
+};
+
+/** What a gamepad's use button does with an object: AcCore::EUseKind. */
+enum class EAcNativeUseKind : uint8
+{
+	Use,
+	Talk,
+	Open,
+	Enter,
+	PickUp
+};
+
+/** What a gamepad's use button would use now (#10023). */
+struct FAcNativeUseHint
+{
+	/** 0: the button would do nothing. */
+	uint32 ObjectId = 0;
+	EAcNativeUseKind Kind = EAcNativeUseKind::Use;
+	FString Name;
+	/** The selection markers' own color and sphere for it: in the object's frame, AC meters. */
+	FLinearColor Color = FLinearColor::White;
+	FVector3f SphereCenter = FVector3f::ZeroVector;
+	float SphereRadius = 0.0f;
+	/** Corpses the button may come to, nearest first: only those are looked at for walls. */
+	TArray<uint32> Corpses;
 };
 
 /** How far off a gamepad can be locked on to a target, along the ground. */
@@ -325,6 +353,12 @@ struct FAcNativeCombatInput
 	double StanceAttackPressedAt = 0.0;
 	/** Power only: an attack being held goes at it, even when its charge is past it already. */
 	bool bSetsHeldAttack = false;
+	/** Press only: from peace, a press already let go that takes the default stance first. */
+	bool bDrawsWeapon = false;
+	/** With bDrawsWeapon: what it attacks, with the advanced interface too. A selection made since does not change it. */
+	uint32 TargetId = 0;
+	/** With bDrawsWeapon: cast on TargetId once that stance is magic. */
+	uint32 OpeningSpellId = 0;
 };
 
 struct FAcNativeInventoryResult

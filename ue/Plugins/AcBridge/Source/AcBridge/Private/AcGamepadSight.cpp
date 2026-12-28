@@ -2,6 +2,7 @@
 
 #include "AcWorldOverlayAnchor.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Sort.h"
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
@@ -21,6 +22,14 @@ static bool HasClearLine(const UWorld& World, const AActor& Player, const AActor
 	return !World.LineTraceTestByChannel(Eyes, To, ECC_Camera, Params);
 }
 
+bool AcGamepadSight::IsBehindWall(const UWorld& World, const AActor& Player, const AActor& Target)
+{
+	return !Algo::AnyOf(LowHeightsCm, [&](double HeightCm)
+	{
+		return HasClearLine(World, Player, Target, Target.GetActorLocation() + FVector(0.0, 0.0, HeightCm));
+	});
+}
+
 TArray<uint32> AcGamepadSight::FindBehindWalls(const UWorld& World, const AActor& Player,
 	const TMap<uint32, TWeakObjectPtr<AActor>>& Actors)
 {
@@ -35,12 +44,7 @@ TArray<uint32> AcGamepadSight::FindBehindWalls(const UWorld& World, const AActor
 		{
 			continue;
 		}
-		bool bSeen = false;
-		for (const double HeightCm : LowHeightsCm)
-		{
-			bSeen = bSeen || HasClearLine(World, Player, *Target, Target->GetActorLocation() + FVector(0.0, 0.0, HeightCm));
-		}
-		if (!bSeen)
+		if (IsBehindWall(World, Player, *Target))
 		{
 			Hidden.Add(Each.Key);
 		}

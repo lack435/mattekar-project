@@ -30,6 +30,7 @@ FAcGamepadSettings FAcGamepadSettings::Validated() const
 		? FMath::Clamp(VibrationStrength, 0.0f, 1.0f) : Defaults.VibrationStrength;
 	Result.bLockOnInCombat = bLockOnInCombat;
 	Result.bLightPushWalks = bLightPushWalks;
+	Result.bShowUse = bShowUse;
 	return Result;
 }
 
@@ -38,7 +39,7 @@ bool FAcGamepadSettings::Equals(const FAcGamepadSettings& Other) const
 	return FMath::IsNearlyEqual(LookSensitivity, Other.LookSensitivity) &&
 		bInvertVerticalLook == Other.bInvertVerticalLook && FMath::IsNearlyEqual(StickDeadZone, Other.StickDeadZone) &&
 		FMath::IsNearlyEqual(VibrationStrength, Other.VibrationStrength) && bLockOnInCombat == Other.bLockOnInCombat &&
-		bLightPushWalks == Other.bLightPushWalks;
+		bLightPushWalks == Other.bLightPushWalks && bShowUse == Other.bShowUse;
 }
 
 static TOptional<bool> GSessionIsNative;

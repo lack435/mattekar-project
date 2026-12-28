@@ -70,6 +70,21 @@ static TArray<UMaterialInterface*> AcLiveItemMaterials(const TArray<TWeakObjectP
 	return Live;
 }
 
+/** The slots of the Setup mesh an item's component draws, the pose for how it is held or the canonical one; none when it
+ *  draws something else. */
+static const FAcRuntimeStaticMeshCompose* FindItemCompose(UAcRuntimeContentCacheDomain& Cache, uint32 SetupId,
+	uint32 Variant, const UStaticMesh* Mesh)
+{
+	for (const uint32 Candidate : {Variant, 0u})
+	{
+		if (Mesh && Cache.FindBoundStaticMesh(SetupId, Candidate) == Mesh)
+		{
+			return Cache.FindBoundStaticMeshCompose(SetupId, Candidate);
+		}
+	}
+	return nullptr;
+}
+
 void UAcCharacterPresentationDomain::ApplyStaticItemRecolors(const AcBridgeFrame& Frame,
 	const FAcCoherentPresentationFrameV1& Presentation, bool bCustomizationChannelsComplete)
 {
@@ -196,15 +211,7 @@ void UAcCharacterPresentationDomain::ApplyStaticItemRecolors(const AcBridgeFrame
 		const UStaticMesh* Mesh = Component->GetStaticMesh();
 		const uint32 Variant =
 			UAcObjectMirror::WieldPlacementVariant(Object.placement_id, Mirror->IsHeld(Object.object_id)).Get(0);
-		const FAcRuntimeStaticMeshCompose* Compose = nullptr;
-		for (const uint32 Candidate : {Variant, 0u})
-		{
-			if (Mesh != nullptr && RuntimeContentCache->FindBoundStaticMesh(Object.setup_id, Candidate) == Mesh)
-			{
-				Compose = RuntimeContentCache->FindBoundStaticMeshCompose(Object.setup_id, Candidate);
-				break;
-			}
-		}
+		const FAcRuntimeStaticMeshCompose* Compose = FindItemCompose(*RuntimeContentCache, Object.setup_id, Variant, Mesh);
 		uint32 PalHash = 0;
 		const int32 PaletteIndex = ShiftIdx
 			? AcUniformItemPalette(Frame, *ShiftIdx, CustomizationIndex.PalHashes, PalHash) : INDEX_NONE;
@@ -326,14 +333,16 @@ void UAcCharacterPresentationDomain::ApplyStaticItemRecolors(const AcBridgeFrame
 
 bool UAcCharacterPresentationDomain::ApplyStaticPreviewRecolor(UStaticMeshComponent& Component, uint32 SetupId,
 	const AcBridgeFrame& Frame, const TArray<int32>& OverrideIdx, const TArray<int32>& ShiftIdx,
-	const TArray<uint32>& PalHashes, uint32 WeenieClassId)
+	const TArray<uint32>& PalHashes, uint32 WeenieClassId, TOptional<uint32> HeldPlacementId)
 {
 	if (RuntimeContentCache == nullptr)
 	{
 		return true;
 	}
 	// The overlay first: a recolor sent to a component with none yet is dropped.
-	UAcItemReplacementComponent::Attach(Component, SetupId, 0u, false, false, true, WeenieClassId);
+	const uint32 Variant =
+		HeldPlacementId.IsSet() ? UAcObjectMirror::WieldPlacementVariant(*HeldPlacementId, true).Get(0) : 0u;
+	UAcItemReplacementComponent::Attach(Component, SetupId, Variant, false, false, true, WeenieClassId);
 	TMap<uint32, uint32> Retarget;
 	for (const int32 Index : OverrideIdx)
 	{
@@ -344,10 +353,8 @@ bool UAcCharacterPresentationDomain::ApplyStaticPreviewRecolor(UStaticMeshCompon
 		}
 	}
 	const FString Payload = AcItemReplacement::FindObjectPayload(SetupId, WeenieClassId, Retarget);
-	// The stand-in stands the canonical mesh (no wield pose).
-	const UStaticMesh* Mesh = Component.GetStaticMesh();
-	const FAcRuntimeStaticMeshCompose* Compose = Mesh != nullptr && RuntimeContentCache->FindBoundStaticMesh(SetupId, 0u) == Mesh
-		? RuntimeContentCache->FindBoundStaticMeshCompose(SetupId, 0u) : nullptr;
+	const FAcRuntimeStaticMeshCompose* Compose =
+		FindItemCompose(*RuntimeContentCache, SetupId, Variant, Component.GetStaticMesh());
 	uint32 PalHash = 0;
 	const int32 PaletteIndex = ShiftIdx.IsEmpty() ? INDEX_NONE : AcUniformItemPalette(Frame, ShiftIdx, PalHashes, PalHash);
 	Component.EmptyOverrideMaterials();

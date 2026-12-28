@@ -47,6 +47,8 @@ private:
 	void FeedSeenPlaces(const FAcFrameContextV2& Ctx);
 	/** Dev helper (#4917): whether the character may teleport from the Map (an admin, "+Name"), and the @tele it asked for. */
 	void FeedTeleport(const FAcFrameContextV2& Ctx);
+	/** #10120: the recalls the Map offers, and the one chosen there, sent as the player would type it. */
+	void FeedRecall();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMattekarMapSubsystem> MapSubsystem;
@@ -62,7 +64,7 @@ private:
 	TObjectPtr<class UAcWorldTooltipDomain> WorldTooltip = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<UAcWorldStreamer> WorldStreamer = nullptr;
-	/** Sends the Map's teleport through the client's chat command path. */
+	/** Sends the Map's teleport and recalls through the client's chat command path. */
 	UPROPERTY(Transient)
 	TObjectPtr<UAcBridgeSubsystem> Bridge = nullptr;
 	uint32 LastBridgeEpoch = 0;

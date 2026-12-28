@@ -92,6 +92,8 @@ def _overlay(collection, name, asset, code, rooms=False):
         quiet(material, 'blend_mode', unreal.BlendMode.BLEND_ADDITIVE)
         quiet(material, 'shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
         quiet(material, 'two_sided', True)
+        # Before depth of field, so the Winter grade reaches the lit glass with every upscaler (#10073).
+        quiet(material, 'translucency_pass', unreal.MaterialTranslucencyPass.MTP_BEFORE_DOF)
         shader = edit.create_material_expression(material, unreal.MaterialExpressionCustom)
         quiet(shader, 'output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
         quiet(shader, 'code', code)

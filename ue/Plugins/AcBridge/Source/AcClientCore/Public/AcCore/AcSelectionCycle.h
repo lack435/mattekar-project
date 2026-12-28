@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace AcCore
 {
@@ -58,6 +59,11 @@ namespace AcCore
 		uint32_t JustClosedCorpse = 0;
 		/** True for a corpse the player cannot see, which the use button leaves alone (FindUseTarget). */
 		std::function<bool(uint32_t)> IsBehindWall;
+		/** FindUseTarget: what the player is shown that the use button uses (#10023). It is kept a little longer than it was
+		 *  picked for, so that two things about as near don't take turns. */
+		uint32_t ShownUse = 0;
+		/** FindUseTarget: the button is pressed, which takes ShownUse while it still can be used. */
+		bool bTakesShownUse = false;
 		/** FindStanceTarget: whether the player sees the object, on screen and with no wall between. Unset: not known. */
 		std::function<bool(uint32_t)> IsInSight;
 		/** The step follows another one closely: it goes on from a selection out of sight. */
@@ -85,10 +91,10 @@ namespace AcCore
 	 *  With IsInSight, those in sight come before all others, and in peace the monsters in sight are among them, a few
 	 *  meters farther than they are so that someone to talk to just as near comes first. A step from a selection out of
 	 *  sight starts at the nearest in sight, unless bStepsOn. A lock (Reach) and a spell that helps others don't ask.
-	 *  bHelpsOthers: the spell to be cast helps others, so in the magic stance the players come first, near to far,
-	 *  and the monsters after them. Without it no player who can't be attacked is a target in a combat stance. */
+	 *  bHelpsOthers: the spell to be cast helps others, so in the magic stance the fellows come first, in the roster's
+	 *  order (#10029), then the other players near to far, and the monsters after them; bTakesCaster: it goes on the player as well, who is before them all. Without it no player who can't be attacked is a target in a combat stance. */
 	AC_CORE_API std::optional<uint32_t> FindStanceTarget(const FShadowState& World, ETargetStep Step,
-		const FSelectionKeyContext& Context, bool bHelpsOthers = false);
+		const FSelectionKeyContext& Context, bool bHelpsOthers = false, bool bTakesCaster = false);
 
 	/** What a gamepad's use button uses (#9506): the selection when the player chose it and it is usable and near, else the
 	 *  best usable thing in front of the player, else a corpse close by not opened yet, else an opened one in front, else
@@ -99,13 +105,31 @@ namespace AcCore
 	AC_CORE_API std::optional<uint32_t> FindUseTarget(const FShadowState& World, const FSelectionKeyContext& Context,
 		const std::function<bool(uint32_t)>& CanUse);
 
+	/** The corpses near enough for FindUseTarget to look at, nearest first. */
+	AC_CORE_API std::vector<uint32_t> FindUseCorpses(const FShadowState& World, const FObjectPosition& Player);
+
+	/** What the use button does with an object (#10023). */
+	enum class EUseKind : uint8_t { Use, Talk, Open, Enter, PickUp };
+	/** bPicksUp: using it takes it into the pack. */
+	AC_CORE_API EUseKind GetUseKind(const FShadowState& World, uint32_t Id, bool bPicksUp);
+
 	/** Whether the object stands or lies in the world, with nobody carrying or wearing it. */
 	AC_CORE_API bool IsPlaced(const FShadowState& World, uint32_t Id);
 
 	/** What a gamepad's target buttons select while an item waits for its target (#9506): only what Accepts takes, near
-	 *  enough to walk to. Ordered and stepped as FindStanceTarget. */
+	 *  enough to walk to. Ordered and stepped as FindStanceTarget. bFellowsFirst: fellows come before all others, in the
+	 *  roster's order, and Nearest takes the nearest of them. */
 	AC_CORE_API std::optional<uint32_t> FindAimTarget(const FShadowState& World, ETargetStep Step,
-		const FSelectionKeyContext& Context, const std::function<bool(uint32_t)>& Accepts);
+		const FSelectionKeyContext& Context, const std::function<bool(uint32_t)>& Accepts,
+		bool bFellowsFirst = false);
+
+	/** Which side a selected object is on (#10029): a player or fellow to help, or something to attack. */
+	enum class ETargetSide : uint8_t { Neither, Friend, Enemy };
+	AC_CORE_API ETargetSide GetTargetSide(const FShadowState& World, uint32_t Id);
+
+	/** Whether the target buttons could still come to an object selected before: placed, shown and within the radar's
+	 *  range, or near enough to walk to with an item (bForItem). */
+	AC_CORE_API bool CanReturnTo(const FShadowState& World, const FSelectionKeyContext& Context, uint32_t Id, bool bForItem);
 
 	/** A recent, still-present attacker takes precedence over the Closest Monster search. Both skip excluded ids. */
 	AC_CORE_API std::optional<uint32_t> FindCombatAutoTarget(const FShadowState& World,

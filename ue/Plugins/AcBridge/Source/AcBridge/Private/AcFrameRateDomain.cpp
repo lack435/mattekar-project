@@ -2,6 +2,7 @@
 
 #include "AcBridgeSubsystem.h"
 #include "AcFrameContext.h"
+#include "AcHudVisibility.h"
 #include "AcLegacyViewDomain.h"
 #include "AcUiZBands.h"
 #include "Engine/GameViewportClient.h"
@@ -46,7 +47,7 @@ void UAcFrameRateDomain::TickDomain(const FAcFrameContextV2& Context, float Delt
 	}
 	const bool bRemastered = !OriginalView || OriginalView->GetHudPresentationMode() == EAcLegacyViewMode::Remastered;
 	UGameViewportClient* Viewport = Context.World ? Context.World->GetGameViewport() : nullptr;
-	if (!Meter.IsEnabled() || !bRemastered || !Viewport)
+	if (!Meter.IsEnabled() || !bRemastered || !Viewport || AcHudVisibility::IsCleanFeedActive(Context.World))
 	{
 		RemoveOverlay();
 		return;

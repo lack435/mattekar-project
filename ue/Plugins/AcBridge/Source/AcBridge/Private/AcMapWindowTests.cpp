@@ -519,6 +519,15 @@ bool FAcMapWindowIconControlsTest::RunTest(const FString& Parameters)
 	{
 		AddError(TEXT("the settings button is built"));
 	}
+	if (UAcUiButton* Recall = Open.Find<UAcUiButton>(TEXT("MapRecall")))
+	{
+		TestTrue(TEXT("recall is an icon control"), Recall->GetRole() == EAcUiButtonRole::Icon);
+		Says(*Recall, TEXT("Recall"));
+	}
+	else
+	{
+		AddError(TEXT("the recall button is built"));
+	}
 
 	FAcUiModelTestAccess::SetMapPlayer(Open.Model(), false);
 	Says(*Follow, TEXT("Your position is unavailable"));
@@ -598,7 +607,14 @@ bool FAcUiKitConformanceMapTest::RunTest(const FString& Parameters)
 	{
 		Menu->Close();
 	}
-	for (const TCHAR* Expected : {TEXT("MapZoomIn"), TEXT("MapZoomOut"), TEXT("MapFollow"), TEXT("MapSettings"),
+	Open.Map->SetRecalls({EAcMapRecall::Lifestone, EAcMapRecall::AllegianceHometown});
+	Open.Click(TEXT("MapRecall"));
+	Report(TEXT("the recall list open"));
+	if (UAcUiContextMenu* Menu = Open.Find<UAcUiContextMenu>(TEXT("MapRecallMenu")))
+	{
+		Menu->Close();
+	}
+	for (const TCHAR* Expected : {TEXT("MapRecall"), TEXT("MapRecallMenu/Item1"), TEXT("MapZoomIn"), TEXT("MapZoomOut"), TEXT("MapFollow"), TEXT("MapSettings"),
 		TEXT("MapSettingsMenu/MapClickZoom"), TEXT("MapSettingsMenu/MapRevealAll"), TEXT("MapSettingsMenu/MapPoiReload"), TEXT("MapPoiSearch"), TEXT("MapPoiCities"), TEXT("MapMarkerName"), TEXT("MapMarkerIcon"),
 		TEXT("MapMarkerColor"), TEXT("MapMarkerSave"), TEXT("MapMarkerCancel"), TEXT("MapMarkerMenu/Item0"),
 		TEXT("MapMarkerPrompt/Confirm"), TEXT("WindowClose")})

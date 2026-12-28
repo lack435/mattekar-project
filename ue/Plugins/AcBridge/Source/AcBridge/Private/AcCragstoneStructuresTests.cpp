@@ -161,6 +161,34 @@ bool FAcHilltopTorchesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// The canvas shades the ground and tower but must not contact-shadow its own billows (#9945).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWindmillSailShadowTest, "Mattekar.Cragstone.WindmillSailShadow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWindmillSailShadowTest::RunTest(const FString& Parameters)
+{
+	const TSharedPtr<FStreamableHandle> Prepared = LoadTownDecorationForTest(*this,
+		AcCragstoneStructures::AssetPaths(AcCragstoneStructures::EFamily::Windmill), TEXT("Windmill assets"));
+	if (!Prepared) { return false; }
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	if (!TestNotNull(TEXT("Preview world"), World)) { return false; }
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	AActor* Actor = World->SpawnActor<AActor>();
+	UStaticMeshComponent* Rotor = NewObject<UStaticMeshComponent>(Actor);
+	Actor->SetRootComponent(Rotor);
+	Rotor->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Rotor->RegisterComponent();
+	const TArray<UStaticMeshComponent*> Parts = AcCragstoneStructures::Attach(*Rotor, 0x020003E5);
+	TestEqual(TEXT("Canvas, timber and iron"), Parts.Num(), 3);
+	for (const UStaticMeshComponent* Part : Parts)
+	{
+		const bool bCanvas = Part->GetStaticMesh()->GetFName() == TEXT("SM_rotor_3");
+		TestTrue(TEXT("The part casts a shadow"), Part->CastShadow);
+		TestEqual(TEXT("Only the canvas casts no contact shadow"), !Part->bCastContactShadow, bCanvas);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCragstoneSavedArtTest, "Mattekar.Cragstone.SavedBundles",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

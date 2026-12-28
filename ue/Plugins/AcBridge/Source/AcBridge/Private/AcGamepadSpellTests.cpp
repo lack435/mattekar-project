@@ -13,6 +13,7 @@
 #include "AcInputActionCatalog.h"
 #include "AcLobbyDomain.h"
 #include "AcNativePlayerState.h"
+#include "AcNativeSessionTypes.h"
 #include "AcSpellDragOperation.h"
 #include "AcUiModel.h"
 #include "AcUiWindowManager.h"
@@ -255,6 +256,10 @@ bool FAcGamepadSpellWalkTest::RunTest(const FString&)
 	TestEqual(TEXT("with nothing to cast"), Where(), TEXT("4:0"));
 	TestTrue(TEXT("and says so"), Domain->FindSpellInUse().Tab == 3 && !Domain->FindSpellInUse().Spell);
 	TestEqual(TEXT("from there the next that has any"), Step(true), TEXT("8:80"));
+	TestTrue(TEXT("a tap with no tab used before"), Domain->ChooseNextTabForGamepad());
+	TestEqual(TEXT("goes on to the next with a spell"), Where(), TEXT("1:11"));
+	Domain->ChooseNextTabForGamepad();
+	TestEqual(TEXT("past the empty ones"), Where(), TEXT("3:31"));
 
 	Bar = MakeSpellBar({{10, 11}, {}, {30}}, 0, true);
 	TestEqual(TEXT("with a caster that has a spell the first is still a favorite"), Step(true), TEXT("1:10"));
@@ -279,6 +284,8 @@ bool FAcGamepadSpellWalkTest::RunTest(const FString&)
 	Domain->FavoriteEdit = FAcSpellFavoriteEditTracker();
 	TestTrue(TEXT("until it is answered"), Domain->SettleSpellForGamepad());
 
+	Bar = MakeSpellBar({{10}, {}}, 0, false);
+	TestFalse(TEXT("the only tab with spells has no next"), Domain->ChooseNextTabForGamepad());
 	Bar = MakeSpellBar({}, 0, false);
 	TestEqual(TEXT("a bar with no spell at all has nowhere to go"), Step(true), TEXT("stays 1:0"));
 	Bar.Presentation = EAcUiActionBarPresentation::Melee;
@@ -534,6 +541,169 @@ bool FAcGamepadPlacesSpellsTest::RunTest(const FString&)
 	Paint();
 	TestTrue(TEXT("done, it is gone, and the bar's own state was never touched"), !SpellBar->FindPlaceRect(0).IsSet() &&
 		Bar.Presentation == EAcUiActionBarPresentation::None);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadCastButtonTest, "Mattekar.Input.Gamepad.CastOnYourself",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadCastButtonTest::RunTest(const FString&)
+{
+	using Access = FAcBridgeInputTestAccess;
+	FScopedGamepadSwitch Switch(true);
+	FAcInputBindingSet Player;
+	Player.ResetToPreset(EAcInputPreset::Modern);
+	UAcBridgeInput* Input = NewObject<UAcBridgeInput>(GetTransientPackage());
+	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
+	Access::SetNativeLobby(*Input, *Lobby);
+	Access::SetInWorld(*Input, true);
+	Input->ApplyCommittedBindings(Player);
+	Input->SetCombatMode(EAcInputCombatModes::Magic);
+	const FKey X = EKeys::Gamepad_FaceButton_Left;
+	const FKey A = EKeys::Gamepad_FaceButton_Bottom;
+	const FKey B = EKeys::Gamepad_FaceButton_Right;
+	Access::DeviceTracker(*Input).NoteKey(X);
+	TArray<FString> Sent;
+	Access::SetSpellCast(*Input, [&Sent](int64 SpellId, uint32 TargetId)
+	{
+		Sent.Add(FString::Printf(TEXT("%lld on %u"), SpellId, TargetId));
+		return true;
+	});
+	const auto TakeSent = [&Sent]()
+	{
+		const FString All = FString::Join(Sent, TEXT("; "));
+		Sent.Reset();
+		return All;
+	};
+	const auto Press = [Input](const FKey& Key)
+	{
+		// As the preprocessor asks: a second press on the button that just chose is taken before.
+		return Access::PressForAim(*Input, Key) || Access::PressForCast(*Input, Key);
+	};
+	const FAcGamepadSpellAim& Aim = Input->GetGamepadSpellAim();
+	constexpr uint32 Me = 1;
+	constexpr uint32 Helm = 2;
+	constexpr uint32 Shield = 3;
+
+	Access::SetCast(*Input, {});
+	TestFalse(TEXT("any other spell is the binding's, at once"), Press(X) || Aim.IsHeld());
+	Access::SetCast(*Input, {51, Me, {Me}});
+	TestTrue(TEXT("with nothing else to choose it is cast as X goes down"), Press(X));
+	TestEqual(TEXT("on the player or the friend"), TakeSent(), FString(TEXT("51 on 1")));
+	Access::ReleaseForCast(*Input, X);
+	TestTrue(TEXT("once"), Sent.IsEmpty());
+
+	Access::SetCast(*Input, {51, Me, {Me, Helm, Shield}});
+	TestTrue(TEXT("a tap"), Press(X) && Sent.IsEmpty());
+	Input->TickGamepadCast(0.1f);
+	Access::ReleaseForCast(*Input, X);
+	TestEqual(TEXT("goes on the player or the friend too"), TakeSent(), FString(TEXT("51 on 1")));
+
+	Press(X);
+	Access::SetCast(*Input, {52, Me, {Me, Helm}});
+	Access::ReleaseForCast(*Input, X);
+	TestTrue(TEXT("a tap whose spell changed meanwhile casts nothing"), Sent.IsEmpty());
+	Access::SetCast(*Input, {51, Me, {Me, Helm, Shield}});
+
+	const auto Hold = [&]()
+	{
+		Press(X);
+		Input->TickGamepadCast(0.3f);
+		Access::ReleaseForCast(*Input, X);
+	};
+	Hold();
+	TestTrue(TEXT("held, it asks for the piece, from the player on"), Aim.IsChoosing() && Aim.GetTarget() == Me && Sent.IsEmpty());
+	TestTrue(TEXT("RB steps to the next"), Press(EKeys::Gamepad_RightShoulder) && Aim.GetTarget() == Helm);
+	TestTrue(TEXT("LB back, and round the end"), Press(EKeys::Gamepad_LeftShoulder) && Press(EKeys::Gamepad_LeftShoulder) &&
+		Aim.GetTarget() == Shield);
+	TestFalse(TEXT("jump is still jump"), Press(EKeys::Gamepad_FaceButton_Top));
+	TestTrue(TEXT("A casts"), Press(A) && !Aim.IsChoosing());
+	TestEqual(TEXT("on that piece alone"), TakeSent(), FString(TEXT("51 on 3")));
+	TestTrue(TEXT("a second A does nothing more"), Press(A) && Sent.IsEmpty());
+	Access::EndSecondPress(*Input);
+
+	Hold();
+	Press(EKeys::Gamepad_RightShoulder);
+	Access::SetCast(*Input, {51, Me, {Me, Shield}});
+	Input->TickGamepadCast(0.02f);
+	TestEqual(TEXT("a piece taken off gives way to the player"), Aim.GetTarget(), Me);
+	TestTrue(TEXT("B leaves"), Press(B) && !Aim.IsChoosing() && Sent.IsEmpty());
+	Hold();
+	Press(EKeys::Gamepad_RightShoulder);
+	TestTrue(TEXT("X again is the player"), Press(X) && !Aim.IsChoosing());
+	TestEqual(TEXT("whoever is selected"), TakeSent(), FString(TEXT("51 on 1")));
+	Access::EndSecondPress(*Input);
+	Hold();
+	Access::SetCast(*Input, {52, Me, {Me, Helm}});
+	Input->TickGamepadCast(0.02f);
+	TestFalse(TEXT("another spell ends it"), Aim.IsChoosing());
+	Access::SetCast(*Input, {51, Me, {Me, Helm}});
+	Hold();
+	Access::SetCast(*Input, {});
+	TestTrue(TEXT("and before the next frame too"), !Press(A) && !Aim.IsChoosing() && Sent.IsEmpty());
+
+	// At peace: a tap on an enemy starts the fight, a hold shows its details.
+	TArray<FAcNativeCombatInput> Fights;
+	Access::SetCombat(*Input, [&Fights](const FAcNativeCombatInput& Fight) { Fights.Add(Fight); return true; });
+	Input->SetCombatMode(EAcInputCombatModes::Peace);
+	Access::SetOpening(*Input, {});
+	TestFalse(TEXT("with anything else targeted X is the details', at once"), Press(X));
+	FAcNativeCombatInput Opening{EAcNativeCombatInputKind::Press, AC_ATK_HEIGHT_MEDIUM};
+	Opening.bDrawsWeapon = true;
+	Opening.TargetId = 9u;
+	Opening.OpeningSpellId = 27u;
+	Access::SetOpening(*Input, Opening);
+	Press(X);
+	Input->TickGamepadCast(0.1f);
+	Access::ReleaseForCast(*Input, X);
+	TestTrue(TEXT("a tap draws and attacks, or casts the spell"), Fights.Num() == 1 && Fights[0].bDrawsWeapon &&
+		Fights[0].TargetId == 9u && Fights[0].OpeningSpellId == 27u);
+	TestFalse(TEXT("and shows no details"), Input->ConsumeGamepadInspect());
+	Hold();
+	TestTrue(TEXT("a hold shows them, and starts nothing"), Input->ConsumeGamepadInspect() && Fights.Num() == 1);
+
+	Switch.Set(false);
+	TestFalse(TEXT("off, none of it is there"), Press(X));
+	return true;
+}
+
+// #10029: when a spell, a kit or a weapon turns the pad back to the last friend or enemy.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadSidesTest, "Mattekar.Input.Gamepad.Spells.FriendAndEnemy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGamepadSidesTest::RunTest(const FString&)
+{
+	using ESide = FAcGamepadSides::ESide;
+	FAcGamepadSides Sides;
+	const auto Spell = [&Sides](ESide Side, float Seconds)
+	{
+		TOptional<ESide> Turned;
+		constexpr float Frame = 0.05f;
+		for (float Time = 0.0f; Time < Seconds; Time += Frame)
+		{
+			if (const TOptional<ESide> Turn = Sides.Follow(Side, Frame, /*bAtOnce=*/false, /*bStarts=*/false))
+			{
+				Turned = Turn;
+			}
+		}
+		return Turned;
+	};
+	const auto AtOnce = [&Sides](ESide Side, bool bStarts) { return Sides.Follow(Side, 0.0f, /*bAtOnce=*/true, bStarts); };
+	TestFalse(TEXT("the stance is taken with whoever is selected"), Spell(ESide::Fight, 1.0f).IsSet());
+	TestTrue(TEXT("a helpful spell turns to the friend"), Spell(ESide::Help, 1.0f) == ESide::Help);
+	TestFalse(TEXT("once"), Spell(ESide::Help, 1.0f).IsSet());
+	TestFalse(TEXT("one for the player alone turns to nobody"), Spell(ESide::Either, 1.0f).IsSet());
+	TestTrue(TEXT("an attack spell after it to the enemy"), Spell(ESide::Fight, 1.0f) == ESide::Fight);
+	TestFalse(TEXT("passed on the way along the bar"), Spell(ESide::Help, 0.1f).IsSet() || Spell(ESide::Fight, 0.1f).IsSet() ||
+		Spell(ESide::Help, 0.1f).IsSet() || Spell(ESide::Fight, 1.0f).IsSet());
+	TestFalse(TEXT("selected"), Spell(ESide::Help, 0.05f).IsSet());
+	TestTrue(TEXT("and cast at once"), AtOnce(ESide::Help, false) == ESide::Help);
+	TestFalse(TEXT("peace ends it"), Spell(ESide::None, 0.05f).IsSet() || Spell(ESide::Fight, 1.0f).IsSet());
+	TestTrue(TEXT("a kit used in a fight"), AtOnce(ESide::Help, true) == ESide::Help);
+	TestTrue(TEXT("and done with"), AtOnce(ESide::Fight, false) == ESide::Fight);
+	Spell(ESide::None, 0.05f);
+	TestTrue(TEXT("a kit turns to the friend in peace too"), AtOnce(ESide::Help, true) == ESide::Help);
+	TestFalse(TEXT("with no way back"), Spell(ESide::None, 1.0f).IsSet());
 	return true;
 }
 

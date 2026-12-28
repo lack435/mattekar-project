@@ -6,6 +6,8 @@
 #include "Math/Vector.h"
 
 class UAcWorldStreamer;
+class UMattekarPlayerSettings;
+enum class EAcTerrainHighlightColor : uint8;
 
 /**
  * #8413: Settings > Accessibility's terrain highlights. Unclimbable slopes tint every terrain triangle too steep to
@@ -15,9 +17,11 @@ class UAcWorldStreamer;
  */
 namespace AcTerrainHighlights
 {
-	/** Tint colours and opacities, the same in Remastered (M_TerrainHighlight) and Original View. */
-	inline const FColor SlopeColor(255, 24, 24, 150);
-	inline const FColor WaterColor(255, 0, 255, 120);
+	/** A highlight's tint: the colour's own red, green and blue, and Alpha at OpacityPercent of the normal opacity. */
+	FColor GetTint(EAcTerrainHighlightColor Color, uint8 NormalAlpha, float OpacityPercent);
+	/** The player's tints (#9967), the same in Remastered (M_TerrainHighlight) and Original View. */
+	FColor GetSlopeTint(const UMattekarPlayerSettings& Settings);
+	FColor GetWaterTint(const UMattekarPlayerSettings& Settings);
 
 	/** One landblock's highlight triangles, three corners each, in the block's UE frame: (x, -y, z) cm from its origin. */
 	struct FBlockTriangles

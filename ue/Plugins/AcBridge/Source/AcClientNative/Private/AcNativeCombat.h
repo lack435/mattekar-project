@@ -84,12 +84,17 @@ public:
 	void ObserveCombatMode(AcCore::ECombatMode Mode, uint64 PlayerOptionBits);
 
 private:
+	// A Press with bDrawsWeapon: takes the default stance from peace and attacks once there.
+	const TCHAR* DrawAndAttack(const FAcNativeCombatInput& Input, const AcCore::FShadowState& World,
+		const AcCore::FCombatMotionState& Motion, double Now);
 	struct FWaitingAttack
 	{
 		uint32 TargetId = 0;
 		uint32 Height = 0;
 		AcCore::ECombatMode Mode = AcCore::ECombatMode::Unknown;
 		std::optional<double> PressedDuringStanceChange;
+		/** An attack that opens the fight: it keeps TargetId with the advanced interface too, which else takes the selection. */
+		bool bKeepsTarget = false;
 	};
 
 	enum class ESliderFollowUpStage : uint8

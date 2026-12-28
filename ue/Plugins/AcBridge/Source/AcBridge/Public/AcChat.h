@@ -471,6 +471,8 @@ private:
 	bool HandleLocalChatCommand(UEditableTextBox& Entry, const FString& Draft);
 	void RestoreChatEntryFocusToGameplay();
 	void BuildTalkFocusControls(UHorizontalBox& EntryRow);
+	/** What the empty entry says: the key that opens it, but none with a gamepad. */
+	void ApplyEntryPlaceholder();
 	void ToggleTalkFocusMenu(UAcUiButton& Button, const FAcUiPayload& Payload);
 	void HandleTalkFocusChosen(UAcUiButton& Button, const FAcUiPayload& Payload);
 	UFUNCTION() void HandleTalkSelectionChanged(const FAcUiSelection& Selection);

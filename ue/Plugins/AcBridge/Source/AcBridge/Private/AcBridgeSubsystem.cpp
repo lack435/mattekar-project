@@ -115,8 +115,10 @@
 #include "AcGamepadWheelDomain.h"
 #include "AcGamepadCrossDomain.h"
 #include "AcGamepadCursorDomain.h"
+#include "AcGamepadPlayerDomain.h"
 #include "AcGamepadSpellsDomain.h"
 #include "AcGamepadTypingDomain.h"
+#include "AcGamepadUseHintDomain.h"
 #include "AcGamepadLockOnDomain.h"
 #include "AcGamepad.h"
 #include "AcDomainProfile.h"
@@ -405,30 +407,29 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// Retail jump charge: presentation-only and driven by the effective held input plus the mirrored
 	// player motion style. It follows Input and world-frame acquisition and owns no gameplay state.
 	Domains.Add(NewObject<UAcJumpBarDomain>(this));
-	// ADR 0017 P0: validated inventory model seam. It follows the general UI
-	// model and precedes the action bar so later item shortcuts can depend on it.
+	// ADR 0017 P0: the inventory model follows the general UI model and precedes the action bar, for the item shortcuts.
 	Domains.Add(NewObject<UAcInventoryDomain>(this));
 	// #1944: the paper doll's 3D portrait reads the Inventory widget (is the band shown, the turn) and
 	// CharacterPresentation's rigs (the copy is dressed through them), so it follows both.
 	Domains.Add(NewObject<UAcPaperDollPortraitDomain>(this));
 	// ADR 0040: client-authored UST session and ordered local staging consume Inventory.
 	Domains.Add(NewObject<UAcCraftingDomain>(this));
-	// ADR 0040 (F3): target mode reads Inventory, Crafting's busy state and the cursor domain's world
-	// hover; it takes the world's clicks before the subsystem's post-dispatch object commands, and the
-	// item shortcuts (next) use it through Inventory's UseItem.
+	// ADR 0040 (F3): target mode reads Inventory, Crafting's busy state and the cursor domain's world hover. It takes the
+	// world's clicks before the subsystem's object commands; the item shortcuts (next) use it through Inventory's UseItem.
 	Domains.Add(NewObject<UAcTargetedUseDomain>(this));
 	// ADR 0017 P8: the client-authored item shortcut bar consumes the inventory model, so it follows its owner.
 	Domains.Add(NewObject<UAcItemShortcutDomain>(this));
 	// Phase 7 action bar (ADR 0013 A5): the model's own v35 snapshot, the mutually exclusive container and its spell child.
 	Domains.Add(NewObject<UAcActionBarDomain>(this));
-	// #9506: after the bars they use: the wheel before what rests while it is open, the cursor after all it makes way for.
+	// #9506: after the bars they use: the wheel before what rests while it is open, the cursor after all it makes way for or names.
 	Domains.Add(NewObject<UAcGamepadWheelDomain>(this));
+	Domains.Add(NewObject<UAcGamepadPlayerDomain>(this));
 	Domains.Add(NewObject<UAcGamepadSpellsDomain>(this));
 	Domains.Add(NewObject<UAcGamepadCrossDomain>(this));
 	Domains.Add(NewObject<UAcGamepadTypingDomain>(this));
+	Domains.Add(NewObject<UAcGamepadUseHintDomain>(this));
 	Domains.Add(NewObject<UAcGamepadCursorDomain>(this));
-	// Phase 7 radar (ADR 0013 R2): consumes the semantic frame copied by UAcUiModel and owns
-	// the modern heading-up panel lifecycle. It must tick after the model and before UI mods.
+	// Phase 7 radar (ADR 0013 R2): reads UAcUiModel's semantic frame, so it ticks after the model, and before UI mods.
 	Domains.Add(NewObject<UAcRadarDomain>(this));
 	// #8743: the Remote Arrow reads the radar domain's guidance for this frame, so it ticks after it.
 	Domains.Add(NewObject<UAcRemoteArrowDomain>(this));
@@ -437,8 +438,7 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// #8701: the examine preview draws into the target HUD's Details, so it ticks after the domain that creates
 	// that widget (and after the object mirror whose actors it captures).
 	Domains.Add(NewObject<UAcExaminePreviewDomain>(this));
-	// Retail selection indicator: anchors the v97 channel to the object mirror's actors and
-	// paints a Slate overlay under every HUD panel. It reads no other presentation domain.
+	// Retail selection indicator: anchors the v97 channel, and the use button's hint (#10023), to the object mirror's actors.
 	Domains.Add(NewObject<UAcSelectionIndicatorDomain>(this));
 	// #2341: floating damage and miss numbers read the UI model's combat records, its selection and radar,
 	// the camera (first person) and the object mirror's actors, all above; drawn over the selection markers.

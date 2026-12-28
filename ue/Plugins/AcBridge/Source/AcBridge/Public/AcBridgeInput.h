@@ -10,6 +10,8 @@
 #include "AcGamepadLockOn.h"
 #include "AcGamepadMovement.h"
 #include "AcGamepadSpellPlacer.h"
+#include "AcGamepadSides.h"
+#include "AcGamepadSpellAim.h"
 #include "AcGamepadSpellWalk.h"
 #include "AcGamepadWheel.h"
 #include "AcHeldKeyReport.h"
@@ -160,6 +162,8 @@ public:
 	/** The button that chooses the player, and what is chosen now. */
 	FKey FindGamepadAimSelfKey() const;
 	uint32 GetGamepadAimTarget() const;
+	/** #10023: the use button would go to the world now, and the player wants to see on what. */
+	bool OffersGamepadUse() const;
 	/** #9506: this input while a gamepad is what the player last used, else null. */
 	UAcBridgeInput* IfGamepadInUse();
 	/** Whether something that stands in the world, not the player, is targeted while the pad is in use. */
@@ -169,6 +173,36 @@ public:
 	/** Whether the pad's spell bar buttons may act: the magic stance, with the pad playing the game. */
 	bool CanUseGamepadSpells() const;
 	FAcGamepadSpellWalk& GetGamepadSpellWalk() { return GamepadSpellWalk; }
+	/** #10024: the selected spell when it is a helpful item spell, who the cast button gives it, and what may be chosen. */
+	struct FGamepadCast
+	{
+		int64 SpellId = 0;
+		/** 0 for any other spell. */
+		uint32 Target = 0;
+		/** The player, then what is worn, wielded and a shield carried that it is for. */
+		TArray<uint32> Choices;
+	};
+	FGamepadCast FindGamepadCast() const;
+	/** Turns back to the last friend or enemy as what the pad does next changes (#10029); bCasts: the spell goes now. */
+	void FollowGamepadSides(float DeltaSeconds, bool bCasts);
+	/** Choosing one of them, which the cast button does when held. */
+	const FAcGamepadSpellAim& GetGamepadSpellAim() const { return GamepadSpellAim; }
+	/** #10119: the other player who is the target, over whom the use button held opens a wheel; 0 when it would not now. */
+	uint32 FindGamepadPlayer() const;
+	FAcGamepadWheel& GetGamepadPlayerWheel() { return GamepadPlayerWheel; }
+	const FAcGamepadWheel& GetGamepadPlayerWheel() const { return GamepadPlayerWheel; }
+	/** Who that wheel was last held on. */
+	uint32 GetGamepadPlayerHeld() const { return GamepadPlayerHeld; }
+	/** Everything else, another wheel too, lets go of the pad. */
+	void GiveGamepadToWheel(const FAcGamepadWheel& Opened);
+	/** As the examine button does: the target's details open, or fold. */
+	void RequestGamepadInspect() { bGamepadInspects = true; }
+	const FAcGamepadSides& GetGamepadSides() const { return GamepadSides; }
+	void TickGamepadCast(float DeltaSeconds);
+	/** Every frame, the pad in use or not: what the session does for a pad in the magic stance (FAcNativeSession::SetGamepadMagic). */
+	void TellGamepadMagic() const;
+	/** A frame of the friend or enemy the pad turns back to (#10029). */
+	void TickGamepadSides(float DeltaSeconds) { FollowGamepadSides(DeltaSeconds, /*bCasts=*/false); }
 	/** Has the pad while spells are put on the spell bar from a window. */
 	FAcGamepadSpellPlacer& GetGamepadSpellPlacer() { return GamepadSpellPlacer; }
 	const FAcGamepadSpellPlacer& GetGamepadSpellPlacer() const { return GamepadSpellPlacer; }
@@ -177,7 +211,9 @@ public:
 	const FAcGamepadWheel& GetGamepadTabWheel() const { return GamepadTabWheel; }
 	FAcGamepadWheel& GetGamepadWheel() { return GamepadWheel; }
 	const FAcGamepadWheel& GetGamepadWheel() const { return GamepadWheel; }
-	bool IsAnyGamepadWheelOpen() const { return GamepadWheel.IsOpen() || GamepadTabWheel.IsOpen(); }
+	/** A wheel that has every button and both sticks. */
+	bool IsWholePadWheelOpen() const { return GamepadWheel.IsOpen() || GamepadPlayerWheel.IsOpen(); }
+	bool IsAnyGamepadWheelOpen() const { return IsWholePadWheelOpen() || GamepadTabWheel.IsOpen(); }
 	/** The button the wheel of windows is on does something else when tapped. */
 	bool IsGamepadWheelShared() const;
 	float GetStickDeadZone() const { return GamepadSettings.StickDeadZone; }
@@ -562,6 +598,15 @@ private:
 	/** The same for the spell bar's buttons in the magic stance, after target mode's. */
 	bool HandleGamepadSpellPress(const FKeyEvent& Event);
 	bool IsGamepadSpellButton(const FKey& Key) const;
+	/** The same for a button that does one thing tapped and another held, after target mode's. */
+	bool HandleGamepadCastPress(const FKey& Key, bool bRepeat);
+	void ReleaseGamepadCast(const FKey& Key);
+	/** The same for the use button with another player targeted (#10119). */
+	bool HandleGamepadPlayerPress(const FKeyEvent& Event);
+	bool ReleaseGamepadPlayer(const FKey& Key);
+	bool DoGamepadWheelsHoldSticks() const { return GamepadWheel.HoldsSticks() || GamepadPlayerWheel.HoldsSticks(); }
+	/** At peace with an enemy targeted: the attack a tap opens the fight with. Unset with no enemy. */
+	TOptional<FAcNativeCombatInput> FindGamepadOpening() const;
 	/** The same for D-pad up and down while the pad's attack button is held: they choose the attack's height. */
 	bool HandleGamepadAttackHeightPress(const FKey& Key, bool bRepeat);
 	/** The same for D-pad left and right, which choose its power. */
@@ -647,7 +692,7 @@ private:
 	/** #5765: retail's keyboard selection keys, which the native session cycles over its own world. */
 	void RequestNativeSelectionKey(uint32 RetailAction);
 	bool RequestNativeAnimationEmoteAction(FName ActionId);
-	bool RequestNativeSpellCast(int64 SpellId);
+	bool RequestNativeSpellCast(int64 SpellId, uint32 TargetId = 0);
 	void HandleInputDeviceConnectionChanged(EInputDeviceConnectionState NewState,
 		FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId);
 	void OnLookPressed(const FInputActionValue& Value);
@@ -791,6 +836,10 @@ private:
 	FAcGamepadWheel GamepadWheel;
 	FAcGamepadWheel GamepadTabWheel{true};
 	FAcGamepadSpellWalk GamepadSpellWalk;
+	FAcGamepadSpellAim GamepadSpellAim;
+	FAcGamepadWheel GamepadPlayerWheel{false, false};
+	uint32 GamepadPlayerHeld = 0;
+	FAcGamepadSides GamepadSides;
 	FAcGamepadSpellPlacer GamepadSpellPlacer;
 	/** Until when a second press on the button that chose a target is still that. */
 	double GamepadAimedUntil = 0.0;
@@ -890,6 +939,11 @@ private:
 	TOptional<uint32> GamepadAimTargetForTest;
 	TFunction<bool(uint32 ObjectId)> PlacedForTest;
 	TFunction<bool(const FAcNativeCombatInput&)> CombatForTest;
+	TOptional<FGamepadCast> GamepadCastForTest;
+	TFunction<TOptional<FAcNativeCombatInput>()> GamepadOpeningForTest;
+	TFunction<bool(int64, uint32)> SpellCastForTest;
+	uint32 GamepadPlayerForTest = 0;
+	TFunction<bool(FName ActionId)> GamepadActionForTest;
 #endif
 	/** Rate limit for "World click dropped" (#7462, #8422). */
 	FAcRepeatLogThrottle DroppedWorldClickLog{2.0, 30.0};

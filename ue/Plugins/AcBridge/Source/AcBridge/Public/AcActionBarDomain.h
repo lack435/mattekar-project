@@ -205,6 +205,8 @@ public:
 	/** The tab the spell keys act on: the one shown by the spell bar window used last (INDEX_NONE: none yet). */
 	int32 GetTabInUse() const;
 	FSpellInUse FindSpellInUse() const;
+	/** #10024: the selected spell of the tab in use when it is one to attack with, in any stance; else 0. */
+	int64 FindOpeningSpell() const;
 	/**
 	 * Select the spell after or before the selected one. Past the tab's end, with bMayCross, the first or last spell of
 	 * the next tab that way that has any. False when nothing was selected.
@@ -212,6 +214,8 @@ public:
 	bool StepSpellForGamepad(bool bNext, bool bMayCross);
 	/** Open Tab, empty or not. Its selected spell is as the player left it; its first when it never had one. */
 	bool ChooseTabForGamepad(int32 Tab);
+	/** The same for the next tab that has a spell; false when no other has any. */
+	bool ChooseNextTabForGamepad();
 	/**
 	 * Whether the bar shows what the two above last selected, so that the next step starts from it. Retail's client answers
 	 * some frames later, and a spell on another tab is selected only once that tab is open. Asked every frame.

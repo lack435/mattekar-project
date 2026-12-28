@@ -111,6 +111,49 @@ bool FAcChatEntryToggleTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Typed in chat, it stays chat's"), !Fixture.Domain->HandleChatActionKeyDown(WindowKey) && !HasWindow());
 	Slate.SetKeyboardFocus(Viewport);
 	TestTrue(TEXT("In the game it makes its window"), Fixture.Domain->HandleChatActionKeyDown(WindowKey) && HasWindow());
+
+	// #10083: Toggle Chat Window and Toggle Chat Entry, bound to letters.
+	UAcUiWindowManager* InputManager = Fixture.Domain->GetWindowManager();
+	if (!TestNotNull(TEXT("The input world has a window manager"), InputManager))
+	{
+		return false;
+	}
+	// Hiding Chat is saved in the layout profile, so it takes an open one.
+	FAcLocalAccountScope Scope;
+	Scope.Token = TEXT("v1-00000000000000c9");
+	Scope.bWritable = true;
+	InputManager->GetLayoutProfiles().SetRoot(Fixture.Root);
+	InputManager->ActivateLayoutProfile(Scope, AcChatDragTests::Gid);
+	ON_SCOPE_EXIT { InputManager->GetLayoutProfiles().Deactivate(); };
+	FAcInputBindingSet Lettered = Classic;
+	Chord.Key = EKeys::K;
+	FAcInputChord EntryChord;
+	EntryChord.Key = EKeys::L;
+	TestTrue(TEXT("The two toggles take letters"), Lettered.ReplaceConflictAndAssign(TEXT("ui.chat_window_toggle"),
+		EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary, Chord) &&
+		Lettered.ReplaceConflictAndAssign(TEXT("ui.chat_entry_toggle"),
+			EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary, EntryChord) &&
+		Input->ApplyCommittedBindings(Lettered));
+	FAcBridgeInputTestAccess::SetBoundForKeyMatching(*Input, true);
+	const FKeyEvent ShownKey(EKeys::K, FModifierKeysState(), Slate.GetUserIndexForKeyboard(), false, 'K', 'K');
+	const FKeyEvent EntryKey(EKeys::L, FModifierKeysState(), Slate.GetUserIndexForKeyboard(), false, 'L', 'L');
+	Slate.SetKeyboardFocus(OtherEntry);
+	TestTrue(TEXT("Typed in another field, both stay that field's"), !Fixture.Domain->HandleChatActionKeyDown(ShownKey) &&
+		!Fixture.Domain->HandleChatActionKeyDown(EntryKey) && !Chat.IsElementHidden() && OtherEntry->HasKeyboardFocus());
+	Slate.SetKeyboardFocus(Viewport);
+	TestTrue(TEXT("In the game the entry's key opens it"),
+		Fixture.Domain->HandleChatActionKeyDown(EntryKey) && Chat.ChatEntry->HasKeyboardFocus());
+	TestTrue(TEXT("Typed in chat, both stay chat's"), !Fixture.Domain->HandleChatActionKeyDown(ShownKey) &&
+		!Fixture.Domain->HandleChatActionKeyDown(EntryKey) && !Chat.IsElementHidden() && Chat.ChatEntry->HasKeyboardFocus());
+	TestTrue(TEXT("The classic keys return"), Input->ApplyCommittedBindings(Classic));
+	FAcBridgeInputTestAccess::SetBoundForKeyMatching(*Input, true);
+	const FKeyEvent TabKey(EKeys::Tab, FModifierKeysState(), Slate.GetUserIndexForKeyboard(), false, '\t', 9);
+	TestTrue(TEXT("Tab, which types nothing, still leaves the entry"),
+		Fixture.Domain->HandleChatActionKeyDown(TabKey) && !Chat.ChatEntry->HasKeyboardFocus());
+	TestTrue(TEXT("The letters again"), Input->ApplyCommittedBindings(Lettered));
+	FAcBridgeInputTestAccess::SetBoundForKeyMatching(*Input, true);
+	TestTrue(TEXT("In the game the window's key hides Chat"),
+		Fixture.Domain->HandleChatActionKeyDown(ShownKey) && Chat.IsElementHidden());
 	return true;
 }
 

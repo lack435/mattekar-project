@@ -9,6 +9,7 @@
 
 #include "AcMarkerMirror.h"
 #include "AcBridgeSubsystem.h"
+#include "AcHudVisibility.h"
 #include "AcObjectMirror.h"
 #include "AcBridgeReader.h"
 #include "AcDecalMarkersReader.h"
@@ -462,7 +463,7 @@ void UAcMarkerMirror::PoseMarker(uint32 Id, const FAcMarkerSpec& Spec, uint32 Pl
 	const bool bCoordinateShape = Spec.VisualKind == AC_MK_VIS_SHAPE && Spec.AnchorKind == AC_MK_ANCHOR_COORDS;
 	const double BaseScale = bCoordinateShape ? 1.0
 		: PointerScale * FMath::Max(1.0f, CVarMarkerSizeCm.GetValueOnGameThread()) / 100.0f;
-	Actor->SetActorHiddenInGame((Spec.Flags & AC_MK_VISIBLE) == 0);
+	Actor->SetActorHiddenInGame((Spec.Flags & AC_MK_VISIBLE) == 0 || AcHudVisibility::IsCleanFeedActive(GetWorld()));
 	Actor->SetActorLocationAndRotation(AnchorLoc, Rot);
 	if (Spec.VisualKind != AC_MK_VIS_TEXT)
 	{

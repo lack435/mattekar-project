@@ -12,6 +12,7 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "UObject/UObjectGlobals.h"
 
 using AcWorldStreamerPrivate::IsVolcanicStudyLandblock;
 using AcWorldStreamerPrivate::SurfaceDebugOpenObjects;
@@ -470,14 +471,22 @@ void UAcSurfaceWeatherService::CollectStaleAuthoredWrappers(const TSet<const UMa
 
 void UAcSurfaceWeatherService::ForgetStaleAuthoredWrappers(const FAcAuthoredTierRefreshScope& Scope)
 {
+	bool bRemovedAny = false;
 	for (const UMaterialInterface* OldWrapper : Scope.StaleWrappers)
 	{
 		UMaterialInterface* MutableWrapper = const_cast<UMaterialInterface*>(OldWrapper);
 		if (KeyByWrapper.Remove(MutableWrapper) > 0 ||
 			Scope.ReplacedKeylessWrappers.Contains(OldWrapper))
 		{
-			SourceByWrapper.Remove(MutableWrapper);
+			if (SourceByWrapper.Remove(MutableWrapper) > 0)
+			{
+				bRemovedAny = true;
+			}
 		}
+	}
+	if (bRemovedAny)
+	{
+		bSourceRootsDirty = true;
 	}
 }
 
@@ -673,8 +682,37 @@ void UAcSurfaceWeatherService::PurgeStaleSurfaceWeatherGenerations(uint64 KeepGe
 	}
 }
 
+void UAcSurfaceWeatherService::RegisterPostGarbageCollect()
+{
+	if (PostGarbageCollectHandle.IsValid())
+	{
+		return;
+	}
+	PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddWeakLambda(this,
+		[this]()
+		{
+			RebuildSurfaceWeatherSourceRoots();
+		});
+}
+
+void UAcSurfaceWeatherService::UnregisterPostGarbageCollect()
+{
+	if (PostGarbageCollectHandle.IsValid())
+	{
+		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
+		PostGarbageCollectHandle.Reset();
+	}
+}
+
+void UAcSurfaceWeatherService::BeginDestroy()
+{
+	UnregisterPostGarbageCollect();
+	Super::BeginDestroy();
+}
+
 void UAcSurfaceWeatherService::Reset()
 {
+	UnregisterPostGarbageCollect();
 	MIDCache.Empty();
 	SourceByWrapper.Empty();
 	KeyByWrapper.Empty();

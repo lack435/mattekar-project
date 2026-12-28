@@ -229,6 +229,7 @@ internal static partial class Program
             ("update.json records the game folder as setup writes it", UpdateJsonRecordsTheGameFolderAsWritten),
             ("old DDD patches are imported for the original DAT source only", ImportLegacyDatOverlay),
             ("world staging follows compatible endpoint patches", WorldInputsFollowDatAssignments),
+            ("joined servers' changes are prepared after the game closes", ServerPatchesArePreparedAfterTheGameClosesAsync),
             ("a game folder without acclient.exe installs without a note", GameFolderWithoutClientInstallsWithoutANote),
             ("the mods page shows the last launch and saves the toggle", ModsPageShowsTheLastLaunchAndSavesTheToggle),
             ("the mods page says when mods were off", ModsPageSaysWhenModsWereOff),

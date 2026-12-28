@@ -49,14 +49,21 @@ public:
 	FAcTerrainControlPrefetch(const FAcTerrainControlPrefetch&) = delete;
 	FAcTerrainControlPrefetch& operator=(const FAcTerrainControlPrefetch&) = delete;
 
-	/** Starts preparing a block unless it already is. */
-	void Request(uint32 LandblockWord, int32 Padding, bool bKeepPaddedIdx);
+	/**
+	 * Starts preparing a block unless it already is. bHeld: the player waits in portal space for it. Background workers
+	 * can stand still for seconds while pipelines compile, and the spawn then waits for them (#10122), so a block a
+	 * background worker has not finished is prepared again.
+	 */
+	void Request(uint32 LandblockWord, int32 Padding, bool bKeepPaddedIdx, bool bHeld = false);
 	/** The block's planes: the prepared ones, or prepared here. Forgets the block. */
 	FAcTerrainControlPlanes Take(uint32 LandblockWord, int32 Padding, bool bKeepPaddedIdx);
+	bool IsRequested(uint32 LandblockWord) const { return Tasks.Contains(LandblockWord); }
 	/** A requested block's planes are there to take. */
 	bool IsReady(uint32 LandblockWord) const;
 	/** Forgets every finished block Keep refuses; one still being prepared goes on a later call. */
 	void Prune(TFunctionRef<bool(uint32 LandblockWord)> Keep);
+	/** Frees what background workers finished after a hold had it prepared again. */
+	void DropSuperseded();
 	/** Waits for the workers and forgets everything; the reader's files may close afterwards. */
 	void Reset();
 	/** Releases idle worker scratch buffers after an arrival burst. */
@@ -85,6 +92,10 @@ private:
 
 	FAcBakedTerrainReader& Reader;
 	TMap<uint32, UE::Tasks::TTask<FAcTerrainControlPlanes>> Tasks;
+	/** Requested without bHeld. */
+	TSet<uint32> BackgroundWords;
+	/** Background tasks prepared again for a hold. They read through the reader until they end. */
+	TArray<UE::Tasks::TTask<FAcTerrainControlPlanes>> Superseded;
 	mutable FCriticalSection ScratchLock;
 	TArray<TUniquePtr<FAcTerrainControlBuildScratch>> FreeScratches;
 };

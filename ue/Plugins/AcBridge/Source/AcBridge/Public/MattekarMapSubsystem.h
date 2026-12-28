@@ -6,6 +6,7 @@
 #include "UObject/SoftObjectPtr.h"
 #include "AcMapPoi.h"
 #include "AcMapMarker.h"
+#include "AcMapRecall.h"
 #include "AcMapSeenPlaces.h"
 
 #include "MattekarMapSubsystem.generated.h"
@@ -244,6 +245,15 @@ public:
 	void ReportTeleportNotSent();
 	/** The server command that teleports to those coordinates ("@tele 42.13N 33.61E"). */
 	static FString MakeTeleportCommand(double EastWest, double NorthSouth);
+	/** The recalls the character can be offered now; one asked for and not yet sent is dropped when it no longer is. */
+	void SetRecalls(TArray<EAcMapRecall> InRecalls);
+	const TArray<EAcMapRecall>& GetRecalls() const { return Recalls; }
+	/** Asks for one of them; false when it is not offered. */
+	bool RequestRecall(EAcMapRecall Recall);
+	/** The recall asked for, once. */
+	TOptional<EAcMapRecall> ConsumeRecallRequest();
+	/** Sent, the Map closes, so the player sees the character recall; else the status line says it was not. */
+	void FinishRecall(bool bSent);
 	/**
 	 * Read and save the Map's options in File (a test's own), never the player's MattekarUser.ini; loads it now. The
 	 * options are the click zoom and the location filters ([Mattekar.Map] Filter.<key>, one per filter; a filter with no
@@ -352,6 +362,8 @@ private:
 	bool bTeleportPending = false;
 	double TeleportEastWest = 0.0;
 	double TeleportNorthSouth = 0.0;
+	TArray<EAcMapRecall> Recalls;
+	TOptional<EAcMapRecall> PendingRecall;
 	/** Initialize bound the options to MattekarUser.ini (a test's subsystem never is). */
 	bool bUserOptionsBound = false;
 	bool bUseTestOptionsConfig = false;

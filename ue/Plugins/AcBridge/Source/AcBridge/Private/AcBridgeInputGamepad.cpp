@@ -7,6 +7,7 @@
 #include "AcGamepadCrossDomain.h"
 #include "AcGamepadLoot.h"
 #include "AcGamepadSight.h"
+#include "AcGamepadUseHintDomain.h"
 #include "AcInventoryDomain.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeSession.h"
@@ -170,7 +171,7 @@ void UAcBridgeInput::RecordStick(FName ActionId, const FVector2D& Value)
 
 FVector2D UAcBridgeInput::ReadStick(const FGamepadStick& Stick) const
 {
-	if (GamepadWheel.HoldsSticks() || (&Stick == &LookStick && GamepadTabWheel.HoldsSticks()))
+	if (DoGamepadWheelsHoldSticks() || (&Stick == &LookStick && GamepadTabWheel.HoldsSticks()))
 	{
 		return FVector2D::ZeroVector;
 	}
@@ -292,10 +293,12 @@ bool UAcBridgeInput::HandleGamepadWheelPress(const FKeyEvent& Event)
 		{
 			GamepadWheel.Forget(Key);
 			GamepadTabWheel.Forget(Key);
+			GamepadPlayerWheel.Forget(Key);
 		}
 		return false;
 	}
-	if (GamepadTabWheel.Press(Key, Event.IsRepeat()) || GamepadWheel.Press(Key, Event.IsRepeat()))
+	if (GamepadTabWheel.Press(Key, Event.IsRepeat()) || GamepadWheel.Press(Key, Event.IsRepeat()) ||
+		GamepadPlayerWheel.Press(Key, Event.IsRepeat()))
 	{
 		return true;
 	}
@@ -648,6 +651,12 @@ bool UAcBridgeInput::ConsumeGamepadInspect()
 
 bool UAcBridgeInput::DispatchGamepadBinding(FName ActionId)
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (GamepadActionForTest)
+	{
+		return GamepadActionForTest(ActionId);
+	}
+#endif
 	if (ActionId == TEXT("gamepad.cursor"))
 	{
 		GamepadCursor.Toggle();
@@ -672,6 +681,8 @@ bool UAcBridgeInput::DispatchGamepadBinding(FName ActionId)
 				const UAcGamepadCrossDomain* Spells = Bridge ? Bridge->GetDomain<UAcGamepadCrossDomain>() : nullptr;
 				const UAcObjectMirror* Mirror = Bridge ? Bridge->GetDomain<UAcObjectMirror>() : nullptr;
 				TOptional<TArray<uint32>> InSight;
+				UAcGamepadUseHintDomain* UseHint = Bridge && Focus.Value == EAcNativeFocusAction::Use
+					? Bridge->GetDomain<UAcGamepadUseHintDomain>() : nullptr;
 				if (const AActor* Player = Mirror ? Mirror->FindMirroredActor(Bridge->GetLastPublishedPlayerId()) : nullptr)
 				{
 					const APlayerController* Controller = CurrentWorld->GetFirstPlayerController();
@@ -697,7 +708,8 @@ bool UAcBridgeInput::DispatchGamepadBinding(FName ActionId)
 					? EAcNativeFocusAction::NextLockTarget
 					: bLockedOn && Focus.Value == EAcNativeFocusAction::PreviousTarget
 					? EAcNativeFocusAction::PreviousLockTarget : Focus.Value, 0u,
-					Spells && Spells->IsHelpingOthers(), /*bToGive=*/false, MoveTemp(BehindWall), MoveTemp(InSight));
+					Spells && Spells->IsHelpingOthers(), /*bToGive=*/false, MoveTemp(BehindWall), MoveTemp(InSight),
+					FindGamepadCast().Target != 0u, UseHint ? UseHint->TakePress() : 0u);
 			}
 			return true;
 		}

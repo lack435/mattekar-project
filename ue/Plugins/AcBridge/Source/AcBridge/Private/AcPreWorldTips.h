@@ -29,6 +29,8 @@ namespace AcPreWorldTips
 		bool bFeedbackAvailable = false;
 		/** The character screens built around the character (#9476), whose tips only inform. */
 		bool bOverScene = false;
+		/** A gamepad was used last: its buttons are named, and what only a key does is left out. */
+		bool bGamepad = false;
 	};
 
 	/** The keyboard and mouse keys bound to an action, as a player reads them ("G or F7"); empty when it has none. */

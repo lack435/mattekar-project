@@ -142,6 +142,14 @@ void UAcSettingsWidget::RebuildGamepadRows()
 			"A light push of the left stick walks. Off, the stick always runs, and only the Gait Modifier walks."),
 		GamepadLightPushWalksCheckBox), FMargin(0.0f, 6.0f));
 	AddSearchWords(NSLOCTEXT("MattekarSettings", "GamepadLightPushWalksSearchWords", "controller joystick walk run speed slow"));
+	AddSectionHeading(WidgetTree, SettingsRows, TEXT("GamepadUseHeading"),
+		NSLOCTEXT("MattekarSettings", "GamepadUseHeading", "Use Button"));
+	AddVertical(SettingsRows, MakeToggleRow(TEXT("GamepadShowUse"),
+		NSLOCTEXT("MattekarSettings", "GamepadShowUse", "Show What It Will Use"),
+		NSLOCTEXT("MattekarSettings", "GamepadShowUseDescription",
+			"A faint marker and a line of text show what the use button will use before you press it."),
+		GamepadShowUseCheckBox), FMargin(0.0f, 6.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "GamepadShowUseSearchWords", "controller interact talk open pick up hint marker prompt ghost"));
 	AddSectionHeading(WidgetTree, SettingsRows, TEXT("GamepadLockOnHeading"),
 		NSLOCTEXT("MattekarSettings", "GamepadLockOnHeading", "Lock-On"));
 	AddVertical(SettingsRows, MakeToggleRow(TEXT("GamepadLockOn"),
@@ -175,6 +183,10 @@ void UAcSettingsWidget::RebuildGamepadRows()
 	{
 		GamepadLightPushWalksCheckBox->OnCheckStateChanged.AddUniqueDynamic(this,
 			&UAcSettingsWidget::HandleGamepadLightPushWalksChanged);
+	}
+	if (GamepadShowUseCheckBox)
+	{
+		GamepadShowUseCheckBox->OnCheckStateChanged.AddUniqueDynamic(this, &UAcSettingsWidget::HandleGamepadShowUseChanged);
 	}
 	if (GamepadLockOnCheckBox)
 	{
@@ -226,6 +238,7 @@ void UAcSettingsWidget::ClearGamepadRowWidgets()
 	GamepadVibrationValue = nullptr;
 	GamepadLockOnCheckBox = nullptr;
 	GamepadLightPushWalksCheckBox = nullptr;
+	GamepadShowUseCheckBox = nullptr;
 	ResetGamepadButton = nullptr;
 	ShowGamepadControlsButton = nullptr;
 }
@@ -234,7 +247,7 @@ void UAcSettingsWidget::RefreshGamepadRows(const FMattekarLocalSettingsValues& D
 	const FMattekarLocalSettingsValues& Committed)
 {
 	if (!GamepadLookSlider || !GamepadInvertVerticalCheckBox || !GamepadDeadZoneSlider || !GamepadVibrationSlider ||
-		!GamepadLockOnCheckBox || !GamepadLightPushWalksCheckBox)
+		!GamepadLockOnCheckBox || !GamepadLightPushWalksCheckBox || !GamepadShowUseCheckBox)
 	{
 		return;
 	}
@@ -278,6 +291,14 @@ void UAcSettingsWidget::RefreshGamepadRows(const FMattekarLocalSettingsValues& D
 	AcSettingsWidgetPrivate::SetSettingsAccessibleText(GamepadLightPushWalksCheckBox, FText::Format(
 		NSLOCTEXT("MattekarSettings", "GamepadLightPushWalksAccessible", "Light Push Walks, current {0}{1}, default off."),
 		AcSettingsWidgetPrivate::OnOffText(Draft.Gamepad.bLightPushWalks), Changed(bLightPushChanged)));
+
+	const bool bShowUseChanged = Draft.Gamepad.bShowUse != Committed.Gamepad.bShowUse;
+	GamepadShowUseCheckBox->SetIsChecked(Draft.Gamepad.bShowUse);
+	SetToggleChanged(GamepadShowUseCheckBox, bShowUseChanged);
+	AcSettingsWidgetPrivate::SetSettingsAccessibleText(GamepadShowUseCheckBox, FText::Format(
+		NSLOCTEXT("MattekarSettings", "GamepadShowUseAccessible",
+			"Show What the Use Button Will Use, current {0}{1}, default on."),
+		AcSettingsWidgetPrivate::OnOffText(Draft.Gamepad.bShowUse), Changed(bShowUseChanged)));
 
 	const bool bVibrationChanged = !FMath::IsNearlyEqual(Draft.Gamepad.VibrationStrength, Committed.Gamepad.VibrationStrength);
 	const FText VibrationText = Draft.Gamepad.VibrationStrength > 0.0f ? AcGamepadPercentText(Draft.Gamepad.VibrationStrength)
@@ -370,6 +391,11 @@ void UAcSettingsWidget::HandleGamepadLockOnChanged(bool bChecked)
 void UAcSettingsWidget::HandleGamepadLightPushWalksChanged(bool bChecked)
 {
 	EditGamepadDraft([bChecked](FAcGamepadSettings& Gamepad) { Gamepad.bLightPushWalks = bChecked; });
+}
+
+void UAcSettingsWidget::HandleGamepadShowUseChanged(bool bChecked)
+{
+	EditGamepadDraft([bChecked](FAcGamepadSettings& Gamepad) { Gamepad.bShowUse = bChecked; });
 }
 
 void UAcSettingsWidget::HandleResetGamepad()

@@ -39,8 +39,12 @@ void RefreshSource(const FString& SessionDatDirectory = {});
 // OutRecords are the patched records it was baked from; unset when it was baked from the server's whole DATs.
 FString FindTierRoot(const FString& Rendition, const FString& Source, const FString& BaseSource,
 	TOptional<FAcPreparedOverlay>& OutRecords);
-// The set was baked from the landblock's current land records. Its cover would not fit any other land.
+// The set was baked from the landblock's current heights and ground types. Its cover would not fit any other land.
 bool CoversLandblock(uint32 LandblockWord);
+// And from its current objects: otherwise the cover also grows where a newer one stands.
+bool CoversObjects(uint32 LandblockWord);
+// The set was baked with the objects of the landblock that this content was prepared with.
+bool WasBakedWithObjectsOf(const FAcPreparedOverlay& Prepared, uint32 LandblockWord);
 #if WITH_EDITOR
 // Call once the session's content is selected: warns when no custom slot matched and retail scenery draws (#9088).
 void WarnIfCustomWorldDrawsRetailScenery(const FString& SessionDatDirectory);

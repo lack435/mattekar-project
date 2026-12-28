@@ -13,6 +13,7 @@
 #include "AcNativeSessionTypes.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldNativeCreation.h"
+#include "AcPreWorldScreen.h"
 #include "Misc/Crc.h"
 
 template <typename ElementType>
@@ -54,6 +55,19 @@ void UAcPreWorldDomain::WantCreationPlaces(UAcCharacterSceneDomain& Scene, uint3
 	Scene.WantPlaces(AcCharacterSceneSpots::ListNearest(Place, bTownsNear), AheadCount);
 }
 
+void UAcPreWorldDomain::PointAtCreationPlace(UAcCharacterSceneDomain& Scene, bool bTowns)
+{
+	const int32 Choice = Screen && NativeCreation ? Screen->FindPointedChoice(
+		bTowns ? EAcPreWorldCreationField::StartArea : EAcPreWorldCreationField::Heritage) : INDEX_NONE;
+	const uint32 Place = Choice == INDEX_NONE ? 0u : bTowns
+		? FindTownHeritage(Model->GetCreationCatalog(), static_cast<uint32>(Choice)) : static_cast<uint32>(Choice);
+	if (Place != CreationPlacePointed)
+	{
+		CreationPlacePointed = Place;
+		Scene.PointAt(Place);
+	}
+}
+
 bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 {
 	UAcCharacterSceneDomain* Scene = FindCreationScene();
@@ -74,6 +88,7 @@ bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 		? FindTownHeritage(Model->GetCreationCatalog(), GetPresentedCreation().start_area) : 0u;
 	const uint32 Place = Town ? Town : Heritage;
 	WantCreationPlaces(*Scene, Place);
+	PointAtCreationPlace(*Scene, NativeCreation && NativeCreationPage >= TownPage);
 	const bool bBareHeaded = bCreationBareHeaded && NativeCreation && Draft.Echo.headgear_style_index >= 0;
 	if (bBareHeaded && (CreationBareHead.StateGeneration != Draft.StateGeneration ||
 		CreationBareHead.CatalogGeneration != Draft.CatalogGeneration))
@@ -120,7 +135,7 @@ bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 	Look.Body.Palettes = State.Palettes;
 	Look.Body.Signature = Signature;
 	Look.Scale = Scale;
-	Stance.bMirrored = ArmCreationFigure(Arms, Look);
+	ArmCreationFigure(Arms, Look, Stance);
 	Scene->ShowLook(Place, Heritage, MoveTemp(Look), Stance);
 	return true;
 }
@@ -134,8 +149,7 @@ void UAcPreWorldDomain::FaceCreationCamera()
 
 void UAcPreWorldDomain::RememberCreatedLook(const FAcNativeSessionUpdate& Update)
 {
-	UAcCharacterLookDomain* Looks = Subsystem && AcCharacterScreens::IsEnabled()
-		? Subsystem->GetDomain<UAcCharacterLookDomain>() : nullptr;
+	UAcCharacterLookDomain* Looks = Subsystem ? Subsystem->GetDomain<UAcCharacterLookDomain>() : nullptr;
 	const uint32 CharacterId = Update.Creation.CharacterId;
 	const FAcNativeCharacter* Created = Update.Characters.FindByPredicate(
 		[CharacterId](const FAcNativeCharacter& Character) { return Character.Id == CharacterId; });
@@ -159,10 +173,12 @@ void UAcPreWorldDomain::LeaveCreationScene()
 	}
 	CreationSceneSignature = 0;
 	CreationPlacesWanted = 0;
+	CreationPlacePointed = 0;
 	CreationTurn = 0.0f;
 	CreationZoom->Close();
 	if (UAcCharacterSceneDomain* Scene = Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr)
 	{
 		Scene->SetCloseUp(AcCharacterSceneFraming::Usual);
+		Scene->PointAt(0u);
 	}
 }

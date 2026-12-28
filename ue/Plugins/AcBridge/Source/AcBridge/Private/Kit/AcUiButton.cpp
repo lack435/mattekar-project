@@ -492,6 +492,12 @@ void UAcUiButton::SetSkinSign(FName SignFamily)
 	ApplyTheme();
 }
 
+void UAcUiButton::SetSkinPlated(bool bInSkinPlated)
+{
+	bSkinPlated = bInSkinPlated;
+	ApplyTheme();
+}
+
 FAcUiButtonSkin UAcUiButton::ResolveSkin() const
 {
 	using namespace AcUiKitSkin;
@@ -536,6 +542,11 @@ FAcUiButtonSkin UAcUiButton::ResolveSkin() const
 		{
 			Skin.Kind = FAcUiButtonSkin::EKind::Fixed;
 			Skin.Family = WindowButton;
+		}
+		else if (Role == EAcUiButtonRole::Compact && bSkinPlated && HasFamily(ButtonFamily(EAcUiButtonRole::Secondary, 0.0f)))
+		{
+			Skin.Kind = FAcUiButtonSkin::EKind::Plate;
+			Skin.Role = EAcUiButtonRole::Secondary;
 		}
 		else if (Role == EAcUiButtonRole::Compact && HasFamily(Gem))
 		{

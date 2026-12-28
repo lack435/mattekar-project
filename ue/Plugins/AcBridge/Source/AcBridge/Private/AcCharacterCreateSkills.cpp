@@ -140,6 +140,8 @@ UAcUiButton* UAcCharacterCreateSkills::AddButton(const FString& Name, int32 Skil
 	UAcUiButton* Button = Tree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), FName(Name));
 	Button->SetShellFocusable(true);
 	Button->SetRole(EAcUiButtonRole::Compact);
+	// What a step costs is up to three characters wide.
+	Button->SetSkinPlated(true);
 	Button->SetLabelSize(SkillButtonLabelSize);
 	Button->SetLabel(FText::FromString(TEXT("-")));
 	FAcUiPayload Payload;

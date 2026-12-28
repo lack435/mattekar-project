@@ -325,6 +325,7 @@ void UAcSurfaceResponseDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt
 		const UAcCharacterSceneDomain* Scene = !Ctx.bInWorld && Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr;
 		const bool bScene = Scene && Scene->IsShown();
 		Assets->SetSurfaceShaderTier(AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, bFrameContextValid || bEntering || bWorldGoes || bScene));
+		Assets->RequestPlainGround(AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, true));
 		if (bEntering || bScene || (Session && Session->Phase == EAcNativeSessionPhase::CharacterList))
 		{
 			Assets->RequestEntryPipelines(AcSurfaceResponsePrivate::SelectShaderTier(QualityPolicy, true));

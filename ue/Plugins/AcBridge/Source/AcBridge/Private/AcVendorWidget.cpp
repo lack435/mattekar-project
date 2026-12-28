@@ -336,8 +336,9 @@ uint64 UAcVendorWidget::GetCloseBlockingOperation(FText& OutReason) const
 	{
 		return 0u;
 	}
-	OutReason = LOCTEXT("TradeBlocksEscape",
-		"Finishing the trade with the vendor. Press Escape again for the menu.");
+	OutReason = AcShellGamepad::ForDevice(LOCTEXT("TradeBlocksEscape",
+		"Finishing the trade with the vendor. Press Escape again for the menu."),
+		LOCTEXT("TradeBlocksBack", "Finishing the trade with the vendor. Press Start for the menu."));
 	// Nonzero while one runs: each commit counts on from the last.
 	return FMath::Max<uint64>(Domain->GetVendorCommitSerial(), 1u);
 }

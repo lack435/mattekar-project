@@ -210,6 +210,7 @@ void UAcWorldStreamer::RefreshDatRoomPortalOverlay()
 		// fallback inputs on a portal patch, including previous dependency misses.
 		InvalidateDatRooms();
 		InvalidateDatOutdoorMeshes();
+		RefreshChangedModels(Changes);
 	}
 	if (Changes.bReset || std::find(Changes.Ids.begin(), Changes.Ids.end(), 0x13000000u) != Changes.Ids.end())
 	{
@@ -340,6 +341,10 @@ bool UAcWorldStreamer::RequiresDatRoom(uint32 Id, const FAcEnvCell& Cell) const
 	if (!State().WorldDatOverlayGeneration || !Assets)
 	{
 		return false;
+	}
+	if (State().ChangedPortalRecords.Contains(0x0D000000u | (Cell.ShapeKey >> 16)))
+	{
+		return true;
 	}
 	// Base room coverage comes from the local export. Server world sets carry the Remastered
 	// biome fields; they do not vouch for the local EnvCell or its geometry.

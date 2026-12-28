@@ -83,6 +83,7 @@ void UAcGamepadLockOnDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		Facts.bCanLock = !(TeleportGate && TeleportGate->IsHolding()) && !(Vitals.bValid && Vitals.HealthCurrent <= 0);
 		Facts.bPadInUse = Input->GetLastInputDevice() == EAcInputDevice::Gamepad;
 		Facts.bInCombat = Input->GetCombatMode() != EAcInputCombatModes::Peace;
+		Facts.bHelping = Input->GetGamepadSides().IsHelping();
 		Facts.bAutomatic = Input->GetGamepadSettings().bLockOnInCombat;
 		const FAcUiSelection& Selection = UiModel->GetSelection();
 		const uint32 SelectedId = Selection.bValid && Selection.bHasTarget ? static_cast<uint32>(Selection.SelectedIid) : 0;

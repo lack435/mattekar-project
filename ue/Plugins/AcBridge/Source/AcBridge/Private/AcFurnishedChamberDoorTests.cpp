@@ -1,6 +1,7 @@
 #include "AcFurnishedChamberDoorComponent.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcDungeonAmbientChannels.h"
 #include "AcEarthTunnel.h"
 #include "AcFurnishedChamber.h"
 #include "AcHoltburgPresentationComponent.h"
@@ -88,10 +89,14 @@ bool FAcFurnishedChamberDoorTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("piece follows a native part"), Piece->GetAttachParent() == Native &&
 			Native->DoesSocketExist(Piece->GetAttachSocketName()));
 		TestTrue(TEXT("piece is drawn"), Piece->IsVisible());
+		TestEqual(TEXT("metal surround and leaves take the authored prop ambient"),
+			uint32(GetLightingChannelMaskForStruct(Piece->LightingChannels)), AcDungeonAmbientChannels::PropExact);
 		TestTrue(TEXT("dissolve primitive data follows source"), Piece->GetCustomPrimitiveData().Data.IsValidIndex(0) &&
 			FMath::IsNearlyEqual(Piece->GetCustomPrimitiveData().Data[0], 0.35f));
 		TestTrue(TEXT("piece never blocks gameplay"), Piece->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block);
 	}
+	TestEqual(TEXT("native metal door keeps its native ambient receiver"),
+		uint32(GetLightingChannelMaskForStruct(Native->LightingChannels)), AcDungeonAmbientChannels::Native);
 	Native->SetVisibility(false);
 	Owner->SetPresentationVisible(true);
 	TestFalse(TEXT("source visibility hides replacement"), Owner->Pieces[0]->IsVisible());
@@ -145,7 +150,11 @@ bool FAcFurnishedChamberDoorTest::RunTest(const FString& Parameters)
 		VisiblePieces += Piece->IsVisible() ? 1 : 0;
 		TestTrue(TEXT("corridor trim and leaves follow native parts"), Piece->GetAttachParent() == Corridor &&
 			Corridor->DoesSocketExist(Piece->GetAttachSocketName()));
+		TestEqual(TEXT("timber surround and leaves take the authored prop ambient"),
+			uint32(GetLightingChannelMaskForStruct(Piece->LightingChannels)), AcDungeonAmbientChannels::PropExact);
 	}
+	TestEqual(TEXT("native timber door keeps its native ambient receiver"),
+		uint32(GetLightingChannelMaskForStruct(Corridor->LightingChannels)), AcDungeonAmbientChannels::Native);
 	TestEqual(TEXT("all seven pieces draw without a dressed room"), VisiblePieces, 7);
 	Corridor->SetVisibility(false);
 	TimberOwner->SetPresentationVisible(true);

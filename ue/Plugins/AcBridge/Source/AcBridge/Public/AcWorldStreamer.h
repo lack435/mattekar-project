@@ -4,6 +4,7 @@
 #include "AcDomain.h"
 #include "AcWaterArtifacts.h"
 #include "AcWorldStreamerTypes.h"
+#include "Containers/StaticArray.h"
 #include "Templates/PimplPtr.h"
 #include <vector>
 #include "AcWorldStreamer.generated.h"
@@ -11,8 +12,9 @@
 namespace AcEnvCellBlock { struct FSource; }
 class UAcBridgeSubsystem;
 class UAcAssetLibrary;
+class FAcDatGroundPrefetch;
 class FAcDatMesh;
-namespace AcCore { struct FDatBuilding; struct FDatCellStruct; struct FDatEnvironment; struct FDatOverlayChanges; }
+namespace AcCore { struct FDatBuilding; struct FDatCellStruct; struct FDatEnvironment; struct FDatLandBlock; struct FDatLandBlockInfo; struct FDatOverlayChanges; }
 namespace AcOriginalView { class FTerrainTileGenerator; }
 class UAcObjectMirror;
 class UAcHoltburgDetailStreamer;
@@ -28,6 +30,7 @@ struct FAcCoherentPresentationFrameV1;
 struct FAcParticleCells;
 struct FAcPlacedContentCount;
 struct FAcControlReadScratch;
+struct FAcDatOutdoorBlock;
 struct FAcWorldStreamerTickState; // AcWorldStreamerTick.h -- per-tick state for TickDomain's phases
 struct AcBridgeFrame;
 class UPointLightComponent;
@@ -82,7 +85,7 @@ public:
 	void ReloadLocalWorldData();
 	/** Cancels pending async asset handles and terrain mesh-rep tasks before PIE FlushAsyncLoading (#7359). */
 	void CancelPendingLoadsForTeardown();
-	/** Footprints of the objects in the landblocks around Word that its baked ground cover does not know. */
+	/** Footprints of the objects in and around landblock Word that the baked ground cover does not know. */
 	void AppendUncoveredFootprints(uint32 Word, TArray<struct FAcCharacterSceneClearing>& OutClearings) const;
 	float SampleTownWear(uint32 Word, double Xcm, double Ycm) const;
 	FAcBiomeDigest GetTownWearIdentity() const;
@@ -130,8 +133,12 @@ public:
 	bool SnapshotNativeDungeonMap(uint32 LandblockWord, uint16 StartCell, TArray<TPair<uint32, FAcEnvCell>>& OutCells, bool& bOutPending);
 	uint64 GetDatRoomGeometryRevision() const;
 	bool UsesDatOutdoors(uint32 LandblockWord) const;
+	/** The landblock's trees, rocks and plants are grown from the server's current DATs, not the prepared ones. */
+	bool GrowsFromDats(uint32 LandblockWord) const;
+	/** Its ground too, not only objects on the prepared ground. */
+	bool UsesDatOutdoorTerrain(uint32 LandblockWord) const;
 	/** Read which server records the session's content (its slot's folder) was prepared from. */
-	void LoadPreparedOverlay(const FString& SlotRoot);
+	void LoadPreparedOverlay(const FString& SlotRoot, const FString& DatDirectory);
 	/** Authoring preview: retire every streamed EnvCell; the next ticks build them again, dressed afresh. */
 	void RebuildEnvCells();
 	/** The authored placement record of one cell (landblock-local AC metres), or null. */
@@ -211,6 +218,15 @@ public:
 	uint64 GetResidencyRevision() const;
 	uint64 GetWaterOwnershipRevision() const;
 	AActor* GetTerrainActorForBiome(uint32 LandblockWord) const;
+	/** Asked every frame after the blocks have their materials: no block is a hole while its pipelines compile.
+	 *  bDistantReady: the distant ground can draw a block of the window. */
+	void UpdateGroundStandIns(bool bDistantReady, bool bWorldHidden);
+	/** False while a block is a hole that nothing can fill yet. */
+	bool AreGroundHolesCovered() const;
+	int32 CountGroundStandIns() const;
+	/** Blocks that the distant ground draws while their own compiles, and a number that changes with them. */
+	bool ShowsDistantGround(uint32 LandblockWord) const;
+	uint64 GetDistantGroundRevision() const;
 	const FAcVolcanicGroundEnvelope* FindVolcanicGroundEnvelope(uint32 LandblockWord) const;
 	/** The material the landblock's own ground will stand with, before it is built. Null for a block of a world
 	 *  with its own game files: it wears the runtime material everything of that world does. */
@@ -227,6 +243,12 @@ public:
 	/** Broadleaves eligible for autumn colour, or just the oasis orchard. Standalone trees use INDEX_NONE. */
 	void VisitSeasonCrowns(uint32 Word, const FBox& Search, bool bOasisOrchard,
 		TFunctionRef<void(UStaticMeshComponent&, const FTransform&, int32)> Visit) const;
+	/** Remastered DarkMoss leafy mounds overlapping Search, with each placement's winter cover (0..1). */
+	void VisitLeafyMounds(uint32 Word, const FBox& Search,
+		TFunctionRef<void(const UStaticMeshComponent&, const FTransform&, int32, float, float)> Visit) const;
+	/** Emit a small snow puff from a winter-covered leafy mound (#9844). */
+	bool EmitMoundSnowPuff(UWorld& World, const FVector& AbsoluteCm, const FVector& VelocityCmPerSec,
+		float Cover, float BodyRadiusCm);
 	/** Visible Autumn leaf drift strength (scuff at feet, or radius litter density + turn) in rebased UE space. */
 	float LeafScuffLevel(const FVector& Feet, float Visible) const;
 	float LeafLitterLevel(const FVector& GroundUe, float RadiusCm, float Visible, float& OutTurn) const;
@@ -335,6 +357,8 @@ public:
 	uint32 GetOriginalViewSurfaceCode(uint32 LandblockWord, int32 X, int32 Y, int32 Step) const;
 	void VisitOriginalViewPlacements(uint32 LandblockWord, TFunctionRef<void(const FAcScenePlacement&, bool)> Visit);
 	const FAcDatMesh* ResolveDatOutdoorMesh(uint32 ModelId);
+	/** The prepared mesh is of an earlier state: the model, or a part of it, changed since. */
+	bool IsChangedModel(uint32 ModelId);
 	/** How far visible road paving stands above the client's terrain at a world point in (or beside)
 	 *  an outdoor landblock: the largest stone rise there, and the terrain's world Z under that stone.
 	 *  False where no realized, visible paving reaches the point. Remastered paving stands a few
@@ -594,6 +618,7 @@ private:
 	friend class FAcTeleportHoldStartPredicateTest;
 	friend class FAcNativeLogoutWorldSourceSyncTest;
 	friend class FAcPreparedOverlayTest;
+	friend class FAcPreparedOpeningsTest;
 	friend class FAcWorldTeardownSkipsRedundantDestroyTest;
 	friend class FAcNativeParticleRoomAdmissionTest;
 	friend class FAcWorldStreamerInteriorAmbientTest;
@@ -645,6 +670,8 @@ private:
 		UStaticMesh* Mesh, TArray<FVector3f>&& Positions, TArray<uint32>&& Indices,
 		TArray<AcTerrainMeshRep::FTerrainCarveCell>&& CarveCells);
 	void DrainTerrainMeshRepresentation();
+	/** Lets near landblocks join Lumen's bounced light (FAcGroundCards). */
+	void UpdateGroundCards();
 	uint64 GetTerrainDistanceFieldBulkBytes(const AActor& Actor) const;
 	/** Re-apply ac.InteriorCellAmbient to every spawned interior EnvCell mesh when the cvar
 	 *  changes (spawns read it once); cheap no-op when unchanged. */
@@ -688,7 +715,8 @@ private:
 	// for the blocks the player is about to bring into range, and for the desired ones still missing.
 	bool UsesTerrainControl(uint32 LandblockWord) const;
 	int32 GetTerrainControlPadding(uint32 LandblockWord) const;
-	void RequestTerrainControl(uint32 LandblockWord);
+	void RequestTerrainControl(uint32 LandblockWord, bool bHeld = false);
+	int32 GetPrefetchedTerrainCount() const;
 	void PrefetchApproachingBlocks(const FAcWorldStreamerTickState& Tick);
 	void WarmPlacementBlocks(const TSet<uint32>& Approaching);
 	void PrefetchMissingTerrainControl(const FAcWorldStreamerTickState& Tick);
@@ -821,9 +849,32 @@ private:
 	const AcCore::FDatCellStruct* FindDatRoomShape(uint32 ShapeKey);
 	void RefreshDatOutdoorOverlay(const AcCore::FDatOverlayChanges& Changes);
 	void ResetDatOutdoors();
+	/** Generated trees, rocks and plants drawn from the server's current DATs. AcWorldStreamerDatScenery.cpp */
+	void GrowDatScenery(uint32 Word, const AcCore::FDatLandBlock* Land, const AcCore::FDatLandBlockInfo& Info);
+	void RetireDatScenery(uint32 Word);
+	void RetireScenery(uint32 Word);
+	void RetireSceneryOf(TFunctionRef<bool(uint32 ModelId)> IsAffected);
+	bool IsDatMesh(uint32 ModelId, const class UStaticMesh& Mesh) const;
+	bool HaveScenesChanged() const;
+	const TArray<FAcScenePlacement>* ResolveScenery(uint32 Word);
+	class UStaticMesh* ResolveSceneryMesh(uint32 ModelId, bool* bOutPending = nullptr);
 	void ClearDatOutdoorCache();
 	void PrepareDatOutdoorBlock(uint32 Word);
-	bool UsesDatOutdoorTerrain(uint32 Word) const;
+	/** The landblock's objects in the installed DATs, before the server's patches. */
+	TArray<FAcScenePlacement> ReadInstalledObjects(uint32 Word) const;
+	void FindChangedModels();
+	/** After the server's portal records changed: what is built from a model that changed, or changed back, builds again. */
+	void RefreshChangedModels(const AcCore::FDatOverlayChanges& Changes);
+	bool HasChangedRoomShape(uint32 Word) const;
+	/** Which openings the prepared ground keeps under the block's current buildings. AcWorldStreamerPreparedOverlay.cpp */
+	void FindLostOpenings(uint32 Word, FAcDatOutdoorBlock& Block);
+	/** The object is drawn from the DAT record alone, without what preparation fitted to it. */
+	bool IsPlacedFromDats(uint32 Word, const FAcScenePlacement& Placement) const;
+	void FillLostOpenings(const FAcDatOutdoorBlock& Block, uint32 Word, TArray<float>& InOutCut) const;
+	/** The prepared ground's openings are in force, all or in part. */
+	bool UsesPreparedOpenings(uint32 Word) const;
+	/** The mesh a landblock or room places: the prepared one, or a changed model's from the server's current DATs. */
+	class UStaticMesh* ResolvePlacedMesh(uint32 ModelId, bool* bOutPending = nullptr);
 	bool CanRenderOutdoorTerrain(uint32 Word);
 	void RetireDatOutdoorBlock(uint32 Word);
 	void RetireDatOutdoorPlacements(uint32 Word);
@@ -837,6 +888,9 @@ private:
 	float WinterPlacementLoad(float TerrainAffinity, double AcXM, double AcYM) const;
 	float RenderTerrainHeight(uint32 Word, int32 X, int32 Y, const FAcLandblockTerrain& Terrain) const;
 	void ApplyDatTerrainMaterial(UStaticMeshComponent& Component, uint32 Word);
+	/** The painter of changed ground; null while no DAT directory is known. */
+	FAcDatGroundPrefetch* FindDatGround();
+	TStaticArray<uint32, 64> GetDatGroundCodes(uint32 Word) const;
 	/** One block's EnvCell records from the bin, keyed by cell index, without touching the resident
 	 *  set. False on an I/O failure; OutDeclared is the block's record count (0: no interiors). */
 	bool ReadEnvCellBlock(uint32 LandblockWord, TArray<TPair<uint16, FAcEnvCell>>& OutCells,
@@ -1082,6 +1136,7 @@ private:
 	friend class FAcRoomsSeenFromOutsideTest;
 	friend class FAcObjectsInUnseenRoomsTest;
 	friend class FAcDatOutdoorTerrainTest;
+	friend class FAcDatOutdoorSceneryTest;
 	friend class FAcDatOutdoorWinterGroundTest;
 	friend class FAcTerrainNewCatalogTest;
 	friend class FAcTerrainHeightSampleMatchesMeshTest;

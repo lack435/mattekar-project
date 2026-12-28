@@ -4,6 +4,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Math/Transform.h"
 
 class UMeshComponent;
 
@@ -22,6 +23,8 @@ TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, cons
 uint32 FarmedPineVariation(const UMeshComponent& Source);
 /** The static mesh object path for one of Role's parts. */
 FString PropAsset(AcAuthoredProp::ERole Role, const FString& Part);
+/** Apply the kit's local orientation for one part to its mount. */
+FTransform OrientPart(AcAuthoredProp::ERole Role, const FString& Part, const FTransform& Mount);
 /** Optional slot-0 material override for a colour-variant role that reuses another role's mesh; empty otherwise. */
 FString RoleMaterialOverridePath(AcAuthoredProp::ERole Role);
 /** The road arrow sign's per-destination material for its weenie class. */

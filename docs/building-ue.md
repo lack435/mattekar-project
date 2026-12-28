@@ -347,9 +347,9 @@ written.
     whose altitude lies outside the cloud layer before calling `UpdateMaterialCloudParam`.
     Shader-only (`VolumetricCloud.usf`); recompiles cloud shaders.
   - `feature/instance-culling-lod-fade` -- stateless GPU-scene instanced dithered LOD cross-fade
-    (`#9873`), off by default (`r.InstanceCulling.LODFadeRange 0`,
+    (`#9873`), off in the engine (`r.InstanceCulling.LODFadeRange 0`,
     `r.InstanceCulling.LODFadeMaxWorldWidth 400`, `r.InstanceCulling.LODFadeLargeScreenSize 0`;
-    driven by `ac.Foliage.LodFade`, test channel default on).
+    the game turns it on at startup through `ac.Foliage.LodFade`, default 1).
     Computes one signed fade factor per instance in `BuildInstanceDrawCommands.usf` (main-view
     non-shadow passes only; shadows stay hard cut), carries it in `InstanceLODFadeBuffer`, and
     applies `ClipLODTransition` in `LocalVertexFactory.ush` only on boundaries where all sections

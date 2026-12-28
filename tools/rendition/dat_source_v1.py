@@ -12,7 +12,9 @@ import time
 from pathlib import Path
 
 from tools.rendition import strict_json
-from tools.rendition.activation_v1 import EDITOR_SOURCES_NAME
+from tools.rendition.activation_v1 import (
+    EDITOR_SOURCES_NAME, LOCK_NAME, ActivationError, exclusive_install_lock, remove_name, remove_tree,
+)
 from tools.rendition.cookless_export_cache_v1 import (
     _hash_paths, _load_export_cache, _output_stats, _write_export_cache,
 )
@@ -349,6 +351,71 @@ def register_slot(local_root: Path, source: dict, *, make_default: bool,
         strict_json.publish(index, state, label="Local DAT sources")
 
 
+def remove_superseded_slots(local_root: Path, shared_cache: Path) -> list[str]:
+    """Delete the Local slots and export caches whose key no index names any more, and return their names:
+    a server's slot after its next patches were prepared, or one an interrupted run left. An index names a
+    slot only once it is complete, and names every server and DAT folder in use. Setup holds its lock, so
+    none is being made. The versions of one install share the caches, so a cache stays while any version
+    names it. A slot a game still has open, or a file in use, stays for the next time."""
+    removed = []
+    with _sources_lock(local_root):
+        named = _named_slot_keys(local_root)
+        if not named:
+            return removed
+        for slot in list(local_root.iterdir()):
+            try:
+                if require_slot_key(slot.name) in named or not _reject_redirect(slot):
+                    continue
+                # Empty it under its lock, the pointer first: a game that still chose it either finds the
+                # lock taken or no content, and uses another slot.
+                with exclusive_install_lock(slot) as root:
+                    for entry in sorted(root.iterdir(), key=lambda path: path.is_dir()):
+                        if entry.name == LOCK_NAME:
+                            continue
+                        if _reject_redirect(entry) and entry.is_dir():
+                            remove_tree(entry)
+                        else:
+                            remove_name(entry)
+                remove_tree(slot)
+                removed.append(slot.name)
+            except (OSError, ValueError, ActivationError) as error:
+                if not isinstance(error, ValueError):
+                    print(f"[cookless] {slot} stays for now ({error})", flush=True)
+        for other in (shared_cache.parent / "versions").glob("*/game/Mattekar/Content/Mattekar/Rendition/Local"):
+            named |= _named_slot_keys(other)
+        for folder in (SOURCE_CACHE_DIRECTORY,
+                       *(f"{_ALTERNATE_CACHE_PREFIX}{index}" for index in range(1, SOURCE_CACHE_ALTERNATE_SLOTS + 1))):
+            try:
+                caches = list((shared_cache / folder).iterdir()) if _reject_redirect(shared_cache / folder) else []
+            except (OSError, ValueError):
+                continue
+            for cache in caches:
+                try:
+                    if not _reject_redirect(cache) or not _reject_redirect(cache / SOURCE_CACHE_KEY_FILE):
+                        continue
+                    key = require_slot_key((cache / SOURCE_CACHE_KEY_FILE).read_text(encoding="ascii").strip())
+                    if key in named:
+                        continue
+                    # A processor holds this lock while it works in the cache. Renamed first, so a
+                    # half-deleted cache is never opened again; sweep_set_aside deletes the rest.
+                    with slot_work_lock(shared_cache, key, timeout=0):
+                        if set_aside(cache):
+                            removed.append(cache.name)
+                except (OSError, ValueError):
+                    continue
+    return removed
+
+
+def _named_slot_keys(local_root: Path) -> set[str]:
+    """Every slot key the indexes of a Local root name. An unreadable index is a ValueError or an OSError."""
+    named = set()
+    for index_name in (LOCAL_SOURCES_NAME, EDITOR_SOURCES_NAME):
+        index = local_root / index_name
+        if _reject_redirect(index):
+            named.update(require_slot_key(slot["key"]) for slot in strict_json.loads(index.read_bytes())["slots"])
+    return named
+
+
 def _reject_redirect(path: Path) -> bool:
     """Whether ``path`` exists; a redirect is a ValueError and an unreadable path an OSError."""
     # lstat, not Path.is_junction (3.12+; #8692): any reparse point is a redirect.
@@ -458,6 +525,17 @@ def sweep_set_aside(directory: Path) -> None:
         return
     for leftover in leftovers:
         shutil.rmtree(leftover, ignore_errors=True)
+
+
+def sweep_interrupted_exports(source_cache: Path) -> None:
+    """Delete the half-written files an ended run left beside the exports: datpipe writes each output under a
+    name of its own first, up to 1.4 GB, and no later run reuses it. The caller holds the slot's work lock."""
+    exports = source_cache / "AcAssets"
+    with contextlib.suppress(OSError, ValueError):
+        if _reject_redirect(exports):
+            for leftover in list(exports.glob("*.tmp")):
+                with contextlib.suppress(OSError):
+                    leftover.unlink()
 
 
 def set_aside(target: Path) -> bool:

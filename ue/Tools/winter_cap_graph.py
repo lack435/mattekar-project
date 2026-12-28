@@ -32,6 +32,12 @@ STEEP_AFFINITY_DATA_INDEX = 28  # AcPrimitiveDataSlots::WinterSteepAffinity
 SKY_FILL = 'WinterCapSkyFill'
 SKY_FILL_DATA_INDEX = 22  # AcPrimitiveDataSlots::WinterCapSkyFill
 UPRIGHT = 'WinterCapUpright'  # On finishes that cover walls too: UAcWinterRoofSnow never relights a piece that wears one
+# Named scalar parameters for the profile's own thresholds so UAcWinterRoofSnow reads them from the
+# saved master instead of keeping a second copy in C++ (#9688).
+EDGE_PARAM = 'WinterCapEdge'
+AMOUNT_PARAM = 'WinterCapAmount'
+SLOPE_MIN_PARAM = 'WinterCapSlopeMin'
+SLOPE_MAX_PARAM = 'WinterCapSlopeMax'
 MARKER = 'Winter resting snow cap'
 
 # slope: geometric N.z where the cap starts and reaches full; amount: the cap's opacity at full
@@ -48,7 +54,8 @@ PROFILES = {
     # share a vertex normal between a roof and the wall under its eave, so an upright face stays bare whatever its
     # normal says.
     'shingle_and_walls': dict(slope=(0.20, 0.48), amount=1.0, edge=0.24, coverage=True, upright=True, **_MODELLED),
-    'thatch_and_walls': dict(slope=(0.22, 0.48), amount=0.98, edge=0.32, coverage=True, upright=True, **_MODELLED),
+    'thatch_and_walls': dict(slope=(0.22, 0.48), amount=0.98, edge=0.20, full_edge=0.32, coverage=True, upright=True,
+                             thatch_hollows=True, **_MODELLED),
     # Roofs that nothing overhangs, or whose owner binds no landblock coverage (the fort and castle kits, whose parts
     # under a roof wear sheltered finishes of their own).
     'open_roof_and_walls': dict(slope=(0.20, 0.48), amount=1.0, edge=0.24, coverage=False, upright=True, **_MODELLED),
@@ -57,11 +64,12 @@ PROFILES = {
     'open_masonry': dict(slope=(0.80, 0.95), amount=0.90, edge=0.55, coverage=False, upright=True, beds=True,
                          shade=(0.85, 5.0), relief=(0.65, 0.95)),
     # Shingles painted on a flat roof plane (the remastered town houses): no modelled courses catch
-    # the light, so the courses' dark gaps and normal relief must read through the snow instead.
+    # the light, so thin snow catches crisply along the painted shingle courses with clean bare wood between (#9688).
     'painted_shingle': dict(slope=(0.24, 0.50), amount=0.99, edge=0.28, coverage=False,
-                            shade=(0.87, 20.0), relief=(0.75, 0.90)),
-    # Thatch is steeper and rougher: a softer cap that keeps more of the reed showing through.
-    'thatch': dict(slope=(0.22, 0.48), amount=0.98, edge=0.32, coverage=False, **_MODELLED),
+                            shingle_courses=True, shade=(0.87, 20.0), relief=(0.75, 0.90)),
+    # Thatch holds more snow than smooth shingle in the mild band (edge=0.20) while keeping full-winter
+    # roofs (>= 0.60) at their original edge=0.32 and slope=(0.22, 0.48) (#9688).
+    'thatch': dict(slope=(0.22, 0.48), amount=0.98, edge=0.20, full_edge=0.32, coverage=False, thatch_hollows=True, **_MODELLED),
     # Rails, sign tops, the well's cap and ledges: thin and broken, only on near-level tops.
     'ledge': dict(slope=(0.80, 0.95), amount=0.72, edge=0.55, coverage=True,
                   shade=(0.80, 5.0), relief=(0.65, 0.95)),
@@ -150,6 +158,107 @@ Snow = AcSnowShadeAlbedo(Snow, Geo, 1.0, Parameters.CameraVector);
 return lerp(Base, Snow, Alpha);
 """
 
+THATCH_BLEND_HLSL = """
+if (Alpha <= 0.0) return 0.0;
+float RawAff = max(Affinity, SteepAffinity);
+float MildBand = 1.0 - smoothstep(0.45, 0.60, RawAff);
+if (MildBand <= 0.0) return Alpha;
+float Luma = dot(Base, float3(0.30, 0.59, 0.11));
+// Bias thin snow into dark hollows between straw bundles and keep bare straw free of flat grey haze (#9688).
+float Hollow = 1.0 - smoothstep(0.03, 0.22, Luma);
+float Blend = smoothstep(0.26, 0.68, Alpha + 0.18 * Hollow * smoothstep(0.10, 0.35, Alpha));
+Blend = lerp(Blend, Alpha, smoothstep(0.78, 0.94, Alpha));
+return lerp(Alpha, Blend, MildBand);
+"""
+
+THATCH_COLOR_HLSL = """
+float Luma = dot(Base, float3(0.30, 0.59, 0.11));
+float3 OutBase = Base;
+// Inside mild-winter bare patches only, dust steep undercut thatch micro-facets whose flat normals face away
+// from the sky so dark shard triangles blend with sunlit straw without altering full-winter or sheltered pixels (#9688).
+float RawAff = max(Affinity, SteepAffinity);
+float MildBand = (1.0 - smoothstep(0.45, 0.60, RawAff)) * smoothstep(0.18, 0.22, RawAff);
+float UndercutGate = saturate(Season) * saturate(Exposure) * MildBand;
+if (UndercutGate > 0.0)
+{
+    float Undercut = UndercutGate * (1.0 - smoothstep(0.08, 0.36, N.z)) * smoothstep(-0.08, 0.12, Geo.z);
+    if (Undercut > 0.0)
+    {
+        float3 WarmStraw = max(Base * 1.45, float3(0.16, 0.11, 0.065));
+        float3 DustSnow = AcSnowShadeAlbedo(AcSnowAlbedo * 0.94, normalize(float3(Geo.x, Geo.y, max(Geo.z, 0.55))), 1.0, Parameters.CameraVector);
+        OutBase = lerp(Base, lerp(WarmStraw, DustSnow, 0.30 * saturate(Patches + 0.25)), Undercut);
+    }
+}
+if (Alpha <= 0.0) return OutBase;
+float3 Snow = AcSnowAlbedo * lerp(0.90, 1.0, saturate(Patches));
+Snow *= lerp(ShadeFloor, 1.0, saturate(Luma * ShadeGain));
+Snow = AcSnowShadeAlbedo(Snow, Geo, 1.0, Parameters.CameraVector);
+return lerp(OutBase, Snow, Alpha);
+"""
+
+THATCH_NORMAL_HLSL = """
+float3 BaseN = N;
+// Lift steep undercut thatch micro-facet normals in mild winter only so bare-patch shard faces receive sky/sun light
+// while keeping full-winter (>= 0.60), coverage-suppressed, and summer pixels identical (#9688).
+float RawAff = max(Affinity, SteepAffinity);
+float MildBand = (1.0 - smoothstep(0.45, 0.60, RawAff)) * smoothstep(0.18, 0.22, RawAff);
+float UndercutGate = saturate(Season) * saturate(Exposure) * MildBand;
+if (UndercutGate > 0.0)
+{
+    float Undercut = UndercutGate * (1.0 - smoothstep(0.08, 0.36, N.z)) * smoothstep(-0.08, 0.12, Flat.z);
+    if (Undercut > 0.0)
+    {
+        BaseN = normalize(lerp(N, normalize(float3(N.x * 0.45, N.y * 0.45, max(N.z, 0.62))), Undercut));
+    }
+}
+if (Alpha <= 0.0) return BaseN;
+return normalize(lerp(BaseN, Flat, saturate(Alpha * lerp(ReliefThin, ReliefThick, saturate(Patches)))));
+"""
+
+PAINTED_SHINGLE_BLEND_HLSL = """
+if (Alpha <= 0.0) return 0.0;
+float RawAff = max(Affinity, SteepAffinity);
+float MildBand = 1.0 - smoothstep(0.45, 0.60, RawAff);
+if (MildBand <= 0.0) return Alpha;
+// Mirror TownRemaster roof.hlsl's 30 cm x 22 cm staggered oak shingle courses so thin snow
+// catches crisply along each shingle course ledge with clean bare shingles between (#9688).
+float3 G = normalize(cross(ddx(Local), ddy(Local)));
+G *= dot(G, Camera) < 0.0 ? -1.0 : 1.0;
+// Keep roof undersides, soffits and downward-facing eave returns strictly bare.
+if (G.z <= 0.15) return 0.0;
+float3 T = normalize(abs(G.z) > 0.99 ? float3(1.0, 0.0, 0.0) : cross(float3(0.0, 0.0, 1.0), G));
+float3 B = normalize(cross(G, T));
+B *= B.z < 0.0 ? -1.0 : 1.0;
+float2 q = float2(dot(Local, T) / 30.0, dot(Local, B) / 22.0);
+float row = floor(q.y);
+q.x += fmod(abs(row), 2.0) * 0.5;
+float2 cell = floor(q);
+float2 f = frac(q);
+float3 h3 = frac(float3(cell.xyx) * 0.1031);
+h3 += dot(h3, h3.yzx + 33.33);
+float seed = frac((h3.x + h3.y) * h3.z);
+float2 fineP = q * float2(2.4, 1.6) + float2(seed * 7.1, row * 1.9);
+float2 fI = floor(fineP);
+float2 fF = fineP - fI;
+fF = fF * fF * (3.0 - 2.0 * fF);
+float fC[4];
+[unroll] for (int k = 0; k < 4; ++k)
+{
+    float2 c = fI + float2(k & 1, k >> 1);
+    float3 p3 = frac(float3(c.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    fC[k] = frac((p3.x + p3.y) * p3.z);
+}
+float grain = lerp(lerp(fC[0], fC[1], fF.x), lerp(fC[2], fC[3], fF.x), fF.y);
+// Snow gathers first on the lower course shelf just above each shingle butt and along vertical seams.
+float CourseShelf = 1.0 - f.y;
+float SeamGrip = 1.0 - smoothstep(0.02, 0.14, min(f.x, 1.0 - f.x));
+float Catch = 0.56 * CourseShelf + 0.18 * seed + 0.16 * grain + 0.10 * SeamGrip;
+float Crisp = smoothstep(0.56, 0.70, Alpha * 0.92 + 0.44 * Catch);
+Crisp = lerp(Crisp, Alpha, smoothstep(0.75, 0.92, Alpha));
+return lerp(Alpha, Crisp, MildBand);
+"""
+
 # A roof in one mesh with its walls takes their share of the sky light, about a quarter, where the slab, the ground and
 # a roof piece of its own take all of it. The snow gives itself the rest (Fill, from UAcWinterRoofSnow), as light the
 # mesh's own lighting leaves out: the walls stay as they are. Not into Lumen's cards, which hold the whole of it.
@@ -229,6 +338,13 @@ def _connect(source, node, pin):
 def _constant(mat, value):
     node = unreal.MaterialEditingLibrary.create_material_expression(mat, unreal.MaterialExpressionConstant)
     node.set_editor_property('r', value)
+    return node
+
+
+def _scalar_param(mat, name, value):
+    node = unreal.MaterialEditingLibrary.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
+    node.set_editor_property('parameter_name', name)
+    node.set_editor_property('default_value', value)
     return node
 
 
@@ -361,12 +477,24 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
                 raise RuntimeError('Winter cap: a profile with beds takes no grip')
             grip = _custom(mat, 'Winter cap stone beds', unreal.CustomMaterialOutputType.CMOT_FLOAT1, ('UV',), BEDS_HLSL)
             _connect(mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate), grip, 'UV')
+        cover_code = COVER_HLSL
         if grip:
             entry = unreal.CustomInput()
             entry.set_editor_property('input_name', 'Grip')
             cover.set_editor_property('inputs', [*cover.get_editor_property('inputs'), entry])
-            cover.set_editor_property('code', COVER_HLSL.replace('Uniform * Slope;', 'Uniform * Slope * Grip;'))
+            cover_code = cover_code.replace('Uniform * Slope;', 'Uniform * Slope * Grip;')
             _connect(grip, cover, 'Grip')
+        if 'full_edge' in settings:
+            entry = unreal.CustomInput()
+            entry.set_editor_property('input_name', 'FullEdge')
+            cover.set_editor_property('inputs', [*cover.get_editor_property('inputs'), entry])
+            cover_code = cover_code.replace(
+                'float Threshold = Edge * (1.0 - Patches);',
+                'float EffEdge = lerp(Edge, FullEdge, smoothstep(0.45, 0.60, max(Affinity, SteepAffinity)));\n'
+                'float Threshold = EffEdge * (1.0 - Patches);')
+            _connect(_constant(mat, settings['full_edge']), cover, 'FullEdge')
+        if cover_code != COVER_HLSL:
+            cover.set_editor_property('code', cover_code)
         # Only dedicated roof pieces can switch the whole component to the snow's
         # sky fill. AcWinterRoofSnow recognizes those finishes by this parameter.
         roof = profile not in ('ledge', 'fixture', 'carving', 'point')
@@ -378,9 +506,11 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
             minimum.set_editor_property('default_value', 0.96)
         for source, pin in ((season, 'Season'), (affinity, 'Affinity'), (steep, 'SteepAffinity'),
                             (exposure, 'Exposure'), (geometry, 'Geo'),
-                            (position, 'WorldPos'), (_constant(mat, settings['slope'][0]), 'SlopeMin'),
-                            (_constant(mat, settings['slope'][1]), 'SlopeMax'),
-                            (_constant(mat, settings['amount']), 'Amount'), (_constant(mat, settings['edge']), 'Edge'),
+                            (position, 'WorldPos'),
+                            (_scalar_param(mat, SLOPE_MIN_PARAM, settings['slope'][0]), 'SlopeMin'),
+                            (_scalar_param(mat, SLOPE_MAX_PARAM, settings['slope'][1]), 'SlopeMax'),
+                            (_scalar_param(mat, AMOUNT_PARAM, settings['amount']), 'Amount'),
+                            (_scalar_param(mat, EDGE_PARAM, settings['edge']), 'Edge'),
                             (minimum, 'MinDepth')):
             _connect(source, cover, pin)
         alpha = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask)
@@ -392,13 +522,49 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
             patches.set_editor_property(channel, enabled)
         _connect(cover, patches, '')
 
-        capped_color = _custom(mat, 'Winter cap colour', unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                               ('Base', 'Alpha', 'Patches', 'ShadeFloor', 'ShadeGain', 'Geo'), COLOR_HLSL)
-        capped_color.set_editor_property('include_file_paths', [SNOW_SHADING_INCLUDE])
-        for source, pin in ((color, 'Base'), (alpha, 'Alpha'), (patches, 'Patches'),
-                            (_constant(mat, settings['shade'][0]), 'ShadeFloor'),
-                            (_constant(mat, settings['shade'][1]), 'ShadeGain'), (geometry, 'Geo')):
-            _connect(source, capped_color, pin)
+        effective_alpha = alpha
+        if settings.get('thatch_hollows'):
+            effective_alpha = _custom(mat, 'Winter cap thatch blend', unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                                      ('Base', 'Alpha', 'Affinity', 'SteepAffinity'), THATCH_BLEND_HLSL)
+            for source, pin in ((color, 'Base'), (alpha, 'Alpha'), (affinity, 'Affinity'), (steep, 'SteepAffinity')):
+                _connect(source, effective_alpha, pin)
+        elif settings.get('shingle_courses'):
+            world_p = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition)
+            obj_center = mel.create_material_expression(mat, unreal.MaterialExpressionObjectPositionWS)
+            local_p = mel.create_material_expression(mat, unreal.MaterialExpressionSubtract)
+            _connect(world_p, local_p, 'A')
+            _connect(obj_center, local_p, 'B')
+            effective_alpha = _custom(mat, 'Winter cap shingle course blend',
+                                      unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                                      ('Alpha', 'Local', 'Camera', 'Affinity', 'SteepAffinity'),
+                                      PAINTED_SHINGLE_BLEND_HLSL)
+            _connect(alpha, effective_alpha, 'Alpha')
+            _connect(interpolated(mat, local_p), effective_alpha, 'Local')
+            _connect(mel.create_material_expression(mat, unreal.MaterialExpressionCameraVectorWS),
+                     effective_alpha, 'Camera')
+            _connect(affinity, effective_alpha, 'Affinity')
+            _connect(steep, effective_alpha, 'SteepAffinity')
+
+        if settings.get('thatch_hollows'):
+            capped_color = _custom(mat, 'Winter cap colour', unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                                   ('Base', 'Alpha', 'Patches', 'ShadeFloor', 'ShadeGain', 'Geo',
+                                    'N', 'Season', 'Affinity', 'SteepAffinity', 'Exposure'),
+                                   THATCH_COLOR_HLSL)
+            capped_color.set_editor_property('include_file_paths', [SNOW_SHADING_INCLUDE])
+            for source, pin in ((color, 'Base'), (effective_alpha, 'Alpha'), (patches, 'Patches'),
+                                (_constant(mat, settings['shade'][0]), 'ShadeFloor'),
+                                (_constant(mat, settings['shade'][1]), 'ShadeGain'), (geometry, 'Geo'),
+                                (normal, 'N'), (season, 'Season'), (affinity, 'Affinity'), (steep, 'SteepAffinity'),
+                                (exposure, 'Exposure')):
+                _connect(source, capped_color, pin)
+        else:
+            capped_color = _custom(mat, 'Winter cap colour', unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                                   ('Base', 'Alpha', 'Patches', 'ShadeFloor', 'ShadeGain', 'Geo'), COLOR_HLSL)
+            capped_color.set_editor_property('include_file_paths', [SNOW_SHADING_INCLUDE])
+            for source, pin in ((color, 'Base'), (effective_alpha, 'Alpha'), (patches, 'Patches'),
+                                (_constant(mat, settings['shade'][0]), 'ShadeFloor'),
+                                (_constant(mat, settings['shade'][1]), 'ShadeGain'), (geometry, 'Geo')):
+                _connect(source, capped_color, pin)
         outputs = [(capped_color, prop.MP_BASE_COLOR)]
         if roof:
             fill = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
@@ -408,7 +574,7 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
             glow = weather.property_source(mat, prop.MP_EMISSIVE_COLOR) or _constant(mat, 0.0)
             lit = _custom(mat, 'Winter cap sky light', unreal.CustomMaterialOutputType.CMOT_FLOAT3,
                           ('Value', 'Snow', 'Alpha', 'Fill', 'Occlusion'), SKY_FILL_HLSL)
-            for source, pin in ((glow, 'Value'), (capped_color, 'Snow'), (alpha, 'Alpha'), (fill, 'Fill'),
+            for source, pin in ((glow, 'Value'), (capped_color, 'Snow'), (effective_alpha, 'Alpha'), (fill, 'Fill'),
                                 (occlusion if occlusion is not None else _constant(mat, 1.0), 'Occlusion')):
                 _connect(source, lit, pin)
             outputs.append((lit, prop.MP_EMISSIVE_COLOR))
@@ -421,7 +587,7 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
                            ('Value', 'Target', 'Alpha'), shared or SCALAR_HLSL)
             if shared:
                 node.set_editor_property('include_file_paths', [SNOW_SHADING_INCLUDE])
-            for value, pin in ((source, 'Value'), (_constant(mat, target), 'Target'), (alpha, 'Alpha')):
+            for value, pin in ((source, 'Value'), (_constant(mat, target), 'Target'), (effective_alpha, 'Alpha')):
                 _connect(value, node, pin)
             outputs.append((node, channel))
         # Under the cap the shingle or reed relief softens toward the surface: world space for the
@@ -431,15 +597,27 @@ def compose_winter_cap(mat, profile, open_sky=None, grip=None):
             flat.set_editor_property('constant', unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
         else:
             flat = geometry
-        capped_normal = _custom(mat, 'Winter cap normal', unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                                ('N', 'Flat', 'Alpha', 'Patches', 'ReliefThin', 'ReliefThick'), NORMAL_HLSL)
-        for source, pin in ((normal, 'N'), (flat, 'Flat'), (alpha, 'Alpha'), (patches, 'Patches'),
-                            (_constant(mat, settings['relief'][0]), 'ReliefThin'),
-                            (_constant(mat, settings['relief'][1]), 'ReliefThick')):
-            _connect(source, capped_normal, pin)
+        if settings.get('thatch_hollows'):
+            capped_normal = _custom(mat, 'Winter cap normal', unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                                    ('N', 'Flat', 'Alpha', 'Patches', 'ReliefThin', 'ReliefThick',
+                                     'Season', 'Affinity', 'SteepAffinity', 'Exposure'),
+                                    THATCH_NORMAL_HLSL)
+            for source, pin in ((normal, 'N'), (flat, 'Flat'), (effective_alpha, 'Alpha'), (patches, 'Patches'),
+                                (_constant(mat, settings['relief'][0]), 'ReliefThin'),
+                                (_constant(mat, settings['relief'][1]), 'ReliefThick'),
+                                (season, 'Season'), (affinity, 'Affinity'), (steep, 'SteepAffinity'),
+                                (exposure, 'Exposure')):
+                _connect(source, capped_normal, pin)
+        else:
+            capped_normal = _custom(mat, 'Winter cap normal', unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                                    ('N', 'Flat', 'Alpha', 'Patches', 'ReliefThin', 'ReliefThick'), NORMAL_HLSL)
+            for source, pin in ((normal, 'N'), (flat, 'Flat'), (effective_alpha, 'Alpha'), (patches, 'Patches'),
+                                (_constant(mat, settings['relief'][0]), 'ReliefThin'),
+                                (_constant(mat, settings['relief'][1]), 'ReliefThick')):
+                _connect(source, capped_normal, pin)
         outputs.append((capped_normal, prop.MP_NORMAL))
         for node, channel in outputs:
             if not mel.connect_material_property(node, '', channel):
                 raise RuntimeError('Winter cap: cannot connect ' + str(channel))
-        apply_surface_glints(mat, lambda: position, 'float W = Alpha;', {'Alpha': alpha})
+        apply_surface_glints(mat, lambda: position, 'float W = Alpha;', {'Alpha': effective_alpha})
     return mat

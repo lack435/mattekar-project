@@ -12,6 +12,7 @@
 #include "MattekarPlayerSettings.h"
 #include "MattekarRenditionSubsystem.h"
 #include "MattekarSettingsSubsystem.h"
+#include "MattekarSettingsTestReader.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -78,6 +79,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMattekarRenditionP1DCancelPreviewEditorTest::RunTest(const FString&)
 {
+	FMattekarSettingsTestReader::Announce(*this);
 	const TSharedRef<FCancelPreviewEditorState> State =
 		MakeShared<FCancelPreviewEditorState>();
 	AddCommand(new FEditorLoadMap(TEXT("/Game/Maps/Startup")));

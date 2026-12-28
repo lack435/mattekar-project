@@ -1,5 +1,6 @@
 #include "AcWinterRoofSnowMesh.h"
 
+#include "AcWinterRoofSnowMild.h"
 #include "AcWinterSnowField.h"
 #include "Algo/AllOf.h"
 #include "Containers/Array.h"
@@ -139,6 +140,9 @@ static void SnowRasterize(FSnowField& Field, const AcWinterRoofSnowMesh::FTriang
 				Field.Top[Index] = Z;
 				Field.Takes[Index] = Takes;
 				Field.StoneSlope[Index] = StoneSlope;
+				Field.CapEdge[Index] = Triangle.CapEdge;
+				Field.CapAmount[Index] = Triangle.CapAmount;
+				Field.CapSlope[Index] = Triangle.CapSlope;
 			}
 		}
 	}
@@ -436,6 +440,11 @@ static float SnowCellDepth(FSnowField& Field, int32 X, int32 Y, const AcWinterRo
 	// Summed value noise huddles around its middle: stretch it so the full swing is reached. A drift swells the
 	// slab further than a hollow thins it, so the cap stays whole on the shallow pitches.
 	const float Swing = FMath::Clamp((0.65f * Drift + 0.35f * Lump - 0.5f) * 3.5f, -1.0f, 1.0f);
+	const float MildWeight = AcWinterSnow::MildBreakupWeight(Settings);
+	bool bDropMildCell = false;
+	const float MildCover = AcWinterSnow::ComputeMildCover(Field, Index, NormalZ, Above, Below, Facing, At, Settings, bDropMildCell);
+	if (bDropMildCell) { return 0.0f; }
+	if (MildWeight > 0.0f) { Field.Thin[Index] = FMath::Max(Field.Thin[Index], 1.0f - MildCover); }
 	if (Settings.bStretchedHide)
 	{
 		// The wind scours a ragged margin, especially on the high strained corners.
@@ -490,7 +499,7 @@ static float SnowCellDepth(FSnowField& Field, int32 X, int32 Y, const AcWinterRo
 	}
 	Depth += FMath::Min(Settings.MaxBuildupCm, 0.9f * Above);
 	Depth = FMath::Min(Depth, 4.0f + 0.8f * Field.HalfWidth[Field.Surface[Index]] * Field.Cell);
-	return Depth * Settings.Affinity;
+	return Depth * Settings.Affinity * (MildWeight > 0.0f ? FMath::Lerp(1.0f, 0.25f + 0.65f * MildCover, MildWeight) : 1.0f);
 }
 
 // Fit a scalloped frozen drip strip inside the lower roll and draw out a few tapered drops.
@@ -738,10 +747,12 @@ static void SnowApplyDeckWear(const FSnowField& Field, const FSnowSurfaceCells& 
 }
 
 static void SnowExtrudeCornice(const FSnowField& Field, FSnowMeshBuilder& Mesh, const TArray<TPair<int32, int32>>& Boundary,
-	const TMap<int32, FVector2f>& Outward, const TSet<int32>& StoneEdges, int32 Step, bool bNarrow, bool bPostHead, uint32 Seed)
+	const TMap<int32, FVector2f>& Outward, const TSet<int32>& StoneEdges, int32 Step, bool bNarrow, bool bPostHead,
+	float MildWeight, uint32 Seed)
 {
 	// The cornice: each edge vertex grows a ring across the edge, the first point the edge vertex itself so
 	// the slab's top rounds into it.
+	const bool bMildBreakup = MildWeight > 0.0f;
 	TMap<int32, int32> Rings; // edge vertex -> index of its ring's second point
 	auto Ring = [&](int32 Vertex)
 	{
@@ -801,17 +812,19 @@ static void SnowExtrudeCornice(const FSnowField& Field, FSnowMeshBuilder& Mesh, 
 			Rings.Add(Vertex, First);
 			return First;
 		}
-		const float EaveRadius = FMath::Clamp(1.1f * Mesh.Depths[Vertex] + Lip, 5.0f, 45.0f);
+		const uint8 EdgeThin = Mesh.Colors[Vertex].B;
+		float EaveRadius = FMath::Clamp(1.1f * Mesh.Depths[Vertex] + Lip, 5.0f, 45.0f);
+		float Hang = Field.Cell + SnowRollHang * EaveRadius + 0.5f * Lip;
+		if (bMildBreakup) { AcWinterSnow::MildEaveProfile(EdgeThin, MildWeight, EaveRadius, Hang); }
 		const float NarrowRadius = bPostHead ? 0.0f : (Field.bSmallProp ? 4.0f : 0.9f);
 		const float Radius = bUnderTier ? 0.0f : (bNarrow ? NarrowRadius : EaveRadius);
-		// Down through the slab, the cell the slab is lifted onto the courses' lips, and the hang.
-		const float Hang = Field.Cell + SnowRollHang * Radius + 0.5f * Lip;
-		const float Drop = Mesh.Depths[Vertex] + (bNarrow || bUnderTier ? 1.0f : Hang);
+		const float Drop = Mesh.Depths[Vertex] + (bNarrow || bUnderTier ? 1.0f : (bMildBreakup ? FMath::Max(1.0f, Hang) : Hang));
 		const int32 First = Mesh.Positions.Num();
 		for (int32 K = 1; K < SnowRollSteps; ++K)
 		{
-			Mesh.Add(Top + FVector3f(Out.X * SnowRollOut[K] * Radius, Out.Y * SnowRollOut[K] * Radius, -SnowRollDown[K] * Drop),
+			const int32 Skirt = Mesh.Add(Top + FVector3f(Out.X * SnowRollOut[K] * Radius, Out.Y * SnowRollOut[K] * Radius, -SnowRollDown[K] * Drop),
 				Mesh.Depths[Vertex], true);
+			if (bMildBreakup) { Mesh.Colors[Skirt].B = EdgeThin; }
 		}
 		Mesh.Colors[Vertex].G = 255;
 		Rings.Add(Vertex, First);
@@ -822,7 +835,8 @@ static void SnowExtrudeCornice(const FSnowField& Field, FSnowMeshBuilder& Mesh, 
 		const int32 RingA = Ring(Segment.Key);
 		const int32 RingB = Ring(Segment.Value);
 		const bool bStone = StoneEdges.Contains(Segment.Key) || StoneEdges.Contains(Segment.Value);
-		if (!bNarrow && !bStone && Step >= 4) { SnowIcicles(Field, Mesh, RingA, RingB, Seed); }
+		const bool bMildSkipIce = bMildBreakup && (Mesh.Depths[Segment.Key] < 8.0f || Mesh.Colors[Segment.Key].B > 40 || Mesh.Colors[Segment.Value].B > 40);
+		if (!bNarrow && !bStone && !bMildSkipIce && Step >= 4) { SnowIcicles(Field, Mesh, RingA, RingB, Seed); }
 		for (int32 K = 0; K + 1 < SnowRollSteps; ++K)
 		{
 			const int32 A0 = K == 0 ? Segment.Key : RingA + K - 1;
@@ -990,6 +1004,11 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 	{
 		Mesh.Colors[Vertex].B = static_cast<uint8>(FMath::RoundToInt32(FMath::Clamp(Value, 0.0f, 1.0f) * AcWinterRoofSnowMesh::ThinColor));
 	};
+	const bool bMildBreakup = AcWinterSnow::MildBreakupWeight(Settings) > 0.0f;
+	if (bMildBreakup && !bNarrow && !bDeck && Step >= 3)
+	{
+		AcWinterSnow::FillMildNotches(NodesX, NodesY, SnowIso, Count, Coverage);
+	}
 	auto Corner = [&](int32 Node)
 	{
 		if (Corners[Node] == INDEX_NONE)
@@ -997,7 +1016,8 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 			const FVector2f At = NodePosition(Node);
 			const float NodeDepth = static_cast<float>(Depth[Node] / Count[Node]);
 			Corners[Node] = Mesh.Add(FVector3f(At.X, At.Y, NodeHeight(Node, At)), NodeDepth, false);
-			if (IsStoneNode(Node)) { SetThin(Corners[Node], static_cast<float>(Thin[Node] / Count[Node])); }
+			const float NodeThin = static_cast<float>(Thin[Node] / Count[Node]);
+			if (IsStoneNode(Node) || (bMildBreakup && NodeThin > 0.0f)) { SetThin(Corners[Node], NodeThin); }
 		}
 		return Corners[Node];
 	};
@@ -1010,11 +1030,9 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 		const FVector2f At = FMath::Lerp(NodePosition(In), NodePosition(Out), T);
 		const float NodeDepth = static_cast<float>(Depth[In] / Count[In]);
 		const int32 Vertex = Mesh.Add(FVector3f(At.X, At.Y, NodeHeight(In, At)), NodeDepth, false);
-		if (IsStoneNode(In))
-		{
-			SetThin(Vertex, static_cast<float>(Thin[In] / Count[In]));
-			StoneEdges.Add(Vertex);
-		}
+		const float NodeThin = static_cast<float>(Thin[In] / Count[In]);
+		if (IsStoneNode(In)) { SetThin(Vertex, NodeThin); StoneEdges.Add(Vertex); }
+		else if (bMildBreakup && NodeThin > 0.0f) { SetThin(Vertex, NodeThin); }
 		Edges.Add(Key, Vertex);
 		return Vertex;
 	};
@@ -1152,7 +1170,12 @@ static void SnowMeshSurface(const FSnowField& Field, const FSnowSurfaceCells& Su
 		SnowApplyDeckWear(Field, Surface, Settings, FirstVertex, Mesh);
 		return; // A film on the paving, with no overhang, side walls or icicles.
 	}
-	SnowExtrudeCornice(Field, Mesh, Boundary, Outward, StoneEdges, Step, bNarrow, bPostHead, Seed);
+	const float MildWeight = AcWinterSnow::MildBreakupWeight(Settings);
+	if (bMildBreakup && !bNarrow && !bPostHead && !Boundary.IsEmpty())
+	{
+		AcWinterSnow::SmoothMildBoundary(Field, Mesh.Positions, Mesh.Colors, Boundary, Outward, StoneEdges, Step, MildWeight);
+	}
+	SnowExtrudeCornice(Field, Mesh, Boundary, Outward, StoneEdges, Step, bNarrow, bPostHead, MildWeight, Seed);
 }
 
 // Whether the building has stone faces that lean like a steep roof, more than a few chamfered corners.
@@ -1209,6 +1232,9 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 	Field.Takes.Init(0, Cells);
 	Field.StoneSlope.Init(0.0f, Cells);
 	Field.Thin.Init(0.0f, Cells);
+	Field.CapEdge.Init(0.24f, Cells);
+	Field.CapAmount.Init(1.0f, Cells);
+	Field.CapSlope.Init(FVector2f(0.20f, 0.48f), Cells);
 	const bool bLeaningStone = HasLeaningStone(Triangles, Settings);
 	Field.Surface.Init(INDEX_NONE, Cells);
 	for (const FTriangle& Triangle : Triangles)
@@ -1268,11 +1294,14 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 			if (Field.Top[Field.Index(X, Y)] != AcWinterSnow::NoSurface) { Raw[Field.Index(X, Y)] = SnowCellDepth(Field, X, Y, Settings); }
 		}
 	}
+	AcWinterSnow::PruneMildSlivers(Field, Raw, Settings);
 	// Soften the depth across each surface so the buildup and scour drift rather than step.
 	TArray<float> Softer;
 	auto HasSnow = [&Raw](int32 Index) { return Raw[Index] > 0.0f; };
 	SnowAverageOnSurface(Field, Raw, 2, HasSnow, Softer);
 	SnowAverageOnSurface(Field, Softer, 2, HasSnow, Field.Depth);
+	const float MildWeight = AcWinterSnow::MildBreakupWeight(Settings);
+	AcWinterSnow::ApplyMildThinAndSink(Field, Raw, Settings);
 	TMap<int32, FSnowSurfaceCells> Surfaces;
 	int32 SnowCells = 0;
 	for (int32 Index = 0; Index < Cells; ++Index)
@@ -1291,7 +1320,7 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 			const float Slope = FMath::Sqrt(FMath::Square(Field.GradientX[Index]) + FMath::Square(Field.GradientY[Index]));
 			const float Pitch = FMath::SmoothStep(0.8f, 1.4f, Slope);
 			const float Thin = 1.0f - FMath::SmoothStep(Settings.MinThicknessCm, 14.0f, Field.Depth[Index]);
-			if (Pitch * Thin > 0.0f && Settings.Variation > 0.0f)
+			if (Pitch * Thin > 0.0f && Settings.Variation > 0.0f && MildWeight <= 0.0f)
 			{
 				// Look up and down the pitch for an eave or the opposite face of a ridge.
 				// Scour isolated pockets there. Sinking a whole hollow exposes every course
@@ -1339,6 +1368,7 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 		// Small isolated bits of wall trim make a beaded fringe. Keep continuous rails and broad post tops.
 		const int32 Span = FMath::Max(Surface.MaxX - Surface.MinX, Surface.MaxY - Surface.MinY) + 1;
 		if (Surfaces.Num() > 1 && Span < 8 && Surface.Cells.Num() < 36) { continue; }
+		if (MildWeight > 0.0f && Surfaces.Num() > 1 && Surface.Cells.Num() < 220) { continue; }
 		const bool bNarrow = Field.IsNarrow(Pair.Key);
 		if (!bNarrow && AcWinterSnow::IsSteppedFlight(Field, Surface, Pair.Key)) { continue; }
 		const bool bPostHead = Field.IsPostHead(Pair.Key);
@@ -1346,6 +1376,7 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 		const bool bAllStone = Algo::AllOf(Surface.Cells, [&Field](int32 Cell) { return Field.IsStone(Cell); });
 		const float Fineness = bAllStone ? 0.22f : 0.65f;
 		int32 Step = FMath::Clamp(FMath::FloorToInt32(HalfWidth * Fineness), 1, Settings.MeshStep);
+		if (MildWeight > 0.0f && Settings.Affinity < 0.42f && Settings.Coarseness == 1 && !bNarrow) { Step = FMath::Min(Step, 3); }
 		if (Settings.Coarseness > 1)
 		{
 			// A top that carries snow up close must not lose it from afar.
@@ -1441,7 +1472,8 @@ bool AcWinterRoofSnowMesh::Build(TConstArrayView<FTriangle> Triangles, const FSe
 	for (int32 Index = 0; Index < Mesh.Positions.Num(); ++Index)
 	{
 		FProcMeshVertex Vertex;
-		const FVector3f Normal = Normals[Index].GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
+		FVector3f Normal = Normals[Index].GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
+		AcWinterSnow::ApplyMildVertexNormalRelief(Field, Settings, Mesh.Positions[Index], Mesh.Colors[Index], Normal);
 		const FVector3f Across = FMath::Abs(Normal.X) < 0.9f ? FVector3f::ForwardVector : FVector3f::RightVector;
 		Vertex.Position = FVector(Mesh.Positions[Index]);
 		Vertex.Normal = FVector(Normal);

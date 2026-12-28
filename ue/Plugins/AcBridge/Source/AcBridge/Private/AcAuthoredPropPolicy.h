@@ -125,7 +125,8 @@ enum class ERole
 	StonePedestalBrazier, PlainWoodenKeg, HolidayGiftBox, LargeGoldenCoin, MossyHollowLogs,
 	PileOfSticks, SteppingStoneMed, SteppingStoneSmall, DarkBasaltSlab,
 	// The great cloth standards that the server plants: two banners back to back on a tall pole (#9220).
-	BlightStandard, HandStandard, WebStandard, BloodStandard
+	BlightStandard, HandStandard, WebStandard, BloodStandard,
+	VioletStew, AmberStew
 };
 
 /** A great cloth standard. It takes the light of the other crest banners (AcWallArtAmbient). */
@@ -633,6 +634,8 @@ inline constexpr FRoleEntry RoleEntries[] =
 	{0x0200107C, ERole::TumerokHideRackDark},
 	{0x02000ABA, ERole::TumerokHideRackTan},
 	{0x02000A3F, ERole::StewCauldronGreen},
+	{0x02000ADB, ERole::VioletStew},
+	{0x02000ADC, ERole::AmberStew},
 	{0x02000ADE, ERole::StewCauldronBrown},
 	{0x020008C7, ERole::HeavyGrinder},
 	{0x020008C9, ERole::MetalPress},

@@ -12,6 +12,7 @@ class UAcSpringPetalDomain;
 class UAudioComponent;
 class USoundClass;
 class UWorld;
+struct FAcMoundBodyContact;
 
 namespace AcWindGust
 {
@@ -82,6 +83,8 @@ public:
 		const FAcFootfall& Footfall, TFunctionRef<float()> SampleLitter, FSpawn Spawn);
 	void UpdateRustle(UWorld& World, UAcSpringPetalDomain* Trees, const AcWindGust::FState& Wind,
 		const FVector& Listener, float Weight, TFunctionRef<UAudioComponent*(USoundWave&, const FVector&, float)> Spawn);
+	void UpdateMoundRustle(UWorld& World, USoundClass* Bus, TConstArrayView<FAcMoundBodyContact> Contacts,
+		const FVector& Listener);
 	void UpdateGeese(float Weight, float DayFraction, float DeltaSeconds,
 		TFunctionRef<bool(bool)> CanPass, FSpawn Spawn);
 	// Fades the bed in on Winter ground and out off it; true while the bed owns the ambience.
@@ -110,6 +113,8 @@ private:
 	void ConsumeBank();
 	void StopBed();
 	void StopRustle();
+	void StopMoundRustle();
+	void DestroyMoundAudioPool();
 	void StopGeese();
 
 	TFuture<FBank> Pending;
@@ -119,10 +124,21 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcRuntimeSoundWave>> Scuffs;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcRuntimeSoundWave>> Rustles;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcRuntimeSoundWave>> StrongRustles;
+	UPROPERTY(Transient) TArray<TObjectPtr<UAcRuntimeSoundWave>> BushSwishes;
 	TWeakObjectPtr<UAudioComponent> RustleVoice;
 	double NextRustleSearch = 0.0;
 	int32 LastRustle = INDEX_NONE;
 	int32 LastStrongRustle = INDEX_NONE;
+	int32 LastBushSwish = INDEX_NONE;
+	static constexpr int32 MoundSwishPoolSize = 2;
+	UPROPERTY(Transient) TArray<TObjectPtr<UAudioComponent>> MoundSwishComponents;
+	bool MoundSwishIsPlayer[MoundSwishPoolSize] = {};
+	double MoundSwishStarted[MoundSwishPoolSize] = {};
+	double MoundSwishEnds[MoundSwishPoolSize] = {};
+	double NextCreatureSwishSeconds = 0.0;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> MoundBedVoice = nullptr;
+	bool bMoundBedPlaying = false;
+	double NextMoundBedUpdate = 0.0;
 	UPROPERTY(Transient) TObjectPtr<UAcRuntimeSoundWave> Geese = nullptr;
 	TWeakObjectPtr<UAudioComponent> GeeseVoice;
 	float SecondsUntilGeese = -1.0f;

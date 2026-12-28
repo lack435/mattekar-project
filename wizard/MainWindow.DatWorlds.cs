@@ -405,7 +405,7 @@ public partial class MainWindow
     }
 
     private async Task StageNewDatWorldAsync(string tools, string dat, PlayerLayout.UpdateSettings settings,
-        CancellationToken ct)
+        CancellationToken ct, string? overlay = null)
     {
         try
         {
@@ -416,9 +416,9 @@ public partial class MainWindow
             ChannelInstaller installer = new(http);
             var catalog = await installer.FetchWorldComponentsAsync(baseUri, settings.Channel, key, ct);
             string game = Path.Combine(Path.GetDirectoryName(tools)!, "game");
-            string? prepared = SourceIdentityFromSlotKey(DatFolderSlots.PreparedBaseKey(tools, dat));
+            string? prepared = SourceIdentityFromSlotKey(DatFolderSlots.PreparedSlotKey(tools, dat, overlay));
             await StageCatalogWorldAsync(installer, baseUri, tools, game, null, PlayerLayout.CacheDirectory(Root),
-                isRepair: false, new(dat, null, prepared), catalog, null, Log, ct);
+                isRepair: false, new(dat, overlay, prepared), catalog, null, Log, ct);
         }
         catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception)
             || exception is HttpRequestException or FormatException)

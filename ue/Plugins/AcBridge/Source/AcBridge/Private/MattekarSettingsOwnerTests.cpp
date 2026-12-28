@@ -3,6 +3,7 @@
 #include "MattekarPlayerSettingsMigration.h"
 #include "MattekarSettingsApplyJournal.h"
 #include "MattekarSettingsBootstrap.h"
+#include "MattekarSettingsTestReader.h"
 
 #include "Engine/Engine.h"
 #include "HAL/FileManager.h"
@@ -314,6 +315,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMattekarSettingsOwnerEngineFlushTest::RunTest(const FString&)
 {
+	FMattekarSettingsTestReader::Announce(*this);
 	FString MigrationError;
 	FString MigrationWarning;
 	if (!TestTrue(TEXT("settings migration completes"),

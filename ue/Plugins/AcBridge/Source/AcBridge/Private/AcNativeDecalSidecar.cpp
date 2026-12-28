@@ -208,6 +208,8 @@ bool FAcNativeDecalSidecar::Start(const FString& Endpoint)
 	Exit = EExit::Running;
 	ExitCode = 0;
 	bAnnouncedInstallationFailure = false;
+	bVersionMismatch = false;
+	bAnnouncedVersionMismatch = false;
 	const FString Started = FString::Printf(TEXT("Started the Decal plugin host (pid %u) for endpoint %s."), ProcessId, *Endpoint);
 	UE_LOG(LogAcDecalHost, Log, TEXT("%s"), *Started);
 	RecordReportLine(Started);
@@ -235,6 +237,19 @@ void FAcNativeDecalSidecar::Tick(double Now, const UAcBridgeSubsystem* NoticeOwn
 			Notifications->Post(NSLOCTEXT("MattekarLobby", "DecalWineAddressConflict",
 				"Decal isn't supported on this Wine setup yet."), EAcNotificationSeverity::Warning, true);
 			bAnnouncedWineAddressConflict = true;
+		}
+	}
+	if (NoticeOwner && bVersionMismatch && !bAnnouncedVersionMismatch)
+	{
+		if (UAcNotificationsDomain* Notifications = NoticeOwner->GetDomain<UAcNotificationsDomain>())
+		{
+#if WITH_EDITOR
+			const FText Message = NSLOCTEXT("MattekarLobby", "DecalHostOutdatedEditor", "Decal plugins didn't load: this checkout's plugin host is outdated. Run tools/decal_plugin_host/build.ps1, then type /decal restart.");
+#else
+			const FText Message = NSLOCTEXT("MattekarLobby", "DecalHostOutdated", "Decal plugins didn't load: the plugin host is from another version of Mattekar. Run Mattekar Setup again, then restart the game.");
+#endif
+			Notifications->Post(Message, EAcNotificationSeverity::Warning, true);
+			bAnnouncedVersionMismatch = true;
 		}
 	}
 	if (!Process.IsValid())
@@ -361,6 +376,13 @@ void FAcNativeDecalSidecar::NoteHostState(const FString& Line)
 	{
 		bWineAddressConflict = true;
 	}
+	// The host's own words (Program.cs OpenLiveRing), which hosts from before #10095 write too. A session that closed
+	// while its host was starting has no ring either, and that is no mismatch.
+	if (!bEarlierLoginHost && !StopDeadline
+		&& Line.Contains(TEXT("No message ring matched the live writer and session"), ESearchCase::CaseSensitive))
+	{
+		bVersionMismatch = true;
+	}
 }
 
 void FAcNativeDecalSidecar::RecordReportLine(const FString& Text)
@@ -401,6 +423,8 @@ void FAcNativeDecalSidecar::BeginLogin()
 	bUnexpectedExit = false;
 	bWineAddressConflict = false;
 	bAnnouncedWineAddressConflict = false;
+	bVersionMismatch = false;
+	bAnnouncedVersionMismatch = false;
 	// A host still exiting from the earlier login is reaped as before, but reports nothing into this one.
 	bEarlierLoginHost = Process.IsValid();
 }
@@ -500,8 +524,9 @@ void FAcNativeDecalSidecar::Reap()
 	{
 		Exit = bExitCode ? EExit::Exited : EExit::Unknown;
 		ExitCode = ReturnCode;
-		// The installation failures and the Wine conflict have notices of their own (Tick), and no restart helps them.
-		bUnexpectedExit = bExitCode && ReturnCode != 0 && !StopDeadline && !bWineAddressConflict
+		// The installation failures, the Wine conflict and a version mismatch have notices of their own (Tick), and no
+		// restart helps them.
+		bUnexpectedExit = bExitCode && ReturnCode != 0 && !StopDeadline && !bWineAddressConflict && !bVersionMismatch
 			&& ReturnCode != MissingManagedHostExitCode && ReturnCode != DecalInstallationFailureExitCode;
 	}
 	bEarlierLoginHost = false;

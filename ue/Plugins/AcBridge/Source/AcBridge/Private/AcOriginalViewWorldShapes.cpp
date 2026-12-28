@@ -69,8 +69,8 @@ static void AppendTerrainHighlight(TConstArrayView<FVector> Corners, const FColo
 	}
 	AcOriginalView::FDraw& Draw = Frame.Draws.AddDefaulted_GetRef();
 	Draw.FirstVertex = Frame.Vertices.Num();
-	// Both windings: the terrain grid's handedness flips in UE's frame.
-	Draw.TriangleCount = Triangles * 2;
+	// Once each: nothing is culled here, so a second winding would lay the tint over itself (#9967).
+	Draw.TriangleCount = Triangles;
 	Draw.Color = FVector3f(Color.R, Color.G, Color.B) / 255.0f;
 	Draw.Opacity = Color.A / 255.0f;
 	Draw.Diffuse = 0.0f;
@@ -79,17 +79,14 @@ static void AppendTerrainHighlight(TConstArrayView<FVector> Corners, const FColo
 	Draw.Blend = AcOriginalView::EBlend::Alpha;
 	Draw.bWriteDepth = false;
 	Draw.bTerrainHighlight = true;
-	Frame.Vertices.Reserve(Frame.Vertices.Num() + Triangles * 6);
-	for (int32 First = 0; First < Triangles * 3; First += 3)
+	Frame.Vertices.Reserve(Frame.Vertices.Num() + Triangles * 3);
+	for (int32 Corner = 0; Corner < Triangles * 3; ++Corner)
 	{
-		for (const int32 Corner : {0, 1, 2, 0, 2, 1})
-		{
-			const FVector& Position = Corners[First + Corner];
-			AcOriginalView::FVertex& Vertex = Frame.Vertices.AddDefaulted_GetRef();
-			Vertex.CameraRelativePosition = FVector3f((Position - Camera) * (1.0 - TerrainHighlightDepthPull));
-			// The fade uses the surface's horizontal distance from the player before the depth bias.
-			Vertex.TextureCoordinate = FVector2f((FVector2D(Position.X, Position.Y) - Range.Center) * Range.InverseRadius);
-		}
+		const FVector& Position = Corners[Corner];
+		AcOriginalView::FVertex& Vertex = Frame.Vertices.AddDefaulted_GetRef();
+		Vertex.CameraRelativePosition = FVector3f((Position - Camera) * (1.0 - TerrainHighlightDepthPull));
+		// The fade uses the surface's horizontal distance from the player before the depth bias.
+		Vertex.TextureCoordinate = FVector2f((FVector2D(Position.X, Position.Y) - Range.Center) * Range.InverseRadius);
 	}
 }
 
@@ -121,19 +118,19 @@ bool FAcOriginalViewTerrainHighlightTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const AcOriginalView::FDraw& Draw = Frame.Draws[0];
-	TestEqual(TEXT("each triangle draws in both windings"), Draw.TriangleCount, 2u);
+	TestEqual(TEXT("each triangle draws once"), Draw.TriangleCount, 1u);
 	TestTrue(TEXT("unlit, unfogged, see-through, under later depth"), Draw.Diffuse == 0.0f && Draw.Emissive == 1.0f
 		&& Draw.Fog == AcOriginalView::EFogSource::Disabled && Draw.Blend == AcOriginalView::EBlend::Alpha
 		&& !Draw.bWriteDepth && FMath::IsNearlyEqual(Draw.Opacity, 120.0f / 255.0f));
 	constexpr float Pull = 1.0f - static_cast<float>(TerrainHighlightDepthPull);
-	TestTrue(TEXT("corners are camera-relative, pulled toward the camera, the second winding reversed"),
+	TestTrue(TEXT("corners are camera-relative, pulled toward the camera"),
 		Frame.Vertices[0].CameraRelativePosition.Equals(FVector3f(0.0f, 0.0f, 10.0f) * Pull)
-		&& Frame.Vertices[4].CameraRelativePosition.Equals(FVector3f(0.0f, -2400.0f, 10.0f) * Pull)
-		&& Frame.Vertices[5].CameraRelativePosition.Equals(FVector3f(2400.0f, 0.0f, 10.0f) * Pull));
+		&& Frame.Vertices[1].CameraRelativePosition.Equals(FVector3f(2400.0f, 0.0f, 10.0f) * Pull)
+		&& Frame.Vertices[2].CameraRelativePosition.Equals(FVector3f(0.0f, -2400.0f, 10.0f) * Pull));
 	TestTrue(TEXT("the fade interpolates horizontal offsets from the player in radius units"), Draw.bTerrainHighlight
 		&& Frame.Vertices[0].TextureCoordinate.Equals(FVector2f(-0.5f, 0.0f))
-		&& Frame.Vertices[4].TextureCoordinate.Equals(FVector2f(-0.5f, -0.8f))
-		&& Frame.Vertices[5].TextureCoordinate.Equals(FVector2f(0.3f, 0.0f)));
+		&& Frame.Vertices[1].TextureCoordinate.Equals(FVector2f(0.3f, 0.0f))
+		&& Frame.Vertices[2].TextureCoordinate.Equals(FVector2f(-0.5f, -0.8f)));
 	return true;
 }
 
@@ -184,8 +181,8 @@ bool FAcOriginalViewTerrainHighlightFadeTest::RunTest(const FString&)
 		return false;
 	}
 	const int32 Row = (Size.Y / 2) * Size.X;
-	// Original View submits both windings with culling off, so the near pixel composites two full tints.
-	constexpr int32 NearRed = 212;
+	// One tint over black: the opacity the highlight was given.
+	constexpr int32 NearRed = 150;
 	TestTrue(FString::Printf(TEXT("near terrain gets the full highlight (red %d)"), static_cast<int32>(Pixels[Row + 8].R)),
 		FMath::Abs(Pixels[Row + 8].R - NearRed) <= 1);
 	TestTrue(TEXT("terrain inside the fade band gets partial alpha"), Pixels[Row + 42].R > 10 && Pixels[Row + 42].R < NearRed);

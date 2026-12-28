@@ -26,6 +26,7 @@ namespace
 	// FSR frame interpolation's runtime switch (its swapchain override is a start-up decision
 	// left pinned off in DefaultEngine.ini; interpolation runs through the RHI present path).
 	const TCHAR* const CVarFsrFiEnabled = TEXT("r.FidelityFX.FI.Enabled");
+	const TCHAR* const CVarFsrFiNotRunning = TEXT("r.FidelityFX.FI.NotRunning");
 	const TCHAR* const CVarVSync = TEXT("r.VSync");
 	// Intel XeSS plugin (#7892). Each feature's read-only "Supported" cvar says whether its module
 	// initialised on this GPU and RHI; "Enabled" is its runtime switch.
@@ -881,6 +882,12 @@ namespace AcUpscalerPolicy
 		static const TArray<EAcUpscaler> Order = {
 			EAcUpscaler::Auto, EAcUpscaler::DLSS, EAcUpscaler::FSR, EAcUpscaler::XeSS, EAcUpscaler::TSR};
 		return Order;
+	}
+
+	bool IsFsrFrameGenerationNotRunning()
+	{
+		const IConsoleVariable* NotRunning = IConsoleManager::Get().FindConsoleVariable(CVarFsrFiNotRunning);
+		return NotRunning && NotRunning->GetInt() != 0;
 	}
 
 	void SetFrameGenerationSuspended(bool bSuspended)

@@ -478,6 +478,32 @@ void CheckStreamOutAndRebuild(
 		Domain->GetCommittedInstanceCount(), 2);
 }
 
+// #10103: at a few frames per second a slice a frame left the arrival without its ground cover. The staging
+// budget is still one instance a slice, and the block has two.
+void CheckCoveredArrival(
+	FAutomationTestBase& Test, UAcBiomeDressingDomain* Domain, const FAcFrameContextV2& Context,
+	UAcTeleportGate* CoveringGate)
+{
+	const auto BuildAgain = [&](UAcTeleportGate* Gate, float FrameSeconds)
+	{
+		Domain->SetTeleportGateForTesting(nullptr);
+		Domain->SetResidentLandblocksForTesting({});
+		Domain->TickDomain(Context, 0.016f);
+		Domain->SetResidentLandblocksForTesting({0x0F5A});
+		Domain->TickDomain(Context, 0.016f);
+		Test.TestTrue(TEXT("the block is planned"), Domain->WaitForBlockPlanForTesting());
+		Domain->SetTeleportGateForTesting(Gate);
+		Domain->TickDomain(Context, FrameSeconds);
+		return Domain->GetCommittedInstanceCount();
+	};
+	Test.TestEqual(TEXT("a frame with no time to share keeps to its slice"), BuildAgain(CoveringGate, 0.0f), 0);
+	Test.TestEqual(TEXT("so does a long frame in play"), BuildAgain(nullptr, 1.0f), 0);
+	Test.TestEqual(TEXT("a long frame behind the loading picture builds the whole block"),
+		BuildAgain(CoveringGate, 1.0f), 2);
+	Test.TestNull(TEXT("with nothing left to build"), Domain->GetPendingActorForTesting());
+	Domain->SetTeleportGateForTesting(nullptr);
+}
+
 void CheckResponseTablePressure(
 	FAutomationTestBase& Test, UAcBiomeDressingDomain* Domain, const FAcFrameContextV2& Context)
 {

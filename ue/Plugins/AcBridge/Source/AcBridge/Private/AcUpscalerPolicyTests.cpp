@@ -112,6 +112,28 @@ bool FAcUpscalerPolicyTierTableTest::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAcUpscalerPolicyFsrNotRunningTest,
+	"Mattekar.Upscaler.FsrFrameGenerationNotRunning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUpscalerPolicyFsrNotRunningTest::RunTest(const FString&)
+{
+	// The Settings row reads the FSR plugin's own report by console variable name (#10107).
+	IConsoleVariable* NotRunning = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FI.NotRunning"));
+	if (!TestNotNull(TEXT("the FSR plugin registers its report"), NotRunning))
+	{
+		return false;
+	}
+	const int32 Previous = NotRunning->GetInt();
+	NotRunning->Set(1, ECVF_SetByConsole);
+	TestTrue(TEXT("reported as not running"), AcUpscalerPolicy::IsFsrFrameGenerationNotRunning());
+	NotRunning->Set(0, ECVF_SetByConsole);
+	TestFalse(TEXT("nothing reported"), AcUpscalerPolicy::IsFsrFrameGenerationNotRunning());
+	NotRunning->Set(Previous, ECVF_SetByConsole);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAcUpscalerPolicyFrameGenerationTest,
 	"Mattekar.Upscaler.FrameGenerationResolve",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

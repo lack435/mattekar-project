@@ -143,6 +143,7 @@ void UAcSettingsWidget::ClearSettingsRows()
 	ClearNameplateRowWidgets();
 	ClearFloatingCombatTextFilterRowWidgets();
 	ClearLowHealthWarningRowWidgets();
+	ClearTerrainHighlightLookRowWidgets();
 	ClearDefaultCameraDistanceRowWidgets();
 	ClearGamepadRowWidgets();
 	ClearItemTooltipComparisonRowWidgets();
@@ -592,12 +593,12 @@ void UAcSettingsWidget::RebuildAccessibilityRows()
 	AddVertical(SettingsRows, MakeToggleRow(TEXT("HighlightUnclimbableSlopes"),
 		NSLOCTEXT("MattekarSettings", "HighlightSlopes", "Highlight Unclimbable Slopes"),
 		NSLOCTEXT("MattekarSettings", "HighlightSlopesDescription",
-			"Tints ground too steep to climb in red, in both views."),
+			"Tints ground too steep to climb, in both views."),
 		HighlightSlopesCheckBox), FMargin(0.0f, 8.0f));
 	AddVertical(SettingsRows, MakeToggleRow(TEXT("HighlightImpassableWater"),
 		NSLOCTEXT("MattekarSettings", "HighlightWater", "Highlight Impassable Water"),
 		NSLOCTEXT("MattekarSettings", "HighlightWaterDescription",
-			"Tints open water too deep to cross in magenta, in both views."),
+			"Tints open water too deep to cross, in both views."),
 		HighlightWaterCheckBox), FMargin(0.0f, 8.0f));
 	AddVertical(SettingsRows, MakeSliderRow(TEXT("TerrainHighlightDistance"),
 		NSLOCTEXT("MattekarSettings", "TerrainHighlightDistance", "Terrain Highlight Distance"),
@@ -606,6 +607,7 @@ void UAcSettingsWidget::RebuildAccessibilityRows()
 		TerrainHighlightDistanceSlider, TerrainHighlightDistanceValue,
 		UMattekarPlayerSettings::MinTerrainHighlightDistance, UMattekarPlayerSettings::MaxTerrainHighlightDistance,
 		UMattekarPlayerSettings::TerrainHighlightDistanceStep), FMargin(0.0f, 8.0f));
+	AddTerrainHighlightLookRows();
 }
 
 void UAcSettingsWidget::RebuildAudioRows()
@@ -1065,6 +1067,7 @@ void UAcSettingsWidget::RefreshPageRows(const UAcSettingsModel& Model)
 	RefreshExperimentalRows(Draft, Committed);
 	RefreshFloatingCombatTextFilterRows(Draft, Committed);
 	RefreshLowHealthWarningRows(Draft, Committed);
+	RefreshTerrainHighlightLookRows(Draft, Committed);
 	RefreshDefaultCameraDistanceRows(Draft, Committed);
 	RefreshGamepadRows(Draft, Committed);
 	RefreshItemTooltipComparisonRow(Draft, Committed);

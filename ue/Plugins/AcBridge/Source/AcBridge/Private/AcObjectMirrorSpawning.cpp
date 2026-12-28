@@ -24,7 +24,7 @@
 #include "AcBridgeLog.h"
 
 AActor* UAcObjectMirror::SpawnPreWorldPreviewActor(
-	uint32 SetupId, const FTransform& InitialTransform, uint32 PlacementId)
+	uint32 SetupId, const FTransform& InitialTransform, TOptional<uint32> HeldPlacementId)
 {
 	// The pre-world preview (character creation) has NO per-tick mirror reconcile to assign/bind a
 	// late-arriving mesh, so anchor-first does not apply here. Pass bAllowPendingAnchor=false so a
@@ -35,9 +35,11 @@ AActor* UAcObjectMirror::SpawnPreWorldPreviewActor(
 	bool bMeshPending = false;
 	// Pre-world preview: a character on the creation screen, with no live placement_id. The default is Resting
 	// (101) -- a non-self-placement that WieldPlacementVariant maps to the canonical mesh -- so a static
-	// fallback preview does not resolve the Default (0) wield variant (issue #1515).
-	AActor* Actor = SpawnSkeletal(0u, SetupId, PlacementId, InitialTransform, false, &bMeshPending,
-		/*bAllowPendingAnchor=*/false);
+	// fallback preview does not resolve the Default (0) wield variant (issue #1515). An item in the figure's hand
+	// says so itself: no attachment record does, and a Training Stick, held by its Default, would lie at rest in it.
+	static constexpr uint32 RestingPlacement = 101u;
+	AActor* Actor = SpawnSkeletal(0u, SetupId, HeldPlacementId.Get(RestingPlacement), InitialTransform, false, &bMeshPending,
+		/*bAllowPendingAnchor=*/false, HeldPlacementId.IsSet());
 	if (bMeshPending)
 	{
 		if (Actor) { Actor->Destroy(); } // defensive: no anchor is allocated when bAllowPendingAnchor is false
@@ -53,7 +55,7 @@ bool UAcCharacterPresentationDomain::ApplyPreviewComposition(
 	const TArray<AcPalShift>& PaletteShifts,
 	const TArray<AcPalette>& Palettes,
 	TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges, uint32 WeenieClassId,
-	bool bCharacter)
+	bool bCharacter, TOptional<uint32> HeldPlacementId)
 {
 	if (Actor == nullptr ||
 		PartSwaps.Num() >
@@ -138,7 +140,8 @@ bool UAcCharacterPresentationDomain::ApplyPreviewComposition(
 	const ASkeletalMeshActor* SkeletalActor = Cast<ASkeletalMeshActor>(Actor);
 	if (SkeletalActor == nullptr)
 	{
-		return ApplyStaticPreviewRecolor(*StaticComponent, SetupId, *Frame, OverrideIndices, ShiftIndices, PaletteHashes, WeenieClassId);
+		return ApplyStaticPreviewRecolor(*StaticComponent, SetupId, *Frame, OverrideIndices, ShiftIndices, PaletteHashes, WeenieClassId,
+			HeldPlacementId);
 	}
 	USkeletalMeshComponent* Rig = SkeletalActor->GetSkeletalMeshComponent();
 	if (bCharacter && Rig && !PresentPreviewBody(*Rig, SetupId, *Frame, PartTextureChanges))
@@ -151,7 +154,7 @@ bool UAcCharacterPresentationDomain::ApplyPreviewComposition(
 
 AActor* UAcObjectMirror::SpawnPlaceholder(uint32 ObjectId, uint32 SetupId, uint32 PlacementId,
 	const FTransform& InitialTransform, bool bStaticPlacement, bool* bOutMeshPending,
-	bool bAllowPendingAnchor)
+	bool bAllowPendingAnchor, bool bPreviewHeld)
 {
 	if (bOutMeshPending) { *bOutMeshPending = false; }
 	UWorld* World = Subsystem->GetWorld();
@@ -177,7 +180,7 @@ AActor* UAcObjectMirror::SpawnPlaceholder(uint32 ObjectId, uint32 SetupId, uint3
 	// genuinely ABSENT mesh falls back to the cube; a Setup the corpus marks empty by design (no
 	// drawable triangles, issue #1532) stays an empty anchor, as retail draws nothing for it.
 	bool bMeshPending = false;
-	const TOptional<uint32> PlacementVariant = WieldPlacementVariant(PlacementId, IsHeld(ObjectId));
+	const TOptional<uint32> PlacementVariant = WieldPlacementVariant(PlacementId, bPreviewHeld || IsHeld(ObjectId));
 	UStaticMesh* MeshAsset = Assets->ResolveMirroredMesh(SetupId, PlacementVariant, &bMeshPending);
 	const bool bPendingAnchor = (MeshAsset == nullptr && bMeshPending);
 	if (bOutMeshPending) { *bOutMeshPending = bPendingAnchor; }
@@ -237,7 +240,7 @@ AActor* UAcObjectMirror::SpawnPlaceholder(uint32 ObjectId, uint32 SetupId, uint3
 
 AActor* UAcObjectMirror::SpawnSkeletal(uint32 ObjectId, uint32 SetupId, uint32 PlacementId,
 	const FTransform& InitialTransform, bool bStaticPlacement, bool* bOutMeshPending,
-	bool bAllowPendingAnchor)
+	bool bAllowPendingAnchor, bool bPreviewHeld)
 {
 	if (bOutMeshPending) { *bOutMeshPending = false; }
 	UWorld* World = Subsystem->GetWorld();
@@ -261,18 +264,18 @@ AActor* UAcObjectMirror::SpawnSkeletal(uint32 ObjectId, uint32 SetupId, uint32 P
 	if (CharacterPresentation == nullptr)
 	{
 		return SpawnPlaceholder(ObjectId, SetupId, PlacementId, InitialTransform, bStaticPlacement,
-			bOutMeshPending, bAllowPendingAnchor);
+			bOutMeshPending, bAllowPendingAnchor, bPreviewHeld);
 	}
 	if (!CharacterPresentation->HasRuntimeRig(SetupId))
 	{
 		return SpawnPlaceholder(ObjectId, SetupId, PlacementId, InitialTransform, bStaticPlacement,
-			bOutMeshPending, bAllowPendingAnchor);
+			bOutMeshPending, bAllowPendingAnchor, bPreviewHeld);
 	}
 	USkeletalMesh* Mesh = CharacterPresentation->ResolveRuntimeSkeletalIdleMesh(SetupId, &bMeshPending);
 	if (Mesh == nullptr && !bMeshPending)
 	{
 		return SpawnPlaceholder(ObjectId, SetupId, PlacementId, InitialTransform, bStaticPlacement,
-			bOutMeshPending, bAllowPendingAnchor);
+			bOutMeshPending, bAllowPendingAnchor, bPreviewHeld);
 	}
 	const bool bPendingAnchor = (Mesh == nullptr && bMeshPending);
 	if (bPendingAnchor && !bAllowPendingAnchor)

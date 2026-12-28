@@ -145,6 +145,7 @@ TArray<FSoftObjectPath> AcWorldEntryAssets::Gather()
 		AcSeasonAssets::WinterScreenGlowMaterial,
 		AcSeasonAssets::WinterBreathMaterial,
 		AcSeasonAssets::WinterGradeMaterial,
+		AcSeasonAssets::UngradedEffectsMaterial,
 		// The HUD's menu-bar icons (menu bar, inventory, social, journal and target HUD).
 		TEXT("/Game/Mattekar/UI/MenuBarIcons/T_MenuBar_Character.T_MenuBar_Character"),
 		TEXT("/Game/Mattekar/UI/MenuBarIcons/T_MenuBar_Magic.T_MenuBar_Magic"),

@@ -610,7 +610,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 			const int32 CheckIndex = Pending->NextStaticMeshCheckIndex++;
 			const uint32 StaticModel = CheckIndex < C->Statics.Num() ? C->Statics[CheckIndex].ModelId
 				: Pending->ContainedStatics[CheckIndex - C->Statics.Num()].ModelId;
-			const UStaticMesh* StaticMesh = Assets->ResolveStreamedMesh(StaticModel, &bStaticPending);
+			const UStaticMesh* StaticMesh = ResolvePlacedMesh(StaticModel, &bStaticPending);
 			bStaticPending |= CheckIndex < C->Statics.Num() && IsDungeonFinishPending(StaticMesh, *C, FullCellId);
 			const bool bAnimationPending = IsDefaultAnimationPending(StaticModel);
 			const bool bDecorationPending = !EnsureTownDecorationAssets(FullCellId >> 16, StaticModel);
@@ -877,7 +877,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 		};
 		const FAcScenePlacement& S = C->Statics[Pending->NextStaticIndex++];
 		++Advanced;
-		UStaticMesh* PropMesh = Assets->ResolveStreamedMesh(S.ModelId);
+		UStaticMesh* PropMesh = ResolvePlacedMesh(S.ModelId);
 		if (PropMesh == nullptr)
 		{
 			if (bProfile) { ++Profile.MeshlessStatics; }
@@ -921,6 +921,17 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 				if (C->TryGetSeenOutside(bCellSeenOutside) && !bCellSeenOutside)
 				{
 					Mesh->ComponentTags.Add(AcDungeonAmbientChannels::DungeonCellTag);
+				}
+				if (IsChangedModel(S.ModelId)) // its dressing was fitted to the earlier model
+				{
+					AcWorldStreamerPrivate::SelectStaticAmbient(*PropMesh, S.ModelId, *Mesh, *Mesh, AcWorldStreamerPrivate::EStaticPlace::Room);
+					if (Effects)
+					{
+						AcWorldStreamerPrivate::AttachPlacementEffects(*Effects, *Prop, S.ModelId, /*bOutdoor*/ false,
+							FullCellId, FullCellId, Assets.Get());
+					}
+					Pending->Actors.Add(Prop);
+					continue;
 				}
 				UAcDefaultAnimatedSceneryComponent* Animated = PresentDefaultAnimation(*Mesh, S.ModelId);
 				UMeshComponent& Presented = Animated != nullptr
@@ -1141,7 +1152,7 @@ bool UAcWorldStreamer::EnvCellMeshesReady(uint32 FullCellId, const FAcEnvCell& C
 	for (const FAcScenePlacement& Static : Statics)
 	{
 		bPending = false;
-		const UStaticMesh* Mesh = Assets->ResolveStreamedMesh(Static.ModelId, &bPending);
+		const UStaticMesh* Mesh = ResolvePlacedMesh(Static.ModelId, &bPending);
 		bAnyPending |= bPending || IsDungeonFinishPending(Mesh, Cell, FullCellId) || IsDefaultAnimationPending(Static.ModelId);
 	}
 	return !bAnyPending;

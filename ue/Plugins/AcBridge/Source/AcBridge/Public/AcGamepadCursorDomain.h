@@ -12,6 +12,7 @@
 class SAcGamepadCursor;
 class SViewport;
 class UAcActionBarDomain;
+class UAcGamepadUseHintDomain;
 class UAcBridgeSubsystem;
 class UAcHudPanel;
 class UGameViewportClient;
@@ -50,6 +51,10 @@ private:
 	void DescribeAimButtons(TArray<FAcGamepadHint>& Out) const;
 	/** In the magic stance: the selected spell and where it is on the bar, with the buttons that move on and cast it. */
 	void DescribeSpellButtons(TArray<FAcGamepadHint>& Out) const;
+	/** #10023: the use button, with what it would use. */
+	void DescribeUseButton(TArray<FAcGamepadHint>& Out) const;
+	/** #10119: the use button held with another player targeted. */
+	void DescribePlayerButtons(TArray<FAcGamepadHint>& Out) const;
 	/** While the pad's attack button is held: what chooses the attack's height and power, and what they are. */
 	void DescribeAttackButtons(TArray<FAcGamepadHint>& Out) const;
 	/** These windows draw nothing for now, and every other one shows again. */
@@ -63,6 +68,7 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UAcBridgeSubsystem> Subsystem = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcActionBarDomain> ActionBar = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcGamepadUseHintDomain> UseHint = nullptr;
 
 	TWeakObjectPtr<UGameViewportClient> OverlayViewport;
 	TSharedPtr<SAcGamepadCursor> Overlay;

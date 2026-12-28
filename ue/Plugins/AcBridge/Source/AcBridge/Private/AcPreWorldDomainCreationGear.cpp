@@ -5,6 +5,7 @@
 #include "AcCharacterCreateGear.h"
 #include "AcCharacterLookDomain.h"
 #include "AcCharacterLooks.h"
+#include "AcCharacterSceneFigure.h"
 #include "AcCharacterStartingArms.h"
 #include "AcCore/AcStartingGear.h"
 #include "AcBridgeSubsystem.h"
@@ -39,23 +40,27 @@ AcCore::FStartingArms UAcPreWorldDomain::FindCreationArms() const
 		Draft.heritage_key, ListSkillsAt(Draft, TrainedLevel), ListSkillsAt(Draft, SpecializedLevel));
 }
 
-bool UAcPreWorldDomain::ArmCreationFigure(const AcCore::FStartingArms& Arms, FAcComposedLook& Look) const
+void UAcPreWorldDomain::ArmCreationFigure(const AcCore::FStartingArms& Arms, FAcComposedLook& Look,
+	FAcCharacterSceneStance& Stance) const
 {
 	FAcNativeCharacterLook Wanted;
 	Wanted.Body.SetupId = Look.Body.SetupId;
 	Wanted.Held = AcCharacterStartingArms::MakeHeld(Arms);
 	FAcNativeCharacterAppearance Composed;
-	if (!Wanted.Held.IsEmpty() && Lobby && Lobby->ComposeNativeCharacterLook(Wanted, Composed))
+	if (!Wanted.Held.IsEmpty() && Lobby && Lobby->ComposeNativeCharacterLook(Wanted, Composed) &&
+		Composed.Held.Num() == Wanted.Held.Num())
 	{
 		Look.Held = FAcComposedLook::Make(MoveTemp(Composed)).Held;
-		return AcCharacterLooks::IsLeftHanded(Wanted.Held);
+		Stance.bMirrored = AcCharacterLooks::IsLeftHanded(Wanted.Held);
+		return;
 	}
-	return false;
+	// The player's DATs lack the weapon: no fighting stance without it.
+	Stance = FAcCharacterSceneStance();
 }
 
 bool UAcPreWorldDomain::KnowsStartingGear() const
 {
-	return NativeCreation && Lobby && Lobby->IsSessionServerAce();
+	return NativeCreation && Lobby && Lobby->IsSessionServerAce() && !NativeCreation->OffersOlderWeaponSkills();
 }
 
 TArray<FAcCharacterCreateGearItem> UAcPreWorldDomain::ListCreationGear() const

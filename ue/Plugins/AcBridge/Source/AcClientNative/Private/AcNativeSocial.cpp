@@ -520,6 +520,12 @@ void FAcNativeSessionWorker::SendSocial(const FAcNativeSocialCommand& Command)
 	{
 		PostStatus(TEXT("Request sent."), false);
 	}
+	if (Plan.First && Plan.First->Type == ESocialActionType::RecruitFellow)
+	{
+		// Not in retail, whose sender hears nothing until the other player answers (#10119).
+		PostGameplayNotice(*FString::Printf(TEXT("You ask %s to join your fellowship."),
+			*AcDecodeNativeWireText(ActionState.WorldSelectionName)), false);
+	}
 }
 
 bool FAcNativeSession::CopySocial(uint32& InOutRevision, FAcNativeSocialSnapshot& Out) const

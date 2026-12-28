@@ -433,7 +433,15 @@ void FAcGamepadFocus::Act(const FScene& Scene, FAcGamepadCursor& Cursor, const F
 	}
 	else if (Key == EKeys::Gamepad_RightThumbstick)
 	{
-		bDetail = !bDetail;
+		const FWindow* Window = Layer || Carried ? nullptr : FindWindow(Scene, Mark.Window);
+		if (Window && Window->Offer.Other)
+		{
+			Window->Offer.Other();
+		}
+		else
+		{
+			bDetail = !bDetail;
+		}
 	}
 	else if (!Layer && !Carried && Key == EKeys::Gamepad_FaceButton_Left && Mark.IsSet() && !bLost && !FindMarkedLine(Scene))
 	{

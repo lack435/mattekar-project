@@ -156,6 +156,9 @@ void UMattekarPlayerSettings::ValidateValues()
 			FMattekarLocalSettingsValues::MaxLowHealthWarningThreshold)
 		: FMattekarLocalSettingsValues::DefaultLowHealthWarningThreshold;
 	SetTerrainHighlightDistance(TerrainHighlightDistance);
+	SetSlopeHighlightColor(SlopeHighlightColor);
+	SetWaterHighlightColor(WaterHighlightColor);
+	SetTerrainHighlightOpacity(TerrainHighlightOpacity);
 	UiScale = FMath::Clamp(UiScale, FMattekarLocalSettingsValues::MinUiScale,
 		FMattekarLocalSettingsValues::MaxUiScale);
 	TextScale = FMath::Clamp(TextScale, FMattekarLocalSettingsValues::MinTextScale,
@@ -278,6 +281,23 @@ void UMattekarPlayerSettings::SetTerrainHighlightDistance(float Value)
 		: DefaultTerrainHighlightDistance;
 }
 
+void UMattekarPlayerSettings::SetSlopeHighlightColor(EAcTerrainHighlightColor Value)
+{
+	SlopeHighlightColor = Value <= LastTerrainHighlightColor ? Value : DefaultSlopeHighlightColor;
+}
+
+void UMattekarPlayerSettings::SetWaterHighlightColor(EAcTerrainHighlightColor Value)
+{
+	WaterHighlightColor = Value <= LastTerrainHighlightColor ? Value : DefaultWaterHighlightColor;
+}
+
+void UMattekarPlayerSettings::SetTerrainHighlightOpacity(float Value)
+{
+	TerrainHighlightOpacity = FMath::IsFinite(Value)
+		? FMath::Clamp(Value, MinTerrainHighlightOpacity, MaxTerrainHighlightOpacity)
+		: DefaultTerrainHighlightOpacity;
+}
+
 void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 {
 	WeatherQuality = EAcWeatherQuality::High;
@@ -338,6 +358,9 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	bHighlightUnclimbableSlopes = false;
 	bHighlightImpassableWater = false;
 	TerrainHighlightDistance = DefaultTerrainHighlightDistance;
+	SlopeHighlightColor = DefaultSlopeHighlightColor;
+	WaterHighlightColor = DefaultWaterHighlightColor;
+	TerrainHighlightOpacity = DefaultTerrainHighlightOpacity;
 	UiStyle = 0;
 	AcuiGround = static_cast<uint8>(EAcUiGround::Oxblood);
 	MattekarEffectsVolume = 1.0f;

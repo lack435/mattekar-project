@@ -5,6 +5,7 @@
 #include "AcBridgeInput.h"
 #include "AcBridgeInputPreprocessor.h"
 #include "AcLobbyDomain.h"
+#include "AcNativeSessionTypes.h"
 #include "AcTargetedUseDomain.h"
 #include "GameFramework/PlayerController.h"
 #include "InputActionValue.h"
@@ -152,6 +153,20 @@ struct FAcBridgeInputTestAccess
 		Input.GamepadAimForTest = &Aim;
 		Input.GamepadAimTargetForTest = Target;
 	}
+	/** Who is targeted, with nothing waiting for a target. */
+	static void SetAimTarget(UAcBridgeInput& Input, uint32 Target) { Input.GamepadAimTargetForTest = Target; }
+	/** The use button on another player (#10119), who is this one, and who takes the button's own action. */
+	static void SetPlayer(UAcBridgeInput& Input, uint32 PlayerIid, TFunction<bool(FName)> Action)
+	{
+		Input.GamepadPlayerForTest = PlayerIid;
+		Input.GamepadActionForTest = MoveTemp(Action);
+	}
+	static bool PressForPlayer(UAcBridgeInput& Input, const FKey& Key)
+	{
+		const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
+		return Input.HandleGamepadWheelPress(Event) || Input.HandleGamepadPlayerPress(Event);
+	}
+	static bool ReleaseForPlayer(UAcBridgeInput& Input, const FKey& Key) { return Input.ReleaseGamepadPlayer(Key); }
 	/** What stands in the world, in place of the native session's answer. */
 	static void SetPlaced(UAcBridgeInput& Input, TArray<uint32> Placed)
 	{
@@ -166,6 +181,20 @@ struct FAcBridgeInputTestAccess
 	static void SetCombat(UAcBridgeInput& Input, TFunction<bool(const FAcNativeCombatInput&)> Combat)
 	{
 		Input.CombatForTest = MoveTemp(Combat);
+	}
+	/** A button tapped or held (#10024): the press, its release, and time passing. */
+	static bool PressForCast(UAcBridgeInput& Input, const FKey& Key) { return Input.HandleGamepadCastPress(Key, false); }
+	static void ReleaseForCast(UAcBridgeInput& Input, const FKey& Key) { Input.ReleaseGamepadCast(Key); }
+	/** The helpful item spell in use, in place of the spell bar's; and the opening attack with an enemy targeted at peace. */
+	static void SetCast(UAcBridgeInput& Input, const UAcBridgeInput::FGamepadCast& Cast) { Input.GamepadCastForTest = Cast; }
+	static void SetOpening(UAcBridgeInput& Input, TOptional<FAcNativeCombatInput> Attack) 
+	{
+		Input.GamepadOpeningForTest = [Attack]() { return Attack; };
+	}
+	/** Takes casts in place of the native session: the spell and its target. */
+	static void SetSpellCast(UAcBridgeInput& Input, TFunction<bool(int64, uint32)> Cast)
+	{
+		Input.SpellCastForTest = MoveTemp(Cast);
 	}
 	/** The same for its power; letting go of the button that sets it. */
 	static bool PressForAttackPower(UAcBridgeInput& Input, const FKey& Key, bool bRepeat = false)

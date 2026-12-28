@@ -7,3 +7,4 @@ Field recordings from Freesound, prepared from HQ MP3 previews.
 - [Forest, close up of trees rustling in the wind.wav](https://freesound.org/people/Anya_Media/sounds/523389/) by Anya_Media (rustle)
 - [Forest, close up of trees rustling in the wind.wav](https://freesound.org/people/Anya_Media/sounds/523389/) by Anya_Media (strong_rustle)
 - [Geese Flyby](https://freesound.org/people/hargissssound/sounds/469764/) by hargissssound (geese)
+- [foliage leaves rustle brush movement.flac](https://freesound.org/people/kyles/sounds/637547/) by kyles (bush)

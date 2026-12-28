@@ -97,7 +97,10 @@ void UAcSettingsWidget::RefreshFrameGenerationRows(const FMattekarLocalSettingsV
 	}
 	else if (Resolved.Upscaler == EAcUpscaler::FSR && Availability.bFsrFrameGenerationSupported)
 	{
-		FrameGenValue = AcUpscalerPolicy::FsrFrameGenerationDisplayName(Resolved.FsrFrameGeneration);
+		FrameGenValue = Resolved.FsrFrameGeneration != EAcFsrFrameGeneration::Off &&
+				AcUpscalerPolicy::IsFsrFrameGenerationNotRunning()
+			? NSLOCTEXT("MattekarSettings", "FrameGenNotRunning", "On (not running)")
+			: AcUpscalerPolicy::FsrFrameGenerationDisplayName(Resolved.FsrFrameGeneration);
 		bFrameGenChanged = Draft.FsrFrameGeneration != Committed.FsrFrameGeneration;
 	}
 	else if (Resolved.Upscaler == EAcUpscaler::XeSS && Availability.bXessFrameGenerationSupported)

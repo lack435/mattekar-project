@@ -6,11 +6,13 @@
 // (FindAmbientLocation), and StopAmbientAudio.
 
 #include "AcAudioDomain.h"
+#include "HAL/PlatformTime.h"
 
 #include "AcFrameContext.h"           // FAcFrameContextV2 (per-tick ambience inputs)
 #include "AcAmbientScheduler.h"       // FAcAmbientScheduler / FAcAmbientPlayDecision
 #include "AcAssetLibrary.h"           // FindTerrainClimate (authored snow ground)
 #include "AcSeasonDomain.h"           // Winter ground (ADR 0062)
+#include "AcSpringPetalDomain.h"      // Leafy mound body contacts (#9844)
 #include "AcWinterAudio.h"            // seasonal steps, canopy gusts and the Winter bed
 #include "AcLightingController.h"
 #include "AcWaterDomain.h"
@@ -415,6 +417,14 @@ void UAcAudioDomain::UpdateSeasonAudio(const FAcFrameContextV2& Ctx, const AcWin
 				false, 0, false, 0, EAcVoiceClass::Idle, false, &Voice);
 			return Voice;
 		});
+	const double MoundAudioStart = FPlatformTime::Seconds();
+	WinterAudio->UpdateMoundRustle(*World, WorldBus,
+		(WorldBus && LeafSources) ? LeafSources->GetMoundContacts() : TConstArrayView<FAcMoundBodyContact>(),
+		ListenerLocation);
+	if (LeafSources)
+	{
+		LeafSources->RecordMoundAudioCostUs((FPlatformTime::Seconds() - MoundAudioStart) * 1e6);
+	}
 	if (AmbienceBus)
 	{
 		FAcWinterWindMix Mix;

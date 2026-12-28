@@ -107,4 +107,58 @@ int main()
 	Apply({0xF7B0, Player, 8, 0x22, SelfUseWand, Player, 1, 0});
 	Apply({0xF7B0, Player, 9, 0x23, PlainWand, Held});
 	assert(AcCore::FindWieldedSpellEndowment(World).SpellId == 0);
+
+	// #10024: who a gamepad's cast button gives a helpful item spell.
+	constexpr uint32_t Impenetrability = 51;
+	constexpr uint32_t BloodDrinker = 52;
+	constexpr uint32_t Brittlemail = 53;
+	constexpr uint32_t HealOther = 54;
+	constexpr uint32_t HealSelf = 55;
+	constexpr uint32_t Shield = 0x80004330;
+	constexpr uint32_t Helm = 0x80004331;
+	constexpr uint32_t PackedCoat = 0x80004332;
+	constexpr uint32_t DroppedCoat = 0x80004333;
+	const auto AddSpell = [&Dat](uint32_t Id, uint32_t Flags, uint32_t Focus, uint32_t Types)
+	{
+		Dat.Spells[Id].Flags = Flags;
+		Dat.Spells[Id].Formula = {1, 2, 3, 4, 5, Focus};
+		Dat.Spells[Id].NonComponentTargetType = Types;
+	};
+	AddSpell(Impenetrability, 0x4, 0x39, 0x6);
+	AddSpell(BloodDrinker, 0x4, 0x39, 0x101);
+	AddSpell(Brittlemail, 0x1, 0x39, 0x6);
+	AddSpell(HealOther, 0x4, 0x31, 0x10);
+	AddSpell(HealSelf, 0xC, 0x31, 0x10);
+	for (const uint32_t Armor : {Shield, Helm, PackedCoat, DroppedCoat})
+	{
+		Apply({0xF745, Armor, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0x10});
+	}
+	Apply({0xF7B0, Player, 10, 0x23, Shield, 0x200000});
+	Apply({0xF7B0, Player, 11, 0x23, Helm, 1});
+	Apply({0xF7B0, Player, 12, 0x22, PackedCoat, Player, 2, 0});
+	const auto Target = [&](uint32_t Spell, uint32_t Selection)
+	{
+		return AcCore::FindHelpfulSpellTarget(Dat, World, Spell, Selection);
+	};
+	for (const uint32_t Selection : {0u, Player, SelectableCreature, UnattackableCreature, DroppedCoat, Wand, 0x89999999u})
+	{
+		assert(Target(Impenetrability, Selection) == Player);
+	}
+	for (const uint32_t Selection : {OtherPlayer, Shield, Helm, PackedCoat})
+	{
+		assert(Target(Impenetrability, Selection) == Selection);
+	}
+	assert(Target(BloodDrinker, Shield) == Player); // not a piece it is for
+	for (const uint32_t Spell : {Brittlemail, HealOther, HealSelf, 999u})
+	{
+		assert(!AcCore::IsHelpfulItemSpell(Dat, Spell) && Target(Spell, 0) == 0 && Target(Spell, OtherPlayer) == 0);
+		assert(AcCore::FindHelpfulSpellChoices(Dat, World, Spell).empty());
+	}
+	assert((AcCore::FindHelpfulSpellChoices(Dat, World, Impenetrability) == std::vector<uint32_t>{Player, Helm, Shield}));
+	assert((AcCore::FindHelpfulSpellChoices(Dat, World, BloodDrinker) == std::vector<uint32_t>{Player}));
+	// A shield can't be wielded with a caster, so a carried one is offered too, and no other carried armour is.
+	const uint8_t ShieldLocations[] = {0xCE, 0x02, 0, 0, 1, 0x30, 0x43, 0, 0x80, 9, 0, 0, 0, 0, 0, 0x20, 0};
+	assert(World.Consume(ShieldLocations, sizeof(ShieldLocations), Update) == AcCore::EInboundDecode::Decoded);
+	Apply({0xF7B0, Player, 13, 0x22, Shield, Player, 3, 0});
+	assert((AcCore::FindHelpfulSpellChoices(Dat, World, Impenetrability) == std::vector<uint32_t>{Player, Helm, Shield}));
 }

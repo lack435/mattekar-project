@@ -111,6 +111,9 @@ struct FAcGamepadWindow
 	TFunction<void()> Main;
 	/** It takes something away: its button is held until a ring about it is full. */
 	bool bMainHeld = false;
+	/** Something else it does, by a press of the right stick; that shows the details of what is marked where this is unset. */
+	FText OtherLabel;
+	TFunction<void()> Other;
 	/** What the shoulder buttons step (-1 or 1), when it is not the window's tabs. */
 	FText ShoulderLabel;
 	TFunction<void(int32)> Shoulder;

@@ -7,6 +7,7 @@
 #include "AcFrameContext.h"
 #include "AcGamepad.h"
 #include "AcHudPanel.h"
+#include "AcHudVisibility.h"
 #include "AcShellGamepad.h"
 #include "AcSpellDragOperation.h"
 #include "AcUiModel.h"
@@ -43,6 +44,10 @@ void UAcGamepadSpellsDomain::OnBridgeLost()
 void UAcGamepadSpellsDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 {
 	UAcBridgeInput* const Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
+	if (Input)
+	{
+		Input->TellGamepadMagic();
+	}
 	if (!Input || !ActionBar || !AcGamepad::IsEnabled() || !Ctx.bInWorld)
 	{
 		Close();
@@ -51,7 +56,7 @@ void UAcGamepadSpellsDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	FAcGamepadWheel& Wheel = Input->GetGamepadTabWheel();
 	FAcGamepadSpellWalk& Walk = Input->GetGamepadSpellWalk();
 	FAcGamepadSpellPlacer& Placer = Input->GetGamepadSpellPlacer();
-	const bool bPadInUse = Input->GetLastInputDevice() == EAcInputDevice::Gamepad && !Input->GetGamepadWheel().IsOpen();
+	const bool bPadInUse = Input->GetLastInputDevice() == EAcInputDevice::Gamepad && !Input->IsWholePadWheelOpen();
 	const UAcUiWindowManager* const Windows = UAcUiWindowManager::Get(Subsystem->GetWorld());
 	if (Placer.IsOn() && (!bPadInUse || !CanPlace() || !Input->GetGamepadFocus().IsOn() || Input->GetGamepadFocus().GetQuestion() ||
 		!Windows || !Windows->GetStack().ContainsByPredicate([this](const UAcHudPanel* Each) { return Each == Asker.Get(); })))
@@ -72,6 +77,8 @@ void UAcGamepadSpellsDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 		ActionBar->ForgetSpellForGamepad();
 	}
 	const float DeltaSeconds = static_cast<float>(FApp::GetDeltaTime());
+	Input->TickGamepadCast(DeltaSeconds);
+	Input->TickGamepadSides(DeltaSeconds);
 	Follow();
 	const FAcUiActionBarState* const Bar = ActionBar->GetActionBarState();
 	Wheel.Tick(Bar ? Bar->Tabs.Num() : 0, Input->GetStickDeadZone(), DeltaSeconds);
@@ -111,6 +118,11 @@ void UAcGamepadSpellsDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 			else if (TabBefore != INDEX_NONE)
 			{
 				ActionBar->ChooseTabForGamepad(TabBefore);
+			}
+			else
+			{
+				// None used before this one yet: a tap still does something.
+				ActionBar->ChooseNextTabForGamepad();
 			}
 		}
 		else if (const TOptional<FAcGamepadSpellWalk::FStep> Step = Walk.TakeStep(DeltaSeconds))
@@ -382,6 +394,7 @@ void UAcGamepadSpellsDomain::Show(const UAcBridgeInput& Input)
 		}
 	}
 	Overlay->Show(MoveTemp(Places), Input.GetGamepadTabWheel().GetMarked(), Input.GetGamepadTabWheel().GetHeldKey());
+	Overlay->SetRenderOpacity(AcHudVisibility::IsCleanFeedActive(World) ? 0.0f : 1.0f);
 }
 
 void UAcGamepadSpellsDomain::Hide()

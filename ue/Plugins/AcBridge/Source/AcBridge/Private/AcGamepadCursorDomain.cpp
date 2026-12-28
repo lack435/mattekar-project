@@ -9,8 +9,13 @@
 #include "AcGamepadCrossWidget.h"
 #include "AcGamepadSpellsDomain.h"
 #include "AcGamepadStops.h"
+#include "AcGamepadUseHintDomain.h"
 #include "AcHudPanel.h"
+#include "AcHudVisibility.h"
+#include "AcInventoryDomain.h"
 #include "AcInventoryWidget.h"
+#include "AcSelectionIndicatorDomain.h"
+#include "AcSelectionIndicatorLayout.h"
 #include "AcShellGamepad.h"
 #include "AcTargetedUseDomain.h"
 #include "AcTooltipWidget.h"
@@ -92,12 +97,14 @@ void UAcGamepadCursorDomain::Initialize(UAcBridgeSubsystem& Owner)
 {
 	Subsystem = &Owner;
 	ActionBar = Owner.GetDomain<UAcActionBarDomain>();
+	UseHint = Owner.GetDomain<UAcGamepadUseHintDomain>();
 }
 
 void UAcGamepadCursorDomain::Deinitialize()
 {
 	Close();
 	ActionBar = nullptr;
+	UseHint = nullptr;
 	Subsystem = nullptr;
 }
 
@@ -164,7 +171,7 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	Tooltips.bFullDetail = Focus.IsOn() ? Focus.ShowsDetail() : Cursor.ShowsDetail();
 	// While the pad plays the game the pointer is not shown, and points at nothing: not at a window that opens over it
 	// either.
-	Tooltips.bHidden = Input->GetGamepadWheel().IsOpen() || Input->GetGamepadSpellPlacer().IsOn() || (bCanUse && bPadInUse && !Cursor.IsOn());
+	Tooltips.bHidden = Input->IsWholePadWheelOpen() || Input->GetGamepadSpellPlacer().IsOn() || (bCanUse && bPadInUse && !Cursor.IsOn());
 	for (const UAcHudPanel* Panel : Focus.IsOn() ? Stack : TArray<UAcHudPanel*>())
 	{
 		if (const FBox2D Rect = GetWindowRect(Panel); Rect.bIsValid)
@@ -197,8 +204,12 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 			DescribeQuestionButtons(State.Hints);
 			if (State.Hints.IsEmpty())
 			{
+				DescribeUseButton(State.Hints);
+				const int32 Fading = State.Hints.Num();
+				DescribePlayerButtons(State.Hints);
 				DescribeAttackButtons(State.Hints);
 				DescribeSpellButtons(State.Hints);
+				State.HintsOpacity = State.Hints.Num() == Fading && UseHint ? UseHint->GetHint().GetLineOpacity() : 1.0f;
 				bAtFoot = true;
 			}
 		}
@@ -216,6 +227,18 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 			{
 				State.Hints.Reset();
 			}
+			// The use line alone stands under what it is about; with other lines, or that thing out of view, at the foot.
+			const UAcSelectionIndicatorDomain* const Markers = Subsystem->GetDomain<UAcSelectionIndicatorDomain>();
+			FAcSelectionIndicatorPlacement Mark;
+			const FGeometry& Whole = Overlay->GetTickSpaceGeometry();
+			if (!Aim && State.Hints.Num() == 1 && Markers && Whole.GetLocalSize().X > 1.0 &&
+				(Markers->ResolveUseMark(FVector2f(Whole.GetLocalSize()), Mark) ||
+					(Markers->GetTargetIid() == UseHint->GetHint().GetShown().ObjectId &&
+						Markers->ResolvePlacement(FVector2f(Whole.GetLocalSize()), false, Mark) && Mark.bOnScreen)))
+			{
+				const FVector2f Low = (Mark.Corners.BottomLeft + Mark.Corners.BottomRight) * 0.5f;
+				State.Under = Whole.LocalToAbsolute(FVector2D(Low.X + 6.0, Low.Y + 12.0));
+			}
 			Overlay->Show(State, DeltaSeconds);
 			return;
 		}
@@ -232,7 +255,7 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 		// As a D-pad press does.
 		Crosses.StopAsking();
 	}
-	if (Input->GetGamepadWheel().IsOpen())
+	if (Input->IsWholePadWheelOpen())
 	{
 		// The wheel has the pad; the mark or the cursor is where it was once it closes.
 	}
@@ -281,6 +304,7 @@ void UAcGamepadCursorDomain::PlaceOverlay(UGameViewportClient& Viewport)
 		OverlayViewport = &Viewport;
 		Viewport.AddViewportWidgetContent(Overlay.ToSharedRef(), AcUiZBands::GamepadCursor);
 	}
+	Overlay->SetRenderOpacity(AcHudVisibility::IsCleanFeedActive(Viewport.GetWorld()) ? 0.0f : 1.0f);
 }
 
 void UAcGamepadCursorDomain::DescribeQuestionButtons(TArray<FAcGamepadHint>& Out) const
@@ -357,6 +381,37 @@ void UAcGamepadCursorDomain::DescribeSpellButtons(TArray<FAcGamepadHint>& Out) c
 	{
 		return;
 	}
+	const UAcBridgeInput::FGamepadCast Helps = Input.FindGamepadCast();
+	const auto NameTarget = [this, &Helps](uint32 Target)
+	{
+		if (Target == Helps.Choices[0])
+		{
+			return LOCTEXT("Yourself", "Yourself");
+		}
+		const UAcInventoryDomain* Inventory = Subsystem->GetInventoryDomain();
+		const FString Found = Inventory ? Inventory->FindObjectName(Target) : FString();
+		return Found.IsEmpty() ? LOCTEXT("TheTarget", "the Target") : FText::FromString(Found);
+	};
+	if (const FAcGamepadSpellAim& Aim = Input.GetGamepadSpellAim(); Aim.IsChoosing() && Now.Spell && Helps.Target != 0u)
+	{
+		const auto Add = [&Out](const FKey& Key, const FText& Label, const FKey& Second = FKey())
+		{
+			if (Key.IsValid())
+			{
+				Out.Add({Key, Label, Second});
+			}
+		};
+		Add(Input.FindGamepadKey(TEXT("gamepad.use")), FText::Format(LOCTEXT("SpellOn", "{0} on {1}"),
+			FText::FromString(Now.Spell->Name), NameTarget(Aim.GetTarget())));
+		if (Aim.GetTarget() != Aim.GetCaster())
+		{
+			Add(Input.FindGamepadKey(TEXT("spell.cast_selected")), LOCTEXT("SpellOnMe", "On Yourself"));
+		}
+		Add(Input.FindGamepadKey(TEXT("gamepad.target_previous")), LOCTEXT("ChooseItemForSpell", "Choose Item"),
+			Input.FindGamepadKey(TEXT("gamepad.target_next")));
+		Add(Input.FindGamepadKey(TEXT("gamepad.cancel")), LOCTEXT("CancelSpell", "Cancel"));
+		return;
+	}
 	const FText Name = Now.Spell ? FText::FromString(Now.Spell->Name) : LOCTEXT("NoSpell", "No Spell Chosen");
 	const FKey Next = Input.FindGamepadKey(TEXT("gamepad.spell_next"));
 	const FKey Previous = Input.FindGamepadKey(TEXT("gamepad.spell_previous"));
@@ -374,7 +429,31 @@ void UAcGamepadCursorDomain::DescribeSpellButtons(TArray<FAcGamepadHint>& Out) c
 	}
 	if (const FKey Cast = Input.FindGamepadKey(TEXT("spell.cast_selected")); Cast.IsValid() && Now.Spell)
 	{
-		Out.Add({Cast, LOCTEXT("Cast", "Cast")});
+		Out.Add({Cast, Helps.Target == 0u ? LOCTEXT("Cast", "Cast")
+			: FText::Format(LOCTEXT("CastOn", "Cast on {0}"), NameTarget(Helps.Target))});
+		if (Helps.Choices.Num() > 1)
+		{
+			Out.Add({Cast, LOCTEXT("HoldForItem", "Hold: Choose Item")});
+		}
+	}
+}
+
+void UAcGamepadCursorDomain::DescribeUseButton(TArray<FAcGamepadHint>& Out) const
+{
+	const FAcNativeUseHint* const Shown = UseHint ? &UseHint->GetHint().GetShown() : nullptr;
+	if (const FKey Use = Subsystem->GetInputSource()->FindGamepadKey(TEXT("gamepad.use"));
+		Shown && Shown->ObjectId != 0 && !Shown->Name.IsEmpty() && Use.IsValid())
+	{
+		Out.Add({Use, UAcGamepadUseHintDomain::Describe(*Shown)});
+	}
+}
+
+void UAcGamepadCursorDomain::DescribePlayerButtons(TArray<FAcGamepadHint>& Out) const
+{
+	const UAcBridgeInput& Input = *Subsystem->GetInputSource();
+	if (Input.OffersGamepadUse() && Input.FindGamepadPlayer() != 0u)
+	{
+		Out.Add({Input.FindGamepadKey(TEXT("gamepad.use")), LOCTEXT("PlayerActions", "Hold: Player Actions")});
 	}
 }
 
@@ -576,7 +655,7 @@ void UAcGamepadCursorDomain::Show(TConstArrayView<UAcHudPanel*> Stack, float Del
 	const FAcGamepadCursor& Cursor = Input.GetGamepadCursor();
 	const FAcGamepadFocus& Focus = Input.GetGamepadFocus();
 	SAcGamepadCursor::FState State;
-	if (Input.GetGamepadWheel().IsOpen())
+	if (Input.IsWholePadWheelOpen())
 	{
 		Overlay->Show(State, DeltaSeconds);
 		return;

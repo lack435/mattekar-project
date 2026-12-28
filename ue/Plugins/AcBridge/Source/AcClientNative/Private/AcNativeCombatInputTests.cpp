@@ -305,6 +305,60 @@ bool FAcNativeAdvancedCombatLatchTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeDrawAndAttackTest, "Mattekar.NativeCore.Combat.DrawAndAttack",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeDrawAndAttackTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	FAcNativeCombatInput Draw{EAcNativeCombatInputKind::Press, AC_ATK_HEIGHT_LOW};
+	Draw.bDrawsWeapon = true;
+	for (const uint64 Options : {uint64{0}, uint64{1} << AcCore::AdvancedCombatInterfaceOptionId})
+	{
+		FStanceAttackFixture Fixture;
+		if (!TestTrue(TEXT("the fixture is populated"), Fixture.Initialize()))
+		{
+			return false;
+		}
+		// The enemy it was pressed on, not what is selected by the time it is taken from the queue.
+		Draw.TargetId = Fixture.Target;
+		TestNull(TEXT("one tap at peace is accepted"),
+			Fixture.Combat.ApplyInput(Draw, Fixture.World, Fixture.Motion, 0, 10.0));
+		TestTrue(TEXT("it draws the weapon"), Fixture.Advance(10.0, Options).SentMode == ECombatMode::Melee);
+		if (!TestTrue(TEXT("server confirms melee"), Fixture.Confirm(ECombatMode::Melee)))
+		{
+			return false;
+		}
+		if (Options)
+		{
+			// The advanced interface attacks what is selected as the attack goes, and this one what it was pressed on.
+			Fixture.Selection = Fixture.Player;
+		}
+		bool bAttacked = false;
+		for (double Now = 10.6; Now < 12.0; Now += 0.1)
+		{
+			const FAcNativeCombatStep Step = Fixture.Advance(Now, Options);
+			TestTrue(TEXT("and attacks once"), Step.Bytes.empty() || !bAttacked);
+			bAttacked |= Step.Attack.TargetId == Fixture.Target && !Step.Bytes.empty();
+		}
+		TestTrue(TEXT("with nothing more pressed"), bAttacked);
+	}
+
+	FStanceAttackFixture Caster;
+	constexpr uint32 Wand = 0x80004321u;
+	if (!TestTrue(TEXT("a wand is wielded"), Caster.Initialize() &&
+		Caster.Apply({0xF745, Wand, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x8000, 0}) &&
+		Caster.Apply({0xF7B0, Caster.Player, 2, 0x23, Wand, 1u << 24})))
+	{
+		return false;
+	}
+	TestNull(TEXT("with a caster the tap is accepted"),
+		Caster.Combat.ApplyInput(Draw, Caster.World, Caster.Motion, Caster.Selection, 10.0));
+	TestTrue(TEXT("and only takes the magic stance"), Caster.Combat.GetRequestedMode() == ECombatMode::Magic);
+	TestTrue(TEXT("without a word about attacks"), !Caster.Advance(10.0).Notice);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeMeleeApproachReplyTest, "Mattekar.NativeCore.Combat.MeleeApproachReply",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

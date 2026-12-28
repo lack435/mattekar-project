@@ -45,6 +45,8 @@ void UAcMapWindow::DescribeForGamepad(FAcGamepadWindow& Out)
 		Out.MainLabel = LOCTEXT("GamepadMyPosition", "My Position");
 		Out.Main = [this]() { GoToPlayer(); };
 	}
+	Out.OtherLabel = MapRecall->GetAccessibleLabel();
+	Out.Other = [this]() { ToggleRecallMenu(); };
 	FAcGamepadWindow::FView& View = Out.View.Emplace();
 	View.Start = [this]()
 	{

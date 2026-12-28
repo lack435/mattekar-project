@@ -95,6 +95,7 @@ private:
 	friend class FAcWinterRoofDetailTest;
 	friend class FAcWinterRoofFinishAllowanceTest;
 	friend class FAcWinterRoofOnLampTest;
+	friend class FAcWinterMildRoofBreakupTest;
 #endif
 	// Only resident slabs have powder sites, keyed like Placements (at most 90).
 	TMap<uint32, AcSpindrift::FRoofRun> PowderSites;
@@ -133,6 +134,8 @@ private:
 		bool bUsedShellFallback = false;
 		bool bDrewOriginal = false;
 		bool bBuiltLowDetail = false;
+		bool bBuiltMildBreakup = false;
+		bool bBuiltMildCVar = false;
 		TArray<TWeakObjectPtr<UStaticMeshComponent>> SnowLitRoofs;
 		/** Meshes of walls and roof together: their light stays, and the snow on them adds WinterSkyFill. */
 		TArray<TWeakObjectPtr<UStaticMeshComponent>> SnowFilledRoofs;

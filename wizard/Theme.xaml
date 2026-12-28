@@ -196,7 +196,7 @@
         </Style.Triggers>
     </Style>
 
-    <!-- Progress: a gilt bar in an ink trough. -->
+    <!-- Progress: a gilt bar in an ink trough. Without a known end, a piece of it runs along the trough. -->
     <Style TargetType="ProgressBar">
         <Setter Property="Background" Value="{c:Codex hoof}"/>
         <Setter Property="Foreground" Value="{c:Codex horn}"/>
@@ -208,8 +208,40 @@
                         <Grid x:Name="PART_Track">
                             <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="1"
                                     Background="{TemplateBinding Foreground}"/>
+                            <Border x:Name="Running" CornerRadius="1" Visibility="Collapsed"
+                                    Background="{TemplateBinding Foreground}">
+                                <Border.OpacityMask>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <LinearGradientBrush.RelativeTransform>
+                                            <TranslateTransform X="0.35"/>
+                                        </LinearGradientBrush.RelativeTransform>
+                                        <GradientStop Color="Transparent" Offset="0"/>
+                                        <GradientStop Color="Black" Offset="0"/>
+                                        <GradientStop Color="Black" Offset="0.3"/>
+                                        <GradientStop Color="Transparent" Offset="0.3"/>
+                                    </LinearGradientBrush>
+                                </Border.OpacityMask>
+                            </Border>
                         </Grid>
                     </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsIndeterminate" Value="True">
+                            <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="Running" Property="Visibility" Value="Visible"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="Run">
+                                    <Storyboard Timeline.DesiredFrameRate="30">
+                                        <DoubleAnimation Storyboard.TargetName="Running" From="-0.3" To="1"
+                                            Duration="0:0:2" RepeatBehavior="Forever"
+                                            Storyboard.TargetProperty="(UIElement.OpacityMask).(Brush.RelativeTransform).(TranslateTransform.X)"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <StopStoryboard BeginStoryboardName="Run"/>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

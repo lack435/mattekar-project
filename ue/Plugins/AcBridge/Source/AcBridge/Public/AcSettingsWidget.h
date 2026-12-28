@@ -397,6 +397,11 @@ private:
 	void RefreshVideoMemoryRow(const UAcSettingsModel& Model);
 	void TickVideoMemoryRow();
 	/** #2400: the low-health warning rows in Interface (AcSettingsWidgetLowHealth.cpp). */
+	/** #9967: the terrain highlights' colours and opacity, under their own rows (AcSettingsWidgetTerrainHighlights.cpp). */
+	void AddTerrainHighlightLookRows();
+	void ClearTerrainHighlightLookRowWidgets();
+	void RefreshTerrainHighlightLookRows(const FMattekarLocalSettingsValues& Draft,
+		const FMattekarLocalSettingsValues& Committed);
 	void AddLowHealthWarningRows();
 	void ClearLowHealthWarningRowWidgets();
 	void RefreshLowHealthWarningRows(const FMattekarLocalSettingsValues& Draft,
@@ -861,6 +866,7 @@ private:
 	UFUNCTION() void HandleGamepadVibrationUp();
 	UFUNCTION() void HandleGamepadLockOnChanged(bool bChecked);
 	UFUNCTION() void HandleGamepadLightPushWalksChanged(bool bChecked);
+	UFUNCTION() void HandleGamepadShowUseChanged(bool bChecked);
 	UFUNCTION() void HandleResetGamepad();
 	UFUNCTION() void HandleShowGamepadControls();
 	UFUNCTION() void HandleDefaultCameraDistanceChanged(float Value);
@@ -878,6 +884,9 @@ private:
 	UFUNCTION() void HandleTerrainHighlightDistanceChanged(float Value);
 	UFUNCTION() void HandleTerrainHighlightDistanceDown();
 	UFUNCTION() void HandleTerrainHighlightDistanceUp();
+	UFUNCTION() void HandleTerrainHighlightOpacityChanged(float Value);
+	UFUNCTION() void HandleTerrainHighlightOpacityDown();
+	UFUNCTION() void HandleTerrainHighlightOpacityUp();
 	UFUNCTION() void HandleVSyncChanged(bool bChecked);
 	UFUNCTION() void HandleSurfaceDetailChanged(bool bChecked);
 	UFUNCTION() void HandleAutoExposureChanged(bool bChecked);
@@ -1154,6 +1163,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Headphones3DValue;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> TerrainHighlightDistanceSlider = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TerrainHighlightDistanceValue = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> TerrainHighlightOpacitySlider = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TerrainHighlightOpacityValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> FloatingCombatTextHideSelfEvadesCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> FloatingCombatTextHideNoDamageTakenCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> FloatingCombatTextHideSelfResistsCheckBox = nullptr;
@@ -1196,6 +1207,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> GamepadVibrationValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> GamepadLockOnCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> GamepadLightPushWalksCheckBox = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> GamepadShowUseCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> DefaultCameraDistanceSlider = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DefaultCameraDistanceValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> UseCurrentCameraDistanceButton = nullptr;

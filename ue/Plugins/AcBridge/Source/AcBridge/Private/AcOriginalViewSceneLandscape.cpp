@@ -64,23 +64,17 @@ static FAutoConsoleCommand TraceOriginalViewSkyCommand(
 void UAcWorldStreamer::VisitOriginalViewPlacements(uint32 LandblockWord,
 	TFunctionRef<void(const FAcScenePlacement&, bool)> Visit)
 {
-	const bool bDatPlacement = UsesDatOutdoors(LandblockWord);
 	if (const TArray<FAcScenePlacement>* Objects = ResolveScenePlacements(LandblockWord))
 	{
 		for (const FAcScenePlacement& Placement : *Objects)
 		{
-			if (bDatPlacement || State().SceneObjectCells.FindCell(LandblockWord, Placement.PlacementId) == 0)
+			if (IsPlacedFromDats(LandblockWord, Placement) || State().SceneObjectCells.FindCell(LandblockWord, Placement.PlacementId) == 0)
 			{
 				Visit(Placement, false);
 			}
 		}
 	}
-	if (bDatPlacement)
-	{
-		return;
-	}
-	if (const TArray<FAcScenePlacement>* Scenery =
-		ResolvePlacementBlock(LandblockWord, State().SceneryBin, State().LandblockScenery))
+	if (const TArray<FAcScenePlacement>* Scenery = ResolveScenery(LandblockWord))
 	{
 		for (const FAcScenePlacement& Placement : *Scenery)
 		{
@@ -175,7 +169,7 @@ static bool AppendOriginalViewLandscape(AcOriginalView::FTerrain& Terrain, AcOri
 		for (int32 Y = FMath::Min(254, PlacementY + PlacementRadius); Y >= FMath::Max(0, PlacementY - PlacementRadius); --Y)
 		{
 			const uint32 Block = static_cast<uint32>((X << 8) | Y);
-			const bool bDatPlacement = Streamer.UsesDatOutdoors(Block);
+			const bool bDatPlacement = Streamer.UsesDatOutdoors(Block) || Streamer.GrowsFromDats(Block);
 			Streamer.VisitOriginalViewPlacements(Block, [&](const FAcScenePlacement& Placement, bool bScenery)
 			{
 				const FTransform Transform = AcUtil::PlacementWorldTransform(Block, Placement, WorldOrigin);
@@ -206,7 +200,7 @@ static bool AppendOriginalViewLandscape(AcOriginalView::FTerrain& Terrain, AcOri
 	const AcOriginalViewScenePrivate::FOriginalViewPlacedTextures PlacedTextures{OutTexturePins, bPreferStandardDetail};
 	for (const AcOriginalViewScenePrivate::FOriginalViewPlacement& Placement : Placements)
 	{
-		if ((Placement.bScenery || Placement.bBuilding) &&
+		if ((Placement.bScenery || Placement.bBuilding) && !Streamer.IsChangedModel(Placement.Model) &&
 			Scenery.Resolve(Placement.Model, Placement.Transform, Camera, WorldOrigin, Placement.bBuilding, SceneryDraws))
 		{
 			for (const AcOriginalView::FSceneryDraw& Draw : SceneryDraws)

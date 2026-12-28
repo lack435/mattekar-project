@@ -1,9 +1,13 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace ACSetupWizard;
 
 internal sealed record DatWorldInput(string DatDirectory, string? Overlay, string? PreparedSourceIdentity = null);
+
+/// <summary>A server's patches that no prepared content matches: they changed since, or are new.</summary>
+internal sealed record ServerPatches(string DatDirectory, string Overlay, string Server);
 
 internal static class DatFolderSlots
 {
@@ -72,9 +76,7 @@ internal static class DatFolderSlots
                 {
                     continue;
                 }
-                int digest = key.LastIndexOf('-');
-                if (digest > 0 && WorldSetManifest.IsSourceIdentity(key[..digest])
-                    && key.Length - digest == 65 && key[(digest + 1)..].All(Uri.IsHexDigit)
+                if (IsSlotKey(key)
                     && SourceStampsMatch(dat, slot.GetProperty("dat_files"))
                     && (!expectOverlay || OverlayStampsMatch(overlay!, activeOverlayFiles, slot.GetProperty("overlay_files"))))
                 {
@@ -88,6 +90,138 @@ internal static class DatFolderSlots
             return null;
         }
         return null;
+    }
+
+    private static bool IsSlotKey(string key)
+    {
+        int digest = key.LastIndexOf('-');
+        return digest > 0 && WorldSetManifest.IsSourceIdentity(key[..digest])
+            && key.Length - digest == 65 && key[(digest + 1)..].All(Uri.IsHexDigit);
+    }
+
+    /// <summary>The patches of joined servers that wait to be prepared, the last used server first. A server
+    /// has patches only once the player joined it. A folder whose own DAT files changed is left to Prepare now.</summary>
+    internal static IReadOnlyList<ServerPatches> UnpreparedServerPatches(string root, string tools,
+        IReadOnlyList<PlayerDatFolder> folders)
+    {
+        if (PlayerDatFolders.Default(folders) is not PlayerDatFolder defaultFolder)
+        {
+            return [];
+        }
+        Lobby lobby = ReadLobby(root);
+        List<(ServerPatches Patches, bool LastUsed, DateTime Written)> found = [];
+        foreach (DatWorldInput input in WorldInputs(root, tools, folders, defaultFolder.Id))
+        {
+            if (input.Overlay is not string overlay)
+            {
+                continue;
+            }
+            try
+            {
+                if (ActiveOverlayFiles(overlay).Length == 0 || PreparedSlotKey(tools, input.DatDirectory, overlay) is not null)
+                {
+                    continue;
+                }
+                string endpoint = Directory.GetParent(overlay)!.Parent!.Name;
+                string name = lobby.Servers.GetValueOrDefault(endpoint)?.Name is { Length: > 0 } named
+                    ? named : Regex.Replace(endpoint, @"_(\d+)$", ":$1");
+                found.Add((new(input.DatDirectory, overlay, name),
+                    endpoint.Equals(lobby.LastEndpoint, StringComparison.OrdinalIgnoreCase),
+                    PatchFiles.Max(file => File.GetLastWriteTimeUtc(Path.Combine(overlay, file)))));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Unreadable patches wait for a later run.
+            }
+        }
+        return found.OrderByDescending(entry => entry.LastUsed).ThenByDescending(entry => entry.Written)
+            .Select(entry => entry.Patches).ToArray();
+    }
+
+    private const int MaximumPrepareFailures = 2;
+
+    /// <summary>Whether these patches already failed to prepare as often as this version tries them. Changed
+    /// patches, DAT files or another version are tried again.</summary>
+    internal static bool HasGivenUp(ServerPatches server, string version) =>
+        PrepareFailures(server, version) >= MaximumPrepareFailures;
+
+    /// <summary>Remember one more failed prepare of these patches.</summary>
+    internal static void RecordPrepareFailure(ServerPatches server, string version)
+    {
+        try
+        {
+            int failures = PrepareFailures(server, version) + 1;
+            File.WriteAllText(PrepareFailurePath(server), $"{failures} {PatchesIdentity(server, version)}");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Not remembered: the next run tries once more.
+        }
+    }
+
+    private static int PrepareFailures(ServerPatches server, string version)
+    {
+        try
+        {
+            string[] recorded = File.ReadAllText(PrepareFailurePath(server)).Split(' ', 2);
+            return recorded.Length == 2 && recorded[1] == PatchesIdentity(server, version)
+                && int.TryParse(recorded[0], out int failures) ? failures : 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    private static string PrepareFailurePath(ServerPatches server) =>
+        Path.Combine(Directory.GetParent(server.Overlay)!.Parent!.FullName, "prepare-failures.txt");
+
+    // The overlay folder is named after the DAT files it applies to.
+    private static string PatchesIdentity(ServerPatches server, string version) => string.Join("|",
+        PatchFiles.Select(name => new FileInfo(Path.Combine(server.Overlay, name)))
+            .Select(file => file.Exists ? $"{file.Length}:{file.LastWriteTimeUtc.Ticks}" : "-")
+            .Prepend(Path.GetFileName(server.Overlay)).Prepend(version));
+
+    /// <summary>Whether a prepared slot or its export cache is left that nothing uses any more, as after its
+    /// server's patches were prepared again. The processor decides what goes (remove_superseded_slots).</summary>
+    internal static bool HasSupersededSlots(string root, string tools)
+    {
+        try
+        {
+            string index = SourceIndex(tools);
+            HashSet<string> used = SlotKeys(index);
+            if (Directory.EnumerateDirectories(Path.GetDirectoryName(index)!).Select(Path.GetFileName)
+                .Any(name => IsSlotKey(name!) && !used.Contains(name!)))
+            {
+                return true;
+            }
+            foreach (string version in Directory.EnumerateDirectories(Path.Combine(root, "versions")))
+            {
+                string other = SourceIndex(Path.Combine(version, "tools"));
+                if (File.Exists(other))
+                {
+                    used.UnionWith(SlotKeys(other));
+                }
+            }
+            // The export caches' folder and its alternates (dat_source_v1.py).
+            return new[] { "dat-sources", "dat-src-1", "dat-src-2" }
+                .Select(name => Path.Combine(PlayerLayout.CacheDirectory(root), name)).Where(Directory.Exists)
+                .SelectMany(caches => Directory.EnumerateDirectories(caches))
+                .Select(cache => Path.Combine(cache, "slot-key.txt")).Where(File.Exists)
+                .Select(marker => File.ReadAllText(marker).Trim()).Any(key => IsSlotKey(key) && !used.Contains(key));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
+            or KeyNotFoundException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static HashSet<string> SlotKeys(string index)
+    {
+        using JsonDocument sources = JsonDocument.Parse(File.ReadAllBytes(index));
+        return sources.RootElement.GetProperty("slots").EnumerateArray()
+            .Select(slot => slot.GetProperty("key").GetString()!).ToHashSet();
     }
 
     private static string[] ActiveOverlayFiles(string overlayDirectory)
@@ -166,7 +300,7 @@ internal static class DatFolderSlots
         if (!IsPlainDirectory(cache) || !IsPlainDirectory(overlays))
             return [];
 
-        var assigned = ReadEndpointFolders(root, defaultId);
+        Dictionary<string, LobbyServer> assigned = ReadLobby(root).Servers;
         try
         {
             return Directory.EnumerateDirectories(overlays, "*", new EnumerationOptions
@@ -174,7 +308,7 @@ internal static class DatFolderSlots
                     AttributesToSkip = FileAttributes.ReparsePoint,
                     IgnoreInaccessible = true,
                 })
-                .Where(endpoint => assigned.GetValueOrDefault(Path.GetFileName(endpoint), defaultId) == folderId)
+                .Where(endpoint => (assigned.GetValueOrDefault(Path.GetFileName(endpoint))?.FolderId ?? defaultId) == folderId)
                 .Where(endpoint => IsPlainDirectory(Path.Combine(endpoint, "dat-sources")))
                 .Select(endpoint => ScopedOverlay(endpoint, baseKey))
                 .Where(path => IsPlainDirectory(path) && HasPatches(path)).ToArray();
@@ -232,21 +366,27 @@ internal static class DatFolderSlots
         }
     }
 
-    private static Dictionary<string, string> ReadEndpointFolders(string root, string defaultId)
+    private sealed record LobbyServer(string? FolderId, string? Name);
+
+    /// <summary>The player's server list by overlay folder name, and the server last used.</summary>
+    private sealed record Lobby(Dictionary<string, LobbyServer> Servers, string? LastEndpoint);
+
+    private static Lobby ReadLobby(string root)
     {
-        Dictionary<string, string> assignments = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, LobbyServer> assignments = new(StringComparer.OrdinalIgnoreCase);
+        string? lastEndpoint = null;
         string path = Path.Combine(root, "Login", "lobby.json");
         if (!File.Exists(path))
-            return assignments;
+            return new(assignments, lastEndpoint);
         try
         {
             if (new FileInfo(path).Length > 1024 * 1024)
-                return assignments;
+                return new(assignments, lastEndpoint);
             using JsonDocument lobby = JsonDocument.Parse(File.ReadAllBytes(path));
             if (!lobby.RootElement.TryGetProperty("servers", out JsonElement servers) ||
                 servers.ValueKind != JsonValueKind.Array)
             {
-                return assignments;
+                return new(assignments, lastEndpoint);
             }
             foreach (JsonElement row in servers.EnumerateArray())
             {
@@ -261,18 +401,25 @@ internal static class DatFolderSlots
                     .Select(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '-' ? c : '_').ToArray());
                 if (server.All(c => c == '.'))
                     server = "server" + server;
-                string id = row.TryGetProperty("dat_folder", out JsonElement folder)
-                    && folder.ValueKind == JsonValueKind.String && folder.GetString() is { Length: > 0 } named
-                    ? named : defaultId;
-                assignments.TryAdd($"{server}_{portNumber}", id);
+                string endpoint = $"{server}_{portNumber}";
+                assignments.TryAdd(endpoint, new(ReadText(row, "dat_folder"), ReadText(row, "name")));
+                if (ReadText(row, "id") is string id
+                    && id.Equals(ReadText(lobby.RootElement, "last_server_id"), StringComparison.OrdinalIgnoreCase))
+                {
+                    lastEndpoint = endpoint;
+                }
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            return assignments;
+            return new(assignments, lastEndpoint);
         }
-        return assignments;
+        return new(assignments, lastEndpoint);
     }
+
+    private static string? ReadText(JsonElement row, string name) =>
+        row.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
+        && value.GetString() is { Length: > 0 } text ? text : null;
 
     /// <summary>Scope the old endpoints to the one DAT source that was installed before this setup.</summary>
     internal static void ImportLegacyOverlays(string cache, string dat, string? installedDat, string baseKey)

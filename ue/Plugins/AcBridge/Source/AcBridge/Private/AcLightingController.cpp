@@ -1160,6 +1160,18 @@ void UAcLightingController::ApplySeasonGrade(float Strength)
 		{
 			SeasonGradeMaterial = UMaterialInstanceDynamic::Create(Parent, this);
 			SeasonGradeVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, SeasonGradeMaterial));
+			// Without it, depth of field composes the After DOF effects before the grade (except with TSR), and
+			// spells and falling snow changed colour with the player's settings (#10073).
+			if (UMaterialInterface* UngradedEffects =
+				LoadObject<UMaterialInterface>(nullptr, AcSeasonAssets::UngradedEffectsMaterial))
+			{
+				SeasonGradeVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, UngradedEffects));
+			}
+			else
+			{
+				UE_LOG(LogAcLighting, Warning, TEXT("Season grade: %s is missing; run AcStarSkyAssetGen"),
+					AcSeasonAssets::UngradedEffectsMaterial);
+			}
 		}
 		else
 		{

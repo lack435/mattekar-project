@@ -218,6 +218,25 @@ bool FAcFarTerrainMeshTest::RunTest(const FString&)
 		}
 	}
 
+	// Up close, the ash of the blocks a tile stands in for has another colour (#9798).
+	{
+		const FColor MapAsh = FLinearColor(TypeColor(26)).ToFColor(true);
+		const FColor Sea(MapAsh.R, MapAsh.G, MapAsh.B, 255);
+		TArray<FColor> Pixels;
+		Pixels.Init(FColor(MapAsh.R, MapAsh.G, MapAsh.B, 0), MapResolution * MapResolution);
+		const auto At = [&Pixels](int32 I, int32 J) -> FColor& { return Pixels[J * MapResolution + I]; };
+		At(12, 20) = Sea;
+		At(13, 20) = FColor(1, 2, 3, 0);
+		const FColor Ash = At(0, 0);
+		PaintAshAsNear(0, Pixels);
+		TestEqual(TEXT("a tile that stands in for nothing keeps the map's colours"), At(12, 19), Ash);
+		// The block at (1, 2): vertices 8..16 by 16..24.
+		PaintAshAsNear(1ull << (1 * TileBlocks + 2), Pixels);
+		TestTrue(TEXT("its ash changes, up to the edge"), At(12, 19) != Ash && At(8, 16) == At(12, 19) && At(16, 24) == At(12, 19));
+		TestTrue(TEXT("the blocks beside it keep theirs"), At(7, 20) == Ash && At(17, 20) == Ash && At(12, 15) == Ash && At(12, 25) == Ash);
+		TestTrue(TEXT("so does everything that is not ash"), At(12, 20) == Sea && At(13, 20) == FColor(1, 2, 3, 0));
+	}
+
 	// Distant forest ridge silhouette cards (#8998): emitted on wooded hills, skipped on water/roads/cliffs.
 	{
 		const auto SampleWooded = [](uint32 Word, int32 VertexX, int32 VertexY, float& OutHeightCm, uint16& OutWord)

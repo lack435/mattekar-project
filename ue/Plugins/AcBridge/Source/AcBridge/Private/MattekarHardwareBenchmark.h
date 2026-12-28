@@ -19,7 +19,6 @@ namespace MattekarHardwareBenchmark
 	{
 		/** False when the benchmark produced no measurement; nothing is recommended. */
 		bool bValid = false;
-		float CpuPerfIndex = -1.0f;
 		/** The GPU index as measured, before any scaling. */
 		float RawGpuPerfIndex = -1.0f;
 		/** The GPU index compared with the thresholds: scaled for the output resolution. */
@@ -58,8 +57,20 @@ namespace MattekarHardwareBenchmark
 	int32 RecommendTier(float GpuPerfIndex, bool bVendorUpscaler);
 
 	/**
+	 * A driver changes the card's speed by itself while a game starts, and first samples came out up to a quarter too low (RTX
+	 * 5050 Laptop, Intel Arrow Lake graphics, RX 9070 XT): whether that much could hide a higher tier.
+	 */
+	bool NeedsSecondSample(float RawGpuPerfIndex, FIntPoint OutputResolution, bool bVendorUpscaler);
+
+	/** #10112: the starts that may still check after a startup check that recommended Tier: one more look at the lowest. */
+	int32 ChecksLeftAfter(int32 ChecksLeft, int32 Tier);
+
+	/**
 	 * Run the benchmark and recommend a tier. bVendorUpscaler is whether DLSS or FSR will
 	 * reconstruct at the settings being recommended. Blocks the game thread for seconds.
 	 */
 	FResult Run(FIntPoint OutputResolution, bool bVendorUpscaler);
+
+	/** The recommendation for a GPU index that is already measured; bValid is false for one of zero or less. */
+	FResult Judge(float RawGpuPerfIndex, FIntPoint OutputResolution, bool bVendorUpscaler);
 }

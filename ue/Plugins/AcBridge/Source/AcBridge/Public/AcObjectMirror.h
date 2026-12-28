@@ -489,10 +489,10 @@ public:
 			!LandblocksWithPendingCharacterPresentation.Contains(LandblockWord);
 	}
 
-	/** Spawn one transient DAT-backed actor for the pre-world creation preview. PlacementId is how it is held (101:
-	 *  resting, as anything not held). */
+	/** Spawn one transient DAT-backed actor for the pre-world creation preview. HeldPlacementId is how a hand holds it, 0
+	 *  for an item with no pose of its own for that hand; unset, it rests. */
 	AActor* SpawnPreWorldPreviewActor(
-		uint32 SetupId, const FTransform& InitialTransform, uint32 PlacementId = 101u);
+		uint32 SetupId, const FTransform& InitialTransform, TOptional<uint32> HeldPlacementId = {});
 
 	//~ Presentation transform overrides (issue #1504). A creature replacement that fits its own
 	//~ hands re-seats the client's wielded child objects on those hands. The override replaces
@@ -561,12 +561,13 @@ private:
 	// (the pre-world preview, which has NO per-tick reconcile to finish a pending anchor) suppresses it --
 	// a still-loading mesh returns null with bOutMeshPending set instead of allocating an actor the caller
 	// would just destroy and re-spawn every frame, restoring the no-allocation gate-on-resident retry.
+	// bPreviewHeld: a preview's figure holds it, which no attachment record says (IsHeld).
 	AActor* SpawnPlaceholder(uint32 ObjectId, uint32 SetupId, uint32 PlacementId,
 		const FTransform& InitialTransform, bool bStaticPlacement, bool* bOutMeshPending = nullptr,
-		bool bAllowPendingAnchor = true);
+		bool bAllowPendingAnchor = true, bool bPreviewHeld = false);
 	AActor* SpawnSkeletal(uint32 ObjectId, uint32 SetupId, uint32 PlacementId,
 		const FTransform& InitialTransform, bool bStaticPlacement, bool* bOutMeshPending = nullptr,
-		bool bAllowPendingAnchor = true);
+		bool bAllowPendingAnchor = true, bool bPreviewHeld = false);
 	// Reconcile a mirrored static actor's mesh each tick: assign it when its async load lands
 	// (anchor-first, ADR 0014 P2b amendment), re-resolve on a Setup-cache generation change, and record
 	// the applied identity. Returns true while the actor is an anchor whose mesh is not yet resident, so

@@ -368,6 +368,7 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("HighlightUnclimbableSlopes")) { Target = HighlightSlopesCheckBox; }
 	else if (SettingId == TEXT("HighlightImpassableWater")) { Target = HighlightWaterCheckBox; }
 	else if (SettingId == TEXT("TerrainHighlightDistance")) { Target = TerrainHighlightDistanceSlider; }
+	else if (SettingId == TEXT("TerrainHighlightOpacity")) { Target = TerrainHighlightOpacitySlider; }
 	else if (SettingId == TEXT("MattekarEffectsVolume")) { Target = EffectsVolumeSlider; }
 	else if (SettingId == TEXT("WorldVolume")) { Target = WorldVolumeSlider; }
 	else if (SettingId == TEXT("AmbienceVolume")) { Target = AmbienceVolumeSlider; }
@@ -410,7 +411,8 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("AudioFidelity") || SettingId == TEXT("WorldTooltipAnchor") ||
 		SettingId == TEXT("ExamineSpellDescriptions") || SettingId == TEXT("FloatingCombatText") ||
 		SettingId == TEXT("NameplateVisibility") || SettingId == TEXT("NameplateEstimatedEffects") ||
-		SettingId == TEXT("OriginalViewChatFontSize") || SettingId == TEXT("AcuiGround"))
+		SettingId == TEXT("OriginalViewChatFontSize") || SettingId == TEXT("AcuiGround") ||
+		SettingId == TEXT("SlopeHighlightColor") || SettingId == TEXT("WaterHighlightColor"))
 	{
 		// #8689: Background Color only while its row shows (ACUI is the theme); else the page's fallback runs.
 		const bool bHiddenRow = SettingId == TEXT("AcuiGround") && (!AcuiGroundRow || !AcuiGroundRow->IsVisible());
@@ -444,6 +446,7 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("GamepadVibration")) { Target = GamepadVibrationSlider; }
 	else if (SettingId == TEXT("GamepadLockOn")) { Target = GamepadLockOnCheckBox; }
 	else if (SettingId == TEXT("GamepadLightPushWalks")) { Target = GamepadLightPushWalksCheckBox; }
+	else if (SettingId == TEXT("GamepadShowUse")) { Target = GamepadShowUseCheckBox; }
 	else if (SettingId == TEXT("ResetGamepad")) { Target = ResetGamepadButton; }
 	else if (TObjectPtr<UAcUiCheckBox>* Gameplay = GameplayCheckBoxes.Find(SettingId))
 	{

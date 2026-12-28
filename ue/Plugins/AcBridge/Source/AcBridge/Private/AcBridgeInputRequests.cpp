@@ -496,16 +496,21 @@ bool UAcBridgeInput::RequestFavoriteSpellCast(int64 SpellId)
 	return Writer->RequestFavoriteSpellCast(static_cast<uint32>(SpellId));
 }
 
-bool UAcBridgeInput::RequestNativeSpellCast(int64 SpellId)
+bool UAcBridgeInput::RequestNativeSpellCast(int64 SpellId, uint32 TargetId)
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (SpellCastForTest)
+	{
+		return SpellCastForTest(SpellId, TargetId);
+	}
+#endif
 	if (SpellId <= 0 || SpellId > MAX_uint32)
 	{
 		PostNativeInputRefusal(NSLOCTEXT("MattekarNativeInput", "CastUnknown", "Choose a learned spell."));
 		return false;
 	}
 	UAcLobbyDomain* Lobby = NativeLobby.Get();
-	const EAcNativeGameplayResult Result = Lobby ? Lobby->RequestNativeSpellCast(static_cast<uint32>(SpellId)) :
-		EAcNativeGameplayResult::Unavailable;
+	const EAcNativeGameplayResult Result = Lobby ? Lobby->RequestNativeSpellCast(static_cast<uint32>(SpellId), TargetId) : EAcNativeGameplayResult::Unavailable;
 	if (Result == EAcNativeGameplayResult::Queued)
 	{
 		return true;

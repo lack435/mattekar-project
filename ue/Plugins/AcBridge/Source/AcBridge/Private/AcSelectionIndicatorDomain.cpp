@@ -6,12 +6,14 @@
 #include "AcCameraDomain.h"
 #include "AcCore/AcUiArt.h"
 #include "AcFrameContext.h"
+#include "AcGamepadUseHintDomain.h"
 #include "AcLegacyViewDomain.h"
 #include "AcObjectMirror.h"
 #include "AcOriginalViewProjection.h"
 #include "AcOriginalViewUiAppearance.h"
 #include "AcRetailUiDomain.h"
 #include "AcSelectionIndicatorLayout.h"
+#include "AcUiPresentation.h"
 #include "Util/AcFrameMath.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -120,6 +122,25 @@ static void AcPaintLockBrackets(const FGeometry& Geometry, FSlateWindowElementLi
 	}
 }
 
+/** What the use button would use (#10023), quieter than any selection. */
+static void AcPaintUseMark(const FGeometry& Geometry, FSlateWindowElementList& Elements, int32 Layer,
+	const FAcSelectionIndicatorPlacement& Placement)
+{
+	const float Opacity = Placement.Color.A * (AcUiPresentation::IsHighContrast() ? 1.0f : 0.75f);
+	const FBox2f Box = AcSelectionIndicatorLayout::PlaceLockBrackets(Placement.Corners, GCornerMarkerSize, 0.0f);
+	const FVector2f Size = Box.GetSize();
+	const float Arm = FMath::Clamp(FMath::Min(Size.X, Size.Y) * 0.2f, 7.0f, 16.0f);
+	for (const FVector2f& Corner : {Box.Min, FVector2f(Box.Max.X, Box.Min.Y), Box.Max, FVector2f(Box.Min.X, Box.Max.Y)})
+	{
+		const FVector2f Inward(Corner.X == Box.Min.X ? Arm : -Arm, Corner.Y == Box.Min.Y ? Arm : -Arm);
+		const TArray<FVector2f> Line{Corner + FVector2f(Inward.X, 0.0f), Corner, Corner + FVector2f(0.0f, Inward.Y)};
+		FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(), Line, ESlateDrawEffect::None,
+			FLinearColor(0.0f, 0.0f, 0.0f, 0.6f * Opacity), true, 4.0f);
+		FSlateDrawElement::MakeLines(Elements, Layer + 1, Geometry.ToPaintGeometry(), Line, ESlateDrawEffect::None,
+			FLinearColor(1.0f, 1.0f, 1.0f, FMath::Min(Opacity * 1.4f, 1.0f)), true, 1.75f);
+	}
+}
+
 class SAcSelectionIndicator : public SLeafWidget
 {
 public:
@@ -177,6 +198,13 @@ public:
 	{
 		const UAcSelectionIndicatorDomain* Domain = Owner.Get();
 		FAcSelectionIndicatorPlacement Placement;
+		if (FAcSelectionIndicatorPlacement UseMark; Domain && !bRetail && FSlateApplication::IsInitialized() &&
+			Domain->ResolveUseMark(UE::Slate::CastToVector2f(AllottedGeometry.GetLocalSize()), UseMark))
+		{
+			UseMark.Color.A *= InWidgetStyle.GetColorAndOpacityTint().A;
+			AcPaintUseMark(AllottedGeometry, OutDrawElements, LayerId, UseMark);
+			LayerId += 2;
+		}
 		if (Domain == nullptr || !FSlateApplication::IsInitialized() ||
 			!Domain->ResolvePlacement(UE::Slate::CastToVector2f(AllottedGeometry.GetLocalSize()), bRetail, Placement))
 		{
@@ -339,6 +367,7 @@ void UAcSelectionIndicatorDomain::Initialize(UAcBridgeSubsystem& Owner)
 {
 	Subsystem = &Owner;
 	Mirror = Owner.GetDomain<UAcObjectMirror>();
+	UseHint = Owner.GetDomain<UAcGamepadUseHintDomain>();
 	ResetTarget();
 }
 
@@ -347,6 +376,7 @@ void UAcSelectionIndicatorDomain::Deinitialize()
 	TeardownOverlay();
 	ResetTarget();
 	Mirror = nullptr;
+	UseHint = nullptr;
 	Subsystem = nullptr;
 }
 
@@ -411,12 +441,37 @@ void UAcSelectionIndicatorDomain::OnBridgeLost()
 bool UAcSelectionIndicatorDomain::ResolvePlacement(
 	const FVector2f& LocalSize, bool bRetail, FAcSelectionIndicatorPlacement& OutPlacement) const
 {
-	if (TargetIid == 0 || Mirror == nullptr || Subsystem == nullptr ||
+	OutPlacement.Color = Color;
+	OutPlacement.LockedOn = bRetail ? 0.0f : FMath::InterpEaseInOut(0.0f, 1.0f, LockShown, 2.0f);
+	return ResolveMarked({TargetIid, SphereCenter, SphereRadius}, LocalSize, bRetail, OutPlacement);
+}
+
+bool UAcSelectionIndicatorDomain::ResolveUseMark(const FVector2f& LocalSize, FAcSelectionIndicatorPlacement& OutPlacement) const
+{
+	if (!UseHint)
+	{
+		return false;
+	}
+	const FAcNativeUseHint& Shown = UseHint->GetHint().GetShown();
+	if (Shown.ObjectId == TargetIid)
+	{
+		return false;
+	}
+	OutPlacement.Color = Shown.Color.CopyWithNewOpacity(UseHint->GetHint().GetMarkOpacity());
+	const FVector Center = FVector(Shown.SphereCenter.X, -Shown.SphereCenter.Y, Shown.SphereCenter.Z) * AcUtil::AcToUe;
+	return ResolveMarked({Shown.ObjectId, Center, Shown.SphereRadius * AcUtil::AcToUe}, LocalSize, false, OutPlacement) &&
+		OutPlacement.bOnScreen;
+}
+
+bool UAcSelectionIndicatorDomain::ResolveMarked(const FMarked& Marked, const FVector2f& LocalSize, bool bRetail,
+	FAcSelectionIndicatorPlacement& OutPlacement) const
+{
+	if (Marked.Iid == 0 || Mirror == nullptr || Subsystem == nullptr ||
 		LocalSize.X <= 0.0f || LocalSize.Y <= 0.0f)
 	{
 		return false;
 	}
-	const AActor* Actor = Mirror->FindMirroredActor(TargetIid);
+	const AActor* Actor = Mirror->FindMirroredActor(Marked.Iid);
 	const UWorld* World = Subsystem->GetWorld();
 	APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
 	UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
@@ -446,7 +501,7 @@ bool UAcSelectionIndicatorDomain::ResolvePlacement(
 	const FVector2f ScreenSize = bRetail ? OutPlacement.PixelSize : LocalSize;
 
 	// The actor transform is the rendered object frame; the sphere already carries object scale.
-	const FVector Center = Actor->GetActorLocation() + Actor->GetActorQuat().RotateVector(SphereCenter);
+	const FVector Center = Actor->GetActorLocation() + Actor->GetActorQuat().RotateVector(Marked.SphereCenter);
 	const FMinimalViewInfo& View = Controller->PlayerCameraManager->GetCameraCacheView();
 	const UAcCameraDomain* CameraDomain = bRetail ? Subsystem->GetDomain<UAcCameraDomain>() : nullptr;
 	const AActor* RetailCamera = CameraDomain ? CameraDomain->GetCameraActor() : nullptr;
@@ -460,8 +515,6 @@ bool UAcSelectionIndicatorDomain::ResolvePlacement(
 	const double Right = FVector::DotProduct(Delta, Axes.GetScaledAxis(EAxis::Y));
 	const double Up = FVector::DotProduct(Delta, Axes.GetScaledAxis(EAxis::Z));
 
-	OutPlacement.Color = Color;
-	OutPlacement.LockedOn = bRetail ? 0.0f : FMath::InterpEaseInOut(0.0f, 1.0f, LockShown, 2.0f);
 	FVector2D CenterPixels = FVector2D::ZeroVector;
 	FVector2D EdgePixels = FVector2D::ZeroVector;
 	bool bProjected = false;
@@ -482,7 +535,7 @@ bool UAcSelectionIndicatorDomain::ResolvePlacement(
 				ViewBox))
 			{
 				CenterPixels = *Projected;
-				EdgePixels = CenterPixels + FVector2D(SphereRadius * Scale.X / Forward, 0.0);
+				EdgePixels = CenterPixels + FVector2D(Marked.SphereRadius * Scale.X / Forward, 0.0);
 				bProjected = true;
 			}
 		}
@@ -490,7 +543,7 @@ bool UAcSelectionIndicatorDomain::ResolvePlacement(
 		{
 			bProjected = Controller->ProjectWorldLocationToScreen(Center, CenterPixels) &&
 				Controller->ProjectWorldLocationToScreen(
-					Center + Axes.GetScaledAxis(EAxis::Y) * SphereRadius, EdgePixels);
+					Center + Axes.GetScaledAxis(EAxis::Y) * Marked.SphereRadius, EdgePixels);
 		}
 	}
 	if (bProjected)

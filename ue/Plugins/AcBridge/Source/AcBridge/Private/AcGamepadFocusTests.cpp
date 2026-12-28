@@ -54,6 +54,7 @@ namespace AcGamepadFocusTests
 			+ SHorizontalBox::Slot().FillWidth(1.0f)[SNew(SButton)]
 			+ SHorizontalBox::Slot().FillWidth(1.0f)[SNew(SButton)];
 		int32 MainPresses = 0;
+		int32 OtherPresses = 0;
 		int32 LineAmount = 1;
 		int32 LinePresses = 0;
 		int32 Acts = 0;
@@ -144,6 +145,7 @@ namespace AcGamepadFocusTests
 		int32 Raises = 0;
 		int64 ItemsKey = 1;
 		bool bMainHeld = false;
+		bool bOther = false;
 		bool bActs = false;
 		bool bNoClick = false;
 		bool bOnlyIfSeen = false;
@@ -224,6 +226,11 @@ namespace AcGamepadFocusTests
 				Each.Offer.OpensOn = OpensOn;
 				Each.Offer.MainLabel = FText::FromString(TEXT("All"));
 				Each.Offer.Main = [this]() { ++Window.MainPresses; };
+				if (bOther)
+				{
+					Each.Offer.OtherLabel = INVTEXT("Other");
+					Each.Offer.Other = [this]() { ++Window.OtherPresses; };
+				}
 				Each.Offer.Stepped = [this]() { ++Steps; };
 				Each.Offer.bMainHeld = bMainHeld;
 				Each.Offer.ItemPress = [this](const UAcUiItemSlot& Slot)
@@ -653,10 +660,22 @@ bool FAcGamepadFocusKeepsTest::RunTest(const FString&)
 	TestTrue(TEXT("round to its last"), IsOver(Drop));
 	Test.Press(EKeys::Gamepad_FaceButton_Top);
 	TestEqual(TEXT("and the window under it does nothing"), Test.Window.MainPresses, 0);
+	const FKey RightStick = EKeys::Gamepad_RightThumbstick;
+	Test.bOther = true;
+	Test.Press(RightStick);
+	TestEqual(TEXT("nor its other action"), Test.Window.OtherPresses, 0);
+	Test.Press(RightStick);
 	Test.Menu.Reset();
 	Test.Frame();
 	Test.Frame();
 	TestEqual(TEXT("closed, the mark is back on the item"), Test.At(), int64(106));
+	Test.Press(RightStick);
+	TestTrue(TEXT("the right stick's press does it, and shows no details"),
+		Test.Window.OtherPresses == 1 && !Test.Focus.ShowsDetail());
+	Test.bOther = false;
+	Test.Press(RightStick);
+	TestTrue(TEXT("which it does where a window has none"), Test.Window.OtherPresses == 1 && Test.Focus.ShowsDetail());
+	Test.Press(RightStick);
 
 	const auto FindLabel = [&Hints](const FKey& Key)
 	{

@@ -454,6 +454,15 @@ public:
 	/** Compile in the background, for the tier the world will use, the pipelines of the common ground and the clouds.
 	 *  Some take seconds with a cold driver cache, and the game cannot close while one compiles: call it once the player has signed in. */
 	void RequestEntryPipelines(uint8 Tier);
+	/** The first of them, the common ground: it stands in for every region's own while that compiles (FAcGroundStandIns),
+	 *  so it is asked for before there is a server, let alone a place. Asked every frame; cheap once it is ready. */
+	void RequestPlainGround(uint8 Tier);
+	/** The ground outside every region's treatment, at the current tier; null until its pipelines are ready. */
+	UMaterialInterface* GetReadyPlainGround() const
+	{
+		return RequestedPlainGroundTier == SurfaceShaderTier && PlainGroundAskedSeconds == 0.0
+			? CommonTerrainVariants[SurfaceShaderTier].Get() : nullptr;
+	}
 	/** Compile in the background the shared Aluvian town-interior material (M_Interior) when Holtburg is shown or
 	 *  entered, or when any landblock demands a town decoration set that draws with it. */
 	void RequestTownInteriorPipelines();
@@ -597,6 +606,9 @@ public:
 	uint64 SurfaceShaderGeneration = 1;
 	uint8 SurfaceShaderTier = 0;
 	int32 RequestedEntryTier = INDEX_NONE;
+	int32 RequestedPlainGroundTier = INDEX_NONE;
+	/** 0 once it is ready. */
+	double PlainGroundAskedSeconds = 0.0;
 	bool bTownInteriorPipelinesRequested = false;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> EntryRoomMaterial = nullptr;
 	bool bSurfaceShaderTierReady = false;

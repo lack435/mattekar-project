@@ -9,6 +9,7 @@
 
 class SWidget;
 class UAcBridgeSubsystem;
+class UAcGamepadUseHintDomain;
 class UAcLegacyViewDomain;
 class UAcObjectMirror;
 class UGameViewportClient;
@@ -41,6 +42,10 @@ public:
 	/** Paint-time placement in the overlay's local space; false when nothing should draw. */
 	bool ResolvePlacement(const FVector2f& LocalSize, bool bRetail, FAcSelectionIndicatorPlacement& OutPlacement) const;
 
+	/** The same for the faint marker on what a gamepad's use button would use (#10023): none on the selection, which has its
+	 *  own, off the screen, or with retail art. */
+	bool ResolveUseMark(const FVector2f& LocalSize, FAcSelectionIndicatorPlacement& OutPlacement) const;
+
 	/** A gamepad is locked on to the target: its markers close into brackets, and open again when the lock lets go. */
 	void SetLockedOn(bool bLocked) { bLockedOn = bLocked; }
 
@@ -54,6 +59,16 @@ private:
 	friend class FAcOriginalViewNativePresentationTest;
 	friend class FAcOriginalViewViewportOwnershipTest;
 #endif
+	/** What markers are drawn around. */
+	struct FMarked
+	{
+		uint32 Iid = 0;
+		/** Selection sphere in the actor's frame, UE centimeters. */
+		FVector SphereCenter = FVector::ZeroVector;
+		double SphereRadius = 0.0;
+	};
+	bool ResolveMarked(const FMarked& Marked, const FVector2f& LocalSize, bool bRetail,
+		FAcSelectionIndicatorPlacement& OutPlacement) const;
 	void UpdateOverlayForView(const UAcLegacyViewDomain* View);
 	TSharedRef<SWidget> CreateOverlay(bool bRetail) const;
 	void EnsureOverlay(bool bRetail);
@@ -69,6 +84,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAcObjectMirror> Mirror = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAcGamepadUseHintDomain> UseHint = nullptr;
 
 	TWeakObjectPtr<UGameViewportClient> OverlayViewport;
 	/** The overlay in the viewport, one of the two below. */

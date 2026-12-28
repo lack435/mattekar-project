@@ -179,11 +179,26 @@ EAcNativeGameplayResult UAcLobbyDomain::RequestNativeSelectionKey(uint32 RetailA
 }
 
 EAcNativeGameplayResult UAcLobbyDomain::RequestNativeFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId,
-	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall, TOptional<TArray<uint32>> InSight)
+	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall, TOptional<TArray<uint32>> InSight, bool bTakesCaster, uint32 ShownUseId)
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
 		? Native->Session->RequestFocusAction(
-			Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall), MoveTemp(InSight)) : EAcNativeGameplayResult::Unavailable;
+			Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall), MoveTemp(InSight), bTakesCaster, ShownUseId)
+		: EAcNativeGameplayResult::Unavailable;
+}
+
+void UAcLobbyDomain::AskNativeUseHint(TArray<uint32> BehindWall, uint32 ShownId)
+{
+	if (Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld)
+	{
+		Native->Session->AskUseHint(MoveTemp(BehindWall), ShownId);
+	}
+}
+
+bool UAcLobbyDomain::CopyNativeUseHint(uint32& InOutRevision, FAcNativeUseHint& Out) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld &&
+		Native->Session->CopyUseHint(InOutRevision, Out);
 }
 
 EAcNativeGameplayResult UAcLobbyDomain::RequestNativeAnimationEmote(uint32 Command)
@@ -192,10 +207,24 @@ EAcNativeGameplayResult UAcLobbyDomain::RequestNativeAnimationEmote(uint32 Comma
 		? Native->Session->RequestAnimationEmote(Command) : EAcNativeGameplayResult::Unavailable;
 }
 
-EAcNativeGameplayResult UAcLobbyDomain::RequestNativeSpellCast(uint32 SpellId)
+EAcNativeGameplayResult UAcLobbyDomain::RequestNativeSpellCast(uint32 SpellId, uint32 TargetId)
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
-		? Native->Session->RequestSpellCast(SpellId) : EAcNativeGameplayResult::Unavailable;
+		? Native->Session->RequestSpellCast(SpellId, TargetId) : EAcNativeGameplayResult::Unavailable;
+}
+
+void UAcLobbyDomain::SetNativeGamepadMagic(bool bKeepsNextCast, bool bAutoTargets)
+{
+	if (Native && Native->Session)
+	{
+		Native->Session->SetGamepadMagic(bKeepsNextCast, bAutoTargets);
+	}
+}
+
+bool UAcLobbyDomain::FindNativeHelpfulSpellAim(uint32 SpellId, uint32& OutTarget, TArray<uint32>& OutChoices) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld &&
+		Native->Session->FindHelpfulSpellAim(SpellId, OutTarget, OutChoices);
 }
 
 bool UAcLobbyDomain::CopyNativeBook(uint32& InOutRevision, FAcNativeBookSnapshot& Out) const

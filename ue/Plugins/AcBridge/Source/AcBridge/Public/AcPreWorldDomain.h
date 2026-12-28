@@ -343,6 +343,8 @@ private:
 	bool UpdateCreationScene(float Dt);
 	/** Has the scene make the places near Place in the list of heritages ready, the towns' first once one is to be chosen. */
 	void WantCreationPlaces(UAcCharacterSceneDomain& Scene, uint32 Place);
+	/** Has the place of the heritage or town the player is about to choose made ready first. */
+	void PointAtCreationPlace(UAcCharacterSceneDomain& Scene, bool bTowns);
 	/** Over the scene, show the draft's figure without its headgear while the player chooses its hair. The draft keeps it. */
 	void SetCreationBareHeaded(bool bBareHeaded) { bCreationBareHeaded = bBareHeaded; }
 	/** The server made the draft's character: character select is told how they look. */
@@ -351,9 +353,10 @@ private:
 	void LeaveCreationScene();
 	/** The arms the draft's figure holds where its page is about them, by the gear a new character gets. */
 	AcCore::FStartingArms FindCreationArms() const;
-	/** Puts Arms in Look's hands. True when the left holds the weapon. */
-	bool ArmCreationFigure(const AcCore::FStartingArms& Arms, struct FAcComposedLook& Look) const;
-	/** The server is listed as one whose starting gear is known: ACE. Else nothing is said of it. */
+	/** Puts Arms in Look's hands. Without them, or where the player's DATs lack one, Stance becomes the relaxed one. */
+	void ArmCreationFigure(const AcCore::FStartingArms& Arms, struct FAcComposedLook& Look,
+		struct FAcCharacterSceneStance& Stance) const;
+	/** The server is listed as one whose starting gear is known: ACE, with ACE's skills. Else nothing is said of it. */
 	bool KnowsStartingGear() const;
 	TArray<struct FAcCharacterCreateGearItem> ListCreationGear() const;
 	/** What one skill gives when it is trained, "a Training Shortbow and 250 Arrows"; empty as above. */
@@ -393,6 +396,8 @@ private:
 	uint32 CreationScenePlace = 0;
 	/** What the scene was last told to make ready ahead for the creator (WantCreationPlaces); 0 while it is closed. */
 	uint32 CreationPlacesWanted = 0;
+	/** The place PointAtCreationPlace last told of; 0 for none. */
+	uint32 CreationPlacePointed = 0;
 	/** The creator's view over the scene: how near the camera is asked to stand, and the turn still to make. */
 	TPimplPtr<class FAcCreationZoom> CreationZoom;
 	float CreationTurn = 0.0f;

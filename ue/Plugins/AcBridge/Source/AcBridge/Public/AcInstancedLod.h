@@ -1,6 +1,5 @@
 #pragma once
 
-class IConsoleVariable;
 class UInstancedStaticMeshComponent;
 class UObject;
 class UStaticMesh;
@@ -48,10 +47,9 @@ namespace AcInstancedLod
 	ACBRIDGE_API void DeferTreeBuild(UInstancedStaticMeshComponent& Component);
 	ACBRIDGE_API void BuildTree(UInstancedStaticMeshComponent& Component);
 
-	// GPU-scene instanced dithered LOD cross-fade (#9873): off by default (editor, beta, stable),
-	// on by default on the test channel only via ApplyLodFadeStartupDefault, with a runtime off
-	// switch (ac.Foliage.LodFade).
+	// GPU-scene instanced dithered LOD cross-fade (#9873): on by default, with a runtime off switch
+	// (ac.Foliage.LodFade). The variable's default runs no change callback, so startup hands the
+	// engine its fade values unless a config file turned the fade off.
 	ACBRIDGE_API bool IsLodFadeEnabled();
-	ACBRIDGE_API bool ApplyLodFadeChannelDefault(IConsoleVariable& Variable, const FString& Channel);
 	ACBRIDGE_API void ApplyLodFadeStartupDefault();
 }

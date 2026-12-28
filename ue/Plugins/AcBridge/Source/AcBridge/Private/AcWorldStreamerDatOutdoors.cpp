@@ -6,10 +6,10 @@
 #include "AcCore/AcDatContainer.h"
 #include "AcCore/AcDatOverlay.h"
 #include "AcCore/AcPhysicsDat.h"
+#include "AcDatGroundPrefetch.h"
 #include "AcDatRoomSurface.h"
 #include "AcFarTerrainMesh.h"
 #include "AcOriginalViewDatSource.h"
-#include "AcOriginalViewTerrain.h"
 #include "AcRuntimeMaterialBinding.h"
 #include "AcRuntimeTexture.h"
 #include "Components/StaticMeshComponent.h"
@@ -50,6 +50,34 @@ static void AppendDatPlacement(TArray<FAcScenePlacement>& OutPlacements, uint32 
 	}
 }
 
+static void AppendDatPlacements(TArray<FAcScenePlacement>& OutPlacements, const AcCore::FDatLandBlockInfo& Info)
+{
+	for (const AcCore::FDatStaticObject& Static : Info.Statics)
+	{
+		AppendDatPlacement(OutPlacements, Static.Id, Static.Position, false);
+	}
+	for (const AcCore::FDatBuilding& Building : Info.Buildings)
+	{
+		AppendDatPlacement(OutPlacements, Building.ModelId, Building.Position, true);
+	}
+}
+
+TArray<FAcScenePlacement> UAcWorldStreamer::ReadInstalledObjects(uint32 Word) const
+{
+	TArray<FAcScenePlacement> Objects;
+	const uint32 InfoId = (Word << 16) | DatLandblockInfo;
+	const FString* Directory = FindWorldDatDirectory();
+	std::vector<uint8> Bytes;
+	AcCore::FDatLandBlockInfo Info;
+	if (Directory && !Directory->IsEmpty() && AcCore::FDatContainer::ReadInstalledRecord(
+		std::filesystem::path(*(*Directory / TEXT("client_cell_1.dat"))), InfoId, Bytes, MaximumLandRecordBytes) &&
+		AcCore::DecodeDatLandBlockInfo(Bytes.data(), Bytes.size(), Info) && Info.Id == InfoId)
+	{
+		AppendDatPlacements(Objects, Info);
+	}
+	return Objects;
+}
+
 bool UAcWorldStreamer::UsesDatOutdoors(uint32 Word) const
 {
 	return State().DatOutdoorBlocks.Contains(Word);
@@ -77,9 +105,23 @@ bool UAcWorldStreamer::CanRenderOutdoorTerrain(uint32 Word)
 	return FindRenderTerrain(Word) || Assets->CanResolveLandblockMesh(Word);
 }
 
-void UAcWorldStreamer::LoadPreparedOverlay(const FString& SlotRoot)
+void UAcWorldStreamer::LoadPreparedOverlay(const FString& SlotRoot, const FString& DatDirectory)
 {
 	State().PreparedOverlay.Load(SlotRoot);
+	State().PreparedDatDirectory = DatDirectory;
+	FindChangedModels();
+}
+
+void UAcWorldStreamer::FindChangedModels()
+{
+	State().ChangedModels.Reset();
+	State().ChangedPortalRecords = State().PreparedDatDirectory.IsEmpty() ? TSet<uint32>() :
+		State().PreparedOverlay.FindChangedPortalRecords(State().PreparedDatDirectory);
+	if (!State().ChangedPortalRecords.IsEmpty())
+	{
+		UE_LOG(LogAcWorldStream, Log, TEXT("[prepared overlay] %d model and texture records changed since; what is placed from them draws from the DATs"),
+			State().ChangedPortalRecords.Num());
+	}
 }
 
 void UAcWorldStreamer::PrepareDatOutdoorBlock(uint32 Word)
@@ -101,8 +143,9 @@ void UAcWorldStreamer::PrepareDatOutdoorBlock(uint32 Word)
 	const AcCore::EDatOverlayRecord HeightsOverlay = AcCore::ReadWorldDatOverlayRecord(HeightsId, HeightsBytes);
 	const AcCore::EDatOverlayRecord InfoOverlay = AcCore::ReadWorldDatOverlayRecord(InfoId, InfoBytes);
 	// Prepared content stands for a patched block whose records are still the ones it was prepared from (#10013).
-	const bool bPatched = !State().PreparedOverlay.IsLandblockPrepared(Word);
-	if (!bPatched && State().WorldTerrain.Contains(Word))
+	const bool bPatched = !State().PreparedOverlay.IsLandblockPrepared(Word) || HasChangedRoomShape(Word);
+	const bool bGroundStands = !bPatched && State().WorldTerrain.Contains(Word);
+	if (bGroundStands && !HaveScenesChanged())
 	{
 		return;
 	}
@@ -111,6 +154,17 @@ void UAcWorldStreamer::PrepareDatOutdoorBlock(uint32 Word)
 	const bool bHasHeights = ReadOutdoorRecord(CellDat, HeightsId, HeightsOverlay, HeightsBytes) &&
 		AcCore::DecodeDatLandBlock(HeightsBytes.data(), HeightsBytes.size(), Land) && Land.Id == HeightsId;
 	if (!bPatched && !bHasHeights)
+	{
+		return;
+	}
+	AcCore::FDatLandBlockInfo Info;
+	if (!ReadOutdoorRecord(CellDat, InfoId, InfoOverlay, InfoBytes) ||
+		!AcCore::DecodeDatLandBlockInfo(InfoBytes.data(), InfoBytes.size(), Info) || Info.Id != InfoId)
+	{
+		Info = {}; // no objects
+	}
+	GrowDatScenery(Word, bHasHeights ? &Land : nullptr, Info);
+	if (bGroundStands)
 	{
 		return;
 	}
@@ -130,31 +184,24 @@ void UAcWorldStreamer::PrepareDatOutdoorBlock(uint32 Word)
 		}
 	}
 	FAcDatOutdoorBlock Block;
-	if (bHasHeights && State().DatOutdoorHeightTable.Num() == 256)
+	const bool bKeepsGround = bPatched && State().WorldTerrain.Contains(Word) && State().PreparedOverlay.IsLandPrepared(Word);
+	if (bHasHeights && !bKeepsGround && State().DatOutdoorHeightTable.Num() == 256)
 	{
 		FAcLandblockTerrain& Terrain = Block.Terrain.Emplace();
 		Terrain.Height.Append(Land.Heights.data(), static_cast<int32>(Land.Heights.size()));
 		Terrain.Terrain.Append(Land.Terrain.data(), static_cast<int32>(Land.Terrain.size()));
 	}
-	AcCore::FDatLandBlockInfo Info;
-	if (ReadOutdoorRecord(CellDat, InfoId, InfoOverlay, InfoBytes) &&
-		AcCore::DecodeDatLandBlockInfo(InfoBytes.data(), InfoBytes.size(), Info) && Info.Id == InfoId)
+	AppendDatPlacements(Block.Placements, Info);
+	if (bKeepsGround)
 	{
-		for (const AcCore::FDatStaticObject& Static : Info.Statics)
-		{
-			AppendDatPlacement(Block.Placements, Static.Id, Static.Position, false);
-		}
-		for (const AcCore::FDatBuilding& Building : Info.Buildings)
-		{
-			AppendDatPlacement(Block.Placements, Building.ModelId, Building.Position, true);
-		}
+		FindLostOpenings(Word, Block);
 	}
 	RetireDatOutdoorBlock(Word);
 	if (!State().LoggedDatOutdoorBlocks.Contains(Word))
 	{
 		State().LoggedDatOutdoorBlocks.Add(Word);
-		UE_LOG(LogAcWorldStream, Log, TEXT("DAT landblock 0x%04X: plain runtime terrain=%d placements=%d"),
-			Word, Block.Terrain.IsSet(), Block.Placements.Num());
+		UE_LOG(LogAcWorldStream, Log, TEXT("DAT landblock 0x%04X: plain runtime terrain=%d placements=%d grown=%d standing=%d openings=%d lost=%d"),
+			Word, Block.Terrain.IsSet(), Block.Placements.Num(), State().DatScenery.FindChecked(Word).Num(), Block.StandingPlacements.Num(), Block.bKeepsOpenings, Block.LostOpenings.Num());
 	}
 	State().DatOutdoorBlocks.Add(Word, MoveTemp(Block));
 	++State().TerrainSourceRevision;
@@ -234,6 +281,12 @@ void UAcWorldStreamer::ResetDatOutdoors()
 	{
 		RetireDatOutdoorBlock(Block.Key);
 	}
+	TArray<uint32> Grown;
+	State().DatScenery.GetKeys(Grown);
+	for (const uint32 Word : Grown)
+	{
+		RetireDatScenery(Word);
+	}
 	ClearDatOutdoorCache();
 }
 
@@ -244,6 +297,8 @@ void UAcWorldStreamer::ClearDatOutdoorCache()
 		State().SceneDistinctModels.Remove(Block.Key);
 	}
 	State().DatOutdoorBlocks.Reset();
+	State().DatScenery.Reset();
+	State().DatSceneryGenerator.Reset();
 	++State().TerrainSourceRevision;
 	State().DatOutdoorMeshes.Reset();
 	State().CheckedDatOutdoorBlocks.Reset();
@@ -253,7 +308,7 @@ void UAcWorldStreamer::ClearDatOutdoorCache()
 	State().StreamSteadyKey = {};
 	State().LoggedDatOutdoorBlocks.Reset();
 	State().DatOutdoorHeightTable.Reset();
-	State().DatOutdoorTiles.Reset();
+	State().DatGround.Reset();
 	State().SpringAridityBlocks.Reset();
 	State().SpringGroundBlocks.Reset();
 	State().WinterShelterBlocks.Reset();
@@ -278,6 +333,7 @@ void UAcWorldStreamer::RefreshDatOutdoorOverlay(const AcCore::FDatOverlayChanges
 	for (uint32 Word : Changed)
 	{
 		ForgetRoomsSeenFromOutside(Word);
+		RetireDatScenery(Word);
 		if (State().CheckedDatOutdoorBlocks.Remove(Word) || State().TerrainActors.Contains(Word) || State().SceneActors.Contains(Word))
 		{
 			State().DatOutdoorBlocks.Remove(Word);
@@ -386,75 +442,46 @@ void UAcWorldStreamer::AppendTerrainBeyond(uint32 Landblock, int32 Radius, TArra
 	}
 }
 
-void UAcWorldStreamer::ApplyDatTerrainMaterial(UStaticMeshComponent& Component, uint32 Word)
+FAcDatGroundPrefetch* UAcWorldStreamer::FindDatGround()
 {
-	if (!State().DatOutdoorTiles)
+	if (!State().DatGround)
 	{
 		if (const FString* Directory = FindWorldDatDirectory())
 		{
-			State().DatOutdoorTiles = MakeShared<AcOriginalView::FTerrainTileGenerator>();
-			State().DatOutdoorTiles->Open(AcOriginalView::FDatSource::Select(true, Directory, {}));
+			State().DatGround = MakeShared<FAcDatGroundPrefetch>(AcOriginalView::FDatSource::Select(true, Directory, {}));
 		}
 	}
-	constexpr int32 Cells = DatTerrainVertices - 1;
-	constexpr int32 TileSize = 64;
-	constexpr int32 AtlasSize = Cells * TileSize;
-	const FColor DefaultGround(95, 92, 76);
-	TArray<FColor> Pixels;
-	Pixels.Init(DefaultGround, AtlasSize * AtlasSize);
-	bool bHasTexture = false;
-	if (State().DatOutdoorTiles)
+	return State().DatGround.Get();
+}
+
+FAcDatGroundPrefetch::FCodes UAcWorldStreamer::GetDatGroundCodes(uint32 Word) const
+{
+	constexpr int32 Cells = FAcDatGroundPrefetch::Cells;
+	FAcDatGroundPrefetch::FCodes Codes(InPlace, 0u);
+	for (int32 X = 0; X < Cells; ++X)
 	{
-		TMap<uint32, AcOriginalView::FTerrainTileLevels> Tiles;
-		for (int32 X = 0; X < Cells; ++X)
+		for (int32 Y = 0; Y < Cells; ++Y)
 		{
-			for (int32 Y = 0; Y < Cells; ++Y)
-			{
-				const uint32 Code = GetOriginalViewSurfaceCode(Word, X, Y, 1);
-				AcOriginalView::FTerrainTileLevels* Tile = Tiles.Find(Code);
-				if (!Tile)
-				{
-					Tile = &Tiles.Add(Code);
-					State().DatOutdoorTiles->Compose(Code, 2, *Tile);
-				}
-				if (Tile->Size <= 0 || Tile->Bytes.Num() < Tile->Size * Tile->Size * static_cast<int32>(sizeof(FColor)))
-				{
-					continue;
-				}
-				bHasTexture = true;
-				const FColor* Source = reinterpret_cast<const FColor*>(Tile->Bytes.GetData());
-				// Terrain UVs run south to north; the runtime material flips V for the atlas.
-				for (int32 Row = 0; Row < TileSize; ++Row)
-				{
-					const int32 Dest = ((Cells - 1 - Y) * TileSize + Row) * AtlasSize + X * TileSize;
-					const int32 SourceRow = Row * Tile->Size / TileSize * Tile->Size;
-					for (int32 Column = 0; Column < TileSize; ++Column)
-					{
-						Pixels[Dest + Column] = Source[SourceRow + Column * Tile->Size / TileSize];
-					}
-				}
-			}
+			Codes[X * Cells + Y] = GetOriginalViewSurfaceCode(Word, X, Y, 1);
 		}
 	}
-	FAcRuntimeTextureData Texture;
-	if (bHasTexture)
+	return Codes;
+}
+
+void UAcWorldStreamer::ApplyDatTerrainMaterial(UStaticMeshComponent& Component, uint32 Word)
+{
+	FString Error;
+	UTexture2D* Texture = nullptr;
+	if (FAcDatGroundPrefetch* Ground = FindDatGround())
 	{
-		Texture.Width = AtlasSize;
-		Texture.Height = AtlasSize;
-		Texture.bSrgb = true;
-		Texture.bClampAddress = true;
-		FAcRuntimeTextureMipData& Mip = Texture.Mips.AddDefaulted_GetRef();
-		Mip.Width = AtlasSize;
-		Mip.Height = AtlasSize;
-		Mip.Bytes.Append(reinterpret_cast<const uint8*>(Pixels.GetData()), Pixels.Num() * sizeof(FColor));
+		Texture = FAcRuntimeTexture::Create(Ground->Take(Word, GetDatGroundCodes(Word)), Error);
 	}
 	FAcRuntimeMaterialBindingData Binding;
-	Binding.TextureSourceId = bHasTexture ? DatRegion : 0; // The atlas is generated from the region's TexMerge.
-	Binding.SurfaceType = bHasTexture ? 2 : 1;
-	Binding.ColorArgb = DefaultGround.ToPackedARGB();
+	Binding.TextureSourceId = Texture ? DatRegion : 0; // The picture is painted from the region's TexMerge.
+	Binding.SurfaceType = Texture ? 2 : 1;
+	Binding.ColorArgb = FAcDatGroundPrefetch::PlainGround.ToPackedARGB();
 	FAcRuntimeMaterialInstance Material;
-	FString Error;
-	if (FAcRuntimeMaterialBinding::CreateTransient(Binding, bHasTexture ? &Texture : nullptr, Material, Error))
+	if (FAcRuntimeMaterialBinding::CreateTransientWithTexture(Binding, Texture, Material, Error))
 	{
 		Component.SetMaterial(0, Material.Material);
 		// SetSnowAccumulationBuffer only rebinds when the window changes, so bind it at spawn as the

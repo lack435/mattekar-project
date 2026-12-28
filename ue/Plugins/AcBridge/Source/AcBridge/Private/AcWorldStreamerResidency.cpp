@@ -19,6 +19,7 @@
 #include "AcTeleportGate.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
@@ -331,6 +332,56 @@ const TSet<uint32>& UAcWorldStreamer::GetRealizedExteriorLandblocksCached() cons
 	return State().RealizedExteriorCache;
 }
 
+static TAutoConsoleVariable<bool> CVarGroundStandIn(TEXT("ac.Terrain.GroundStandIn"), true,
+	TEXT("While the pipelines of a block's own ground compile, draw the block with a shared ground, not with nothing (#9798)."));
+
+void UAcWorldStreamer::UpdateGroundStandIns(bool bDistantReady, bool bWorldHidden)
+{
+	if (!CVarGroundStandIn.GetValueOnGameThread())
+	{
+		State().GroundStandIns.Reset();
+		return;
+	}
+	// Much of the land round a volcano belongs to it but shows none of its ground, as at Mhoire Castle.
+	const auto IsVolcanic = [this](uint32 LandblockWord)
+	{
+		constexpr int32 Side = 9;
+		TArray<uint8, TInlineAllocator<Side * Side>> Types;
+		for (int32 Index = 0; Index < Side * Side && FindVolcanicGroundEnvelope(LandblockWord); ++Index)
+		{
+			float HeightCm = 0.0f;
+			uint8 Type = 0;
+			if (GetTerrainVertex(LandblockWord, Index / Side, Index % Side, HeightCm, Type))
+			{
+				Types.Add(Type);
+			}
+		}
+		return FAcGroundStandIns::IsMostlyVolcanic(Types);
+	};
+	State().GroundStandIns.Update(State().TerrainActors, {Assets ? Assets->GetReadyPlainGround() : nullptr, bDistantReady, IsVolcanic},
+		bWorldHidden, FPlatformTime::Seconds());
+}
+
+bool UAcWorldStreamer::AreGroundHolesCovered() const
+{
+	return State().GroundStandIns.CoversHoles();
+}
+
+int32 UAcWorldStreamer::CountGroundStandIns() const
+{
+	return State().GroundStandIns.Num();
+}
+
+bool UAcWorldStreamer::ShowsDistantGround(uint32 LandblockWord) const
+{
+	return State().GroundStandIns.Find(LandblockWord) == FAcGroundStandIns::EKind::Distant;
+}
+
+uint64 UAcWorldStreamer::GetDistantGroundRevision() const
+{
+	return State().GroundStandIns.GetDistantRevision();
+}
+
 AActor* UAcWorldStreamer::GetTerrainActorForBiome(uint32 LandblockWord) const
 {
 	const TWeakObjectPtr<AActor>* Actor = State().TerrainActors.Find(LandblockWord);
@@ -400,8 +451,7 @@ bool UAcWorldStreamer::TouchStreamedResidencyWindow(const TSet<uint32>& DesiredS
 	}
 	for (const uint32 Word : OrderedDesiredScenery)
 	{
-		if (const TArray<FAcScenePlacement>* Placements =
-				ResolvePlacementBlock(Word, State().SceneryBin, State().LandblockScenery))
+		if (const TArray<FAcScenePlacement>* Placements = ResolveScenery(Word))
 		{
 			// A model with a default rig may be using its authored static mesh this generation.
 			TouchPlacementMeshResidency(Word, *Placements, State().SceneryDistinctModels);

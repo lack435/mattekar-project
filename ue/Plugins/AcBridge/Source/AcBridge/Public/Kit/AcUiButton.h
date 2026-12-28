@@ -225,6 +225,11 @@ public:
 	 * drawn over the gem in place of the label while the skin has it. None: the label shows. C++ only.
 	 */
 	void SetSkinSign(FName SignFamily);
+	/**
+	 * A skin draws this Compact button as its ordinary grey button in place of a round gem, which has room for one glyph and
+	 * not for a number (the creator's "+12"). For the "-" beside such a button too, so the two match. C++ only.
+	 */
+	void SetSkinPlated(bool bInSkinPlated);
 	/** A skin's piece draws the button now in place of its own plates (ApplyTheme). */
 	bool IsSkinDrawn() const { return bSkinDrawn; }
 
@@ -326,6 +331,8 @@ private:
 	int32 SkinRepeatCount = 1;
 	/** SetSkinSign's sign. */
 	FName SkinSign;
+	/** SetSkinPlated. */
+	bool bSkinPlated = false;
 	/** A skin draws the button now (ApplyTheme). */
 	bool bSkinDrawn = false;
 	/** SetLabelRoom's room, kept through ApplyTheme; unset, the theme's default slot padding. */

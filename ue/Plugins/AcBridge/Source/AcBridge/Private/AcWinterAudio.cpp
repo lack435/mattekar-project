@@ -167,6 +167,11 @@ void UAcWinterAudio::ConsumeBank()
 			Wave->InitializeFromRuntimeData(MoveTemp(Sound.Data));
 			(Sound.Role == TEXT("rustle") ? Rustles : StrongRustles).Add(Wave);
 		}
+		else if (Sound.Role == TEXT("bush"))
+		{
+			Wave->InitializeFromRuntimeData(MoveTemp(Sound.Data));
+			BushSwishes.Add(Wave);
+		}
 		else if (Sound.Role == TEXT("geese"))
 		{
 			Wave->InitializeFromRuntimeData(MoveTemp(Sound.Data));
@@ -331,6 +336,7 @@ void UAcWinterAudio::Stop()
 {
 	StopGeese();
 	StopRustle();
+	DestroyMoundAudioPool();
 	StopBed();
 	Stride = FAcSeasonStride();
 	Pace = FAcStepPace();

@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcNotificationsDomain.h"
+#include "AcPlayerActions.h"
 #include "AcSocialDomain.h"
 #include "AcSocialModel.h"
 #include "AcSocialWidget.h"
@@ -400,6 +401,50 @@ bool FAcNativeSocialStatusExpiryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a refusal shows"), Model.GetOperationStatus() == EAcSocialOperationStatus::Rejected);
 	TickAt(310.5);
 	TestTrue(TEXT("and clears too"), Shows(EAcSocialOperationStatus::Idle, TEXT("")));
+	return true;
+}
+
+// #10119: who the gamepad's wheel over a player lets one recruit or swear to, and what it says otherwise.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPlayerActionReasonTest,
+	"Mattekar.UI.Social.PlayerActions.SayWhyNot",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPlayerActionReasonTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	constexpr uint32 Me = 0x50000001;
+	constexpr uint32 Fellow = 0x50000002;
+	constexpr uint32 Stranger = 0x50000003;
+	UAcSocialDomain* Domain = FAcUiModelTestAccess::MakeSocialDomain();
+	UAcSocialModel& Model = *Domain->GetModel();
+	const auto Set = [&Model](uint32 Leader, int32 Count, uint32 Flags)
+	{
+		TArray<FAcFellowshipMemberValue> Members;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			// The stranger's own id is not used.
+			Members.AddDefaulted_GetRef().ObjectId = Index == 0 ? Me : Index == 1 ? Fellow : Stranger + Index;
+		}
+		FAcUiModelTestAccess::SetSocialFellowship(Model, Me, Leader, Count ? TEXT("Test") : FString(), MoveTemp(Members),
+			FString(), Flags);
+	};
+	const auto WhyNot = [&Model](uint32 Iid) { return AcPlayerActions::WhyNotRecruit(Model, Iid).ToString(); };
+	Set(0u, 0, 0u);
+	TestEqual(TEXT("in no fellowship"), WhyNot(Stranger), FString(TEXT("Not in a Fellowship")));
+	Set(Me, 2, 0u);
+	TestEqual(TEXT("the leader can"), WhyNot(Stranger), FString());
+	TestEqual(TEXT("not a fellow"), WhyNot(Fellow), FString(TEXT("Already in Your Fellowship")));
+	Set(Fellow, 2, 0u);
+	TestEqual(TEXT("a member of a closed fellowship"), WhyNot(Stranger), FString(TEXT("Only the Leader Can")));
+	Set(Fellow, 2, AC_FELLOWSHIP_OPEN);
+	TestEqual(TEXT("of an open one can"), WhyNot(Stranger), FString());
+	Set(Me, 2, AC_FELLOWSHIP_OPEN | AC_FELLOWSHIP_LOCKED);
+	TestEqual(TEXT("a locked one takes nobody"), WhyNot(Stranger), FString(TEXT("Fellowship Is Locked")));
+	Set(Me, 9, AC_FELLOWSHIP_OPEN);
+	TestEqual(TEXT("a full one neither"), WhyNot(Stranger), FString(TEXT("Fellowship Is Full")));
+	Set(Me, 8, AC_FELLOWSHIP_OPEN);
+	TestEqual(TEXT("one place left"), WhyNot(Stranger), FString());
+	TestFalse(TEXT("nothing heard of an allegiance: no swearing"), AcPlayerActions::WhyNotSwear(Model, Stranger).IsEmpty());
 	return true;
 }
 

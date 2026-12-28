@@ -42,6 +42,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "MattekarGameUserSettings.h"
+#include "MattekarQuietGpuCheck.h"
 #include "MattekarCursorSubsystem.h"
 #include "MattekarPlayerSettings.h"
 #include "MattekarRenditionSubsystem.h"
@@ -361,6 +362,7 @@ void UMattekarSettingsSubsystem::Deinitialize()
 		}
 	}
 	WindowCloseViewport.Reset();
+	StartupGpuCheck.Reset();
 	if (CoreTicker.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(CoreTicker);
@@ -499,9 +501,9 @@ bool UMattekarSettingsSubsystem::TickCore(float)
 	// Wait for the engine loop: the vendor upscalers finish initialising in PostEngineInit,
 	// and the tier's resolution scale depends on whether one will run (see
 	// ApplyUpscalerPolicy, whose handle stays bound until then).
-	if (bFirstRunBenchmarkPending && GIsRunning && !EngineInitHandle.IsValid())
+	if (StartupGpuCheck && GIsRunning && !EngineInitHandle.IsValid())
 	{
-		RunFirstRunBenchmark();
+		TickStartupBenchmark();
 	}
 	// The core ticker runs before Slate paints, so the frame the button was clicked in and
 	// the next one both need to draw before the benchmark blocks the game thread.
@@ -790,7 +792,7 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 	{
 		static const TSet<FName> Settings = {NAME_None, TEXT("GamepadLook"), TEXT("GamepadInvertVertical"),
 			TEXT("GamepadDeadZone"), TEXT("GamepadVibration"), TEXT("GamepadLockOn"),
-			TEXT("GamepadLightPushWalks"), TEXT("ResetGamepad")};
+			TEXT("GamepadLightPushWalks"), TEXT("GamepadShowUse"), TEXT("ResetGamepad")};
 		return Settings.Contains(SettingId) || AcInputActionCatalog::Find(SettingId) != nullptr;
 	}
 	if (CategoryId == TEXT("Accessibility"))
@@ -799,7 +801,8 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 			TEXT("ReduceEnvironmentalMotion"), TEXT("TextScale"), TEXT("CursorSize"),
 			TEXT("accessibility.reduce_environmental_motion"), TEXT("HighContrastUi"),
 			TEXT("MonoDownmix"), TEXT("ReducedDynamics"), TEXT("HighlightUnclimbableSlopes"),
-			TEXT("HighlightImpassableWater"), TEXT("TerrainHighlightDistance")};
+			TEXT("HighlightImpassableWater"), TEXT("TerrainHighlightDistance"),
+			TEXT("SlopeHighlightColor"), TEXT("WaterHighlightColor"), TEXT("TerrainHighlightOpacity")};
 		return Settings.Contains(SettingId);
 	}
 	if (CategoryId == TEXT("Audio"))

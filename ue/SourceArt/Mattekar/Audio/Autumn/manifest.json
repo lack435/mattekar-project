@@ -63,6 +63,34 @@
     {
       "file": "geese_01.wav",
       "role": "geese"
+    },
+    {
+      "file": "bush_01.wav",
+      "role": "bush"
+    },
+    {
+      "file": "bush_02.wav",
+      "role": "bush"
+    },
+    {
+      "file": "bush_03.wav",
+      "role": "bush"
+    },
+    {
+      "file": "bush_04.wav",
+      "role": "bush"
+    },
+    {
+      "file": "bush_05.wav",
+      "role": "bush"
+    },
+    {
+      "file": "bush_06.wav",
+      "role": "bush"
+    },
+    {
+      "file": "bush_07.wav",
+      "role": "bush"
     }
   ]
 }

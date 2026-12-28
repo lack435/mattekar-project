@@ -1055,4 +1055,70 @@ bool FAcAuthoredPropClaimsRestingSourceTest::RunTest(const FString& Parameters)
 	World->DestroyWorld(false);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAuthoredToppledBookcaseTest,
+	"Mattekar.Rendering.AuthoredProps.ToppledBookcases",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAuthoredToppledBookcaseTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	AActor* Actor = World->SpawnActor<AActor>();
+	auto MakeSource = [&](const FVector& Location)
+	{
+		UStaticMeshComponent* Source = NewObject<UStaticMeshComponent>(Actor);
+		Source->SetWorldLocation(Location);
+		Source->RegisterComponent();
+		return Source;
+	};
+
+	// Upright bookcase keeps its four-variant frame + four-shelf split untouched.
+	UStaticMeshComponent* Upright = MakeSource(FVector(5000, 0, 0));
+	const TArray<FString> UprightParts = AcAuthoredPropCatalog::PropParts(0x02000183, nullptr, *Upright);
+	TestEqual(TEXT("Upright bookcase keeps 5 handmade parts"), UprightParts.Num(), 5);
+	TestTrue(TEXT("Upright frame uses Handmade_*_Frame"), UprightParts.Num() > 0 && UprightParts[0].StartsWith(TEXT("Handmade_")) && UprightParts[0].EndsWith(TEXT("_Frame")));
+
+	// Leaning (02000BB0) and on-its-side (02000BB1) reuse Handmade_0_Frame + pose-matched baked books.
+	const TArray<FString> Bb0Parts = AcAuthoredPropCatalog::PropParts(0x02000BB0, nullptr, *Upright);
+	TestEqual(TEXT("BB0 returns 2 parts"), Bb0Parts.Num(), 2);
+	TestEqual(TEXT("BB0 reuses Handmade_0_Frame"), Bb0Parts[0], FString(TEXT("Handmade_0_Frame")));
+	TestEqual(TEXT("BB0 uses Handmade_BB0"), Bb0Parts[1], FString(TEXT("Handmade_BB0")));
+
+	const TArray<FString> Bb1Parts = AcAuthoredPropCatalog::PropParts(0x02000BB1, nullptr, *Upright);
+	TestEqual(TEXT("BB1 returns 2 parts"), Bb1Parts.Num(), 2);
+	TestEqual(TEXT("BB1 reuses Handmade_0_Frame"), Bb1Parts[0], FString(TEXT("Handmade_0_Frame")));
+	TestEqual(TEXT("BB1 uses Handmade_BB1"), Bb1Parts[1], FString(TEXT("Handmade_BB1")));
+
+	// Fallen (02000BAF) picks two distinct layouts for shared room 02C2's paired placements, invariant to world-origin shift.
+	UStaticMeshComponent* Room02C2A = MakeSource(FVector(2200542.0, -25680.5, 0.5));
+	UStaticMeshComponent* Room02C2B = MakeSource(FVector(2200446.5, -25156.1, 0.5));
+	const TArray<FString> BafA = AcAuthoredPropCatalog::PropParts(0x02000BAF, nullptr, *Room02C2A);
+	const TArray<FString> BafB = AcAuthoredPropCatalog::PropParts(0x02000BAF, nullptr, *Room02C2B);
+	TestEqual(TEXT("BAF A returns 2 parts"), BafA.Num(), 2);
+	TestEqual(TEXT("BAF B returns 2 parts"), BafB.Num(), 2);
+	TestEqual(TEXT("BAF A reuses Handmade_0_Frame"), BafA[0], FString(TEXT("Handmade_0_Frame")));
+	TestNotEqual(TEXT("Shared room 02C2 paired BAF cases pick different layouts"), BafA[1], BafB[1]);
+
+	// Shifting OriginLocation + component location by equal/opposite amounts keeps the exact same choice.
+	const FIntVector Shift(19200, -38400, 0);
+	World->OriginLocation = Shift;
+	Room02C2A->SetWorldLocation(FVector(2200542.0, -25680.5, 0.5) - FVector(Shift));
+	const TArray<FString> BafAShifted = AcAuthoredPropCatalog::PropParts(0x02000BAF, nullptr, *Room02C2A);
+	TestEqual(TEXT("BAF layout choice is invariant to world-origin shift"), BafAShifted[1], BafA[1]);
+
+	// All four new meshes resolve and load cleanly from Bookcase4174.
+	for (const TCHAR* Part : {TEXT("Handmade_BAF_0"), TEXT("Handmade_BAF_1"), TEXT("Handmade_BB0"), TEXT("Handmade_BB1")})
+	{
+		const FString AssetPath = AcAuthoredPropCatalog::PropAsset(AcAuthoredProp::ERole::Bookcase, Part);
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *AssetPath);
+		TestNotNull(*FString::Printf(TEXT("Mesh %s loads"), *AssetPath), Mesh);
+		if (Mesh)
+		{
+			TestTrue(*FString::Printf(TEXT("Mesh %s has 4 LODs"), *AssetPath), Mesh->GetNumLODs() >= 4);
+		}
+	}
+
+	World->DestroyWorld(false);
+	return true;
+}
 #endif

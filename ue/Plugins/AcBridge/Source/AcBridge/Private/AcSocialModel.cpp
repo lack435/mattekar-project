@@ -25,6 +25,8 @@ void UAcSocialModel::ReplaceSnapshot(
 	bFellowshipPresent = bInFellowshipPresent;
 	bFellowshipOpen =
 		(InFellowshipFlags & AC_FELLOWSHIP_OPEN) != 0u;
+	bFellowshipLocked =
+		(InFellowshipFlags & AC_FELLOWSHIP_LOCKED) != 0u;
 	bShareXp =
 		(InFellowshipFlags & AC_FELLOWSHIP_SHARE_XP) != 0u;
 	bIsLeader = bFellowshipPresent && InLeaderIid == InPlayerIid;
@@ -141,6 +143,7 @@ void UAcSocialModel::SetTransportState(
 	LeaderObjectId = 0;
 	bFellowshipPresent = false;
 	bFellowshipOpen = false;
+	bFellowshipLocked = false;
 	bShareXp = false;
 	bIsLeader = false;
 	bInvitePending = false;
@@ -188,6 +191,7 @@ void UAcSocialModel::SetFellowshipUnavailable(const FString& InMessage)
 	LeaderObjectId = 0;
 	bFellowshipPresent = false;
 	bFellowshipOpen = false;
+	bFellowshipLocked = false;
 	bShareXp = false;
 	bIsLeader = false;
 	bInvitePending = false;

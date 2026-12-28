@@ -335,9 +335,14 @@ bool FAcItemStudioCandidateTest::RunTest(const FString&)
 	FString Error;
 	bool bPending = false;
 	TArray<ESide> Panels;
+	// Pipelines that no cache holds yet can outlast the studio's own wait; they go on compiling, so it is tried again.
+	bool bRendered = false;
+	for (int32 Try = 0; Try < 3 && !bRendered; ++Try)
+	{
+		bRendered = AcItemStudio::Render(*World, Options, Image, Error, bPending, &Panels);
+	}
 	// A preview world has no Classic content, so a compare shows the two authored sides.
-	if (TestTrue(FString::Printf(TEXT("the compare renders (%s)"), *Error),
-		AcItemStudio::Render(*World, Options, Image, Error, bPending, &Panels)))
+	if (TestTrue(FString::Printf(TEXT("the compare renders (%s)"), *Error), bRendered))
 	{
 		TestTrue(TEXT("accepted, then candidate"), Panels == TArray<ESide>{ESide::Remastered, ESide::Candidate});
 		TestEqual(TEXT("two panels wide"), static_cast<int32>(Image.SizeX), 2 * Options.Size);

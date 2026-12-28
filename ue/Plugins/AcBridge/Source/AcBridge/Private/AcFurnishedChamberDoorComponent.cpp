@@ -90,10 +90,7 @@ bool UAcFurnishedChamberDoorComponent::CreatePieces()
 		Piece->ComponentTags.Add(TEXT("FurnishedChamberAuthored"));
 		Piece->SetVisibility(false);
 		Piece->bCastShadowAsTwoSided = true;
-		if (NativeSetupId == AcFurnishedChamber::MembraneDoorSetupId)
-		{
-			AcDungeonAmbientChannels::SelectProp(*Piece);
-		}
+		AcDungeonAmbientChannels::SelectProp(*Piece);
 		Piece->RegisterComponent();
 		Pieces.Add(Piece);
 	}

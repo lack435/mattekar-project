@@ -27,8 +27,7 @@ bool UAcBridgeSubsystem::SelectSessionContent(const FString& DatDirectory, bool 
 	bool bChanged = false;
 	const auto IsEarlierSlotUsable = [&DatDirectory](const FString& SlotRoot)
 	{
-		// Models and textures have no route of their own from an outdated slot back to the DATs, so all of them must
-		// stand; its land is checked block by block as it is drawn.
+		// Its land and models are checked one by one as they are drawn.
 		FAcPreparedOverlay Prepared;
 		return Prepared.Load(SlotRoot) && Prepared.IsUsableWithLaterRecords(DatDirectory);
 	};
@@ -38,7 +37,7 @@ bool UAcBridgeSubsystem::SelectSessionContent(const FString& DatDirectory, bool 
 	}
 	if (UAcWorldStreamer* WorldStreaming = GetDomain<UAcWorldStreamer>())
 	{
-		WorldStreaming->LoadPreparedOverlay(FMattekarContentBootstrap::GetSnapshot().LocalRoot);
+		WorldStreaming->LoadPreparedOverlay(FMattekarContentBootstrap::GetSnapshot().LocalRoot, DatDirectory);
 	}
 	if (!bChanged)
 	{

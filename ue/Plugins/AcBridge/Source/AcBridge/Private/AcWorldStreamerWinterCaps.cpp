@@ -100,11 +100,73 @@ float UAcWorldStreamer::BindWinterCapAffinity(UStaticMeshComponent& Mesh, float 
 	{
 		return 0.0f;
 	}
-	const float SiteLoad = WinterPlacementLoad(AcWinterCap::TerrainAffinity(BaseType, OverlayType, OverlayWeight),
-		AcX, AcY);
-	// A dock continues its bank's winter out over water, but each section
-	// still respects its own sky exposure, climate shelter and the coverage validity checks.
-	const float Affinity = AcWinterCap::ResolveAffinity(FMath::Max(SiteLoad, ShoreLoad), Exposure, Shelter);
+	// Average the terrain winter cover across a 3x3 (+/-24 m) street neighborhood around the placement so
+	// neighbouring buildings on the same street (e.g. Dryreach's smithy beside dirt-cell shops) read as one
+	// snowfall instead of flipping between 0.26 and 0.52 on a single 24 m terrain cell (#9688).
+	auto SampleTerrainCoverAt = [&](double SampleAcX, double SampleAcY, float& OutCover) -> bool
+	{
+		const int32 SBlockX = FMath::FloorToInt32(SampleAcX / AcUtil::AcLandblockMeters);
+		const int32 SBlockY = FMath::FloorToInt32(SampleAcY / AcUtil::AcLandblockMeters);
+		if (SBlockX < 0 || SBlockX > 0xff || SBlockY < 0 || SBlockY > 0xff) { return false; }
+		const uint32 SWord = (static_cast<uint32>(SBlockX) << 8) | static_cast<uint32>(SBlockY);
+		const FAcEnvironmentSurfaceSemanticTile* STile = ResolveEnvironmentSurfaceSemanticTile(SWord);
+		if (!STile || !STile->bValid) { return false; }
+		const float SU = FMath::Clamp(static_cast<float>(SampleAcX / AcUtil::AcLandblockMeters - SBlockX), 0.0f, 1.0f - KINDA_SMALL_NUMBER);
+		const float SV = FMath::Clamp(static_cast<float>(SampleAcY / AcUtil::AcLandblockMeters - SBlockY), 0.0f, 1.0f - KINDA_SMALL_NUMBER);
+		const int32 SX = FMath::Clamp(FMath::FloorToInt(SU * ControlResolution), 0, ControlResolution - 1);
+		const int32 SY = FMath::Clamp(FMath::FloorToInt(SV * ControlResolution), 0, ControlResolution - 1);
+		const int64 SSource = (static_cast<int64>(SY) * ControlResolution + SX) * BakedTerrain->GetControlBytesPerTexel();
+		if (!STile->IndexPlane.IsValidIndex(SSource + 1)) { return false; }
+		const uint8 SBase = STile->IndexPlane[SSource];
+		const uint8 SOverlay = STile->IndexPlane[SSource + 1];
+		const float SWeight = SampleBlurredSnowControlWeight(SWord,
+			SU * ControlResolution - 0.5f, SV * ControlResolution - 0.5f, 0);
+		OutCover = AcWinterCap::TerrainAffinity(SBase, SOverlay, SWeight);
+		return true;
+	};
+	// Smooth mild-band buildings across snowy-ground street neighbors (3x3, +/-24 m) so a packed-dirt town square
+	// (e.g. Dryreach's smithy beside dirt-cell shops) reads as one consistent snowfall, while bare roofs, full-winter
+	// roofs (>= 0.60), and snowy roofs beside water/cliffs (< 0.45) stay unchanged (#9688).
+	const float PointCover = AcWinterCap::TerrainAffinity(BaseType, OverlayType, OverlayWeight);
+	const float PointAffinity = AcWinterCap::ResolveAffinity(
+		FMath::Max(WinterPlacementLoad(PointCover, AcX, AcY), ShoreLoad), Exposure, Shelter);
+	float StreetCover = PointCover;
+	float Affinity = PointAffinity;
+	const FVector BoxSpan = Box.GetSize();
+	if (PointAffinity >= AcWinterCap::MinRoofAffinity && PointAffinity < 0.60f &&
+		FMath::Max(BoxSpan.X, BoxSpan.Y) >= 300.0)
+	{
+		TArray<float, TInlineAllocator<8>> NeighborCovers;
+		constexpr double StreetStepM = 24.0;
+		for (int32 Dy = -1; Dy <= 1; ++Dy)
+		{
+			for (int32 Dx = -1; Dx <= 1; ++Dx)
+			{
+				if (Dx == 0 && Dy == 0) { continue; }
+				float SampleCover = 0.0f;
+				if (SampleTerrainCoverAt(AcX + Dx * StreetStepM, AcY + Dy * StreetStepM, SampleCover))
+				{
+					NeighborCovers.Add(SampleCover);
+				}
+			}
+		}
+		StreetCover = AcWinterCap::ResolveStreetCover(PointCover, PointAffinity, NeighborCovers);
+		if (StreetCover < PointCover)
+		{
+			const float Candidate = AcWinterCap::ResolveAffinity(
+				FMath::Max(WinterPlacementLoad(StreetCover, AcX, AcY), ShoreLoad), Exposure, Shelter);
+			if (Candidate >= AcWinterCap::MinRoofAffinity)
+			{
+				Affinity = Candidate;
+			}
+		}
+	}
+	if (FMath::Max(BoxSpan.X, BoxSpan.Y) >= 300.0)
+	{
+		UE_LOG(LogAcWorldStream, Verbose, TEXT("WinterCapBind 0x%04X (%.1f,%.1f): pt=%.3f street=%.3f aff=%.3f"),
+			LandblockWord, AcX - BlockX * AcUtil::AcLandblockMeters, AcY - BlockY * AcUtil::AcLandblockMeters,
+			PointCover, StreetCover, Affinity);
+	}
 	// Zero is the default every reader already sees: only a snowy placement grows its primitive data.
 	if (Affinity > 0.0f)
 	{

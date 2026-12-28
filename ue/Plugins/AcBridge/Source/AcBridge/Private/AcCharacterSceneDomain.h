@@ -58,6 +58,8 @@ public:
 	 * changes. It stops when a character enters the world, whose first frame lets go of them all.
 	 */
 	void WantPlaces(TConstArrayView<uint32> Heritages, int32 AheadCount = MAX_int32);
+	/** The pointer or the focus is on the choice of Heritage's place, or on none (0): it is made ready first. */
+	void PointAt(uint32 Heritage);
 	/** Shows a spot that is in no table, to compose one (ac.CharacterScene.Show). */
 	void TrySpot(const struct FAcCharacterSceneSpot& Spot);
 	/** Ends the scene; the domains let go of its world on the next frame. */

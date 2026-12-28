@@ -15,7 +15,8 @@
 class ACBRIDGE_API FAcGamepadWheel final
 {
 public:
-	explicit FAcGamepadWheel(bool bInRightStickOnly = false) : bRightStickOnly(bInRightStickOnly) {}
+	explicit FAcGamepadWheel(bool bInRightStickOnly = false, bool bInOffersChat = true)
+		: bRightStickOnly(bInRightStickOnly), bOffersChat(bInOffersChat && !bInRightStickOnly) {}
 	/** The wheel's button is down. With bAtOnce it has nothing else to do, and the wheel opens now. */
 	void Hold(const FKeyEvent& Event, bool bAtOnce);
 	bool IsOpen() const { return bOpen; }
@@ -39,7 +40,7 @@ public:
 	int32 GetMarked() const { return bOpen ? Marked : INDEX_NONE; }
 	/** The place chosen since the last call. */
 	int32 TakeChosen();
-	/** Chat was asked for since the last call: Y, while it is open. */
+	/** Chat was asked for since the last call: Y, while it is open, if it offers that. */
 	bool TakeChat();
 	/** The press of a button let go before the wheel opened, to be sent on as if it came now. */
 	TOptional<FKeyEvent> TakeTap();
@@ -80,6 +81,7 @@ private:
 	bool bByStick = false;
 	bool bOpen = false;
 	bool bSending = false;
-	/** Neither the left stick nor the D-pad, whose thumb may be on the wheel's own button, marks a place; Y is no chat. */
+	/** Neither the left stick nor the D-pad, whose thumb may be on the wheel's own button, marks a place. */
 	bool bRightStickOnly = false;
+	bool bOffersChat = true;
 };

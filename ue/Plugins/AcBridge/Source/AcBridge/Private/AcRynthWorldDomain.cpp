@@ -1,6 +1,7 @@
 #include "AcRynthWorldDomain.h"
 
 #include "AcBridgeSubsystem.h"
+#include "AcHudVisibility.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeSession.h"
 #include "AcPresentationFrame.h"
@@ -70,7 +71,8 @@ void UAcRynthWorldDomain::TickDomain(const FAcFrameContextV2& Context, float)
 		RequestShapePipelines();
 	}
 	bool bChanged = Session->TakeRynthShapes(Revision, Shapes);
-	const bool bShow = CVarRynthShapes.GetValueOnGameThread() && Shapes && !Shapes->Shapes.empty();
+	const bool bShow = CVarRynthShapes.GetValueOnGameThread() && Shapes && !Shapes->Shapes.empty()
+		&& !AcHudVisibility::IsCleanFeedActive(Context.World);
 	bChanged |= bShow != bDrawn || (bShow && Context.World->OriginLocation != DrawnOrigin)
 		|| (ShapeMesh && ShapeMesh->GetWorld() != Context.World);
 	if (bChanged)

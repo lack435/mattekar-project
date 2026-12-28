@@ -136,6 +136,8 @@ public:
 	bool IsOverPanels(const FVector2D& ScreenPosition) const;
 	/** One of the stage's controls, or one of the screen's in it, holds the keyboard. */
 	bool HasFocus() const;
+	/** So does one in the parts a step moves to another place: the rows' column, the figure's buttons. */
+	bool HasFocusInMovedParts() const;
 	/** The name of the stage's own control that holds the keyboard; empty for none. */
 	FString GetFocusedName() const;
 	void Tick(float DeltaSeconds);

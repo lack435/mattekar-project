@@ -69,8 +69,6 @@ static const TCHAR* SingleBakedPropPart(AcAuthoredProp::ERole Role)
 	case ERole::Gravestone: return TEXT("gravestone");
 	case ERole::TumerokHideRackDark: return TEXT("tumerok_hide_rack_dark");
 	case ERole::TumerokHideRackTan: return TEXT("tumerok_hide_rack_tan");
-	case ERole::StewCauldronGreen: return TEXT("stew_cauldron_green");
-	case ERole::StewCauldronBrown: return TEXT("stew_cauldron_brown");
 	case ERole::HeavyGrinder: return TEXT("heavy_grinder");
 	case ERole::MetalPress: return TEXT("metal_press");
 	case ERole::TreasureHoard: return TEXT("treasure_hoard");
@@ -164,6 +162,10 @@ static FString PropName(AcAuthoredProp::ERole Role)
 	switch (Role)
 	{
 	case ERole::OlthoiAcidBasin: return TEXT("olthoi_acid_basin");
+	case ERole::StewCauldronGreen:
+	case ERole::StewCauldronBrown:
+	case ERole::VioletStew:
+	case ERole::AmberStew: return TEXT("camp_pot");
 	case ERole::HallPost: return TEXT("timber_post");
 	case ERole::BracedTimberStairs: return TEXT("braced_timber_stairs");
 	case ERole::HallBrace: return TEXT("timber_brace");
@@ -478,6 +480,11 @@ TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, cons
 	switch (Role)
 	{
 	case ERole::SettlementMarker: return {TEXT("Column"), TEXT("Figure")};
+	case ERole::VioletStew: return {TEXT("fired_clay"), TEXT("crooked_ladle"), TEXT("violet_stew")};
+	case ERole::StewCauldronGreen: return {TEXT("fired_clay"), TEXT("crooked_ladle"), TEXT("green_stew")};
+	// The original role name predates identification of ADE's blue-green broth.
+	case ERole::StewCauldronBrown: return {TEXT("fired_clay"), TEXT("crooked_ladle"), TEXT("teal_stew")};
+	case ERole::AmberStew: return {TEXT("fired_clay"), TEXT("crooked_ladle"), TEXT("amber_stew")};
 	case ERole::GauntletArena:
 		return {TEXT("Flagstone"), TEXT("OpalShell"), TEXT("OpalCore"), TEXT("OpalPolish")};
 	case ERole::CrystalRing:
@@ -586,7 +593,7 @@ TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, cons
 	case ERole::PavilionBasket: return {TEXT("pavilion_basket")};
 	// Furniture from the Meshy batch (batch-03-furniture), one baked part each; the tables' tops stay at retail's.
 	case ERole::Chair: return {TEXT("chair")};
-	// Keep the old contents for the toppled and leaning twins. All share the upright resting frame.
+	// Upright cases use four handmade frame+shelf kits; fallen/leaning twins reuse frame 0 with pose-matched contents.
 	case ERole::Bookcase:
 		if (Identity == 0x02000183 || Identity == 0x010007B1)
 		{
@@ -599,6 +606,24 @@ TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, cons
 			static constexpr int32 RowOffsets[] = {0, 2, 1, 3};
 			const FString Prefix = FString::Printf(TEXT("Handmade_%d_"), (Column + RowOffsets[Row & 3]) & 3);
 			return {Prefix + TEXT("Frame"), Prefix + TEXT("0"), Prefix + TEXT("1"), Prefix + TEXT("2"), Prefix + TEXT("3")};
+		}
+		if (Identity == 0x02000BAF)
+		{
+			// Two fallen layouts keyed by absolute position at the case's 192 cm fallen length
+			// (divides a 192 m landblock evenly so paired cases in shared room 02C2 always differ).
+			const FVector Position = Source.GetComponentLocation() + FVector(Source.GetWorld()->OriginLocation);
+			const int32 Tile = FMath::FloorToInt(Position.X / 192.) + FMath::FloorToInt(Position.Y / 192.);
+			const int32 Row = FMath::RoundToInt(Position.Z / 200.);
+			static constexpr int32 RowOffsets[] = {0, 2, 1, 3};
+			return {TEXT("Handmade_0_Frame"), ((Tile + RowOffsets[Row & 3]) & 1) ? TEXT("Handmade_BAF_1") : TEXT("Handmade_BAF_0")};
+		}
+		if (Identity == 0x02000BB0)
+		{
+			return {TEXT("Handmade_0_Frame"), TEXT("Handmade_BB0")};
+		}
+		if (Identity == 0x02000BB1)
+		{
+			return {TEXT("Handmade_0_Frame"), TEXT("Handmade_BB1")};
 		}
 		return {TEXT("oak__0"), TEXT("shelf-pages__0"), TEXT("shelf-leather__0"), TEXT("shelf-leather__1"), TEXT("shelf-leather__2"), TEXT("shelf-leather__3"), TEXT("shelf-leather__4"), TEXT("shelf-leather__5"), TEXT("shelf-leather__6"), TEXT("shelf-leather__7"), TEXT("shelf-leather__8"), TEXT("shelf-leather__9")};
 	case ERole::RoundTable: return {TEXT("round_table")};
@@ -825,6 +850,32 @@ TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, cons
 		TEXT("arch"), TEXT("crucible"), TEXT("brace"), TEXT("fitting"), TEXT("liquid")};
 	default: return {TEXT("oak")};
 	}
+}
+
+FTransform OrientPart(AcAuthoredProp::ERole Role, const FString& Part, const FTransform& Mount)
+{
+	// Quarter turns show different fire marks without inflating the settle box into nearby torches.
+	// Keep the ladle near its original bearing.
+	using AcAuthoredProp::ERole;
+	double Yaw = 0.0;
+	switch (Role)
+	{
+	case ERole::VioletStew:
+		Yaw = Part == TEXT("fired_clay") ? 90.0 : -12.0;
+		break;
+	case ERole::StewCauldronGreen:
+		Yaw = Part == TEXT("fired_clay") ? 180.0 : 16.0;
+		break;
+	case ERole::StewCauldronBrown:
+		Yaw = Part == TEXT("fired_clay") ? 0.0 : -3.0;
+		break;
+	case ERole::AmberStew:
+		Yaw = Part == TEXT("fired_clay") ? -90.0 : 8.0;
+		break;
+	default:
+		return Mount;
+	}
+	return FTransform(FRotator(0.0, Yaw, 0.0)) * Mount;
 }
 
 FString PropAsset(AcAuthoredProp::ERole Role, const FString& Part)

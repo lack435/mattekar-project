@@ -203,7 +203,7 @@ bool AcOriginalView::FScene::AppendRooms(const FRoomViews& Views, const FAcFrame
 			const FTransform Transform = AcUtil::PlacementWorldTransform(Room.Block, Static, Origin);
 			AcOriginalViewScenePrivate::AppendOriginalViewMesh(*Cache, {Static.ModelId, Transform}, Camera, OutFrame,
 				PendingPlacements, MissingDraws, &Lighting, nullptr, nullptr, false,
-				bPreferStandardDetail ? &ObjectTextures : nullptr, &PlacedTextures);
+				bPreferStandardDetail ? &ObjectTextures : nullptr, &PlacedTextures, Streamer);
 		}
 		StaticDraws += static_cast<uint32>(OutFrame.Draws.Num() - Before);
 		AcOriginalViewScenePrivate::AppendOriginalViewEntities(Entities, *Cache, Room.CellId, Camera, OutTexturePins,

@@ -532,12 +532,14 @@ void AppendOriginalViewMesh(UAcRuntimeContentCacheDomain& Cache,
 	const FOriginalViewPlacedTextures* PlacedTextures, UAcWorldStreamer* WorldStreamer)
 {
 	const FAcDatMesh* DatMesh = nullptr;
-	if (WorldStreamer && Placement.bDatPlacement && !Cache.ContainsBoundStaticMesh(Placement.Model, 0) &&
-		!Cache.IsStaticMeshEmptyByDesign(Placement.Model, 0))
+	const bool bChangedModel = WorldStreamer && WorldStreamer->IsChangedModel(Placement.Model);
+	if (WorldStreamer && (bChangedModel || (Placement.bDatPlacement && !Cache.ContainsBoundStaticMesh(Placement.Model, 0) &&
+			!Cache.IsStaticMeshEmptyByDesign(Placement.Model, 0))))
 	{
 		DatMesh = WorldStreamer->ResolveDatOutdoorMesh(Placement.Model);
 	}
-	const UStaticMesh* Mesh = DatMesh ? DatMesh->GetMesh() :
+	// The prepared mesh of a changed model is never drawn, even if its current one is unusable.
+	const UStaticMesh* Mesh = DatMesh ? DatMesh->GetMesh() : bChangedModel ? nullptr :
 		ResolveOriginalViewMesh(Cache, Placement.Model, 0, OutPending, OutMissing);
 	if (!Mesh || (VisibleFrustum && !IsOriginalViewMeshVisible(*Mesh, Placement.Transform, Camera, *VisibleFrustum)))
 	{

@@ -76,6 +76,43 @@ void UAcAssetLibrary::LoadNonVolcanicTerrainVariants()
 	}
 }
 
+void UAcAssetLibrary::RequestPlainGround(uint8 Tier)
+{
+	const bool bAsked = RequestedPlainGroundTier == Tier;
+	UMaterialInterface* Material = CommonTerrainVariants.IsValidIndex(Tier) ? CommonTerrainVariants[Tier].Get() : nullptr;
+	if ((bAsked && PlainGroundAskedSeconds == 0.0) || !bSurfaceShaderTierReady || !Material)
+	{
+		return;
+	}
+	RequestedPlainGroundTier = Tier;
+	if (!FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled())
+	{
+		return;
+	}
+	// As a landblock's component draws it (UAcWorldStreamer::SpawnTerrainGenerated). A stand-in has no Lumen cards, so what
+	// it needs goes first, and the cards of the blocks whose own ground this is only once that is ready: asked for together,
+	// the pipelines they share could end up in the slower queue of the two, and one start in four had none after 20 s.
+	FPSOPrecacheParams Params;
+	Params.bCastShadowAsTwoSided = true;
+	Params.bAnyMaterialHasWorldPositionOffset = Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
+	Params.SetMobility(EComponentMobility::Static);
+	Params.bAffectDynamicIndirectLighting = false;
+	// Asked again until nothing compiles: the first answer names only the gathering of the pipelines, not their compiling.
+	const bool bReady = AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::High).IsEmpty();
+	if (!bAsked)
+	{
+		PlainGroundAskedSeconds = FPlatformTime::Seconds();
+	}
+	if (bReady)
+	{
+		UE_LOG(LogAcAssets, Log, TEXT("[ground-standin] the plain ground is ready, %.1f s after it was asked for"),
+			FPlatformTime::Seconds() - PlainGroundAskedSeconds);
+		PlainGroundAskedSeconds = 0.0;
+		Params.bAffectDynamicIndirectLighting = true;
+		AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::Medium);
+	}
+}
+
 void UAcAssetLibrary::RequestEntryPipelines(uint8 Tier)
 {
 	if (RequestedEntryTier == Tier || !bSurfaceShaderTierReady)
@@ -84,19 +121,11 @@ void UAcAssetLibrary::RequestEntryPipelines(uint8 Tier)
 	}
 	const bool bFirst = RequestedEntryTier == INDEX_NONE;
 	RequestedEntryTier = Tier;
+	// NonVolcanicTerrainVariants is requested on demand by areas that actually show obsidian ground (#9798).
+	RequestPlainGround(Tier);
 	if (!FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled())
 	{
 		return;
-	}
-	if (UMaterialInterface* Material = CommonTerrainVariants.IsValidIndex(Tier) ? CommonTerrainVariants[Tier].Get() : nullptr)
-	{
-		// As a landblock's component draws it (UAcWorldStreamer::SpawnTerrainGenerated).
-		// NonVolcanicTerrainVariants is requested on demand by areas that actually show obsidian ground (#9798).
-		FPSOPrecacheParams Params;
-		Params.bCastShadowAsTwoSided = true;
-		Params.bAnyMaterialHasWorldPositionOffset = Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
-		Params.SetMobility(EComponentMobility::Static);
-		AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::Medium);
 	}
 	if (bFirst)
 	{

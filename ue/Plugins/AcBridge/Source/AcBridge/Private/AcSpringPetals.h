@@ -35,8 +35,12 @@ namespace AcSpringPetals
 	inline constexpr int32 MaxGroundScatterLeaves = 36;
 	/** Cap on airborne petals lifted from Spring buttercup/stitchwort meadows by spells (#8503). */
 	inline constexpr int32 MaxGroundScatterPetals = 36;
+	/** Cap on sparse loose leaves brushed free from leafy mounds (#9844). */
+	inline constexpr int32 MaxMoundLooseLeaves = 20;
 	/** Sentinel CrownId for ground-scattered Autumn leaves (never collides with a UObject UniqueID). */
 	inline constexpr uint64 GroundScatterCrownId = MAX_uint64;
+	/** Sentinel CrownId for loose leaves knocked free from DarkMoss leafy mounds (#9844). */
+	inline constexpr uint64 MoundScatterCrownId = MAX_uint64 - 1;
 	/** Per-crown cooldown between spell-impact shakes, s. */
 	inline constexpr double ShakeCooldownSeconds = 0.45;
 	/** Gap between single petals at full bloom, in seconds; thinner bloom waits longer. */
@@ -93,6 +97,8 @@ namespace AcSpringPetals
 		/** 0 = apple blossom blush, 1 = meadow buttercup gold, 2 = meadow stitchwort white. */
 		uint8 PetalKind = 0;
 		TOptional<float> LeafTurn;
+		/** Set on loose leaves knocked free from a leafy mound (#9844); carries the mound's winter cover (0..1). */
+		TOptional<float> MoundWinterCover;
 	};
 
 	/**
@@ -117,6 +123,9 @@ namespace AcSpringPetals
 		/** Lift petals from Spring buttercup/stitchwort meadow islands at OriginUe (local UE cm) (#8503). */
 		int32 ScatterGroundPetals(const FVector& OriginUe, const FVector& Direction, float RadiusCm, int32 MaxBurst,
 			bool bStrong, bool bTrail, FGroundQuery Ground);
+		/** Knock a few sparse loose leaves from a leafy mound around a moving body at OriginUe (local UE cm) (#9844). */
+		int32 ScatterMoundLeaves(const FVector& OriginUe, const FVector& VelocityCmPerSec, float BodyRadiusCm,
+			int32 MaxBurst, float WinterCover, float GroundZ, int32 MaxActiveCap = MaxMoundLooseLeaves);
 		/** Keep cached positions in step with a world-origin rebase. */
 		void Shift(const FVector& Offset);
 		void Reset();

@@ -151,8 +151,20 @@ bool FAcTerrainControlPrefetchTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Grass away from the plains takes the common ground"), Uniform.bShowsObsidian);
 	TestEqual(TEXT("A block without a record has no textures"), Prefetch.Take(0x1010, Padding, false).TextureSize, 0);
 
+	// A hold that begins while background workers still prepare its blocks (#10122).
+	for (const uint32 Word : Words) { Prefetch.Request(Word, Padding, true); }
+	for (const uint32 Word : Words) { Prefetch.Request(Word, Padding, true, true); }
+	TestEqual(TEXT("A held block is still one block"), Prefetch.Num(), Words.Num());
+	for (const uint32 Word : Words)
+	{
+		TestSame(TEXT("A held block matches one built in place"), Prefetch.Take(Word, Padding, true),
+			FAcTerrainControlPrefetch::Build(Reader, Word, Padding, true));
+	}
+	TestEqual(TEXT("A taken held block is forgotten"), Prefetch.Num(), 0);
+
 	Prefetch.Request(0x4141, Padding, false);
 	Prefetch.Request(0x4242, Padding, false);
+	Prefetch.Request(0x4242, Padding, false, true);
 	Prefetch.Reset();
 	TestEqual(TEXT("Reset forgets the blocks being prepared"), Prefetch.Num(), 0);
 	Reader.CloseRuntimeTerrainFiles();

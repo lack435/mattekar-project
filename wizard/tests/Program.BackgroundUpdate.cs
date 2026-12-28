@@ -391,6 +391,13 @@ internal static partial class Program
         Size prepSize = LayOut(notice);
         True(prepSize.Width > 0 && prepSize.Height > 0, "preparing notice lays out");
 
+        notice.ShowPreparingServer("Example Realm", 1, 1);
+        Equal("Preparing Example Realm", notice.HeadingText.Text, "server heading");
+        Equal("This server changed some of its game data. It will be ready the next time you play.",
+            notice.BodyText.Text, "server body");
+        notice.ShowPreparingServer("Example Realm", 1, 2);
+        True(notice.BodyText.Text.StartsWith("Server 1 of 2. ", StringComparison.Ordinal), "server count");
+
         // Taskbar-safe corner math: never extends past bottom/right of WorkArea (1080p & 4K@200% = 1920x1040 DIP).
         Rect work = new(0, 0, 1920, 1040);
         (double left, double top) = BackgroundUpdateNotice.ComputeCornerPosition(work, prepSize.Width, prepSize.Height);
@@ -402,6 +409,9 @@ internal static partial class Program
         notice.StopRequested += () => stops++;
         notice.StopButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Equal(1, stops, "Stop button fires StopRequested");
+        Equal("Stopped", notice.HeadingText.Text, "the notice says it stopped");
+        Equal(Visibility.Collapsed, notice.ProgressBarControl.Visibility, "a stopped notice shows no progress");
+        False(notice.StopButton.IsEnabled, "Stop works once");
 
         BackgroundUpdateNotice doneNotice = new("2026.12.27.2");
         int doneStops = 0;
@@ -477,6 +487,13 @@ internal static partial class Program
             BackgroundUpdateNotice prep = new("2026.12.27.2");
             prep.ShowPreparing("2026.12.27.2", 2, 3, 66);
             Render(prep, Path.Combine(outDir, $"notice-preparing-{tag}.png"), scale);
+
+            BackgroundUpdateNotice server = new("2026.12.27.2");
+            server.ShowPreparingServer("Example Realm", 1, 2);
+            Render(server, Path.Combine(outDir, $"notice-server-{tag}.png"), scale);
+            BackgroundUpdateNotice stopped = new("2026.12.27.2");
+            stopped.StopButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Render(stopped, Path.Combine(outDir, $"notice-stopped-{tag}.png"), scale);
         }
     });
 }

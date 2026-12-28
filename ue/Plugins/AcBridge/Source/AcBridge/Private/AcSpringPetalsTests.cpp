@@ -500,4 +500,41 @@ bool FAcSpringPetalShootsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMoundLeavesTest, "Mattekar.Seasons.Petals.MoundLeaves",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMoundLeavesTest::RunTest(const FString&)
+{
+	using namespace AcSpringPetals;
+	FSimulation Sim;
+	Sim.SetSeed(9844);
+	auto FlatGround = [](const FVector&, float& OutZ) { OutZ = 0.0f; return true; };
+	const int32 First = Sim.ScatterMoundLeaves(FVector(0.0, 0.0, 0.0), FVector(220.0, 0.0, 0.0), 38.0f, 3, 0.75f, 0.0f);
+	TestEqual(TEXT("emits requested sparse mound burst"), First, 3);
+	for (const FPetal& Leaf : Sim.GetPetals())
+	{
+		TestEqual(TEXT("uses mound scatter crown id"), Leaf.CrownId, MoundScatterCrownId);
+		TestTrue(TEXT("carries mound winter cover"), Leaf.MoundWinterCover.IsSet() && FMath::IsNearlyEqual(*Leaf.MoundWinterCover, 0.75f));
+		TestTrue(TEXT("releases above ground at foliage height"), Leaf.Location.Z >= 40.0 && Leaf.Location.Z <= 100.0);
+	}
+	// Mound leaves survive ticks with no tree crowns and stay bounded by MaxMoundLooseLeaves.
+	Sim.Tick(1.0, 0.1f, {}, FVector::ZeroVector, true, FlatGround);
+	TestEqual(TEXT("mound leaves survive empty crown list"), Sim.CountFalling(), 3);
+	for (int32 Burst = 0; Burst < 20; ++Burst)
+	{
+		Sim.ScatterMoundLeaves(FVector::ZeroVector, FVector(520.0, 0.0, 0.0), 40.0f, 4, 0.0f, 0.0f);
+	}
+	TestEqual(TEXT("mound loose leaves are capped"), Sim.CountFalling(), MaxMoundLooseLeaves);
+	Sim.Tick(2.0, 0.1f, {}, FVector::ZeroVector, false, FlatGround);
+	TestEqual(TEXT("disabled simulation clears mound leaves immediately"), Sim.GetPetals().Num(), 0);
+
+	// Winter mounds stay sparser via MaxActiveCap.
+	for (int32 Burst = 0; Burst < 10; ++Burst)
+	{
+		Sim.ScatterMoundLeaves(FVector::ZeroVector, FVector(520.0, 0.0, 0.0), 40.0f, 2, 1.0f, 0.0f, 8);
+	}
+	TestEqual(TEXT("winter mound leaves obey sparse cap"), Sim.CountFalling(), 8);
+	return true;
+}
+
 #endif

@@ -7,6 +7,8 @@
 #include "AcWorldNameQuery.h"
 #include "AcWorldTooltipDomain.h"
 #include "AcWorldStreamer.h"
+#include "AcHousingDomain.h"
+#include "AcMapRecall.h"
 
 #include "AcBridgeSubsystem.h"
 #include "AcBridgeReader.h"
@@ -168,6 +170,7 @@ void UAcMapDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			}
 		}
 		MapSubsystem->SetTeleportAllowed(false);
+		MapSubsystem->SetRecalls({});
 		if (bConfirmedExit && !bSeenPlacesFlushedAtExit)
 		{
 			// Once per exit: a write that keeps failing is not tried again every tick (the game's end tries once more).
@@ -182,6 +185,7 @@ void UAcMapDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	FeedDungeonMap(Ctx);
 	FeedSeenPlaces(Ctx);
 	FeedTeleport(Ctx);
+	FeedRecall();
 	if (Input != nullptr && Input->ConsumeActionPressed(TEXT("ui.map")))
 	{
 		// Retail's ToggleWorldPanel while Original View hosts retail's UI; else Mattekar's map, where it may show.
@@ -441,6 +445,17 @@ void UAcMapDomain::FeedTeleport(const FAcFrameContextV2& Ctx)
 	{
 		// Not retried: the player sees it was not sent and clicks again, rather than a teleport landing later.
 		MapSubsystem->ReportTeleportNotSent();
+	}
+}
+
+void UAcMapDomain::FeedRecall()
+{
+	const UAcHousingDomain* Housing = Bridge ? Bridge->GetDomain<UAcHousingDomain>() : nullptr;
+	MapSubsystem->SetRecalls(AcMapRecall::Find(Housing ? Housing->GetModel() : nullptr,
+		Bridge ? Bridge->GetSocialModel() : nullptr));
+	if (const TOptional<EAcMapRecall> Recall = MapSubsystem->ConsumeRecallRequest())
+	{
+		MapSubsystem->FinishRecall(Bridge && Bridge->RequestChatCommand(AcMapRecall::MakeCommand(*Recall)));
 	}
 }
 

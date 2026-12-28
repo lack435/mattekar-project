@@ -224,7 +224,6 @@ void UAcChatWidget::BuildChatTree()
 	}
 
 	UAcUiTextField* Entry = WidgetTree->ConstructWidget<UAcUiTextField>(UAcUiTextField::StaticClass(), TEXT("ChatEntry"));
-	Entry->SetPlaceholder(LOCTEXT("EntryPlaceholder", "Enter to Chat"));
 	ChatEntry = Entry;
 	if (IsPrimaryWindow())
 	{

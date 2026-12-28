@@ -266,6 +266,7 @@ void FAcNativeSessionWorker::ApplyMovementInput(const FAcNativeMovementInput& In
 	if ((Pressed & MovementKeys) || (bAppliedAutorun && !bWasAutorun) || bTookControl)
 	{
 		BreakOffFocusUse();
+		NextCast.Drop(TEXT("the player moved"));
 	}
 	if ((Pressed & MovementKeys) || bRunKey || (bAppliedAutorun && !bWasAutorun))
 	{

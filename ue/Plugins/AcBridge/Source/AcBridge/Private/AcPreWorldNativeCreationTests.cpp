@@ -333,6 +333,14 @@ bool FAcPreWorldNativeCustomDatTest::RunTest(const FString& Parameters)
 	FString Reason;
 	TestTrue(TEXT("and the character is submitted"), Creator.BuildSubmission(Proposal, Submitted, Reason));
 
+	// A server that lets a character train Bow or Sword gives gear of its own; one that only still lists them does not say so.
+	constexpr uint32 Bow = 2;
+	static_assert(Disabled == Bow);
+	Creator.Tables.Skills.erase(1u);
+	TestFalse(TEXT("no older weapon skill to train"), Creator.OffersOlderWeaponSkills());
+	Creator.Tables.Skills[Bow].Costs = {8, 16};
+	TestTrue(TEXT("an older weapon skill to train"), Creator.OffersOlderWeaponSkills());
+
 	// The skills page describes the server's skills, not the installed client's.
 	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
 	Domain->NativeCreation = Shared;

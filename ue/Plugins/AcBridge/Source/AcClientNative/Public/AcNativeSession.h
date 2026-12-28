@@ -118,7 +118,11 @@ public:
 	bool PlanWorldDrop(uint32 ItemId, uint32 TargetId, uint32 Quantity, AcCore::FWorldDropDecision& Out) const;
 	EAcNativeGameplayResult RequestVendor(const FAcNativeVendorCommand& Command);
 	EAcNativeGameplayResult RequestTrade(const FAcNativeTradeCommand& Command);
-	EAcNativeGameplayResult RequestSpellCast(uint32 SpellId);
+	/** Cast on TargetId, else on the selection. */
+	EAcNativeGameplayResult RequestSpellCast(uint32 SpellId, uint32 TargetId = 0);
+	/** #10024: who a gamepad gives a helpful item spell now (AcCore::FindHelpfulSpellTarget), and what the player may choose for it (the player, then
+	 *  what is worn, wielded and a shield carried). False for any other spell. */
+	bool FindHelpfulSpellAim(uint32 SpellId, uint32& OutTarget, TArray<uint32>& OutChoices) const;
 	EAcNativeGameplayResult RequestCombat(const FAcNativeCombatInput& Input);
 	uint32 ReadPhysicalAttackBindingMode() const;
 	/** #7432: the stance a change is on its way to (retail's combat-mode value), 0 while none is pending. */
@@ -141,9 +145,15 @@ public:
 	EAcNativeGameplayResult RequestSelectionKey(uint32 RetailAction);
 	/** #9506: a gamepad's use and target buttons. With AimSourceId, the target ones step among what that item can be used on.
 	 *  BehindWall: objects near the player whose corpses the use one leaves alone. InSight: all the player
-	 *  sees, which the target ones take first; unset when nobody looked. */
+	 *  sees, which the target ones take first; unset when nobody looked. bTakesCaster: a helpful spell that goes on the
+	 *  player too. ShownUseId: what the player was shown the use one uses, which it takes while it still can. */
 	EAcNativeGameplayResult RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId = 0, bool bHelpsOthers = false,
-		bool bToGive = false, TArray<uint32> BehindWall = {}, TOptional<TArray<uint32>> InSight = {});
+		bool bToGive = false, TArray<uint32> BehindWall = {}, TOptional<TArray<uint32>> InSight = {},
+		bool bTakesCaster = false, uint32 ShownUseId = 0);
+	/** #10023: asks what the use button would use, with the corpses in BehindWall left alone. ShownId is what the player
+	 *  is shown now. The answer comes with CopyUseHint: it selects and sends nothing. */
+	void AskUseHint(TArray<uint32> BehindWall, uint32 ShownId);
+	bool CopyUseHint(uint32& InOutRevision, FAcNativeUseHint& Out) const;
 	bool ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName, AcSelectionUse& OutUse,
 		bool& bOutHealthValid, float& OutHealthFraction, AcSelectionMana& OutMana, uint32& OutCastFlags) const;
 	/** The object's name and weenie facts as retail's world-name query returns them; false when unknown. */
@@ -214,6 +224,9 @@ public:
 	void RequestNearby();
 	bool CopyNearby(uint32& InOutSerial, TArray<FAcNativeNearbyObject>& Out) const;
 	void SetAutoTargetOptions(bool bEarly, bool bNearestMelee, bool bClosestMissile);
+	/** Every frame, for a gamepad: a cast pressed during another waits for it (#10116), and Auto Target works in the magic
+	 *  stance as with a weapon (#10117). */
+	void SetGamepadMagic(bool bKeepsNextCast, bool bAutoTargets);
 	EAcNativeGameplayResult RequestChatCommand(const FString& Command, uint32 RecipientId = 0);
 	bool CanSendRoomChat(EAcNativeChatRoom Room) const;
 	/** A click on a chat link a Decal plugin wrote, for the plugins; false without a Decal sidecar. */

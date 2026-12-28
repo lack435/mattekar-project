@@ -11,18 +11,20 @@
 class SBox;
 
 /**
- * A gamepad's wheel (#9506) in the middle of the screen, of windows or of spell tabs: FAcGamepadWheel's places, drawn.
+ * A gamepad's wheel (#9506) in the middle of the screen, of windows, of spell tabs or over a player: FAcGamepadWheel's places, drawn.
  * Never hit.
  */
 class SAcGamepadWheel final : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SAcGamepadWheel) : _OverPlay(false) {}
+	SLATE_BEGIN_ARGS(SAcGamepadWheel) : _OverPlay(false), _Chat(true) {}
 		/** In its middle while nothing is marked, and what letting its button go does. */
 		SLATE_ARGUMENT(FText, Title)
 		SLATE_ARGUMENT(FText, LetGo)
 		/** The game goes on under it: smaller, nothing dimmed, and the right stick alone points (FAcGamepadWheel). */
 		SLATE_ARGUMENT(bool, OverPlay)
+		/** Its line offers chat. */
+		SLATE_ARGUMENT(bool, Chat)
 	SLATE_END_ARGS()
 
 	/** What fits in one place. */
@@ -64,6 +66,7 @@ private:
 	FText Title;
 	FText LetGo;
 	bool bOverPlay = false;
+	bool bChat = true;
 	TArray<FPlace> Places;
 	int32 Marked = INDEX_NONE;
 	FKey ShownKey;

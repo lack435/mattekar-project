@@ -53,6 +53,24 @@ UAcActionBarDomain::FSpellInUse UAcActionBarDomain::FindSpellInUse() const
 	return Found;
 }
 
+int64 UAcActionBarDomain::FindOpeningSpell() const
+{
+	// The spell table's flags, and the target type of a creature.
+	constexpr uint32 BeneficialOrSelf = 0x4u | 0x8u;
+	constexpr uint32 Creature = 0x10u;
+	const FAcUiActionBarState* Bar = GetActionBarState();
+	const int32 TabInUse = Bar && Bar->bValid && Bar->bSpellsValid ? GetTabInUse() : INDEX_NONE;
+	if (TabInUse == INDEX_NONE || (Bar->Endowment.bPresent && Bar->Endowment.IsSelectedOn(TabInUse)))
+	{
+		return 0;
+	}
+	const FAcUiActionBarTab& Tab = Bar->Tabs[TabInUse];
+	const FAcUiActionBarSpell* Spell = Tab.SelectedSpellId > 0 ? Tab.Spells.FindByPredicate(
+		[&Tab](const FAcUiActionBarSpell& Each) { return Each.SpellId == Tab.SelectedSpellId; }) : nullptr;
+	return Spell && Spell->bMetadataValid && !(static_cast<uint32>(Spell->Bitfield) & BeneficialOrSelf) &&
+		(static_cast<uint32>(Spell->TargetType) & Creature) ? Spell->SpellId : 0;
+}
+
 bool UAcActionBarDomain::SelectSpellInUse(int32 Tab, int64 SpellId)
 {
 	const bool bEndowment = SpellId == 0;
@@ -167,6 +185,21 @@ bool UAcActionBarDomain::StepSpellForGamepad(bool bNext, bool bMayCross)
 		const UAcActionBarWidget* Window = GetLastUsedSpellBarWindow();
 		const TArray<int64> Spells = Window ? Window->ReadSpells(Bar, Tab) : TArray<int64>();
 		return !Spells.IsEmpty() && SelectSpellAhead(Tab, bNext ? Spells[0] : Spells.Last());
+	}
+	return false;
+}
+
+bool UAcActionBarDomain::ChooseNextTabForGamepad()
+{
+	const FAcUiActionBarState* Bar = FindShownSpells(*this);
+	const int32 Now = FindSpellInUse().Tab;
+	const int32 Count = Bar ? FMath::Min<int32>(Bar->Tabs.Num(), AC_ACTION_BAR_TAB_COUNT) : 0;
+	for (int32 Step = 1; Now != INDEX_NONE && Step < Count; ++Step)
+	{
+		if (const int32 Tab = (Now + Step) % Count; !Bar->Tabs[Tab].Spells.IsEmpty())
+		{
+			return ChooseTabForGamepad(Tab);
+		}
 	}
 	return false;
 }

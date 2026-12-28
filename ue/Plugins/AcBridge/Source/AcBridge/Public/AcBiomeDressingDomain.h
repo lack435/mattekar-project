@@ -187,6 +187,7 @@ public:
 	void ClearPreparedArtifactForTesting();
 	void SetResidentLandblocksForTesting(const TSet<uint32>& InLandblocks);
 	void SetBuildInstancesPerTickForTesting(int32 InBudget);
+	void SetTeleportGateForTesting(class UAcTeleportGate* InGate) { TeleportGate = InGate; }
 	bool WaitForBlockPlanForTesting() const
 	{
 		return PendingBlockPlan.IsValid() && PendingBlockPlan.WaitFor(FTimespan::FromSeconds(5));
@@ -407,6 +408,8 @@ private:
 	TOptional<uint32> FindNextBlock(const TSet<uint32>& Resident, uint32 NearestTo) const;
 	/** Whether that block was begun: its meshes are loaded and its plan is made. */
 	bool StartNextBlock(const TSet<uint32>& Resident, uint32 NearestTo, UWorld& World);
+	/** What a frame that long gives to the ground cover of an arrival the loading picture still hides (#10103). */
+	static double GetArrivalCoverSeconds(double FrameSeconds);
 	/** Has it planned, to begin as soon as the one being built is done. */
 	void PlanNextBlock(const TSet<uint32>& Resident, uint32 NearestTo);
 	/** Remastered compact coverage exists for the block (either world artifact). */

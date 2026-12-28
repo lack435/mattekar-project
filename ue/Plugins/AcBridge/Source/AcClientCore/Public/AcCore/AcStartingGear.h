@@ -38,11 +38,16 @@ namespace AcCore
 	AC_CORE_API std::vector<FStartingItem> ListStartingGear(uint32_t Heritage, const std::vector<uint32_t>& TrainedSkills);
 
 	/**
-	 * The arms of that gear the character would reach for: a specialized skill's before a trained one's. Empty hands with
-	 * no skill that gives a weapon.
+	 * The arms of that gear the character would reach for: a specialized skill's before a trained one's. An older weapon
+	 * skill has one of ACE's weapons of its kind, whatever its server gives. Empty hands with no skill that gives a weapon,
+	 * and with a weapon skill that has none here.
 	 */
 	AC_CORE_API FStartingArms ChooseStartingArms(uint32_t Heritage, const std::vector<uint32_t>& TrainedSkills,
 		const std::vector<uint32_t>& SpecializedSkills);
+
+	/** One of the weapon skills (Bow, Sword) that Heavy, Light, Finesse and Missile Weapons replaced. ACE's starter gear knows
+	 *  nothing of them, so a server that offers them gives its own. */
+	AC_CORE_API bool IsOlderWeaponSkill(uint32_t Skill);
 
 	/** What that gear holds for one trained skill, to end a sentence with: "a Training Shortbow and 250 Arrows". Empty for
 	 *  nothing. */

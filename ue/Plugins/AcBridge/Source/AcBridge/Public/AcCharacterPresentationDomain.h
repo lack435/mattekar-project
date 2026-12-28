@@ -203,7 +203,8 @@ public:
 	void ClearDynamicSurfaceSnowHistory();
 	void SetDynamicSurfaceWeatherEnabled(bool bEnabled);
 	/** Dress a preview's actor. bCharacter: it is a character's body, which then draws the outfit the world would draw it
-	 *  in (PresentedRuntimeMesh). False while anything it needs is on its way: the actor keeps what it shows, so ask again. */
+	 *  in (PresentedRuntimeMesh). HeldPlacementId as the actor was spawned with (SpawnPreWorldPreviewActor). False while
+	 *  anything it needs is on its way: the actor keeps what it shows, so ask again. */
 	bool ApplyPreviewComposition(
 		AActor* Actor, uint32 SetupId,
 		const TArray<AcPartSwap>& PartSwaps,
@@ -211,7 +212,7 @@ public:
 		const TArray<AcPalShift>& PaletteShifts,
 		const TArray<AcPalette>& Palettes,
 		TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges = {}, uint32 WeenieClassId = 0,
-		bool bCharacter = false);
+		bool bCharacter = false, TOptional<uint32> HeldPlacementId = {});
 	/** Moves when a dressed preview body may draw otherwise with nothing of its own changed: a presentation setting, or
 	 *  the outfits read again. */
 	uint32 GetPreviewBodyRevision() const;
@@ -593,7 +594,8 @@ private:
 	 *  Remastered overlay attached first so the recolor reaches it. Every entry of Frame is the item's. False while its
 	 *  textures or recolour are still preparing, so the caller asks again. */
 	bool ApplyStaticPreviewRecolor(class UStaticMeshComponent& Component, uint32 SetupId, const struct AcBridgeFrame& Frame,
-		const TArray<int32>& OverrideIdx, const TArray<int32>& ShiftIdx, const TArray<uint32>& PalHashes, uint32 WeenieClassId);
+		const TArray<int32>& OverrideIdx, const TArray<int32>& ShiftIdx, const TArray<uint32>& PalHashes, uint32 WeenieClassId,
+		TOptional<uint32> HeldPlacementId);
 	struct FStaticItemRecolorState
 	{
 		TWeakObjectPtr<class UStaticMeshComponent> Component;

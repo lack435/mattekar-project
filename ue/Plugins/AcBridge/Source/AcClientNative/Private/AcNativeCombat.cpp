@@ -45,6 +45,34 @@ static FAcNativeCombatStep MakeAttackStep(
 		{Attack.TargetId, Sequence, Attack.AttackHeight, Attack.Power, bMissile, Now}};
 }
 
+const TCHAR* FAcNativeCombat::DrawAndAttack(const FAcNativeCombatInput& Input, const AcCore::FShadowState& World,
+	const AcCore::FCombatMotionState& Motion, double Now)
+{
+	const ECombatMode Mode = AcCore::GetPlayerCombatMode(World);
+	if (Mode == ECombatMode::NonCombat && RequestedMode == ECombatMode::Unknown)
+	{
+		if (const TCHAR* Refusal = ApplyInput({EAcNativeCombatInputKind::Toggle}, World, Motion, Input.TargetId, Now))
+		{
+			return Refusal;
+		}
+	}
+	if (!IsPhysicalCombat(RequestedMode == ECombatMode::Unknown ? Mode : RequestedMode))
+	{
+		// A caster's opening spell is the session's to cast.
+		return nullptr;
+	}
+	FAcNativeCombatInput Press = Input;
+	Press.bDrawsWeapon = false;
+	const TCHAR* Refusal = ApplyInput(Press, World, Motion, Input.TargetId, Now);
+	if (!Refusal)
+	{
+		// Let go already. A Release of its own would drop it with the advanced interface, which waits for the stance.
+		bInputHeld = false;
+		WaitingAttack->bKeepsTarget = true;
+	}
+	return Refusal;
+}
+
 const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, const AcCore::FShadowState& World,
 	const AcCore::FCombatMotionState& Motion, uint32 Selection, double Now)
 {
@@ -108,6 +136,10 @@ const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, cons
 		return nullptr;
 	case EAcNativeCombatInputKind::Press:
 	{
+		if (Input.bDrawsWeapon)
+		{
+			return DrawAndAttack(Input, World, Motion, Now);
+		}
 		// A plugin's power belongs to the press right after it, accepted or not; the player's own press uses the slider.
 		const float PressPower = PluginPower.value_or(DesiredPower);
 		PluginPower.reset();
@@ -511,6 +543,8 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	{
 		return {};
 	}
+	// Let go already, such an attack is sent in this very step.
+	const bool bKeepsTarget = WaitingAttack && WaitingAttack->bKeepsTarget;
 	if (WaitingAttack)
 	{
 		// A manual build replaces the repeat meter (retail turns the automatic build into the manual one).
@@ -536,7 +570,7 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	}
 	if (bAdvancedCombat)
 	{
-		Attack->TargetId = AcCore::ResolveCombatTarget(World, Selection);
+		Attack->TargetId = AcCore::ResolveCombatTarget(World, bKeepsTarget ? Attack->TargetId : Selection);
 	}
 	if (!Attack->TargetId)
 	{

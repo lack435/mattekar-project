@@ -37,10 +37,11 @@ void AcSpringPetals::FSimulation::Tick(double Now, float Dt, TConstArrayView<FCr
 		}
 	}
 	// A crown that stopped shedding (unloaded, hidden, out of range, faded) takes its petals and traces with it;
-	// ground-scattered Autumn leaves stay alive until they settle and fade or the simulation disables.
+	// ground-scattered Autumn leaves and mound leaves stay alive until they settle and fade or the simulation disables.
 	Petals.RemoveAllSwap([&Live](const FPetal& Petal)
 	{
-		return Petal.CrownId != GroundScatterCrownId && !Live.Contains(Petal.CrownId);
+		return Petal.CrownId != GroundScatterCrownId && Petal.CrownId != MoundScatterCrownId &&
+			!Live.Contains(Petal.CrownId);
 	}, EAllowShrinking::No);
 	for (auto It = CrownStates.CreateIterator(); It; ++It)
 	{
@@ -373,6 +374,65 @@ int32 AcSpringPetals::FSimulation::ScatterGroundPetals(const FVector& OriginUe, 
 	return Count;
 }
 
+int32 AcSpringPetals::FSimulation::ScatterMoundLeaves(const FVector& OriginUe, const FVector& VelocityCmPerSec,
+	float BodyRadiusCm, int32 MaxBurst, float WinterCover, float GroundZ, int32 MaxActiveCap)
+{
+	if (MaxBurst <= 0)
+	{
+		return 0;
+	}
+	int32 MoundActive = 0;
+	for (const FPetal& Petal : Petals)
+	{
+		if (Petal.MoundWinterCover.IsSet())
+		{
+			++MoundActive;
+		}
+	}
+	const int32 Cap = FMath::Clamp(MaxActiveCap, 1, MaxMoundLooseLeaves);
+	const int32 Count = FMath::Min(MaxBurst, Cap - MoundActive);
+	if (Count <= 0)
+	{
+		return 0;
+	}
+	const FVector2D Vel2D(VelocityCmPerSec.X, VelocityCmPerSec.Y);
+	const float Speed = static_cast<float>(Vel2D.Size());
+	const float Speed01 = FMath::Clamp((Speed - 40.0f) / 500.0f, 0.0f, 1.0f);
+	const FVector2D Forward = Speed > 1.0f ? Vel2D / Speed : FVector2D(1.0, 0.0);
+	const FVector2D Right(-Forward.Y, Forward.X);
+	const float Radius = FMath::Clamp(BodyRadiusCm, 22.0f, 95.0f);
+	const float ClampedCover = FMath::Clamp(WinterCover, 0.0f, 1.0f);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const float SideSign = ((Index & 1) == 0 ? 1.0f : -1.0f);
+		const float Angle = Random.FRandRange(0.0f, UE_TWO_PI);
+		const FVector2D Radial(FMath::Cos(Angle), FMath::Sin(Angle));
+		// Release along the parted flank and leading shoulder of the mound, waist to chest high.
+		const FVector2D SpawnDir = (Right * (SideSign * Random.FRandRange(0.55f, 1.0f)) +
+			Forward * Random.FRandRange(-0.25f, 0.70f) + Radial * 0.35f).GetSafeNormal();
+		const float SpawnDist = Radius * Random.FRandRange(0.55f, 1.35f);
+		const FVector2D Outward = (SpawnDir + Forward * (0.25f * Speed01)).GetSafeNormal();
+		const float HorizSpeed = FMath::Lerp(60.0f, 145.0f, Speed01) * Random.FRandRange(0.75f, 1.25f);
+		const float Lift = FMath::Lerp(115.0f, 185.0f, Speed01) * Random.FRandRange(0.82f, 1.18f);
+
+		FPetal& Leaf = Petals.AddDefaulted_GetRef();
+		Leaf.CrownId = MoundScatterCrownId;
+		Leaf.MoundWinterCover = ClampedCover;
+		Leaf.Location = OriginUe + FVector(SpawnDir.X * SpawnDist, SpawnDir.Y * SpawnDist,
+			Random.FRandRange(76.0f, 122.0f));
+		Leaf.Drift = FVector(Outward.X, Outward.Y, 0.0) * HorizSpeed;
+		Leaf.Velocity = Leaf.Drift * 0.85 + FVector(0.0, 0.0, Lift);
+		Leaf.Phase = Random.FRand() * UE_TWO_PI;
+		Leaf.SpinRate = Random.FRandRange(2.4f, 5.2f) * (Random.RandHelper(2) == 0 ? -1.0f : 1.0f);
+		Leaf.SwingHeading = static_cast<float>(FMath::Atan2(Outward.Y, Outward.X)) + UE_HALF_PI +
+			Random.FRandRange(-1.05f, 1.05f);
+		// Use the mover's known footing height directly instead of a synchronous physics line trace per leaf.
+		Leaf.bHasGround = true;
+		Leaf.GroundZ = GroundZ + Random.FRandRange(10.0f, 34.0f);
+	}
+	return Count;
+}
+
 void AcSpringPetals::FSimulation::Advance(float Dt, const FVector& Wind, FGroundQuery Ground)
 {
 	const float Catch = 1.0f - FMath::Exp(-3.0f * Dt);
@@ -380,7 +440,8 @@ void AcSpringPetals::FSimulation::Advance(float Dt, const FVector& Wind, FGround
 	{
 		FPetal& Petal = Petals[Index];
 		Petal.Age += Dt;
-		const bool bLeaf = Petal.LeafTurn.IsSet();
+		const bool bMoundLeaf = Petal.MoundWinterCover.IsSet();
+		const bool bLeaf = Petal.LeafTurn.IsSet() || bMoundLeaf;
 		if (Petal.bResting)
 		{
 			if (Petal.Age >= (bLeaf ? FadeSeconds : RestSeconds))
@@ -392,7 +453,7 @@ void AcSpringPetals::FSimulation::Advance(float Dt, const FVector& Wind, FGround
 		// A petal sinks unevenly and slips sideways as it turns, carried by a share of the wind.
 		const float Flutter = Petal.Phase + Petal.Age;
 		const float Lift = Petal.Drift.IsNearlyZero() ? 0.0f : 1.0f - FMath::SmoothStep(0.5f, 5.0f, Petal.Age);
-		const float Sink = bLeaf ? 142.0f : SinkCmPerSecond;
+		const float Sink = bMoundLeaf ? 115.0f : (bLeaf ? 142.0f : SinkCmPerSecond);
 		const FVector Target = Wind * WindShare + Petal.Drift * Lift +
 			FVector(FMath::Cos(Flutter * 2.3f), FMath::Sin(Flutter * 1.9f), 0.0f) * FlutterCmPerSecond +
 			FVector(0.0, 0.0, -Sink * (1.0f - 0.67f * Lift + 0.45f * FMath::Sin(Flutter * 3.1f)));

@@ -1,9 +1,11 @@
 #include "AcSeasonDrifts.h"
 
+#include "AcAssetLibrary.h"
 #include "AcAutumnLeafMesh.h"
 #include "AcPrimitiveDataSlots.h"
 #include "AcTerrainGroundCoverage.h"
 #include "AcTownWearArtifact.h"
+#include "AcWinterSpindrift.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -47,6 +49,85 @@ static bool HasAutumnCrown(const UStaticMeshComponent& Mesh)
 	constexpr int32 Index = AcPrimitiveDataSlots::AutumnCrown;
 	const FCustomPrimitiveData& Data = Mesh.GetCustomPrimitiveData();
 	return Data.Data.IsValidIndex(Index) && Data.Data[Index] > 0.0f && Mesh.GetStaticMesh();
+}
+
+static bool IsLeafyMoundMesh(const UStaticMesh* Mesh)
+{
+	if (!Mesh)
+	{
+		return false;
+	}
+	const FName Name = Mesh->GetFName();
+	return Name == TEXT("darkmoss-cushion") || Name == TEXT("darkmoss-crescent") || Name == TEXT("darkmoss-lobe");
+}
+
+void UAcWorldStreamer::VisitLeafyMounds(uint32 Word, const FBox& Search,
+	TFunctionRef<void(const UStaticMeshComponent&, const FTransform&, int32, float, float)> Visit) const
+{
+	const bool bClimateProtected = IsWinterClimateProtected(Word);
+	constexpr int32 CoverSlot = AcSeasonVegetation::SceneryWinterCoverCustomData;
+	if (const TArray<TWeakObjectPtr<AActor>>* Actors = State().SceneActors.Find(Word))
+	{
+		for (const TWeakObjectPtr<AActor>& Weak : *Actors)
+		{
+			const AActor* Owner = Weak.Get();
+			const UStaticMeshComponent* Mesh = Owner && !Owner->IsHidden()
+				? Cast<UStaticMeshComponent>(Owner->GetRootComponent()) : nullptr;
+			if (!Mesh || !Mesh->IsVisible() || Mesh->bHiddenInGame || !IsLeafyMoundMesh(Mesh->GetStaticMesh()))
+			{
+				continue;
+			}
+			if (Search.Intersect(Mesh->Bounds.GetBox()))
+			{
+				const float SnowCover = bClimateProtected ? 0.0f : 1.0f;
+				float FrostCover = 0.0f;
+				const FCustomPrimitiveData& Data = Mesh->GetCustomPrimitiveData();
+				if (!bClimateProtected && Data.Data.IsValidIndex(AcPrimitiveDataSlots::WinterAffinity))
+				{
+					FrostCover = FMath::Clamp(Data.Data[AcPrimitiveDataSlots::WinterAffinity], 0.0f, 1.0f);
+				}
+				Visit(*Mesh, Mesh->GetComponentTransform(), INDEX_NONE, SnowCover, FrostCover);
+			}
+		}
+	}
+	if (const AActor* Scenery = State().SceneryActors.FindRef(Word).Get(); Scenery && !Scenery->IsHidden())
+	{
+		Scenery->ForEachComponent<UInstancedStaticMeshComponent>(false,
+			[&](const UInstancedStaticMeshComponent* Instances)
+			{
+				if (!Instances || !Instances->IsVisible() || Instances->bHiddenInGame ||
+					!IsLeafyMoundMesh(Instances->GetStaticMesh()))
+				{
+					return;
+				}
+				const int32 Stride = Instances->NumCustomDataFloats;
+				const bool bHasCover = !bClimateProtected && Stride > CoverSlot;
+				for (const int32 Index : Instances->GetInstancesOverlappingBox(Search, true))
+				{
+					FTransform Transform = FTransform::Identity;
+					if (!Instances->GetInstanceTransform(Index, Transform, true))
+					{
+						continue;
+					}
+					float Cover = 0.0f;
+					if (bHasCover && Instances->PerInstanceSMCustomData.IsValidIndex(Index * Stride + CoverSlot))
+					{
+						Cover = FMath::Clamp(Instances->PerInstanceSMCustomData[Index * Stride + CoverSlot], 0.0f, 1.0f);
+					}
+					Visit(*Instances, Transform, Index, Cover, Cover);
+				}
+			});
+	}
+}
+
+bool UAcWorldStreamer::EmitMoundSnowPuff(UWorld& World, const FVector& AbsoluteCm, const FVector& VelocityCmPerSec,
+	float Cover, float BodyRadiusCm)
+{
+	if (!WinterSpindrift || !Assets || Assets->GetSurfaceShaderTier() < 1)
+	{
+		return false;
+	}
+	return WinterSpindrift->EmitMoundPuff(World, AbsoluteCm, VelocityCmPerSec, Cover, BodyRadiusCm);
 }
 
 void UAcWorldStreamer::VisitSeasonCrowns(uint32 Word, const FBox& Search, bool bOasisOrchard,

@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -72,6 +73,65 @@ namespace AcCoreTest
 			const size_t Offset = Bytes.size();
 			Bytes.resize(Offset + 4);
 			PutWord(Bytes, Offset, Word);
+		}
+	}
+
+	inline void AppendFloats(std::vector<uint8_t>& Bytes, std::initializer_list<float> Values)
+	{
+		for (float Value : Values)
+		{
+			uint32_t Word = 0;
+			std::memcpy(&Word, &Value, sizeof(Word));
+			AppendWords(Bytes, {Word});
+		}
+	}
+
+	// A landblock whose ground grows exactly one tree.
+	namespace OneTree
+	{
+		inline constexpr uint32_t SetupId = 0x020012FD;
+		inline constexpr uint32_t SceneId = 0x120002BC;
+		inline constexpr uint32_t LandId = 0x0602FFFF;
+
+		inline std::vector<uint8_t> MakeRegion()
+		{
+			std::vector<uint8_t> Region;
+			AppendWords(Region, {0x13000000, 1, 3, 0});
+			Region.resize(16 + 32);
+			AppendFloats(Region, {22.0f, 24.0f});
+			Region.resize(16 + 32 + 256 * 4);
+			Region.resize(Region.size() + 9 * 4); // GameTime scalars, empty name and lists.
+			AppendWords(Region, {2, 1, 0, 1, SceneId, 5});
+			Region.resize(Region.size() + 4 * 12); // Four terrain types with no scenes.
+			AppendWords(Region, {0, 0, 7, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, 0});
+			return Region;
+		}
+
+		inline std::vector<uint8_t> MakeScene(float MinSlope)
+		{
+			std::vector<uint8_t> Bytes;
+			AppendWords(Bytes, {SceneId, 1, SetupId});
+			AppendFloats(Bytes, {-11.22f, -10.5f, 0, 1, 0, 0, 0, 0.3f, 22.5f, 6.48f, 0.7f, 3, 360, MinSlope, 1});
+			AppendWords(Bytes, {0, 0, 0});
+			return Bytes;
+		}
+
+		inline std::vector<uint8_t> MakeLand()
+		{
+			constexpr size_t SceneVertex = 9 * 6 + 7;
+			std::vector<uint8_t> Land;
+			AppendWords(Land, {LandId, 0});
+			Land.resize(252);
+			Land[8 + 2 * SceneVertex] = 0x10;
+			Land[9 + 2 * SceneVertex] = 0x30;
+			for (size_t X = 0; X < 9; ++X)
+			{
+				for (size_t Y = 7; Y < 9; ++Y)
+				{
+					Land[8 + 2 * 81 + 9 * X + Y] = 1;
+				}
+			}
+			return Land;
 		}
 	}
 

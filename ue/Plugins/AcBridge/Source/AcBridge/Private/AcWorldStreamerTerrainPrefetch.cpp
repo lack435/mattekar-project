@@ -39,12 +39,20 @@ int32 UAcWorldStreamer::GetTerrainControlPadding(uint32 LandblockWord) const
 		: FMath::Min(SeasonControlPadding, Resolution);
 }
 
-void UAcWorldStreamer::RequestTerrainControl(uint32 LandblockWord)
+void UAcWorldStreamer::RequestTerrainControl(uint32 LandblockWord, bool bHeld)
 {
+	if (UsesDatOutdoorTerrain(LandblockWord))
+	{
+		if (FAcDatGroundPrefetch* Ground = FindDatGround())
+		{
+			Ground->Request(LandblockWord, GetDatGroundCodes(LandblockWord));
+		}
+		return;
+	}
 	if (FindRenderTerrain(LandblockWord) && UsesTerrainControl(LandblockWord))
 	{
 		BakedTerrain->ControlPrefetch.Request(LandblockWord, GetTerrainControlPadding(LandblockWord),
-			FindVolcanicGroundEnvelope(LandblockWord) != nullptr);
+			FindVolcanicGroundEnvelope(LandblockWord) != nullptr, bHeld);
 	}
 }
 
@@ -114,11 +122,12 @@ void UAcWorldStreamer::PrefetchApproachingBlocks(const FAcWorldStreamerTickState
 		for (const uint32 Word : Approaching)
 		{
 			// One the player left moments ago may still hold its actor; it retires before it could be wanted again.
-			RequestTerrainControl(Word);
+			RequestTerrainControl(Word, Tick.bPortalBulk);
 		}
 	}
 	WarmPlacementBlocks(Approaching);
-	if (Prefetch.Num() == 0)
+	Prefetch.DropSuperseded();
+	if (GetPrefetchedTerrainCount() == 0)
 	{
 		return;
 	}
@@ -127,15 +136,26 @@ void UAcWorldStreamer::PrefetchApproachingBlocks(const FAcWorldStreamerTickState
 		FAcTerrainControlPrefetch::CollectApproachingBlocks(Tick.PlayerLandblock,
 			Tick.Presentation->PlayerAcLocalOrigin, TerrainPrefetchKeepMarginMeters, Radius, Approaching);
 	}
-	Prefetch.Prune([this, bAhead, Radius, &Approaching, Center = Tick.PlayerLandblock](uint32 Word)
+	const auto Keep = [this, bAhead, Radius, &Approaching, Center = Tick.PlayerLandblock](uint32 Word)
 	{
 		return bAhead && (Approaching.Contains(Word) ||
 			(AcGroundWindow::IsNear(Word, Center, Radius) && !State().TerrainActors.Contains(Word)));
-	});
+	};
+	Prefetch.Prune(Keep);
+	if (State().DatGround) { State().DatGround->Prune(Keep); }
+}
+
+int32 UAcWorldStreamer::GetPrefetchedTerrainCount() const
+{
+	return BakedTerrain->ControlPrefetch.Num() + (State().DatGround ? State().DatGround->Num() : 0);
 }
 
 bool UAcWorldStreamer::IsTerrainControlReady(uint32 LandblockWord) const
 {
+	if (UsesDatOutdoorTerrain(LandblockWord))
+	{
+		return !FApp::CanEverRender() || !State().DatGround || State().DatGround->IsReady(LandblockWord);
+	}
 	return !FApp::CanEverRender() || !FindRenderTerrain(LandblockWord) || !UsesTerrainControl(LandblockWord) ||
 		BakedTerrain->ControlPrefetch.IsReady(LandblockWord);
 }
@@ -146,11 +166,11 @@ void UAcWorldStreamer::PrefetchMissingTerrainControl(const FAcWorldStreamerTickS
 	{
 		return;
 	}
-	const auto Request = [this](uint32 Word)
+	const auto Request = [this, bHeld = Tick.bPortalBulk](uint32 Word)
 	{
 		if (!State().TerrainActors.Contains(Word) && !State().PendingTerrainBuilds.Contains(Word))
 		{
-			RequestTerrainControl(Word);
+			RequestTerrainControl(Word, bHeld);
 		}
 	};
 	// The spawn loop's order: the player's block, then the window as the set holds it.
@@ -160,7 +180,8 @@ void UAcWorldStreamer::PrefetchMissingTerrainControl(const FAcWorldStreamerTickS
 	}
 	for (const uint32 Word : Tick.DesiredTerrain)
 	{
-		if (BakedTerrain->ControlPrefetch.Num() >= TerrainPrefetchMaxMissing) { break; }
+		// One already asked for is asked again: a hold may have to prepare it anew.
+		if (GetPrefetchedTerrainCount() >= TerrainPrefetchMaxMissing && !BakedTerrain->ControlPrefetch.IsRequested(Word)) { continue; }
 		Request(Word);
 	}
 }

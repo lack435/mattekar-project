@@ -835,6 +835,7 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 			const uint32* Code = std::get_if<uint32>(&Event->Payload);
 			UE_LOG(LogAcNativeInventory, Log, TEXT("Spell cast spell=%u done error=0x%04X"), CastAwaitingDone, Code ? *Code : 0u);
 			CastAwaitingDone = 0;
+			NextCast.NoteDone(Code ? *Code : 0u);
 			if (bCastIgnoredOutsideMagic && Code && !*Code)
 			{
 				PostGameplayNotice(TEXT("Enter magic combat mode before casting a spell."));

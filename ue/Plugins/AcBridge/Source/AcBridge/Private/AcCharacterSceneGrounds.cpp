@@ -5,6 +5,7 @@
 #include "AcCharacterSceneDomain.h"
 #include "AcCharacterSceneSpots.h"
 #include "AcCharacterSceneState.h"
+#include "AcGroundCards.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeDatDirectory.h"
 #include "AcPreWorldDomain.h"
@@ -71,7 +72,7 @@ bool FAcCharacterSceneGrounds::UsesOtherDatDirectory(const FString& SceneDatDire
 	return !FPaths::IsSamePath(ScenePath, TargetPath);
 }
 
-TArray<FSoftObjectPath> FAcCharacterSceneGrounds::FindGrounds(const UAcWorldStreamer& Streamer,
+TArray<FAcCharacterSceneGrounds::FGround> FAcCharacterSceneGrounds::FindGrounds(const UAcWorldStreamer& Streamer,
 	const UAcRegionalScenerySubsystem& Scenery, const FArea& Area)
 {
 	const int32 East = static_cast<int32>(Area.Landblock >> 8);
@@ -93,14 +94,19 @@ TArray<FSoftObjectPath> FAcCharacterSceneGrounds::FindGrounds(const UAcWorldStre
 		}
 	}
 	Algo::StableSortBy(Blocks, Distance);
-	TArray<FSoftObjectPath> Grounds;
-	const auto Add = [&Grounds](const FSoftObjectPath& Ground)
+	TArray<FGround> Grounds;
+	const auto AddOne = [&Grounds](const FSoftObjectPath& Path, bool bNear)
 	{
-		Grounds.AddUnique(Ground);
+		FGround* Ground = Grounds.FindByPredicate([&Path](const FGround& Other) { return Other.Path == Path; });
+		(Ground ? *Ground : Grounds.Add_GetRef({Path})).bNear |= bNear;
+	};
+	const auto Add = [&AddOne](const FSoftObjectPath& Ground, bool bNear)
+	{
+		AddOne(Ground, bNear);
 		// Part of a volcanic block may wear the quiet variant.
 		if (const FSoftObjectPath Quiet = AcQuietVolcanicGround::FindVariantPath(Ground); Quiet.IsValid())
 		{
-			Grounds.AddUnique(Quiet);
+			AddOne(Quiet, bNear);
 		}
 	};
 	for (const FIntPoint& Block : Blocks)
@@ -109,10 +115,13 @@ TArray<FSoftObjectPath> FAcCharacterSceneGrounds::FindGrounds(const UAcWorldStre
 		if (const UMaterialInterface* Native = Streamer.FindNativeGround(Word))
 		{
 			// A block of a region stands with the native ground until the region's own page is in.
-			Add(FSoftObjectPath(Native));
-			if (const FSoftObjectPath Ground = Scenery.FindGround(Word, FSoftObjectPath(Native)); Ground.IsValid())
+			const FSoftObjectPath Ground = Scenery.FindGround(Word, FSoftObjectPath(Native));
+			// Lumen reaches about one landblock (FAcGroundCards::RangeCm).
+			const bool bNear = !FAcGroundCards::IsNearOnly() || Distance(Block) <= 1;
+			Add(FSoftObjectPath(Native), bNear && !Ground.IsValid());
+			if (Ground.IsValid())
 			{
-				Add(Ground);
+				Add(Ground, bNear);
 			}
 		}
 	}
@@ -147,7 +156,9 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 			UE_LOG(LogAcBridge, Verbose, TEXT("Character scene: ground %s asked for ahead"), *Ground->GetName());
 			Current = Ground;
 			CurrentSeconds = FPlatformTime::Seconds();
-			Request(*Ground, Surface, Priority != EPSOPrecachePriority::Medium);
+			const FAsked* Wanted = Asked.Find(LoadingPath);
+			bNear = Wanted && Wanted->bNear;
+			Request(*Ground, Surface, bNear && Priority != EPSOPrecachePriority::Medium);
 		}
 		Loading.Reset();
 		LoadingPath.Reset();
@@ -164,9 +175,9 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 		{
 			return;
 		}
-		if (bShadersMissing || !bCardsRequested)
+		if (bShadersMissing || (bNear && !bCardsRequested))
 		{
-			Request(*Ground, Surface, !bShadersMissing || bCardsRequested);
+			Request(*Ground, Surface, bNear && (!bShadersMissing || bCardsRequested));
 			return;
 		}
 		UE_LOG(LogAcBridge, Verbose, TEXT("Character scene: ground %s ready after %.0f ms"), *Ground->GetName(),
@@ -182,9 +193,10 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 	}
 	for (const FArea& Area : Areas)
 	{
-		for (const FSoftObjectPath& Next : FindGrounds(Streamer, Scenery, Area))
+		for (const FGround& Next : FindGrounds(Streamer, Scenery, Area))
 		{
-			if (!Asked.Contains(Next))
+			const FAsked* Before = Asked.Find(Next.Path);
+			if (!Before || (Next.bNear && !Before->bNear))
 			{
 				BeginLoad(Next, Area.Priority, Areas);
 				return;
@@ -196,13 +208,13 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 	DoneTerrain = Terrain;
 }
 
-void FAcCharacterSceneGrounds::BeginLoad(const FSoftObjectPath& Path, EPSOPrecachePriority InPriority, TConstArrayView<FArea> InAreas)
+void FAcCharacterSceneGrounds::BeginLoad(const FGround& Ground, EPSOPrecachePriority InPriority, TConstArrayView<FArea> InAreas)
 {
-	Loading = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path);
-	LoadingPath = Path;
+	Loading = UAssetManager::GetStreamableManager().RequestAsyncLoad(Ground.Path);
+	LoadingPath = Ground.Path;
 	LoadingAreas = InAreas;
 	Priority = InPriority;
-	Asked.Add(Path, Loading);
+	Asked.Add(Ground.Path, {Loading, Ground.bNear});
 }
 
 void FAcCharacterSceneGrounds::CancelPendingLoad()

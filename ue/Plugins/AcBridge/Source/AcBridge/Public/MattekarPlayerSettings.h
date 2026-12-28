@@ -177,6 +177,18 @@ enum class EAcExamineSpellDescriptions : uint8
 	Off = 2
 };
 
+/** #9967: the terrain highlights' tints (AcTerrainHighlights::GetTint). Values are serialized; never reorder them. */
+UENUM(BlueprintType)
+enum class EAcTerrainHighlightColor : uint8
+{
+	Red = 0,
+	Orange = 1,
+	Yellow = 2,
+	SkyBlue = 3,
+	Blue = 4,
+	Magenta = 5
+};
+
 /** Original View chat log sizes, in the order of the retail preference. */
 UENUM(BlueprintType)
 enum class EAcChatFontSize : uint8
@@ -365,6 +377,10 @@ public:
 	bool IsSeasonsNoticeSeen() const { return bSeasonsNoticeSeen; }
 	/** #9506: the player has closed the gamepad controls picture before on this computer. */
 	bool IsGamepadControlsSeen() const { return bGamepadControlsSeen; }
+	/** What a first start leaves for the next ones, should its own check never report. */
+	static constexpr int32 FirstStartHardwareChecksLeft = 2;
+	/** #10112: how many of the next starts may still check the hardware: see HardwareChecksLeft. */
+	int32 GetHardwareChecksLeft() const { return FMath::Clamp(HardwareChecksLeft, 0, FirstStartHardwareChecksLeft); }
 	/** #7636: the interface theme (an unknown value is Mattekar). */
 	EAcUiStyle GetUiStyle() const;
 	/** #8689: the ACUI theme's Background Color (an unknown value is Oxblood). */
@@ -422,6 +438,17 @@ public:
 	static constexpr float MaxTerrainHighlightDistance = 150.0f;
 	static constexpr float DefaultTerrainHighlightDistance = 60.0f;
 	static constexpr float TerrainHighlightDistanceStep = 5.0f;
+	EAcTerrainHighlightColor GetSlopeHighlightColor() const { return SlopeHighlightColor; }
+	EAcTerrainHighlightColor GetWaterHighlightColor() const { return WaterHighlightColor; }
+	float GetTerrainHighlightOpacity() const { return TerrainHighlightOpacity; }
+	static constexpr EAcTerrainHighlightColor DefaultSlopeHighlightColor = EAcTerrainHighlightColor::Red;
+	static constexpr EAcTerrainHighlightColor DefaultWaterHighlightColor = EAcTerrainHighlightColor::Magenta;
+	static constexpr EAcTerrainHighlightColor LastTerrainHighlightColor = EAcTerrainHighlightColor::Magenta;
+	/** Both terrain highlights' opacity, in percent of the normal one (#9967). */
+	static constexpr float MinTerrainHighlightOpacity = 40.0f;
+	static constexpr float MaxTerrainHighlightOpacity = 130.0f;
+	static constexpr float DefaultTerrainHighlightOpacity = 100.0f;
+	static constexpr float TerrainHighlightOpacityStep = 10.0f;
 	float GetMattekarEffectsVolume() const { return MattekarEffectsVolume; }
 	float GetWorldVolume() const { return WorldVolume; }
 	float GetAmbienceVolume() const { return AmbienceVolume; }
@@ -440,7 +467,7 @@ public:
 	FAcGamepadSettings GetGamepad() const
 	{
 		return {GamepadLookSensitivity, bGamepadInvertVerticalLook, GamepadStickDeadZone, GamepadVibrationStrength,
-			bGamepadLockOnInCombat, bGamepadLightPushWalks};
+			bGamepadLockOnInCombat, bGamepadLightPushWalks, bGamepadShowUse};
 	}
 	EMattekarRendition GetWorldArtRendition() const { return WorldArtRendition; }
 	EMattekarRendition GetCharactersRendition() const { return CharactersRendition; }
@@ -473,6 +500,7 @@ public:
 	void SetUiStyleHintShown(bool bValue) { bUiStyleHintShown = bValue; }
 	void SetSeasonsNoticeSeen(bool bValue) { bSeasonsNoticeSeen = bValue; }
 	void SetGamepadControlsSeen(bool bValue) { bGamepadControlsSeen = bValue; }
+	void SetHardwareChecksLeft(int32 Value) { HardwareChecksLeft = Value; }
 	void SetUiStyle(EAcUiStyle Value);
 	void SetAcuiGround(EAcUiGround Value);
 	void SetBiomeDressingQuality(EAcBiomeDressingQuality Value) { BiomeDressingQuality = Value; }
@@ -523,6 +551,10 @@ public:
 	void SetHighlightUnclimbableSlopes(bool bValue) { bHighlightUnclimbableSlopes = bValue; }
 	void SetHighlightImpassableWater(bool bValue) { bHighlightImpassableWater = bValue; }
 	void SetTerrainHighlightDistance(float Value);
+	/** A value that is no colour (a hand-edited profile) becomes the default. */
+	void SetSlopeHighlightColor(EAcTerrainHighlightColor Value);
+	void SetWaterHighlightColor(EAcTerrainHighlightColor Value);
+	void SetTerrainHighlightOpacity(float Value);
 	void SetMattekarEffectsVolume(float Value) { MattekarEffectsVolume = Value; }
 	void SetWorldVolume(float Value) { WorldVolume = Value; }
 	void SetAmbienceVolume(float Value) { AmbienceVolume = Value; }
@@ -546,6 +578,7 @@ public:
 		GamepadVibrationStrength = Value.VibrationStrength;
 		bGamepadLockOnInCombat = Value.bLockOnInCombat;
 		bGamepadLightPushWalks = Value.bLightPushWalks;
+		bGamepadShowUse = Value.bShowUse;
 	}
 	void SetWorldArtRendition(EMattekarRendition Value) { WorldArtRendition = Value; }
 	void SetCharactersRendition(EMattekarRendition Value) { CharactersRendition = Value; }
@@ -637,6 +670,14 @@ private:
 	/** #9506: set once the player has closed the gamepad controls picture. Not player-facing. */
 	UPROPERTY(Config)
 	bool bGamepadControlsSeen = false;
+	/**
+	 * #10112: how many of the next starts may still check the hardware. Each check takes one off before it runs, so one
+	 * that brings the game down cannot do so at every start. A result leaves none, or one more after the lowest tier: a
+	 * laptop can hold its graphics card at a quarter of its speed for minutes. Any graphics change by the player and Detect
+	 * Recommended Settings leave none. Not player-facing.
+	 */
+	UPROPERTY(Config)
+	int32 HardwareChecksLeft = 0;
 	/** #7636: EAcUiStyle's value (0 Mattekar, 2 Classic, 3 ACUI), the interface theme; an unknown value, and 1 (the
 	 * retired Colorful), is Mattekar. */
 	UPROPERTY(Config)
@@ -838,6 +879,16 @@ private:
 	UPROPERTY(Config)
 	float TerrainHighlightDistance = DefaultTerrainHighlightDistance;
 
+	/** #9967: the highlights' colours, and their opacity in percent of the normal one. */
+	UPROPERTY(Config)
+	EAcTerrainHighlightColor SlopeHighlightColor = DefaultSlopeHighlightColor;
+
+	UPROPERTY(Config)
+	EAcTerrainHighlightColor WaterHighlightColor = DefaultWaterHighlightColor;
+
+	UPROPERTY(Config)
+	float TerrainHighlightOpacity = DefaultTerrainHighlightOpacity;
+
 	UPROPERTY(Config)
 	float MattekarEffectsVolume = 1.0f;
 
@@ -907,6 +958,9 @@ private:
 
 	UPROPERTY(Config)
 	bool bGamepadLightPushWalks = false;
+
+	UPROPERTY(Config)
+	bool bGamepadShowUse = true;
 
 	UPROPERTY(Config)
 	EMattekarRendition WorldArtRendition = MattekarFreshProfileRendition;

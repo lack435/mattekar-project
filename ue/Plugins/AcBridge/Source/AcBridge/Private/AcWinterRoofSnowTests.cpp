@@ -1127,4 +1127,274 @@ bool FAcWinterRoofSteppedGableTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWinterMildRoofBreakupTest,
+	"Mattekar.Seasons.WinterRoofSnow.MildBreakup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWinterMildRoofBreakupTest::RunTest(const FString&)
+{
+	// Mirror check (#9688): C++ SampleWinterCapPatches matches winter_cap_graph.py PATCH_HLSL
+	// across positive, negative, fractional and DA75 world positions, including after an origin rebase.
+	struct FPatchCase
+	{
+		double XCm;
+		double YCm;
+		float Expected;
+	};
+	const FPatchCase Cases[] = {
+		{0.0, 0.0, 0.242301937f},
+		{123.45, 678.90, 0.281181023f},
+		{-450.25, -912.75, 0.759259594f},
+		{4201200.0, -2252400.0, 0.563421846f},
+		{4198669.8, -2249817.0, 0.535169100f},
+	};
+	for (const FPatchCase& Case : Cases)
+	{
+		const float Actual = AcWinterRoofSnowMesh::SampleWinterCapPatches(Case.XCm, Case.YCm);
+		TestTrue(FString::Printf(TEXT("patch mirror at (%.2f, %.2f): %.6f vs %.6f"),
+			Case.XCm, Case.YCm, Actual, Case.Expected), FMath::IsNearlyEqual(Actual, Case.Expected, 1.0e-5f));
+	}
+
+	// Rebase invariance: PlacementToWorld = LocalTransform + WorldOrigin produces identical vertex Thin values.
+	TArray<AcWinterRoofSnowMesh::FTriangle> Roof;
+	AddRoofSnowQuad(Roof, {-600, -400, 300}, {600, -400, 300}, {600, 0, 560}, {-600, 0, 560});
+	AddRoofSnowQuad(Roof, {-600, 0, 560}, {600, 0, 560}, {600, 400, 300}, {-600, 400, 300});
+	AcWinterRoofSnowMesh::FSettings Mild;
+	Mild.Affinity = 0.27f;
+	Mild.bMildBreakup = true;
+	Mild.PlacementToWorld = FTransform(FVector(4201200.0, -2252400.0, 1800.0));
+	FProcMeshSection SectionA;
+	TestTrue(TEXT("mild roof builds"), AcWinterRoofSnowMesh::Build(Roof, Mild, SectionA));
+
+	AcWinterRoofSnowMesh::FSettings Rebased = Mild;
+	Rebased.PlacementToWorld = FTransform(FVector(2400.0, 0.0, 1800.0));
+	Rebased.PlacementToWorld.AddToTranslation(FVector(4198800.0, -2252400.0, 0.0));
+	FProcMeshSection SectionB;
+	TestTrue(TEXT("rebased mild roof builds"), AcWinterRoofSnowMesh::Build(Roof, Rebased, SectionB));
+	TestEqual(TEXT("rebased mild roof matches vertex count"), SectionA.ProcVertexBuffer.Num(), SectionB.ProcVertexBuffer.Num());
+	int32 ThinVertices = 0;
+	int32 FullVertices = 0;
+	for (int32 Index = 0; Index < SectionA.ProcVertexBuffer.Num(); ++Index)
+	{
+		TestEqual(TEXT("rebased Thin channel matches"), SectionA.ProcVertexBuffer[Index].Color.B, SectionB.ProcVertexBuffer[Index].Color.B);
+		if (SectionA.ProcVertexBuffer[Index].Color.B > 20) { ++ThinVertices; }
+		if (SectionA.ProcVertexBuffer[Index].Color.B < 20) { ++FullVertices; }
+	}
+	TestTrue(TEXT("mild roof mixes bare/thin and snow-covered patches"), ThinVertices > 0 && FullVertices > 0);
+
+	// Full winter (affinity >= 0.60) is bit-identical whether bMildBreakup is on or off.
+	AcWinterRoofSnowMesh::FSettings FullWinterOff = Mild;
+	FullWinterOff.Affinity = 0.85f;
+	FullWinterOff.bMildBreakup = false;
+	AcWinterRoofSnowMesh::FSettings FullWinterOn = FullWinterOff;
+	FullWinterOn.bMildBreakup = true;
+	FProcMeshSection FullOffSection;
+	FProcMeshSection FullOnSection;
+	TestTrue(TEXT("full-winter off builds"), AcWinterRoofSnowMesh::Build(Roof, FullWinterOff, FullOffSection));
+	TestTrue(TEXT("full-winter on builds"), AcWinterRoofSnowMesh::Build(Roof, FullWinterOn, FullOnSection));
+	TestEqual(TEXT("full-winter vertex count unchanged"), FullOnSection.ProcVertexBuffer.Num(), FullOffSection.ProcVertexBuffer.Num());
+	int32 FullWinterMismatch = 0;
+	for (int32 Index = 0; Index < FMath::Min(FullOnSection.ProcVertexBuffer.Num(), FullOffSection.ProcVertexBuffer.Num()); ++Index)
+	{
+		if (FullOnSection.ProcVertexBuffer[Index].Color != FullOffSection.ProcVertexBuffer[Index].Color ||
+			!FullOnSection.ProcVertexBuffer[Index].Position.Equals(FullOffSection.ProcVertexBuffer[Index].Position, 1.0e-4))
+		{
+			++FullWinterMismatch;
+		}
+	}
+	TestEqual(TEXT("full-winter roof is unchanged by mild breakup"), FullWinterMismatch, 0);
+
+	// Balcony/ledge finish (CapEdge 0.55, CapAmount 0.72, CapSlope 0.80..0.95) stays bare at mild affinity 0.27.
+	TArray<AcWinterRoofSnowMesh::FTriangle> Balcony;
+	Balcony.Add({{-300, -200, 120}, {300, -200, 120}, {300, 200, 120}, true, false, 0.55f, 0.72f, FVector2f(0.80f, 0.95f)});
+	Balcony.Add({{-300, -200, 120}, {300, 200, 120}, {-300, 200, 120}, true, false, 0.55f, 0.72f, FVector2f(0.80f, 0.95f)});
+	FProcMeshSection BalconySection;
+	TestFalse(TEXT("mild balcony ledge holds no slab"), AcWinterRoofSnowMesh::Build(Balcony, Mild, BalconySection));
+
+	// Bare band (affinity <= 0) builds no slab with mild breakup on or off.
+	AcWinterRoofSnowMesh::FSettings Bare = Mild;
+	Bare.Affinity = 0.0f;
+	FProcMeshSection BareSection;
+	TestFalse(TEXT("bare band builds no slab"), AcWinterRoofSnowMesh::Build(Roof, Bare, BareSection));
+
+	// Narrow ridge slivers (~20 cm wide) and small isolated lumps (~40x40 cm) are pruned in mild mode (#9688).
+	TArray<AcWinterRoofSnowMesh::FTriangle> SliverAndLump;
+	AddRoofSnowQuad(SliverAndLump, {-300, -10, 400}, {300, -10, 400}, {300, 10, 400}, {-300, 10, 400});
+	AddRoofSnowQuad(SliverAndLump, {-20, 100, 320}, {20, 100, 320}, {20, 140, 320}, {-20, 140, 320});
+	FProcMeshSection SliverSection;
+	TestFalse(TEXT("mild mode prunes narrow ridge threads and small isolated lumps"),
+		AcWinterRoofSnowMesh::Build(SliverAndLump, Mild, SliverSection));
+
+	// Every distinct WinterCapEdge profile exposed by winter_cap_graph.py is readable directly from the saved
+	// master materials (single source of truth; no second table in C++).
+	struct FCapProfileCheck
+	{
+		const TCHAR* AssetPath;
+		float ExpectedEdge;
+		float ExpectedAmount;
+		float ExpectedSlopeMin;
+		float ExpectedSlopeMax;
+		bool bExpectRoofParam;
+	};
+	const FCapProfileCheck ProfileChecks[] = {
+		{TEXT("/Game/Mattekar/Rendition/Holtburg/Tavern/M_Roof.M_Roof"), 0.24f, 1.00f, 0.20f, 0.48f, true},
+		{TEXT("/Game/Mattekar/Rendition/Holtburg/Town/Remaster/M_Roof.M_Roof"), 0.28f, 0.99f, 0.24f, 0.50f, true},
+		{TEXT("/Game/Mattekar/Rendition/Holtburg/Town/Remaster/M_Thatch.M_Thatch"), 0.20f, 0.98f, 0.22f, 0.48f, true},
+		{TEXT("/Game/Mattekar/Rendition/WorldArt/SharedFortifications/M_fort_0.M_fort_0"), 0.55f, 0.90f, 0.80f, 0.95f, true},
+		{TEXT("/Game/Mattekar/Rendition/Holtburg/Tavern/M_Balcony.M_Balcony"), 0.55f, 0.72f, 0.80f, 0.95f, false},
+	};
+	for (const FCapProfileCheck& Check : ProfileChecks)
+	{
+		UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, Check.AssetPath);
+		if (!TestNotNull(FString::Printf(TEXT("load capped master %s"), Check.AssetPath), Mat)) { continue; }
+		float Edge = -1.0f, Amount = -1.0f, SlopeMin = -1.0f, SlopeMax = -1.0f, MinDepth = -1.0f;
+		TestTrue(FString::Printf(TEXT("%s exposes WinterCapEdge"), Check.AssetPath),
+			Mat->GetScalarParameterValue(TEXT("WinterCapEdge"), Edge));
+		TestTrue(FString::Printf(TEXT("%s exposes WinterCapAmount"), Check.AssetPath),
+			Mat->GetScalarParameterValue(TEXT("WinterCapAmount"), Amount));
+		TestTrue(FString::Printf(TEXT("%s exposes WinterCapSlopeMin"), Check.AssetPath),
+			Mat->GetScalarParameterValue(TEXT("WinterCapSlopeMin"), SlopeMin));
+		TestTrue(FString::Printf(TEXT("%s exposes WinterCapSlopeMax"), Check.AssetPath),
+			Mat->GetScalarParameterValue(TEXT("WinterCapSlopeMax"), SlopeMax));
+		TestTrue(FString::Printf(TEXT("%s edge=%.2f"), Check.AssetPath, Edge), FMath::IsNearlyEqual(Edge, Check.ExpectedEdge, 1.0e-3f));
+		TestTrue(FString::Printf(TEXT("%s amount=%.2f"), Check.AssetPath, Amount), FMath::IsNearlyEqual(Amount, Check.ExpectedAmount, 1.0e-3f));
+		TestTrue(FString::Printf(TEXT("%s slopeMin=%.2f"), Check.AssetPath, SlopeMin), FMath::IsNearlyEqual(SlopeMin, Check.ExpectedSlopeMin, 1.0e-3f));
+		TestTrue(FString::Printf(TEXT("%s slopeMax=%.2f"), Check.AssetPath, SlopeMax), FMath::IsNearlyEqual(SlopeMax, Check.ExpectedSlopeMax, 1.0e-3f));
+		const bool bHasRoofParam = Mat->GetScalarParameterValue(TEXT("WinterRoofMinDepth"), MinDepth);
+		TestEqual(FString::Printf(TEXT("%s WinterRoofMinDepth presence"), Check.AssetPath), bHasRoofParam, Check.bExpectRoofParam);
+
+		// Verify Build accepts each profile's exact parameters cleanly in the mild band.
+		if (Check.bExpectRoofParam)
+		{
+			TArray<AcWinterRoofSnowMesh::FTriangle> ProfileRoof;
+			const float PeakZ = Check.ExpectedSlopeMin > 0.5f ? 320.0f : 560.0f;
+			ProfileRoof.Add({{-600, -400, 300}, {600, -400, 300}, {600, 0, PeakZ}, true, false, Edge, Amount, FVector2f(SlopeMin, SlopeMax)});
+			ProfileRoof.Add({{-600, -400, 300}, {600, 0, PeakZ}, {-600, 0, PeakZ}, true, false, Edge, Amount, FVector2f(SlopeMin, SlopeMax)});
+			ProfileRoof.Add({{-600, 0, PeakZ}, {600, 0, PeakZ}, {600, 400, 300}, true, false, Edge, Amount, FVector2f(SlopeMin, SlopeMax)});
+			ProfileRoof.Add({{-600, 0, PeakZ}, {600, 400, 300}, {-600, 400, 300}, true, false, Edge, Amount, FVector2f(SlopeMin, SlopeMax)});
+			AcWinterRoofSnowMesh::FSettings ProfileSettings = Mild;
+			ProfileSettings.Affinity = Check.ExpectedEdge > 0.40f ? 0.42f : 0.32f;
+			FProcMeshSection ProfileSection;
+			TestTrue(FString::Printf(TEXT("mild roof builds for %s (edge=%.2f)"), Check.AssetPath, Edge),
+				AcWinterRoofSnowMesh::Build(ProfileRoof, ProfileSettings, ProfileSection));
+		}
+	}
+
+	// Regression (#9688): an overhanging upper roof above a lower annex or step must never pull a
+	// lower-level boundary vertex up to the upper cornice during SmoothMildBoundary.
+	{
+		TArray<AcWinterRoofSnowMesh::FTriangle> Overhang;
+		// Upper cornice roof at Z = 450 (X in [-300, 300], Y in [-200, 200])
+		AddRoofSnowQuad(Overhang, {-300, -200, 450}, {300, -200, 450}, {300, 200, 450}, {-300, 200, 450});
+		// Lower annex / entrance platform at Z = 50 extending right under the Y = 200 cornice edge
+		AddRoofSnowQuad(Overhang, {-300, 180, 50}, {300, 180, 50}, {300, 480, 50}, {-300, 480, 50});
+		AcWinterRoofSnowMesh::FSettings HighMild = Mild;
+		HighMild.Affinity = 0.50f;
+		FProcMeshSection OverhangSection;
+		TestTrue(TEXT("overhanging mild roof builds"), AcWinterRoofSnowMesh::Build(Overhang, HighMild, OverhangSection));
+		double MaxTriZSpan = 0.0;
+		for (int32 Index = 0; Index + 2 < OverhangSection.ProcIndexBuffer.Num(); Index += 3)
+		{
+			const double Z0 = OverhangSection.ProcVertexBuffer[OverhangSection.ProcIndexBuffer[Index]].Position.Z;
+			const double Z1 = OverhangSection.ProcVertexBuffer[OverhangSection.ProcIndexBuffer[Index + 1]].Position.Z;
+			const double Z2 = OverhangSection.ProcVertexBuffer[OverhangSection.ProcIndexBuffer[Index + 2]].Position.Z;
+			MaxTriZSpan = FMath::Max(MaxTriZSpan, FMath::Max3(Z0, Z1, Z2) - FMath::Min3(Z0, Z1, Z2));
+		}
+		TestTrue(FString::Printf(TEXT("no vertical spike bridges overhanging roof levels (max triangle Z span %.1f cm)"), MaxTriZSpan),
+			MaxTriZSpan < 80.0);
+	}
+
+	// Regression (#9688): MildEaveProfile preserves the full-cover cornice (EdgeThin == 0) unchanged,
+	// tapering only as the eave itself breaks up toward bare roof (EdgeThin -> ThinColor).
+	{
+		float Radius = 14.0f;
+		float Hang = 11.0f;
+		AcWinterSnow::MildEaveProfile(0, 0.55f, Radius, Hang);
+		TestTrue(TEXT("full-cover eave keeps full radius"), FMath::IsNearlyEqual(Radius, 14.0f, 1.0e-3f));
+		TestTrue(TEXT("full-cover eave keeps full hang"), FMath::IsNearlyEqual(Hang, 11.0f, 1.0e-3f));
+		float BareRadius = 14.0f;
+		float BareHang = 11.0f;
+		AcWinterSnow::MildEaveProfile(static_cast<uint8>(AcWinterRoofSnowMesh::ThinColor), 1.0f, BareRadius, BareHang);
+		TestTrue(TEXT("bare mild eave tapers radius to zero"), FMath::IsNearlyEqual(BareRadius, 0.0f, 1.0e-3f));
+		TestTrue(TEXT("bare mild eave tapers hang to zero"), FMath::IsNearlyEqual(BareHang, 0.0f, 1.0e-3f));
+	}
+
+	// Regression (#9688): interior bare-patch holes on mild thatch feather Thin to ThinColor on ALL sides
+	// (upper, side, and lower) so DeckMask frays every edge and hides interior vertical cornice skirts.
+	{
+		TArray<AcWinterRoofSnowMesh::FTriangle> ThatchPitch;
+		// Continuous sloped thatch pitch (CapEdge=0.20) with a steep bare patch in the middle.
+		auto AddThatch = [&](FVector3f A, FVector3f B, FVector3f C, FVector3f D)
+		{
+			ThatchPitch.Add({A, B, C, true, false, 0.20f, 0.98f, FVector2f(0.10f, 0.36f)});
+			ThatchPitch.Add({A, C, D, true, false, 0.20f, 0.98f, FVector2f(0.10f, 0.36f)});
+		};
+		AddThatch({-600, -400, 300}, {600, -400, 300}, {600, 400, 560}, {-600, 400, 560});
+		AcWinterRoofSnowMesh::FSettings ThatchMild = Mild;
+		ThatchMild.Affinity = 0.265f;
+		ThatchMild.PlacementToWorld = FTransform(FVector(12000.0, -4500.0, 0.0));
+		FProcMeshSection ThatchSection;
+		if (TestTrue(TEXT("mild thatch pitch builds with bare patch"),
+			AcWinterRoofSnowMesh::Build(ThatchPitch, ThatchMild, ThatchSection)))
+		{
+			int32 InteriorSkirtVerts = 0;
+			int32 FeatheredInteriorVerts = 0;
+			for (const FProcMeshVertex& V : ThatchSection.ProcVertexBuffer)
+			{
+				const bool bInteriorXY = FMath::Abs(V.Position.X) < 420.0 && FMath::Abs(V.Position.Y) < 260.0;
+				if (bInteriorXY && V.Color.G > 128)
+				{
+					++InteriorSkirtVerts;
+					if (V.Color.B >= 95) { ++FeatheredInteriorVerts; }
+				}
+			}
+			TestTrue(FString::Printf(TEXT("mild thatch interior hole edges feather for DeckMask (%d/%d)"),
+				FeatheredInteriorVerts, InteriorSkirtVerts),
+				InteriorSkirtVerts == 0 || FeatheredInteriorVerts == InteriorSkirtVerts);
+		}
+	}
+
+	// Regression (#9688): a capped remastered building whose dressing subcomponent lacks CPU access falls back
+	// to the DAT shell with bBuiltMildBreakup kept in sync with ShouldUseMildRoofBreakup so Tick never loops.
+	{
+		UMaterialInterface* ThatchMat = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/Mattekar/Rendition/Holtburg/Grocer/M_Thatch.M_Thatch"));
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		if (TestNotNull(TEXT("thatch master"), ThatchMat) && TestNotNull(TEXT("cube mesh"), Cube) &&
+			TestNotNull(TEXT("proxy test world"), World))
+		{
+			ON_SCOPE_EXIT { World->DestroyWorld(false); };
+			UAcWorldStreamer* Streamer = NewObject<UAcWorldStreamer>();
+			UAcWinterRoofSnow* Snow = NewObject<UAcWinterRoofSnow>(Streamer);
+			AActor* Actor = World->SpawnActor<AActor>();
+			UStaticMesh* NoCpuMesh = DuplicateObject(Cube, GetTransientPackage());
+			NoCpuMesh->bAllowCPUAccess = false;
+			UStaticMeshComponent* ShellRoot = NewObject<UStaticMeshComponent>(Actor);
+			Actor->SetRootComponent(ShellRoot);
+			ShellRoot->SetStaticMesh(NoCpuMesh);
+			ShellRoot->SetHiddenInGame(true);
+			ShellRoot->RegisterComponent();
+			UStaticMeshComponent* Dress = NewObject<UStaticMeshComponent>(Actor);
+			Dress->SetupAttachment(ShellRoot);
+			Dress->SetStaticMesh(NoCpuMesh);
+			Dress->SetMaterial(0, ThatchMat);
+			Dress->RegisterComponent();
+
+			UAcWinterRoofSnow::FPlacement& Placement = Snow->Placements.Add(1);
+			Placement.Actor = Actor;
+			Placement.Affinity = 0.35f;
+			Placement.RangeCm = 13000.0f;
+			Snow->Start(1, Placement);
+			TestTrue(TEXT("proxy fallback sets bBuiltMildBreakup"), Placement.bBuiltMildBreakup);
+			TestEqual(TEXT("unreadable shell settles cleanly to Bare"), Placement.State, UAcWinterRoofSnow::EState::Bare);
+			Snow->Tick(1.0f, 10.0, Actor->GetActorLocation());
+			TestEqual(TEXT("next tick does not re-queue a Bare capped proxy placement"),
+				Placement.State, UAcWinterRoofSnow::EState::Bare);
+		}
+	}
+
+	return true;
+}
+
 #endif

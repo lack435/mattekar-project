@@ -241,7 +241,9 @@ void UAcLobbyScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 	UpdateResponsivePlayLayout();
 	RefreshStatus();
-	TickScene(FVector2D(MyGeometry.GetLocalSize()), InDeltaTime);
+	// The frame after a first start's hardware check is seconds long (#10102): the list still comes in from the dark.
+	static constexpr float LongestFadeStepSeconds = 0.1f;
+	TickScene(FVector2D(MyGeometry.GetLocalSize()), FMath::Min(InDeltaTime, LongestFadeStepSeconds));
 	TickPad(InDeltaTime);
 }
 

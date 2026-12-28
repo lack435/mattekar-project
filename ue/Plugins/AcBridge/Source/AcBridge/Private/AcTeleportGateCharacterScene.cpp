@@ -31,8 +31,8 @@ static constexpr double LongestTunnelWaitSeconds = 2.0;
 static constexpr float HudFadeSeconds = 0.5f;
 /** The most of a fade one frame may pass: the world's first frames are slow ones. */
 static constexpr float LongestHandOverStepSeconds = 0.05f;
-/** Portal space with no HUD on it says that it is still loading after this long. */
-static constexpr double StillLoadingSeconds = 15.0;
+/** Portal space says that it is still loading after this long. */
+static constexpr double StillLoadingSeconds = 10.0;
 static constexpr double SettledVitalsSeconds = 0.5;
 /** The longest the logout tunnel runs on, once the server has let the character go, for them to be dressed. */
 static constexpr double LongestRosterWaitSeconds = 3.0;
@@ -43,6 +43,8 @@ void UAcTeleportGate::BeginSceneHandOver(bool bWorldEntry, bool bWorldExit)
 	RosterWaitStartSeconds = 0.0;
 	bEntryAhead = false;
 	bTunnelStands = false;
+	// A teleport begun during the way in goes on with it, and has said so already.
+	bSaidStillLoading = bSaidStillLoading && bHudWaits && !bWorldEntry;
 	UAcCharacterSceneDomain* Scene = Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr;
 	if (bWorldExit || (bWorldEntry && !AcCharacterScreens::IsEnabled()))
 	{
@@ -56,7 +58,6 @@ void UAcTeleportGate::BeginSceneHandOver(bool bWorldEntry, bool bWorldExit)
 		bHudWaits = true;
 		HudShare = 0.0f;
 		HudWaitHealth = -1;
-		bSaidStillLoading = false;
 		EntryFade = 0.0f;
 		EntryPullSeconds = 0.0;
 		bEntryFades = bPortalActive && Scene && Scene->CoversEntry();
@@ -190,8 +191,22 @@ bool UAcTeleportGate::ShowsArrival(double NowSeconds) const
 	return Exit.Rupture >= 1.0f || Exit.Alpha <= 0.0f;
 }
 
+void UAcTeleportGate::SayStillLoading(double NowSeconds)
+{
+	if (bSaidStillLoading || !bHolding || bWorldExitHold || GetHoldSeconds(NowSeconds) <= StillLoadingSeconds || ShowsArrival(NowSeconds))
+	{
+		return;
+	}
+	bSaidStillLoading = true;
+	if (UAcNotificationsDomain* Notices = Subsystem ? Subsystem->GetDomain<UAcNotificationsDomain>() : nullptr)
+	{
+		Notices->Post(NSLOCTEXT("MattekarPreWorld", "StillLoadingWorld", "Still loading the world around you..."));
+	}
+}
+
 void UAcTeleportGate::TickHudShare(bool bInWorld, float DeltaSeconds)
 {
+	SayStillLoading(FPlatformTime::Seconds());
 	if (!bInWorld)
 	{
 		ReadyEntryPipelines();
@@ -239,15 +254,6 @@ void UAcTeleportGate::TickHudShare(bool bInWorld, float DeltaSeconds)
 	{
 		HudShare = FMath::Min(1.0f, HudShare + Step);
 		bHudWaits = HudShare < 1.0f;
-		return;
-	}
-	if (!bSaidStillLoading && GetHoldSeconds(Now) > StillLoadingSeconds)
-	{
-		bSaidStillLoading = true;
-		if (UAcNotificationsDomain* Notices = Subsystem ? Subsystem->GetDomain<UAcNotificationsDomain>() : nullptr)
-		{
-			Notices->Post(NSLOCTEXT("MattekarPreWorld", "StillLoadingWorld", "Still loading the world around you..."));
-		}
 	}
 }
 

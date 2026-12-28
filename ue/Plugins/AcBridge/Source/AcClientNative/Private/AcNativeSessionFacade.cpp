@@ -48,9 +48,14 @@ bool FAcNativeSession::FindSpellDefinition(uint32 SpellId, AcCore::FSpellBase& O
 	return Worker && Worker->FindSpellDefinition(SpellId, Out);
 }
 
-EAcNativeGameplayResult FAcNativeSession::RequestSpellCast(uint32 SpellId)
+EAcNativeGameplayResult FAcNativeSession::RequestSpellCast(uint32 SpellId, uint32 TargetId)
 {
-	return Worker ? Worker->RequestSpellCast(SpellId) : EAcNativeGameplayResult::Unavailable;
+	return Worker ? Worker->RequestSpellCast(SpellId, TargetId) : EAcNativeGameplayResult::Unavailable;
+}
+
+bool FAcNativeSession::FindHelpfulSpellAim(uint32 SpellId, uint32& OutTarget, TArray<uint32>& OutChoices) const
+{
+	return Worker && Worker->FindHelpfulSpellAim(SpellId, OutTarget, OutChoices);
 }
 
 EAcNativeGameplayResult FAcNativeSession::RequestMovementAction(EAcNativeMovementAction Action)
@@ -111,10 +116,24 @@ EAcNativeGameplayResult FAcNativeSession::RequestSelectionKey(uint32 RetailActio
 }
 
 EAcNativeGameplayResult FAcNativeSession::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId,
-	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall, TOptional<TArray<uint32>> InSight)
+	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall, TOptional<TArray<uint32>> InSight, bool bTakesCaster, uint32 ShownUseId)
 {
 	return Worker ? Worker->RequestFocusAction(
-			Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall), MoveTemp(InSight)) : EAcNativeGameplayResult::Unavailable;
+			Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall), MoveTemp(InSight), bTakesCaster, ShownUseId)
+		: EAcNativeGameplayResult::Unavailable;
+}
+
+void FAcNativeSession::AskUseHint(TArray<uint32> BehindWall, uint32 ShownId)
+{
+	if (Worker)
+	{
+		Worker->AskUseHint(MoveTemp(BehindWall), ShownId);
+	}
+}
+
+bool FAcNativeSession::CopyUseHint(uint32& InOutRevision, FAcNativeUseHint& Out) const
+{
+	return Worker && Worker->CopyUseHint(InOutRevision, Out);
 }
 
 bool FAcNativeSession::ReadSelection(uint32& InOutRevision, uint32& OutObjectId, FString& OutName,
@@ -194,6 +213,14 @@ void FAcNativeSession::SetAutoTargetOptions(bool bEarly, bool bNearestMelee, boo
 	if (Worker)
 	{
 		Worker->SetAutoTargetOptions(bEarly, bNearestMelee, bClosestMissile);
+	}
+}
+
+void FAcNativeSession::SetGamepadMagic(bool bKeepsNextCast, bool bAutoTargets)
+{
+	if (Worker)
+	{
+		Worker->GetNextCast().SetOptions(bKeepsNextCast, bAutoTargets);
 	}
 }
 

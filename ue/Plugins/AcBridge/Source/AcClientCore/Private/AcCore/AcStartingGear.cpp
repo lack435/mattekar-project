@@ -1,6 +1,7 @@
 #include "AcCore/AcStartingGear.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace AcCore
 {
@@ -21,6 +22,19 @@ namespace AcCore
 	constexpr uint32_t BowNoAmmo = 0x800000E8;
 	constexpr uint32_t CrossbowNoAmmo = 0x800000E9;
 	constexpr uint32_t AtlatlCombat = 0x8000013B;
+
+	// The weapon skills before the 2012 ones, which servers with older or their own rules still have.
+	constexpr uint32_t Axe = 1;
+	constexpr uint32_t Bow = 2;
+	constexpr uint32_t CrossbowSkill = 3;
+	constexpr uint32_t DaggerSkill = 4;
+	constexpr uint32_t MaceSkill = 5;
+	constexpr uint32_t Sling = 8;
+	constexpr uint32_t SpearSkill = 9;
+	constexpr uint32_t StaffSkill = 10;
+	constexpr uint32_t Sword = 11;
+	constexpr uint32_t ThrownWeapons = 12;
+	constexpr uint32_t UnarmedCombat = 13;
 
 	constexpr uint32_t Healing = 21;
 	constexpr uint32_t Lockpick = 23;
@@ -81,8 +95,10 @@ namespace AcCore
 		&Shortbow, &Atlatl, &Shortbow, &Crossbow, &Crossbow, &Crossbow, &Atlatl, &Atlatl, &Shortbow, &Crossbow, &Atlatl};
 
 	/** The skills that give something to fight with, the one to reach for first at the front. */
-	constexpr uint32_t ArmSkills[] = {MissileWeapons, TwoHanded, HeavyWeapons, FinesseWeapons, LightWeapons, WarMagic,
-		VoidMagic, LifeMagic, CreatureEnchantment, ItemEnchantment};
+	constexpr uint32_t WeaponSkills[] = {MissileWeapons, TwoHanded, HeavyWeapons, FinesseWeapons, LightWeapons};
+	constexpr uint32_t OlderWeaponSkills[] = {Bow, CrossbowSkill, ThrownWeapons, Sword, Axe, MaceSkill, SpearSkill, StaffSkill,
+		DaggerSkill, UnarmedCombat};
+	constexpr uint32_t MagicSkills[] = {WarMagic, VoidMagic, LifeMagic, CreatureEnchantment, ItemEnchantment};
 
 	static bool HasSkill(const std::vector<uint32_t>& Skills, uint32_t Skill)
 	{
@@ -102,6 +118,17 @@ namespace AcCore
 		case HeavyWeapons: return Heavy[Heritage - 1];
 		case FinesseWeapons: return Finesse[Heritage - 1];
 		case LightWeapons: return Light[Heritage - 1];
+		// What a server gives for these is its own, but it is a weapon of the kind.
+		case Bow: return &Shortbow;
+		case CrossbowSkill: return &Crossbow;
+		case ThrownWeapons: return &Atlatl;
+		case Sword: return &ShortSword;
+		case Axe: return &HandAxe;
+		case MaceSkill: return &Mace;
+		case SpearSkill: return &Spear;
+		case StaffSkill: return &Staff;
+		case DaggerSkill: return &Dagger;
+		case UnarmedCombat: return &Cestus;
 		case WarMagic:
 		case VoidMagic:
 		case LifeMagic:
@@ -144,18 +171,21 @@ namespace AcCore
 			return Gear;
 		}
 		// The arms first, each with its ammunition; a wand comes once, however many schools it is for.
-		for (const uint32_t Skill : ArmSkills)
+		for (const uint32_t Skill : WeaponSkills)
 		{
-			const FArm* Arm = HasSkill(TrainedSkills, Skill) ? FindArm(Heritage, Skill) : nullptr;
-			if (Arm && std::none_of(Gear.begin(), Gear.end(),
-				[Arm](const FStartingItem& Item) { return Item.WeenieClassId == Arm->Item.WeenieClassId; }))
+			if (const FArm* Arm = HasSkill(TrainedSkills, Skill) ? FindArm(Heritage, Skill) : nullptr)
 			{
 				Gear.push_back(Arm->Item);
+				if (Skill == MissileWeapons)
+				{
+					AddOther(Skill, Arm, Gear);
+				}
 			}
-			if (Arm && Skill == MissileWeapons)
-			{
-				AddOther(Skill, Arm, Gear);
-			}
+		}
+		if (std::any_of(std::begin(MagicSkills), std::end(MagicSkills),
+			[&TrainedSkills](uint32_t Skill) { return HasSkill(TrainedSkills, Skill); }))
+		{
+			Gear.push_back(Wand.Item);
 		}
 		for (const uint32_t Skill : {Shield, WarMagic, VoidMagic, LifeMagic, CreatureEnchantment, ItemEnchantment, Summoning,
 			Healing, Lockpick, Fletching, Alchemy, Cooking})
@@ -189,6 +219,26 @@ namespace AcCore
 		return Words;
 	}
 
+	bool IsOlderWeaponSkill(uint32_t Skill)
+	{
+		return Skill == Sling || std::find(std::begin(OlderWeaponSkills), std::end(OlderWeaponSkills), Skill) !=
+			std::end(OlderWeaponSkills);
+	}
+
+	/** The arm of the first of Candidates that Skills has. */
+	template <size_t Count>
+	static const FArm* FindFirstArm(uint32_t Heritage, const std::vector<uint32_t>& Skills, const uint32_t (&Candidates)[Count])
+	{
+		for (const uint32_t Skill : Candidates)
+		{
+			if (const FArm* Arm = HasSkill(Skills, Skill) ? FindArm(Heritage, Skill) : nullptr)
+			{
+				return Arm;
+			}
+		}
+		return nullptr;
+	}
+
 	FStartingArms ChooseStartingArms(uint32_t Heritage, const std::vector<uint32_t>& TrainedSkills,
 		const std::vector<uint32_t>& SpecializedSkills)
 	{
@@ -196,17 +246,21 @@ namespace AcCore
 		const bool bShield = HasSkill(TrainedSkills, Shield) || HasSkill(SpecializedSkills, Shield);
 		for (const std::vector<uint32_t>* Skills : {&SpecializedSkills, &TrainedSkills})
 		{
-			for (const uint32_t Skill : ArmSkills)
+			const FArm* Arm = FindFirstArm(Heritage, *Skills, WeaponSkills);
+			Arm = Arm ? Arm : FindFirstArm(Heritage, *Skills, OlderWeaponSkills);
+			// The one weapon skill there is no weapon here for: rather nothing in hand than the wrong thing.
+			if (!Arm && HasSkill(*Skills, Sling))
 			{
-				const FArm* Arm = HasSkill(*Skills, Skill) ? FindArm(Heritage, Skill) : nullptr;
-				if (Arm)
-				{
-					Arms.WeaponClassId = Arm->Item.WeenieClassId;
-					// The other hand is free beside a one-handed weapon alone.
-					Arms.bShield = bShield && Arm->Style == SwordCombat;
-					Arms.Style = Arms.bShield ? SwordShieldCombat : Arm->Style;
-					return Arms;
-				}
+				return Arms;
+			}
+			Arm = Arm ? Arm : FindFirstArm(Heritage, *Skills, MagicSkills);
+			if (Arm)
+			{
+				Arms.WeaponClassId = Arm->Item.WeenieClassId;
+				// The other hand is free beside a one-handed weapon alone.
+				Arms.bShield = bShield && Arm->Style == SwordCombat;
+				Arms.Style = Arms.bShield ? SwordShieldCombat : Arm->Style;
+				return Arms;
 			}
 		}
 		return Arms;

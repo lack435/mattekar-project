@@ -54,6 +54,10 @@ namespace AcCore
 		float Scale = 1.0f;
 	};
 
+	// The land cell (8 * x + y) a building's origin stands in, where nothing grows; none beyond the landblock.
+	std::optional<uint32_t> FindBuildingCell(const FDatVector& Origin);
+	std::array<bool, 64> FindBuildingCells(const std::vector<FDatBuilding>& Buildings);
+
 	using FDatSceneryScene = std::vector<FDatSceneryObject>;
 	using FFindDatSceneryScene = std::function<const FDatSceneryScene&(uint32_t)>;
 

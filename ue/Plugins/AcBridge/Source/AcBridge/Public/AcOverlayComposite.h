@@ -128,6 +128,8 @@ private:
 	 *  layout scale is divided out by AbsoluteToLocal), so it maps a screen point -> client pixel
 	 *  for B1c input forwarding with no manual scale math. */
 	TSharedPtr<class SImage> OverlayImage;
+	/** #10104: hidden windows keep neither a drag nor the keyboard. */
+	void ReleaseWindowInput();
 	/** Update the overlay texture + composite from the latest shmem read. */
 	void UpdateOverlay();
 

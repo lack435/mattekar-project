@@ -72,17 +72,28 @@ public:
 	/** Whether TargetDatDirectory differs from SceneDatDirectory, or either is unresolved so equivalence is unknown. */
 	static bool UsesOtherDatDirectory(const FString& SceneDatDirectory, const FString& TargetDatDirectory);
 
+	struct FGround
+	{
+		FSoftObjectPath Path;
+		/** A landblock that keeps it stands near enough for Lumen's bounced light, which takes one more slow pipeline (#10099). */
+		bool bNear = false;
+	};
 	/** The grounds Area is drawn with, each once, the nearest first. */
-	static TArray<FSoftObjectPath> FindGrounds(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery,
+	static TArray<FGround> FindGrounds(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery,
 		const FArea& Area);
 
 private:
 	friend class FAcCharacterSceneGroundsTest;
-	void BeginLoad(const FSoftObjectPath& Path, EPSOPrecachePriority InPriority, TConstArrayView<FArea> InAreas);
+	void BeginLoad(const FGround& Ground, EPSOPrecachePriority InPriority, TConstArrayView<FArea> InAreas);
 	void Request(UMaterialInterface& Ground, const UStaticMeshComponent& Surface, bool bCards);
 
 	/** Every ground asked for, kept in memory with its pipelines until the scene ends. */
-	TMap<FSoftObjectPath, TSharedPtr<FStreamableHandle>> Asked;
+	struct FAsked
+	{
+		TSharedPtr<FStreamableHandle> Load;
+		bool bNear = false;
+	};
+	TMap<FSoftObjectPath, FAsked> Asked;
 	/** The one on its way; null for none. */
 	TSharedPtr<FStreamableHandle> Loading;
 	FSoftObjectPath LoadingPath;
@@ -93,6 +104,7 @@ private:
 	TWeakObjectPtr<UMaterialInterface> Current;
 	FGraphEventArray Compiling;
 	double CurrentSeconds = 0.0;
+	bool bNear = false;
 	bool bCardsRequested = false;
 	/** Its shaders were still to compile when its pipelines were asked for, so they have to be asked for again. */
 	bool bShadersMissing = false;

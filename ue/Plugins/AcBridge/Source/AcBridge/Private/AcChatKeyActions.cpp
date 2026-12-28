@@ -175,6 +175,12 @@ bool UAcChatWidget::ToggleEntryForKey()
 	return true;
 }
 
+/** The key puts a character in a text field: Tab, Enter and the function keys do not, nor does Ctrl or Alt alone with one. */
+static bool TypesCharacter(const FKeyEvent& Event)
+{
+	return Event.GetCharacter() >= TEXT(' ') && Event.IsControlDown() == Event.IsAltDown();
+}
+
 bool UAcChatDomain::HandleChatActionKeyDown(const FKeyEvent& Event)
 {
 	const FName Key = Event.GetKey().GetFName();
@@ -191,30 +197,31 @@ bool UAcChatDomain::HandleChatActionKeyDown(const FKeyEvent& Event)
 	{
 		return false;
 	}
+	// What the player types in a field stays the field's, chat's own included. Original View keeps retail's handling.
+	const bool bTyping = !MainChatWidget->IsRetailWindowHosted() && MainChatWidget->IsOtherTextEntryFocused();
 	if (Input->MatchesCommittedAction(GAcChatWindowToggleAction, Event))
 	{
-		if (ToggleChatWindowShown())
+		if (bTyping || !ToggleChatWindowShown())
 		{
-			ClaimedChatActionKeys.Add(Key);
-			return true;
+			return false;
 		}
-		return false;
+		ClaimedChatActionKeys.Add(Key);
+		return true;
 	}
 	if (Input->MatchesCommittedAction(TEXT("ui.chat_entry_toggle"), Event))
 	{
-		if (MainChatWidget->ToggleEntryForKey())
+		// Tab, its key in Classic, types nothing, and leaves chat's entry as it entered it.
+		if ((bTyping && TypesCharacter(Event)) || !MainChatWidget->ToggleEntryForKey())
 		{
-			ClaimedChatActionKeys.Add(Key);
-			return true;
+			return false;
 		}
-		return false;
+		ClaimedChatActionKeys.Add(Key);
+		return true;
 	}
 	for (int32 Index = 0; Index < AcLayoutProfileFormat::MaxFloatingChatWindows; ++Index)
 	{
 		if (Input->MatchesCommittedAction(AcFloatingChatAction(Index), Event))
 		{
-			// What the player types in a field stays the field's, chat's own included. Original View keeps retail's handling.
-			const bool bTyping = !MainChatWidget->IsRetailWindowHosted() && MainChatWidget->IsOtherTextEntryFocused();
 			if (bTyping || !MainChatWidget->ToggleFloatingWindow(Index))
 			{
 				return false;

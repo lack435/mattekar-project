@@ -1,5 +1,6 @@
 #include "AcCharacterSceneFigure.h"
 
+#include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcCharacterSceneLights.h"
@@ -680,7 +681,8 @@ bool UAcCharacterSceneFigure::Dress(UWorld& World, UAcBridgeSubsystem& Subsystem
 		if (!Body.HeldDressed[Index])
 		{
 			Body.HeldDressed[Index] = Presentation->ApplyPreviewComposition(Held, Dress.SetupId, Dress.PartSwaps,
-				Dress.TextureOverrides, Dress.PaletteShifts, Dress.Palettes, Dress.PartTextureChanges, Dress.WeenieClassId);
+				Dress.TextureOverrides, Dress.PaletteShifts, Dress.Palettes, Dress.PartTextureChanges, Dress.WeenieClassId,
+				false, Item.PlacementId);
 		}
 		if (const AStaticMeshActor* Static = Cast<AStaticMeshActor>(Held))
 		{
@@ -695,6 +697,11 @@ bool UAcCharacterSceneFigure::Dress(UWorld& World, UAcBridgeSubsystem& Subsystem
 		const double Now = FPlatformTime::Seconds();
 		Body.DrawableSeconds = Body.DrawableSeconds > 0.0 ? Body.DrawableSeconds : Now;
 		Body.bDrawable = !IsCompiling(Body) || Now - Body.DrawableSeconds > LongestBodyCompileSeconds;
+		if (Body.bDrawable)
+		{
+			UE_LOG(LogAcBridge, Verbose, TEXT("Character scene: a figure's pipelines took %.0f ms after it was dressed"),
+				(Now - Body.DrawableSeconds) * 1000.0);
+		}
 	}
 	return bWhole && Body.bDrawable;
 }

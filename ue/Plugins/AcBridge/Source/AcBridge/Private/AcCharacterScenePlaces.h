@@ -32,6 +32,11 @@ public:
 	/** Spot is what is being built out of sight; one begun for later gives way to it. */
 	void BuildNext(const FAcCharacterSceneSpot* Spot) { Ahead = Spot; }
 	bool IsBuilding(const FAcCharacterSceneSpot* Spot) const { return Ahead == Spot; }
+	/** The player's pointer or focus is on the choice of Spot, or on none (null). */
+	void PointAt(const FAcCharacterSceneSpot* Spot, double Now);
+	/** The place pointed at, once it has been for a moment, which goes before anything else made ready; null when there is
+	 *  nothing to build for it. */
+	const FAcCharacterSceneSpot* FindPointedToBuild(double Now) const;
 	void FinishAhead();
 	void DropAhead() { Ahead = nullptr; }
 	/** Lets go of the kept place wanted least; false when none is kept. */
@@ -58,6 +63,8 @@ public:
 private:
 	const FAcCharacterSceneSpot* Shown = nullptr;
 	const FAcCharacterSceneSpot* Ahead = nullptr;
+	const FAcCharacterSceneSpot* Pointed = nullptr;
+	double PointedSeconds = 0.0;
 	/** Whole, and not Shown. */
 	TArray<const FAcCharacterSceneSpot*> Kept;
 	TArray<const FAcCharacterSceneSpot*> Wanted;

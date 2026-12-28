@@ -86,8 +86,20 @@ struct FAcStaticSnowBinding
 
 struct FAcDatOutdoorBlock
 {
+	/** Unset when the prepared ground still stands and only the objects on it changed. */
 	TOptional<FAcLandblockTerrain> Terrain;
 	TArray<FAcScenePlacement> Placements;
+	/** The prepared ground's openings for building floors are used, but not where a building left or changed its
+	 *  rooms: there (metres from the landblock's corner) the ground is whole again (#10013). */
+	bool bKeepsOpenings = false;
+	TArray<FBox2D> LostOpenings;
+	/** On prepared ground: the ids of the objects that stand as they were prepared. */
+	TSet<uint32> StandingPlacements;
+
+	/** The same object standing in the same place, whatever the two lists call it. */
+	static bool IsSameObject(const FAcScenePlacement& One, const FAcScenePlacement& Other);
+	/** Give each object that did not change its prepared record, so it keeps its own dressing. */
+	void KeepStandingPlacements(TConstArrayView<FAcScenePlacement> Prepared);
 };
 
 struct FAcPendingEnvCellBuild
@@ -173,8 +185,9 @@ struct FAcPendingSceneBuild
 	TArray<TWeakObjectPtr<AActor>> Actors;
 	/** The block's building shells realized so far, for ShelterCeilingArt. */
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> BuildingShells;
-	/** In a landblock without baked ground cover, the footprints that reach into the next ones. */
+	/** The objects the baked ground cover does not know, and those in the installed DATs, which it does; read once needed. */
 	TArray<FAcCharacterSceneClearing> Footprints;
+	TOptional<TArray<FAcScenePlacement>> InstalledObjects;
 	int32 NextMeshCheckIndex = 0;
 	int32 NextPlacementIndex = 0;
 	bool bMeshPassSawPending = false;
@@ -189,6 +202,8 @@ struct FAcPendingSceneryBatch
 	uint32 ModelId = 0;
 	bool bDefaultAnimated = false;
 	bool bLeafySplitBatch = false;
+	/** Its mesh was built from the DAT record alone, without what is fitted to a prepared one. */
+	bool bPlain = false;
 	TArray<FAcScenePlacement> Placements;
 	TWeakObjectPtr<class UInstancedStaticMeshComponent> Component;
 	int32 NextPlacementIndex = 0;

@@ -346,9 +346,10 @@ void UAcWorldStreamer::FindSceneObjectsInCell(uint32 FullCellId, TArray<FAcScene
 {
 	OutStatics.Reset();
 	const uint32 Word = FullCellId >> 16;
-	if (UsesDatOutdoors(Word) || State().SceneObjectCells.Num() == 0) { return; }
+	const FAcDatOutdoorBlock* Block = State().DatOutdoorBlocks.Find(Word);
+	if ((Block && Block->StandingPlacements.IsEmpty()) || State().SceneObjectCells.Num() == 0) { return; }
 	TArray<FAcScenePlacement> Read;
-	const TArray<FAcScenePlacement>* Statics = State().LandblockScenePlacements.Find(Word);
+	const TArray<FAcScenePlacement>* Statics = Block ? &Block->Placements : State().LandblockScenePlacements.Find(Word);
 	if (!Statics)
 	{
 		// The scene-object window owns the cache's lifetime; a one-off read stays local.
@@ -365,7 +366,7 @@ void UAcWorldStreamer::FindSceneObjectsInCell(uint32 FullCellId, TArray<FAcScene
 	}
 	for (const FAcScenePlacement& Static : *Statics)
 	{
-		if (State().SceneObjectCells.FindCell(Word, Static.PlacementId) == FullCellId) { OutStatics.Add(Static); }
+		if (!IsPlacedFromDats(Word, Static) && State().SceneObjectCells.FindCell(Word, Static.PlacementId) == FullCellId) { OutStatics.Add(Static); }
 	}
 }
 
@@ -608,7 +609,7 @@ bool UAcWorldStreamer::PlacementMeshesReady(uint32 LandblockWord, const TArray<F
 			// and distance-field/Lumen inputs; build the visible shell's representations for both sides.
 			MarkBuildingShell(LandblockWord, P);
 		}
-		Assets->ResolveStreamedMesh(P.ModelId, &bPending); // kicks the async load; the value is used at spawn
+		ResolvePlacedMesh(P.ModelId, &bPending); // kicks the async load; the value is used at spawn
 		bAnyPending |= bPending;
 	}
 	return !bAnyPending;
@@ -625,7 +626,7 @@ bool UAcWorldStreamer::SceneryAssetsReady(
 		if (CheckedModels.Contains(Placement.ModelId)) { continue; }
 		CheckedModels.Add(Placement.ModelId);
 		bool bPending = false;
-		if (CharacterPresentation != nullptr &&
+		if (CharacterPresentation != nullptr && !IsChangedModel(Placement.ModelId) &&
 			CharacterPresentation->HasRuntimeDefaultAnimation(Placement.ModelId))
 		{
 			// Avoid cooking a second, static copy of every ambient rig. Where a replacement
@@ -656,7 +657,7 @@ bool UAcWorldStreamer::SceneryAssetsReady(
 				continue;
 			}
 		}
-		Assets->ResolveStreamedMesh(Placement.ModelId, &bPending);
+		ResolveSceneryMesh(Placement.ModelId, &bPending);
 		bAnyPending |= bPending;
 	}
 	return !bAnyPending;
@@ -711,10 +712,10 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		return false; // no world -- spawned nothing, want a real retry
 	}
 	const TArray<FAcScenePlacement>* Placements = ResolveScenePlacements(LandblockWord);
-	const bool bDatPlacement = UsesDatOutdoors(LandblockWord);
 	if (Placements == nullptr || Placements->Num() == 0)
 	{
 		CancelPendingSceneObjects(LandblockWord);
+		State().UncoveredFootprints.Remove(LandblockWord);
 		// Empty block, or a bin span that failed to read: key it ANYWAY (spawn-attempted) so the
 		// load-handshake readiness gate (IsLandblockRealized) treats it as complete rather than hanging
 		// on a "has content but no key" block until the 30s fail-safe. A transient read failure
@@ -762,9 +763,9 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 				// This is the block's FIRST request for the shell: mark it before resolving.
 				MarkBuildingShell(LandblockWord, Placement);
 			}
-			Assets->ResolveStreamedMesh(Placement.ModelId, &bMeshPending);
+			ResolvePlacedMesh(Placement.ModelId, &bMeshPending);
 			bMeshPending |= IsDefaultAnimationPending(Placement.ModelId);
-			bMeshPending |= !bDatPlacement && !EnsureTownDecorationAssets(LandblockWord, Placement.ModelId);
+			bMeshPending |= !IsPlacedFromDats(LandblockWord, Placement) && !EnsureTownDecorationAssets(LandblockWord, Placement.ModelId);
 			Pending->bMeshPassSawPending |= bMeshPending;
 			++Advanced;
 		}
@@ -789,6 +790,8 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			return false;
 		}
 		const FAcScenePlacement& P = (*Placements)[Pending->NextPlacementIndex++];
+		const bool bFromDats = IsPlacedFromDats(LandblockWord, P);
+		const bool bDatPlacement = bFromDats || IsChangedModel(P.ModelId);
 		++Advanced;
 		// No cube fallback: a building/prop whose mesh hasn't been imported is left out rather
 		// than dropping a placeholder cube into the town (matches terrain's no-placeholder policy).
@@ -797,7 +800,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			MarkBuildingShell(LandblockWord, P);
 		}
 		bool bMeshPending = false;
-		UStaticMesh* MeshAsset = Assets->ResolveStreamedMesh(P.ModelId, bDatPlacement ? &bMeshPending : nullptr);
+		UStaticMesh* MeshAsset = ResolvePlacedMesh(P.ModelId, bDatPlacement ? &bMeshPending : nullptr);
 		if (!MeshAsset && bMeshPending)
 		{
 			--Pending->NextPlacementIndex;
@@ -820,7 +823,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		const FVector Location = AcUtil::AcWorldToUe(AcWorld, World);
 		// A static standing inside a building cell is an interior fixture (it keeps its light by
 		// day); its particles still follow retail's outdoor parent cell below.
-		const uint32 ObjectCell = bDatPlacement ? 0 : State().SceneObjectCells.FindCell(LandblockWord, P.PlacementId);
+		const uint32 ObjectCell = bFromDats ? 0 : State().SceneObjectCells.FindCell(LandblockWord, P.PlacementId);
 		const bool bOutdoor = ObjectCell == 0;
 		if (bOutdoor && MeshAsset && AcWorldStreamerPrivate::IsBuriedOutdoorStain(*this, P.ModelId, *MeshAsset, AcWorld, P.Scale))
 		{
@@ -855,9 +858,19 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			--Pending->NextPlacementIndex;
 			return false;
 		}
-		if (bOutdoor && !AcWorldSet::CoversLandblock(LandblockWord))
+		if (bOutdoor && !AcWorldSet::CoversObjects(LandblockWord) &&
+			(bFromDats || !AcWorldSet::WasBakedWithObjectsOf(State().PreparedOverlay, LandblockWord)))
 		{
-			AddUncoveredFootprint(*Pending, P, *MeshAsset);
+			// A set over the same DATs was baked around their objects too, and left the grass under their crowns.
+			if (!Pending->InstalledObjects)
+			{
+				Pending->InstalledObjects = ReadInstalledObjects(LandblockWord);
+			}
+			if (!Pending->InstalledObjects->ContainsByPredicate(
+				[&P](const FAcScenePlacement& Installed) { return FAcDatOutdoorBlock::IsSameObject(Installed, P); }))
+			{
+				AddUncoveredFootprint(*Pending, P, *MeshAsset);
+			}
 		}
 
 		FActorSpawnParameters Params;
@@ -1100,8 +1113,7 @@ bool UAcWorldStreamer::HasOldClearing(uint32 LandblockWord)
 	{
 		return false;
 	}
-	const TArray<FAcScenePlacement>* Placements =
-		ResolvePlacementBlock(LandblockWord, State().SceneryBin, State().LandblockScenery);
+	const TArray<FAcScenePlacement>* Placements = ResolveScenery(LandblockWord);
 	if (Placements && Placements->ContainsByPredicate([&](const FAcScenePlacement& Placement)
 		{ return IsSceneryKept(Built, Placement) != IsSceneryKept(Now, Placement); }))
 	{
@@ -1120,8 +1132,7 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 	{
 		return false; // no world -- retry
 	}
-	const TArray<FAcScenePlacement>* Placements =
-		ResolvePlacementBlock(LandblockWord, State().SceneryBin, State().LandblockScenery);
+	const TArray<FAcScenePlacement>* Placements = ResolveScenery(LandblockWord);
 	if (Placements == nullptr || Placements->Num() == 0)
 	{
 		CancelPendingScenery(LandblockWord);
@@ -1177,7 +1188,7 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 		AcWorldStreamerPrivate::BuildSceneryBatchGroups(Clearings.IsEmpty() ? *Placements : Cleared, AnimatedModels,
 			[this](uint32 ModelId)
 			{
-				const UStaticMesh* MeshAsset = Assets ? Assets->ResolveStreamedMesh(ModelId) : nullptr;
+				const UStaticMesh* MeshAsset = Assets ? ResolveSceneryMesh(ModelId) : nullptr;
 				return MeshAsset && AcSeasonAssets::BareTrees().Contains(MeshAsset->GetFName());
 			},
 			[this, LandblockWord](uint32 Model, const FVector& AcPos) { return AcSeasonVegetation::OasisWinterCover(
@@ -1270,7 +1281,7 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 		UInstancedStaticMeshComponent* Hism = Batch.Component.Get();
 		if (Hism == nullptr)
 		{
-			UStaticMesh* MeshAsset = Assets->ResolveStreamedMesh(Batch.ModelId); // cached (incl. null)
+			UStaticMesh* MeshAsset = ResolveSceneryMesh(Batch.ModelId); // cached (incl. null)
 			if (MeshAsset == nullptr)
 			{
 				++Pending->NextModelIndex;
@@ -1279,26 +1290,30 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 			}
 			Hism = AcWorldStreamerPrivate::CreateSceneryInstancedComponent(
 				*Actor, *Root, *MeshAsset, Batch.ModelId, Batch.Placements.Num(), StableGroupKey);
-			ApplyVolcanicPillarMaterial(Hism, LandblockWord, PresentationModelId);
-			AcVolcanicGeyser::Configure(*Hism, LandblockWord, PresentationModelId,
-				Assets->GetRequestedWorldArtTerrainRendition());
-			const bool bVolcanicDeadTree = Assets && ShouldUseVolcanicDeadTreeMaterial(
-				LandblockWord, PresentationModelId, Assets->GetRequestedWorldArtTerrainRendition());
-			ApplySurfaceWeatherMaterials(Hism, LandblockWord, 0.95f,
-				/*SnowBindingClass=*/1, 0, 0, 0,
-				/*InstanceKey=*/bVolcanicDeadTree ? PresentationModelId : 0);
-			ApplyVolcanicDeadTreeMaterial(Hism, LandblockWord, PresentationModelId);
-			AcSeasonVegetation::BindAutumnCrown(*Hism, *this, LandblockWord, PresentationModelId, bOasisBatch);
-			// A season retires a whole placement (fern dieback, lily retire) only without retail collision (#8621).
-			const bool bMayVanish = AcSeasonCollisionGuard::BindVanishPermission(*Hism, Subsystem, Batch.ModelId);
-			if (AcSeasonVegetation::IsGroundFlower(PresentationModelId) && bMayVanish)
+			Batch.bPlain = IsDatMesh(Batch.ModelId, *MeshAsset);
+			if (!Batch.bPlain) // what follows was fitted to the prepared mesh
 			{
-				Hism->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::GroundFlower, 1.0f);
-				// Authored plants already participate in seasonal shadow refresh. The
-				// runtime flower cards need the same refresh, without enabling wind.
-				if (VegetationWind && !AcVegetationWind::IsWindFamily(MeshAsset->GetPathName()))
+				ApplyVolcanicPillarMaterial(Hism, LandblockWord, PresentationModelId);
+				AcVolcanicGeyser::Configure(*Hism, LandblockWord, PresentationModelId,
+					Assets->GetRequestedWorldArtTerrainRendition());
+				const bool bVolcanicDeadTree = Assets && ShouldUseVolcanicDeadTreeMaterial(
+					LandblockWord, PresentationModelId, Assets->GetRequestedWorldArtTerrainRendition());
+				ApplySurfaceWeatherMaterials(Hism, LandblockWord, 0.95f,
+					/*SnowBindingClass=*/1, 0, 0, 0,
+					/*InstanceKey=*/bVolcanicDeadTree ? PresentationModelId : 0);
+				ApplyVolcanicDeadTreeMaterial(Hism, LandblockWord, PresentationModelId);
+				AcSeasonVegetation::BindAutumnCrown(*Hism, *this, LandblockWord, PresentationModelId, bOasisBatch);
+				// A season retires a whole placement (fern dieback, lily retire) only without retail collision (#8621).
+				const bool bMayVanish = AcSeasonCollisionGuard::BindVanishPermission(*Hism, Subsystem, Batch.ModelId);
+				if (AcSeasonVegetation::IsGroundFlower(PresentationModelId) && bMayVanish)
 				{
-					VegetationWind->AddGroundCover(*Hism, false);
+					Hism->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::GroundFlower, 1.0f);
+					// Authored plants already participate in seasonal shadow refresh. The
+					// runtime flower cards need the same refresh, without enabling wind.
+					if (VegetationWind && !AcVegetationWind::IsWindFamily(MeshAsset->GetPathName()))
+					{
+						VegetationWind->AddGroundCover(*Hism, false);
+					}
 				}
 			}
 			// Scenery is presentation-only for character physics, but trees and other large
@@ -1342,11 +1357,14 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 			}
 		}
 		TArray<FTransform> VisualTransforms = Transforms;
-		if (PresentationModelId != Batch.ModelId)
+		if (PresentationModelId != Batch.ModelId && !Batch.bPlain)
 		{
 			AcDarkDestinyScenery::ApplySpringTree(Batch.ModelId, *Hism, VisualTransforms);
 		}
-		AcVolcanicGeyser::FitInstances(*Hism, VisualTransforms);
+		if (!Batch.bPlain)
+		{
+			AcVolcanicGeyser::FitInstances(*Hism, VisualTransforms);
+		}
 		Hism->AddInstances(VisualTransforms, /*bShouldReturnIndices=*/false,
 			/*bWorldSpace=*/true, /*bUpdateNavigation=*/false);
 		const int32 LastInstanceIndex = Hism->GetInstanceCount() - 1;
@@ -1390,12 +1408,12 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 		++Advanced;
 		if (Batch.NextPlacementIndex == Batch.Placements.Num())
 		{
-			if (AcWorldSet::IsRetailWorld() && AcHoltburgTrees::ReplaceCrown(*Hism, LandblockWord,
+			if (!Batch.bPlain && AcWorldSet::IsRetailWorld() && AcHoltburgTrees::ReplaceCrown(*Hism, LandblockWord,
 				Assets->GetRequestedWorldArtTerrainRendition()))
 			{
 				ApplySurfaceWeatherMaterials(Hism, LandblockWord, 0.95f, /*SnowBindingClass=*/1);
 			}
-			if (VegetationWind && AcSeasonVegetation::IsWinterResponsiveScenery(PresentationModelId))
+			if (VegetationWind && !Batch.bPlain && AcSeasonVegetation::IsWinterResponsiveScenery(PresentationModelId))
 			{
 				VegetationWind->BindWinterTree(*Hism);
 			}
@@ -1403,7 +1421,10 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 			AcInstancedLod::MatchComponentSwaps(*Hism);
 			AcInstancedLod::BuildTree(*Hism);
 			Hism->MarkRenderStateDirty();
-			UAcAuthoredPropComponent::Attach(*Hism, Batch.ModelId);
+			if (!Batch.bPlain)
+			{
+				UAcAuthoredPropComponent::Attach(*Hism, Batch.ModelId);
+			}
 			++Pending->NextModelIndex;
 		}
 	}

@@ -23,7 +23,7 @@ void UAcBiomeDressingDomain::CollectResidentLandblocks(TSet<uint32>& OutLandbloc
 		OutLandblocks = Streamer->GetRealizedExteriorLandblocksCached();
 		for (auto Block = OutLandblocks.CreateIterator(); Block; ++Block)
 		{
-			if (Streamer->UsesDatOutdoors(*Block))
+			if (Streamer->UsesDatOutdoorTerrain(*Block))
 			{
 				Block.RemoveCurrent();
 			}

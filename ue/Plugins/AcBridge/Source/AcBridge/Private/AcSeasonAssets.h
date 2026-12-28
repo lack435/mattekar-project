@@ -15,6 +15,10 @@ namespace AcSeasonAssets
 {
 	inline const TCHAR* const AutumnLeaves =
 		TEXT("/Game/Mattekar/RuntimeContent/Seasons/M_AutumnLeaves.M_AutumnLeaves");
+	inline const TCHAR* const DarkMossLooseLeafMesh =
+		TEXT("/Game/Mattekar/Rendition/WorldArt/TemperateCorner/darkmoss-loose-leaf/StaticMeshes/darkmoss-loose-leaf.darkmoss-loose-leaf");
+	inline const TCHAR* const DarkMossLooseLeafMaterial =
+		TEXT("/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_DarkMossLooseLeaf.M_DarkMossLooseLeaf");
 	inline const TCHAR* const AppleBlossomMesh =
 		TEXT("/Game/Mattekar/Rendition/Biome/P2/Spring/SM_AppleBlossom.SM_AppleBlossom");
 	inline const TCHAR* const SpringFestivePosy =
@@ -41,6 +45,8 @@ namespace AcSeasonAssets
 	inline const TCHAR* const WinterScreenGlowMaterial =
 		TEXT("/Game/Mattekar/RuntimeContent/M_WinterScreenGlow.M_WinterScreenGlow");
 	inline const TCHAR* const WinterGradeMaterial = TEXT("/Game/Mattekar/Rendition/Sky/M_AcWinterGrade.M_AcWinterGrade");
+	inline const TCHAR* const UngradedEffectsMaterial =
+		TEXT("/Game/Mattekar/Rendition/Sky/M_AcUngradedEffects.M_AcUngradedEffects");
 
 	// Shared wood LODs built by build_winter_trees.py, for every broadleaf family with connected bare wood,
 	// the wetland trees included since their wood was rebuilt whole (#8584). No synchronous loads
@@ -92,6 +98,7 @@ namespace AcSeasonAssets
 			FSoftObjectPath(WinterFrostBloomMaterial), FSoftObjectPath(WinterRoofSnowMaterial), FSoftObjectPath(WinterWindowGlowMaterial),
 			FSoftObjectPath(WinterSpindriftSystem),
 			FSoftObjectPath(WinterScreenGlowMaterial), FSoftObjectPath(WinterGradeMaterial),
+			FSoftObjectPath(UngradedEffectsMaterial),
 		};
 		for (const TPair<FName, FSoftObjectPath>& Pair : BareTrees())
 		{

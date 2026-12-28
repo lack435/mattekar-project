@@ -103,12 +103,18 @@ void UAcCharacterLookDomain::DrainPendingCreatedSaves()
 void UAcCharacterLookDomain::Synchronize()
 {
 	Recorder.Pump();
-	const FString Scope = AcCharacterScreens::IsEnabled() ? FindAccountScope() : FString();
-	if (Scope != LoadedScope)
+	const bool bScreens = AcCharacterScreens::IsEnabled();
+	if (bScreens != bAnswers)
+	{
+		bAnswers = bScreens;
+		++Revision;
+	}
+	if (const FString Scope = FindAccountScope(); Scope != LoadedScope)
 	{
 		DrainPendingCreatedSaves();
 		LoadedScope = Scope;
 		Loading = {};
+		bFilesRead = false;
 		Looks.Reset();
 		++Revision;
 		if (Scope.IsEmpty())
@@ -124,16 +130,7 @@ void UAcCharacterLookDomain::Synchronize()
 				Roster.Add(Character.Id);
 			}
 		}
-		Loading = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-			[Directory = ResolveDirectory(Scope), Roster = MoveTemp(Roster)]()
-			{
-				// An empty roster may only be one that has not arrived.
-				if (!Roster.IsEmpty())
-				{
-					AcCharacterLooks::DeleteOthers(Directory, Roster);
-				}
-				return AcCharacterLooks::LoadAll(Directory);
-			}, UE::Tasks::ETaskPriority::BackgroundNormal);
+		StartLoading(MoveTemp(Roster));
 	}
 	if (Loading.IsValid() && Loading.IsCompleted())
 	{
@@ -144,13 +141,38 @@ void UAcCharacterLookDomain::Synchronize()
 		Looks = MoveTemp(Loaded);
 		++Revision;
 	}
+	if (bScreens && !bFilesRead && !Loading.IsValid() && !LoadedScope.IsEmpty())
+	{
+		// The screens came on after the login.
+		StartLoading({});
+	}
 	FlushPendingCreatedSaves();
+}
+
+void UAcCharacterLookDomain::StartLoading(TArray<uint32>&& Roster)
+{
+	// Only the character screens show the records, so without them the files are only tidied.
+	bFilesRead = AcCharacterScreens::IsEnabled();
+	// An empty roster may only be one that has not arrived.
+	if (!bFilesRead && Roster.IsEmpty())
+	{
+		return;
+	}
+	Loading = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[Directory = ResolveDirectory(LoadedScope), Roster = MoveTemp(Roster), bRead = bFilesRead]()
+		{
+			if (!Roster.IsEmpty())
+			{
+				AcCharacterLooks::DeleteOthers(Directory, Roster);
+			}
+			return bRead ? AcCharacterLooks::LoadAll(Directory) : TMap<uint32, FAcCharacterLook>();
+		}, UE::Tasks::ETaskPriority::BackgroundNormal);
 }
 
 const FAcCharacterLook* UAcCharacterLookDomain::FindLook(uint32 CharacterId, const FString& Name)
 {
 	Synchronize();
-	const FAcCharacterLook* Look = Looks.Find(CharacterId);
+	const FAcCharacterLook* Look = bAnswers ? Looks.Find(CharacterId) : nullptr;
 	return Look && AcCharacterLooks::IsSameName(Look->Name, Name) ? Look : nullptr;
 }
 
@@ -163,7 +185,7 @@ uint32 UAcCharacterLookDomain::GetRevision()
 bool UAcCharacterLookDomain::IsLoading()
 {
 	Synchronize();
-	return Loading.IsValid();
+	return bAnswers && Loading.IsValid();
 }
 
 const FString& UAcCharacterLookDomain::GetLoadedScope()
@@ -196,7 +218,7 @@ uint32 UAcCharacterLookDomain::SelectLastPlayedCharacterId(
 uint32 UAcCharacterLookDomain::FindLastPlayedCharacterId(TConstArrayView<FAcNativeCharacter> Characters)
 {
 	Synchronize();
-	if (!AcCharacterScreens::IsEnabled() || Loading.IsValid())
+	if (!bAnswers || Loading.IsValid())
 	{
 		return 0u;
 	}
@@ -340,6 +362,40 @@ bool UAcCharacterLookDomain::ReadCharacter(const FAcFrameContextV2& Ctx, FAcChar
 	return true;
 }
 
+bool UAcCharacterLookDomain::FollowCharacter(uint32 CharacterId, uint64 Entry, double Now)
+{
+	if (RecordedCharacter != CharacterId || RecordedEntry != Entry)
+	{
+		EndRecording();
+		Synchronize();
+		if (LoadedScope.IsEmpty())
+		{
+			return false;
+		}
+		Recorder.Begin(ResolveDirectory(LoadedScope));
+		RecordedCharacter = CharacterId;
+		RecordedEntry = Entry;
+		NextObserveSeconds = Now;
+	}
+	if (Now < NextObserveSeconds)
+	{
+		return false;
+	}
+	NextObserveSeconds = Now + ObserveSeconds;
+	Synchronize();
+	return true;
+}
+
+bool UAcCharacterLookDomain::Observe(FAcCharacterLook&& Look, double Now)
+{
+	if (!Recorder.Observe(MoveTemp(Look), Now))
+	{
+		return false;
+	}
+	Remember(Recorder.GetCurrent());
+	return true;
+}
+
 void UAcCharacterLookDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
 	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
@@ -350,39 +406,11 @@ void UAcCharacterLookDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		Synchronize();
 		return;
 	}
-	if (!AcCharacterScreens::IsEnabled())
-	{
-		// Switched off in world: nothing more is recorded, this character's last look included.
-		Recorder.Begin(FString());
-		RecordedCharacter = 0;
-		RecordedEntry = 0;
-		Synchronize();
-		return;
-	}
 	const double Now = FPlatformTime::Seconds();
-	if (RecordedCharacter != Ctx.PlayerGuid || RecordedEntry != Update->WorldEntrySequence)
-	{
-		EndRecording();
-		Synchronize();
-		if (LoadedScope.IsEmpty())
-		{
-			return;
-		}
-		Recorder.Begin(AcCharacterLooks::Directory(LoadedScope));
-		RecordedCharacter = Ctx.PlayerGuid;
-		RecordedEntry = Update->WorldEntrySequence;
-		NextObserveSeconds = Now;
-	}
-	if (Now < NextObserveSeconds)
-	{
-		return;
-	}
-	NextObserveSeconds = Now + ObserveSeconds;
-	Synchronize();
 	FAcCharacterLook Look;
-	if (ReadCharacter(Ctx, Look) && Recorder.Observe(MoveTemp(Look), Now))
+	if (FollowCharacter(Ctx.PlayerGuid, Update->WorldEntrySequence, Now) && ReadCharacter(Ctx, Look) &&
+		Observe(MoveTemp(Look), Now))
 	{
-		Remember(Recorder.GetCurrent());
 		UE_LOG(LogAcUi, Log, TEXT("AC_CHARACTER_LOOK recording the character's look (%.3f ms)"),
 			(FPlatformTime::Seconds() - Now) * 1000.0);
 	}

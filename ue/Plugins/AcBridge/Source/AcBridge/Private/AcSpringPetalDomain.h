@@ -2,6 +2,7 @@
 
 #include "AcDomain.h"
 #include "AcAuthoredSurfaceTier.h"
+#include "AcEnvironmentInteractionDomain.h"
 #include "AcSpringPetals.h"
 #include "Containers/Map.h"
 #include "Math/IntVector.h"
@@ -20,6 +21,18 @@ class UInstancedStaticMeshComponent;
 class UMaterialParameterCollection;
 class UStaticMesh;
 class UStaticMeshComponent;
+
+/** One moving or standing body overlapping a nearby DarkMoss leafy mound this tick (#9844). */
+struct FAcMoundBodyContact
+{
+	uint32 SourceObjectId = 0;
+	FVector LocationUe = FVector::ZeroVector;
+	float SpeedCmPerSecond = 0.0f;
+	float RadiusCm = 35.0f;
+	float WinterCover = 0.0f;
+	bool bIsPlayer = false;
+	bool bStrideEvent = false;
+};
 
 /**
  * Spring's petal falls (#8031): while Spring stands, the blooming crowns nearest the camera out of doors shed a few
@@ -66,6 +79,18 @@ public:
 	int32 ScatterSpringMeadowPetals(UWorld& World, const FVector& GroundAbsoluteCm, const FVector& Direction,
 		float RadiusCm, int32 MaxBurst, bool bStrong, bool bTrail);
 
+	/** Scatter sparse loose leaves from a leafy mound around a moving body (#9844). */
+	int32 ScatterMoundLeaves(UWorld& World, const FVector& BodyAbsoluteCm, const FVector& VelocityCmPerSec,
+		float BodyRadiusCm, float WinterCover, float FrostCover, uint32 LandblockWord);
+
+	/** Bodies currently inside nearby Remastered leafy mounds for AcAutumnRustle audio (#9844). */
+	TConstArrayView<FAcMoundBodyContact> GetMoundContacts() const { return ActiveMoundContacts; }
+
+	/** Accumulate audio-side microsecond cost for ac.MoundExtras.Stats (#9844). */
+	void RecordMoundAudioCostUs(double Microseconds);
+	/** Summary of per-part #9844 GameThread cost in microseconds/frame. */
+	FString DescribeMoundPerfStats(bool bReset);
+
 private:
 	friend class FAcSpringPetalShootsTest;
 
@@ -98,7 +123,14 @@ private:
 	};
 	void GatherLeafHosts(const UWorld& World, const FVector& Camera);
 	bool CreateLeafRig(UWorld& World);
+	bool EnsureLeafMesh(UWorld& World);
+	bool EnsureMoundLeafRig(UWorld& World, uint32 LandblockWord);
+	bool HasAnyMoundLeaf() const;
 	void DrawLeaves();
+	void DrawMoundLeaves();
+	void GatherNearbyMounds(const UWorld& World, const FVector& Camera);
+	bool UpdateMoundInteractions(const FAcFrameContextV2& Ctx, UWorld& World, const FVector& Camera, bool bReducedMotion);
+	void ReleaseMoundDemand();
 	void GatherFloatingLeaves(const UWorld& World, const FVector& Camera);
 	bool TryGatherRiverSnag(const FVector2D& Root, const FVector2D& View, int32 First);
 	struct FFloatingLeaf
@@ -140,6 +172,61 @@ private:
 	TObjectPtr<UAcSeasonDomain> Season = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<UAcWorldStreamer> Streamer = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UAcEnvironmentInteractionDomain> EnvironmentInteraction = nullptr;
+	FEnvironmentContactDemandLeaseV1 MoundContactLease;
+	struct FMoundHost
+	{
+		FBox WorldBounds = FBox(ForceInit);
+		FTransform InverseWorldTransform = FTransform::Identity;
+		FBox LocalBounds = FBox(ForceInit);
+		float WinterCover = 0.0f;
+		float FrostCover = 0.0f;
+		uint32 LandblockWord = 0;
+	};
+	struct FMoundMoverState
+	{
+		bool bInsideLastTick = false;
+		bool bHasLastPosition = false;
+		FVector LastAbsoluteCm = FVector::ZeroVector;
+		double LastPositionSeconds = 0.0;
+		float SmoothedSpeedCmPerSec = 0.0f;
+		float StrideDistanceCm = 0.0f;
+		float NextStrideDistanceCm = 0.0f;
+		double NextStrideSeconds = 0.0;
+		double NextLeafSeconds = 0.0;
+		double NextSnowSeconds = 0.0;
+		double LastSeenSeconds = 0.0;
+	};
+	struct FMoundPerfStats
+	{
+		uint64 Ticks = 0;
+		uint64 ActiveTicks = 0;
+		double GatherUs = 0.0;
+		double DetectUs = 0.0;
+		double LeafSimUs = 0.0;
+		double LeafDrawUs = 0.0;
+		double SnowPuffUs = 0.0;
+		double AudioUs = 0.0;
+	};
+	TArray<FMoundHost> NearbyMounds;
+	FBox NearbyMoundsUnion = FBox(ForceInit);
+	double NextMoundSearch = 0.0;
+	FVector LastMoundSearch = FVector::ZeroVector;
+	TArray<FAcMoundBodyContact> ActiveMoundContacts;
+	TMap<uint32, FMoundMoverState> MoundMovers;
+	FMoundPerfStats MoundPerf;
+	FAcAuthoredSurfaceTier MoundLeafTier;
+	TArray<FTransform> MoundLeafTransforms;
+	TArray<float> MoundLeafCoverCache;
+	int32 MoundLeafActiveCount = 0;
+	float MoundLeafLastWinterAffinity = -1.0f;
+	uint32 MoundLeafLandblock = MAX_uint32;
+	bool bMoundLeafRigFailed = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> MoundLeafInstances = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> MoundLeafMeshAsset = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> Rig = nullptr;
 	UPROPERTY(Transient)

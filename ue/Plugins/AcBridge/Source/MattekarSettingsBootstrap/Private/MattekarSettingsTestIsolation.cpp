@@ -6,6 +6,7 @@
 #include "MattekarSettingsApplyStorage.h"
 #include "MattekarSettingsApplyTransactionInternal.h"
 #include "MattekarSettingsBootstrap.h"
+#include "MattekarSettingsTestReader.h"
 
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
@@ -267,6 +268,11 @@ static void RestoreAfterTest(FAutomationTestBase* Test)
 		return;
 	}
 	UE_LOG(LogMattekarSettingsTestIsolation, Log, TEXT("Put back the saved settings %s changed"), *TestName);
+}
+
+void FMattekarSettingsTestReader::Announce(const FAutomationTestBase& Test)
+{
+	UE_LOG(LogMattekarSettingsTestIsolation, Log, TEXT("The saved settings are compared by %s"), *Test.GetTestFullName());
 }
 
 void FMattekarSettingsTestIsolation::Install()

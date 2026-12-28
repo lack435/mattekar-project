@@ -4,7 +4,8 @@ from canvas_pavilion_material import add_cloth_motion
 from material_graph_edit import surface_node
 
 
-def build(source):
+def build(source,facing=None):
+    """facing: the way the whole cloth faces on its mesh, which the wind reads in place of its normals."""
     material=unreal.new_object(unreal.Material)
     material.set_editor_property('two_sided',True)
     material.set_editor_property('tangent_space_normal',False)
@@ -30,7 +31,17 @@ def build(source):
         scalar=node(unreal.MaterialExpressionConstant);scalar.set_editor_property('r',value)
         mel.connect_material_property(scalar,'',prop)
     # Keep the accepted gust field, attachment-mask decoding and reduced-motion gate.
-    add_cloth_motion(material,tint,surface,source/'pavilion-wind.hlsl')
+    motion=dict(surface)
+    if facing:
+        # A pleat's flat strips have a normal each, so the wind moved them apart and the cloth split (#10076).
+        axis=node(unreal.MaterialExpressionConstant3Vector)
+        axis.set_editor_property('constant',unreal.LinearColor(*facing))
+        turned=node(unreal.MaterialExpressionTransform)
+        turned.set_editor_property('transform_source_type',unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE)
+        turned.set_editor_property('transform_type',unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+        if not mel.connect_material_expressions(axis,'',turned,''):raise RuntimeError('Cannot turn the banner facing')
+        motion['NormalWS']=turned
+    add_cloth_motion(material,tint,motion,source/'pavilion-wind.hlsl')
     mel.recompile_material(material)
     errors=unreal.AcHoltburgPreviewLibrary.verify_material_shader_maps(material)
     if errors:raise RuntimeError('; '.join(errors))

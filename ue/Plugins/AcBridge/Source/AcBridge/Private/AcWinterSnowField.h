@@ -34,7 +34,10 @@ namespace AcWinterSnow
 		TArray<float> GradientX;
 		TArray<float> GradientY;
 		TArray<float> Depth; // the slab's depth; 0 where none lies
-		TArray<float> Thin; // on stone, how far the cover has broken up: 0 whole, 1 gone
+		TArray<float> Thin; // on stone or mild-winter roofs, how far the cover has broken up: 0 whole, 1 gone
+		TArray<float> CapEdge; // painted cap WinterCapEdge per cell
+		TArray<float> CapAmount; // painted cap WinterCapAmount per cell (0 uncapped)
+		TArray<FVector2f> CapSlope; // painted cap (WinterCapSlopeMin, WinterCapSlopeMax) per cell
 		TArray<float> EdgeDistance;
 		TArray<float> HalfWidth; // per surface label: its widest inscribed half-width, in cells
 		TArray<int32> Area; // per surface label: its cells

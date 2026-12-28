@@ -181,9 +181,7 @@ FReply UAcPreWorldScreen::NativeOnPreviewKeyDown(
 					? 1 : 0;
 		if (PageDirection != 0)
 		{
-			SetCreationPage(AcPreWorldCycleCreationPage(
-				CreationPage, PageDirection));
-			FocusCreationPage();
+			TurnCreationPage(AcPreWorldCycleCreationPage(CreationPage, PageDirection), /*bPad=*/false);
 			return FReply::Handled();
 		}
 		if (bPreviewShortcutAllowed &&

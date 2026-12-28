@@ -75,6 +75,15 @@ bool FAcCharacterLookFormatTest::RunTest(const FString&)
 		AcCharacterLooks::Decode(AcCharacterLooks::Encode(Nowhere), GAcTestCharacter, Read) &&
 		IsSameRecord(Nowhere, Read));
 
+	// As the builds before #10133 wrote it.
+	TestTrue(TEXT("an older build's file still reads"), AcCharacterLooks::Decode(TEXT(
+		"{\"version\":1,\"character\":\"0x5000000A\",\"name\":\"Older\",\"level\":12,\"heritage\":1,\"gender\":2,"
+		"\"last_played\":1766485805,\"place\":{\"cell\":\"0xA9B40019\",\"x\":84,\"y\":7.1,\"z\":94.005,\"dungeon\":false,"
+		"\"name\":\"Holtburg\"},\"body\":{\"setup\":\"0x0200004E\",\"weenie\":1,\"scale\":1,\"palette\":\"0x0400007E\","
+		"\"subpalettes\":[[\"0x04001FE3\",192,64]],\"textures\":[[16,\"0x05000001\",\"0x05000002\"]],"
+		"\"parts\":[[9,\"0x010004D6\"]]},\"held\":[]}"), GAcTestCharacter, Read) &&
+		Read.Name == TEXT("Older") && Read.Place.Name == TEXT("Holtburg") && Read.Look.Body.PartChanges.Num() == 1);
+
 	const auto Refuses = [this, &Read](const TCHAR* What, const FString& Damaged)
 	{
 		Read = MakeLook(1, TEXT("Left over"));
@@ -293,6 +302,7 @@ struct FAcCharacterLookDomainTestAccess
 		Domain.ScopeOverrideForTest = Scope;
 		Domain.DirectoryOverrideForTest = Directory;
 		Domain.LoadedScope = Scope;
+		Domain.bFilesRead = true;
 		Domain.Loading = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[Directory, Roster = MoveTemp(Roster), Gate]() mutable
 			{
@@ -316,6 +326,32 @@ struct FAcCharacterLookDomainTestAccess
 	static void FinishRecorder(UAcCharacterLookDomain& Domain)
 	{
 		Domain.Recorder.Finish();
+	}
+
+	static void Use(UAcCharacterLookDomain& Domain, const FString& Scope, const FString& Directory)
+	{
+		Domain.ScopeOverrideForTest = Scope;
+		Domain.DirectoryOverrideForTest = Directory;
+	}
+
+	static bool Observe(UAcCharacterLookDomain& Domain, const FAcCharacterLook& Look, double Now)
+	{
+		return Domain.FollowCharacter(Look.Look.CharacterId, 1, Now) && Domain.Observe(FAcCharacterLook(Look), Now);
+	}
+
+	static void Leave(UAcCharacterLookDomain& Domain)
+	{
+		Domain.EndRecording();
+	}
+
+	static void Prune(UAcCharacterLookDomain& Domain, TArray<uint32> Roster)
+	{
+		Domain.StartLoading(MoveTemp(Roster));
+	}
+
+	static int32 CountHeld(const UAcCharacterLookDomain& Domain)
+	{
+		return Domain.Looks.Num();
 	}
 };
 
@@ -363,6 +399,76 @@ bool FAcCharacterLookCreatedDuringLoadTest::RunTest(const FString&)
 	TestTrue(TEXT("both existing and newly created records load back from disk"),
 		OnDisk.Contains(ExistingId) && OnDisk.Contains(CreatedId) &&
 		IsSameRecord(OnDisk.FindChecked(CreatedId), Created));
+	return true;
+}
+
+// #10133: the records are written whatever ac.CharacterScreens is, so they are there once it is on.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLookScreensOffTest,
+	"Mattekar.UI.PreWorld.CharacterLooks.RecordedWithScreensOff",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterLookScreensOffTest::RunTest(const FString&)
+{
+	using FAccess = FAcCharacterLookDomainTestAccess;
+	const FString Scratch = MakeScratch();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Scratch, false, true);
+	};
+	FAcConsoleVariableOverride Switch;
+	ON_SCOPE_EXIT { Switch.Restore(); };
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("0"));
+	const uint32 EarlierId = GAcTestCharacter + 1;
+	const uint32 DeletedId = GAcTestCharacter + 2;
+	const uint32 CreatedId = GAcTestCharacter + 3;
+	AcCharacterLooks::Write(Scratch, MakeLook(EarlierId, TEXT("Earlier")));
+	AcCharacterLooks::Write(Scratch, MakeLook(DeletedId, TEXT("Deleted")));
+	const auto IsOnDisk = [&Scratch](uint32 Id)
+	{
+		return IFileManager::Get().FileExists(*AcCharacterLooks::FilePath(Scratch, Id));
+	};
+
+	UAcCharacterLookDomain* Domain = NewObject<UAcCharacterLookDomain>(GetTransientPackage());
+	FAccess::Use(*Domain, TEXT("v1-test"), Scratch);
+	FAcCharacterLook Played = MakeLook(GAcTestCharacter, TEXT("Played"));
+	constexpr double Settle = FAcCharacterLookRecorder::SettleSeconds;
+	FAccess::Observe(*Domain, Played, 0.0);
+	TestEqual(TEXT("screens off: the saved looks are not read"), FAccess::CountHeld(*Domain), 0);
+	TestTrue(TEXT("a roster that has not arrived deletes nothing"), IsOnDisk(EarlierId) && IsOnDisk(DeletedId));
+	FAccess::Prune(*Domain, {GAcTestCharacter, EarlierId, CreatedId});
+	FAccess::WaitLoading(*Domain);
+	TestTrue(TEXT("a deleted character's record goes, the others stay"), IsOnDisk(EarlierId) && !IsOnDisk(DeletedId));
+	TestTrue(TEXT("the look is recorded"), FAccess::Observe(*Domain, Played, Settle));
+	Played.Look.Level = 127;
+	FAccess::Observe(*Domain, Played, Settle + 1.0);
+	FAccess::Leave(*Domain);
+	Domain->RememberCreated(MakeLook(CreatedId, TEXT("Created")));
+	TestNull(TEXT("nothing answers with the screens off"), Domain->FindLook(GAcTestCharacter, TEXT("Played")));
+	TestFalse(TEXT("or waits for them"), Domain->IsLoading());
+
+	const uint32 Revision = Domain->GetRevision();
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	TestTrue(TEXT("switched on in the same session, they are read"), Domain->IsLoading());
+	FAccess::WaitLoading(*Domain);
+	const FAcCharacterLook* Found = Domain->FindLook(GAcTestCharacter, TEXT("Played"));
+	TestTrue(TEXT("the character stands as they left"), Found && IsSameRecord(*Found, Played));
+	TestNotNull(TEXT("so does one from an earlier session"), Domain->FindLook(EarlierId, TEXT("Earlier")));
+	TestNotNull(TEXT("and one just made"), Domain->FindLook(CreatedId, TEXT("Created")));
+	TestNotEqual(TEXT("and the screens are told"), Domain->GetRevision(), Revision);
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("0"));
+	TestNull(TEXT("off again, nothing answers"), Domain->FindLook(GAcTestCharacter, TEXT("Played")));
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	TestNotNull(TEXT("on again, it does at once"), Domain->FindLook(GAcTestCharacter, TEXT("Played")));
+
+	// The next start of the game, with nothing in memory.
+	Domain->GetRevision();
+	FAccess::FinishRecorder(*Domain);
+	Domain->GetRevision();
+	FAccess::FinishRecorder(*Domain);
+	const TMap<uint32, FAcCharacterLook> OnDisk = AcCharacterLooks::LoadAll(Scratch);
+	const FAcCharacterLook* Saved = OnDisk.Find(GAcTestCharacter);
+	TestTrue(TEXT("and it is on disk"), Saved && IsSameRecord(*Saved, Played));
+	TestTrue(TEXT("with the one just made"), OnDisk.Contains(CreatedId));
 	return true;
 }
 

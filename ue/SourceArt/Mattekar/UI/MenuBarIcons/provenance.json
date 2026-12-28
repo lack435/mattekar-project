@@ -2,8 +2,8 @@
   "schema": "mattekar.art-asset.v1",
   "asset_id": "menu-bar-icons",
   "display_name": "HUD menu-bar glyphs",
-  "authored_revision": 5,
-  "source_revision": "cae0dfb15bf1a265d36d0051e0c3efb1c8781441",
+  "authored_revision": 6,
+  "source_revision": "6434f9be625c306eef7ab60da15361174d49ea38",
   "status": "candidate",
   "provenance": "ProjectAuthored",
   "authors": [
@@ -16,11 +16,12 @@
     "source/assets/menu-bar-icons/sheets/edithud-v1.png",
     "source/assets/menu-bar-icons/sheets/stance-v1.png",
     "source/assets/menu-bar-icons/sheets/examine-v1.png",
+    "source/assets/menu-bar-icons/sheets/player-wheel-v1.png",
     "source/assets/menu-bar-icons/mask-m-monogram.svg",
     "source/assets/menu-bar-icons/chevron.svg",
     "scripts/ui/build_menu_bar_icons.py"
   ],
-  "reference_notes": "Original Ink Codex glyphs from written art direction; Edit HUD (#2304, candidate E1) is a window pane with a four-way move arrow; System is the product's own Mask M monogram. No retail image inputs. Only the 64 px exports are promoted: the HUD draws them mipmapped at 24 units, so the 32 px exports and the SVGs are not runtime payloads. The combat stance button (#7432) shows one of four more: a dove (peace), crossed swords (melee), a bow (missile) and an open hand under a spark (magic). The target frame's Examine button (#7487) shows a magnifier with an open lens. The target frame's Details tab (#7751) shows a chevron drawn by hand, pointing down, turned up while the Details show.",
+  "reference_notes": "Original Ink Codex glyphs from written art direction; Edit HUD (#2304, candidate E1) is a window pane with a four-way move arrow; System is the product's own Mask M monogram. No retail image inputs. Only the 64 px exports are promoted: the HUD draws them mipmapped at 24 units, so the 32 px exports and the SVGs are not runtime payloads. The combat stance button (#7432) shows one of four more: a dove (peace), crossed swords (melee), a bow (missile) and an open hand under a spark (magic). The target frame's Examine button (#7487) shows a magnifier with an open lens. The target frame's Details tab (#7751) shows a chevron drawn by hand, pointing down, turned up while the Details show. The gamepad's wheel over another player (#10119) shows two arrows (Trade), the Examine magnifier, a speech bubble (Tell), a hooded figure with a plus (Add Friend), a figure kneeling before a sword (Swear Allegiance) and a war banner (Recruit).",
   "resolution": 64,
   "textures": [
     {
@@ -92,9 +93,34 @@
       "name": "Chevron",
       "file": "chevron_64.png",
       "sha256": "0ae93f54b466ad17e95aa3bb6d1759885db809fe60be1734920cfe3feeaaa92e"
+    },
+    {
+      "name": "Trade",
+      "file": "trade_64.png",
+      "sha256": "3967172d5a3af5a89ecdc0c63dbbc5f945f43594642d8329c0cf86fc9c5e7c70"
+    },
+    {
+      "name": "Tell",
+      "file": "tell_64.png",
+      "sha256": "df2fd89a2b7e54c883314a9e6366507f80efe6f77ec7555fe16e5f5d628102d0"
+    },
+    {
+      "name": "AddFriend",
+      "file": "addfriend_64.png",
+      "sha256": "b29fae4f2b076370eac6578a00c178434af00ab421cc533dc12feabaca806e57"
+    },
+    {
+      "name": "Swear",
+      "file": "swear_64.png",
+      "sha256": "69fee2d50e8adf9b2dbfb6558c61c59a3ef5d7b9c0d496ea2a09d61454e17159"
+    },
+    {
+      "name": "Recruit",
+      "file": "recruit_64.png",
+      "sha256": "3584af96727bb87f9165ac28c0e85d222275aa0dae2ce1ccc073ff293a6fa606"
     }
   ],
   "review": {
-    "notes": "Set approved by the user in draft review (#2247); Edit HUD approved as E1 (#2304, art-lab PR #103); awaiting in-game visual approval. Stance glyphs (#7432) await in-game visual approval. The Examine glyph (#7487) was picked by the user from three candidates; it awaits in-game visual approval. The Chevron (#7751) was approved by the user in game."
+    "notes": "Set approved by the user in draft review (#2247); Edit HUD approved as E1 (#2304, art-lab PR #103); awaiting in-game visual approval. Stance glyphs (#7432) await in-game visual approval. The Examine glyph (#7487) was picked by the user from three candidates; it awaits in-game visual approval. The Chevron (#7751) was approved by the user in game. The player wheel's five (#10119) await in-game visual approval."
   }
 }

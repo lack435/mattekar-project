@@ -6,6 +6,7 @@
 #include "AcFrameContext.h"
 #include "AcGamepad.h"
 #include "AcHudPanel.h"
+#include "AcHudVisibility.h"
 #include "AcMenuBarDomain.h"
 #include "AcMenuBarWidget.h"
 #include "AcUiPanelRegistry.h"
@@ -118,24 +119,11 @@ void UAcGamepadWheelDomain::SendTap(UAcBridgeInput& Input)
 
 void UAcGamepadWheelDomain::TakePad(UAcBridgeInput& Input) const
 {
-	FAcGamepadCrosses& Crosses = Input.GetGamepadCrosses();
-	if (Crosses.IsAsking())
-	{
-		Crosses.StopAsking();
-	}
-	Crosses.LetGo();
-	Input.GetGamepadTabWheel().Close();
-	Input.GetGamepadSpellWalk().LetGo();
+	Input.GiveGamepadToWheel(Input.GetGamepadWheel());
 	UAcUiContextMenu::CloseOpenMenu();
 	if (UAcUiDropdown::IsAnyListOpen())
 	{
 		FSlateApplication::Get().DismissAllMenus();
-	}
-	// They hear nothing of the sticks from now on, so they are told that both are at rest.
-	for (const FKey& Axis : {EKeys::Gamepad_LeftX, EKeys::Gamepad_LeftY, EKeys::Gamepad_RightX, EKeys::Gamepad_RightY})
-	{
-		Input.GetGamepadCursor().NoteStick(Axis, 0.0f);
-		Input.GetGamepadFocus().NoteStick(Axis, 0.0f);
 	}
 }
 
@@ -231,6 +219,7 @@ void UAcGamepadWheelDomain::Show(const UAcBridgeInput& Input)
 		Place.bOpen = States.IsValidIndex(Index) && States[Index].bOpen;
 	}
 	Overlay->Show(MoveTemp(Places), Input.GetGamepadWheel().GetMarked(), Input.GetGamepadWheel().GetHeldKey());
+	Overlay->SetRenderOpacity(AcHudVisibility::IsCleanFeedActive(World) ? 0.0f : 1.0f);
 }
 
 void UAcGamepadWheelDomain::Hide()

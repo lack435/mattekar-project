@@ -12,7 +12,7 @@ class IConsoleVariable;
  */
 namespace AcCharacterScreens
 {
-	/** Whether the new screens are on now, and the look records they draw from kept. */
+	/** Whether the new screens are on now. The look records they draw from are kept either way (UAcCharacterLookDomain). */
 	bool IsEnabled();
 
 	/** Gives the switch Channel's default (empty: no install) unless something has set it; whether that turned it on. */

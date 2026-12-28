@@ -1,5 +1,6 @@
 #include "AcPreWorldTips.h"
 
+#include "AcGamepad.h"
 #include "AcInputActionCatalog.h"
 #include "AcLegacyViewUtilities.h"
 
@@ -17,12 +18,47 @@ FString AcPreWorldTips::DescribeKeys(const FAcInputBindingSet& Bindings, FName A
 	return FString::Join(Keys, TEXT(" or "));
 }
 
+static FText NameStick(const FKey& Key)
+{
+	return Key == EKeys::Gamepad_Left2D ? NSLOCTEXT("MattekarPreWorld", "LeftStick", "left stick")
+		: Key == EKeys::Gamepad_Right2D ? NSLOCTEXT("MattekarPreWorld", "RightStick", "right stick") : FText();
+}
+
+/** The two first steps that name controls, for a gamepad with the player's own buttons. */
+static void AddGamepadSteps(const FAcInputBindingSet& Bindings, TArray<FText>& Steps)
+{
+	FAcInputBindingSet Live = Bindings;
+	AcGamepad::LayDefaultButtons(Live);
+	const auto Find = [&Live](const TCHAR* Action)
+	{
+		const FAcInputChord* Chord = Live.Find(FName(Action), EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary);
+		return Chord && Chord->IsValid() ? *Chord : FAcInputChord();
+	};
+	const FText Move = NameStick(Find(TEXT("gamepad.move")).Key);
+	const FText Look = NameStick(Find(TEXT("gamepad.look")).Key);
+	if (!Move.IsEmpty() && !Look.IsEmpty())
+	{
+		Steps.Add(FText::Format(NSLOCTEXT("MattekarPreWorld", "FirstStepMovePad", "Move with the {0}. Look around with the {1}."),
+			Move, Look));
+	}
+	if (const FAcInputChord Use = Find(TEXT("gamepad.use")); Use.IsValid())
+	{
+		Steps.Add(FText::Format(NSLOCTEXT("MattekarPreWorld", "FirstStepTalkPad", "Walk up to a person, then press {0} to talk."),
+			Use.Key == EKeys::Gamepad_FaceButton_Bottom ? NSLOCTEXT("MattekarPreWorld", "ButtonA", "A")
+				: FText::FromString(Use.ToShortDisplayString())));
+	}
+}
+
 FText AcPreWorldTips::Describe(ETip Tip, const FContext& Context)
 {
 	switch (Tip)
 	{
 	case ETip::OriginalViewToggle:
 	{
+		if (Context.bGamepad)
+		{
+			return FText();
+		}
 		const FString Keys = Context.Bindings
 			? DescribeKeys(*Context.Bindings, AcLegacyViewPrivate::OriginalViewToggleAction)
 			: FString();
@@ -44,10 +80,20 @@ FText AcPreWorldTips::Describe(ETip Tip, const FContext& Context)
 		{
 			return FText();
 		}
+		if (Context.bGamepad)
+		{
+			return NSLOCTEXT("MattekarPreWorld", "TipFeedbackPad",
+				"In the world, press Start and choose Send Feedback to report a bug or tell us what you think of any Mattekar system.");
+		}
 		return NSLOCTEXT("MattekarPreWorld", "TipFeedback",
 			"Type /bug or /feedback in chat to report a bug or tell us what you think of any Mattekar system.");
 	case ETip::EditHud:
 	{
+		if (Context.bGamepad)
+		{
+			return NSLOCTEXT("MattekarPreWorld", "TipEditHudPad",
+				"In the world, press Start and choose Edit HUD. You can customize just about anything on it!");
+		}
 		const FString Keys = Context.Bindings ? DescribeKeys(*Context.Bindings, FName(TEXT("ui.edit_hud"))) : FString();
 		if (Keys.IsEmpty())
 		{
@@ -78,14 +124,21 @@ TArray<FText> AcPreWorldTips::DescribeFirstSteps(const FContext& Context)
 	const FString Moves[] = {Key(TEXT("move.forward")), Key(TEXT("move.turn_left")), Key(TEXT("move.backward")),
 		Key(TEXT("move.turn_right"))};
 	const FString Look = Key(TEXT("camera.look"));
-	if (!MakeArrayView(Moves).Contains(FString()) && !Look.IsEmpty())
+	if (Context.bGamepad)
+	{
+		if (Context.Bindings)
+		{
+			AddGamepadSteps(*Context.Bindings, Steps);
+		}
+	}
+	else if (!MakeArrayView(Moves).Contains(FString()) && !Look.IsEmpty())
 	{
 		Steps.Add(FText::Format(NSLOCTEXT("MattekarPreWorld", "FirstStepMove", "Move with {0}. Hold {1} to look around."),
 			FText::FromString(FString::Join(Moves, TEXT(", "))), FText::FromString(Look)));
 	}
 	// Classic keys have retail's use of what is selected in its place.
 	if (const FString Use = Key(TEXT("world.use")).IsEmpty() ? Key(TEXT("selected.use")) : Key(TEXT("world.use"));
-		!Use.IsEmpty())
+		!Context.bGamepad && !Use.IsEmpty())
 	{
 		Steps.Add(FText::Format(NSLOCTEXT("MattekarPreWorld", "FirstStepTalk",
 			"Click a person, then press {0} to talk."), FText::FromString(Use)));

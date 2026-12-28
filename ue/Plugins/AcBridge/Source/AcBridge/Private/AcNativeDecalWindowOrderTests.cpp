@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcBridgeReader.h"
 #include "AcHudLayoutTestViewport.h"
 #include "AcOverlayComposite.h"
 #include "AcUiZBands.h"
@@ -79,6 +80,17 @@ bool FAcNativeDecalWindowOrderTest::RunTest(const FString&)
 	TestTrue(TEXT("Edit HUD, the menu, Settings and popups still win their hits"),
 		Overlay->IsHitAboveOverlay(Hit(EditHud)) && Overlay->IsHitAboveOverlay(Hit(Menu))
 		&& Overlay->IsHitAboveOverlay(Hit(Settings)) && Overlay->IsHitAboveOverlay(HitPopup()));
+
+	Overlay->OverlayScratch = new FAcOverlayFrame();
+	Overlay->OverlayScratch->Width = 1;
+	Overlay->OverlayScratch->Height = 1;
+	Overlay->OverlayScratch->Pitch = 4;
+	Overlay->OverlayScratch->Pixels.Init(255, 4);
+	TestTrue(TEXT("a drawn pixel takes the pointer"), Overlay->IsOverlayOpaqueAt(0, 0));
+	Overlay->OverlayWidget->SetRenderOpacity(0.0f);
+	TestFalse(TEXT("hidden by the clean feed it takes none"), Overlay->IsOverlayOpaqueAt(0, 0));
+	Overlay->OverlayWidget->SetRenderOpacity(1.0f);
+	TestTrue(TEXT("shown again it does"), Overlay->IsOverlayOpaqueAt(0, 0));
 
 	Overlay->HideOverlay();
 	TestTrue(TEXT("withdrawing the pixels does not lower the layer"), Overlay->IsRaisedOverMattekar());

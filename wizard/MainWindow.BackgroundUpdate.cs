@@ -12,6 +12,7 @@ namespace ACSetupWizard;
 public partial class MainWindow
 {
     private const int DefaultBackgroundSettleMs = 30_000;
+    private static readonly TimeSpan StoppedNoticeTime = TimeSpan.FromSeconds(4);
     private const int BackgroundDownloadWorkers = 1;
     private const int BackgroundPieceWorkers = 1;
     // 32 KiB SO_RCVBUF prevents Windows TCP auto-tuning from growing past 256+ KiB on slow lines
@@ -63,7 +64,7 @@ public partial class MainWindow
         Application.Current.Shutdown(0);
     }
 
-    private async Task RunBackgroundUpdateAsync(string root)
+    internal async Task RunBackgroundUpdateAsync(string root)
     {
         FileStream? bgLock = PlayerLayout.TryBackgroundLock(root);
         if (bgLock is null)
@@ -105,7 +106,7 @@ public partial class MainWindow
                     update(notice);
                     notice.Show();
                 }
-                else
+                else if (!notice.Stopped)
                 {
                     update(notice);
                 }
@@ -172,6 +173,7 @@ public partial class MainWindow
             if (BackgroundEnvironment.IsNetworkMetered())
             {
                 LogBg("network connection is metered; skipping background download");
+                await PrepareServerPatchesAsync(state, useNetwork: false);
                 return;
             }
 
@@ -182,6 +184,7 @@ public partial class MainWindow
             LogBg($"channel check: {check.Reason}");
             if (check.Offer is not UpdateOffer offer)
             {
+                await PrepareServerPatchesAsync(state, useNetwork: true);
                 return;
             }
             if (_opts.BackgroundApply is string expected && offer.Pointer.Version != expected)
@@ -256,12 +259,24 @@ public partial class MainWindow
         }
         finally
         {
-            CloseNotice();
+            bool stoppedByPlayer = Dispatcher.Invoke(() => notice is { Stopped: true, IsVisible: true });
+            if (!stoppedByPlayer)
+            {
+                CloseNotice();
+            }
             SystemEvents.SessionEnding -= OnSessionEnding;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             hardCts.Cancel();
             try { await eventWatcher; } catch (Exception) { }
+            // Closed before the lock is free: the next background run opens the same file.
+            _runLog?.Dispose();
+            _runLog = null;
             bgLock?.Dispose();
+            if (stoppedByPlayer)
+            {
+                await Task.Delay(StoppedNoticeTime);   // long enough to read; nothing runs any more
+                CloseNotice();
+            }
         }
     }
 
@@ -417,13 +432,15 @@ public partial class MainWindow
         }
     }
 
-    private async Task<bool> WaitForGamesToExitAsync(BackgroundRunState state)
+    private async Task<bool> WaitForGamesToExitAsync(BackgroundRunState state,
+        string reason = "download finished while playing")
     {
         if (!BackgroundEnvironment.IsAnyGameRunning(state.Root, _opts.WatchPid))
         {
             return true;
         }
-        state.LogBg("download finished while playing; waiting for game exit before preparing");
+        state.LogBg($"{reason}; waiting for game exit before preparing");
+        string? installed = PlayerLayout.CurrentVersion(state.Root);
         int pollCount = 0;
         while (BackgroundEnvironment.IsAnyGameRunning(state.Root, _opts.WatchPid)
                && !state.HardCts.IsCancellationRequested)
@@ -431,6 +448,11 @@ public partial class MainWindow
             await Task.Delay(1000, state.HardCts.Token);
             if (++pollCount % 10 == 0)
             {
+                if (PlayerLayout.CurrentVersion(state.Root) != installed)
+                {
+                    state.LogBg("installed version changed while waiting for exit; stopping");
+                    return false;
+                }
                 PlayerLayout.UpdateSettings? liveSettings = PlayerLayout.ReadUpdateSettings(state.Root);
                 if (liveSettings is null || !liveSettings.BackgroundUpdates)
                 {
@@ -522,40 +544,7 @@ public partial class MainWindow
         state.ShowOrUpdateNotice(n => n.ShowPreparing(version, 1, totalFolders, 0), version);
 
         using CancellationTokenSource prepareMonitorCts = CancellationTokenSource.CreateLinkedTokenSource(state.PrepareCts.Token);
-        Task prepareMonitor = Task.Run(async () =>
-        {
-            while (!prepareMonitorCts.IsCancellationRequested)
-            {
-                try
-                {
-                    await Task.Delay(1500, prepareMonitorCts.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                PlayerLayout.UpdateSettings? live = PlayerLayout.ReadUpdateSettings(state.Root);
-                if (live is null || !live.BackgroundUpdates)
-                {
-                    state.LogBg("background updates turned off during preparation; cancelling");
-                    PreparedUpdate.Clear(state.Root);
-                    state.HardCts.Cancel();
-                    break;
-                }
-                if (BackgroundEnvironment.IsBatterySaverOn())
-                {
-                    state.LogBg("battery saver turned on during preparation; cancelling");
-                    state.PrepareCts.Cancel();
-                    break;
-                }
-                if (BackgroundEnvironment.IsAnyGameRunning(state.Root, null))
-                {
-                    state.LogBg("game started during preparation; cancelling immediately");
-                    state.PrepareCts.Cancel();
-                    break;
-                }
-            }
-        });
+        Task prepareMonitor = StartPrepareMonitor(state, prepareMonitorCts.Token);
 
         int prepareRc;
         try
@@ -605,6 +594,43 @@ public partial class MainWindow
         state.LogBg($"prepared Mattekar {version} for all {totalFolders} DAT folder(s); next launch will switch over");
         state.Stages.WriteSummary(line => state.LogBg(line));
     }
+
+    /// <summary>Watches for what ends a preparation early: the setting turned off, battery saver, a game starting.</summary>
+    private static Task StartPrepareMonitor(BackgroundRunState state, CancellationToken ct) =>
+        Task.Run(async () =>
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(1500, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                PlayerLayout.UpdateSettings? live = PlayerLayout.ReadUpdateSettings(state.Root);
+                if (live is null || !live.BackgroundUpdates)
+                {
+                    state.LogBg("background updates turned off during preparation; cancelling");
+                    PreparedUpdate.Clear(state.Root);
+                    state.HardCts.Cancel();
+                    break;
+                }
+                if (BackgroundEnvironment.IsBatterySaverOn())
+                {
+                    state.LogBg("battery saver turned on during preparation; cancelling");
+                    state.PrepareCts.Cancel();
+                    break;
+                }
+                if (BackgroundEnvironment.IsAnyGameRunning(state.Root, null))
+                {
+                    state.LogBg("game started during preparation; cancelling immediately");
+                    state.PrepareCts.Cancel();
+                    break;
+                }
+            }
+        });
 
     private async Task WaitSettleOrQuitAsync(string root, int settleMs, CancellationToken ct)
     {

@@ -338,6 +338,14 @@ bool FAcGameInputPreprocessor::HandleKeyDownEvent(FSlateApplication& SlateApp, c
 	{
 		return true;
 	}
+	if (In->HandleGamepadCastPress(Event.GetKey(), Event.IsRepeat()))
+	{
+		return true;
+	}
+	if (In->HandleGamepadPlayerPress(Event))
+	{
+		return true;
+	}
 	if (In->HandleGamepadSpellPress(Event))
 	{
 		return true;
@@ -372,11 +380,12 @@ bool FAcGameInputPreprocessor::HandleKeyUpEvent(FSlateApplication& SlateApp, con
 		{
 			return true;
 		}
-		if (In->GamepadTabWheel.Release(Event.GetKey()) || In->GamepadSpellWalk.Release(Event.GetKey()) ||
+		if (In->ReleaseGamepadPlayer(Event.GetKey()) || In->GamepadTabWheel.Release(Event.GetKey()) || In->GamepadSpellWalk.Release(Event.GetKey()) ||
 			In->GamepadPowerWalk.Release(Event.GetKey()) || In->GamepadSpellPlacer.Release(Event.GetKey()))
 		{
 			return true;
 		}
+		In->ReleaseGamepadCast(Event.GetKey());
 		const bool bCrossHeld = In->GamepadCrosses.Release(Event.GetKey());
 		const bool bFocusHeld = In->GamepadFocus.Release(Event.GetKey());
 		return In->GamepadCursor.Release(Event.GetKey()) || bFocusHeld || bCrossHeld || bNumPadHeld;
@@ -391,7 +400,8 @@ bool FAcGameInputPreprocessor::HandleAnalogInputEvent(FSlateApplication& SlateAp
 		In->DeviceTracker.NoteAnalog(Event.GetKey(), Event.GetAnalogValue(), In->GamepadSettings.StickDeadZone);
 		In->GamepadWheel.NoteStick(Event.GetKey(), Event.GetAnalogValue());
 		In->GamepadTabWheel.NoteStick(Event.GetKey(), Event.GetAnalogValue());
-		const float PushForAll = In->GamepadWheel.HoldsSticks() ? 0.0f : Event.GetAnalogValue();
+		In->GamepadPlayerWheel.NoteStick(Event.GetKey(), Event.GetAnalogValue());
+		const float PushForAll = In->DoGamepadWheelsHoldSticks() ? 0.0f : Event.GetAnalogValue();
 		const float Push = In->GamepadSpellPlacer.HoldsSticks() ? 0.0f : PushForAll;
 		In->GamepadSpellPlacer.NoteStick(Event.GetKey(), PushForAll);
 		In->GamepadCursor.NoteStick(Event.GetKey(), Push);

@@ -44,6 +44,8 @@ importlib.reload(import_forged_chest)
 
 
 def lod_levels(entry):
+    if entry['role'] == 'camp-pot':
+        return ((1., 1.), (.4, .13), (.14, .05), (.05, .018))
     if entry['role'] in ('fire-ring', 'cooking-stove', 'haystack'):
         # Small outdoor props swapped within 1-3 m at 0.35 (#9871); push switches out to small-prop distances.
         return ((1., 1.), (.4, .14), (.12, .05), (.035, .02))

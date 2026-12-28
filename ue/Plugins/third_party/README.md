@@ -145,9 +145,9 @@ This is the project's reading of the SDK licence, not legal advice:
    `version`/`asset`. Every developer then re-runs `setup.bat --nvidia-zip` with their own copy.
 4. Commit the manifest with the change; CI validates its shape, the installer verifies bytes.
 
-The vendored files are AMD's content as shipped, with two deliberate changes. Text files are
+The vendored files are AMD's content as shipped, with a few deliberate changes. Text files are
 written with LF line endings, which the repo's `text=auto eol=lf` attribute would impose on
-commit anyway. And one source patch, marked `MATTEKAR PATCH` in
+commit anyway. One source patch is marked `MATTEKAR PATCH` in
 `FFXFrameInterpolationCustomPresent.{h,cpp}` and `FFXFrameInterpolation.cpp` (issues #1721,
 #1724): upstream C-style casts whatever custom present the viewport holds to its own
 `FFXFrameInterpolationCustomPresent`. With DLSS Frame Generation on, that is Streamline's small
@@ -157,7 +157,17 @@ long after the write). The patch keeps a registry of the presents FSR created an
 viewport's present through it, so FSR ignores a present it does not own. The same defect is
 reported upstream against FSR 4.1.1 as
 [FidelityFX-SDK#200](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/200)
-(open, no AMD response as of 2026-09-26). Apart from those,
+(open, no AMD response as of 2026-09-26). A second patch in `FFXFrameInterpolation.{h,cpp}`
+(issues #6507, #10107) is about attaching the presenter. Upstream asserts on 5.8 when the window
+has no RHI viewport (an offscreen window); a first fix for that added the draw handler only for
+such windows, so normal windows never got a presenter and frame generation silently did nothing.
+Now the handler is always added, attaches the presenter on the first draw with interpolation on,
+and the plugin logs one warning and sets `r.FidelityFX.FI.NotRunning` when interpolation is on
+but 300 drawn frames of the game world in a row were not interpolated. A third patch, in
+`FFXFrameInterpolationCustomPresent.{h,cpp}` (#10107): without AMD's swapchain override, the calls
+that switch interpolation off lacked the flag the switch-on call sets
+(`FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY`), so `ffxConfigure` failed and a check
+stopped the game on the first frame that was not interpolated. Apart from those,
 a byte-for-byte copy is always one `vendor-fsr` away from the pinned package.
 
 Both vendors ship their features ENABLED by default. `ue/Config/DefaultEngine.ini` pins the

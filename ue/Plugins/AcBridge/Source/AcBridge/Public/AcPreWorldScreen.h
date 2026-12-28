@@ -91,6 +91,9 @@ public:
 	FString GetFocusedControlName() const;
 	/** #9476: the player last used the pointer, not a key or the pad. */
 	bool IsPointerLeading() const { return bPointerLeads; }
+	/** The heritage or town whose row on the creator's stage the pointer is on, or the focus while keys or the pad lead;
+	 *  INDEX_NONE for none. */
+	int32 FindPointedChoice(EAcPreWorldCreationField Field) const;
 	void RestoreFocusAfterModal();
 	/** Clear remembered roster focus so the current model selection takes focus and scrolls into view (#9909). */
 	void ResetRosterFocusToSelection();
@@ -391,6 +394,8 @@ private:
 	bool MoveCreationSideFocus(int32 Direction);
 	void RebuildTownMarkers();
 	void SetCreationPage(int32 Page);
+	/** The step a key press asks for, with the focus placed as the pad (bPad) or the keyboard has it. */
+	void TurnCreationPage(int32 Page, bool bPad);
 	/**
 	 * #2475 S3: lay the screen out on the paint that shows a change. Every paint: last paint's wrap seeds go back, and
 	 * the frame and the creator's pictures follow the screen (UpdateResponsiveLayout). On the first paint, a new
@@ -717,6 +722,8 @@ private:
 	float CreationSkillTextScale = -1.0f;
 	/** A click on a row's button that moves it waits until Slate lets the clicked tree go (#1928). */
 	FAcUiDeferredRebuild CreationSkillLayoutRebuild;
+	/** A key that changes the step waits so too: the stage moves the rows' column, which may hold the focus (#10118). */
+	FAcUiDeferredRebuild CreationPageTurn;
 	/** The list's scroll offset before a skill step, kept through its re-sort for the frames left (#8355). */
 	float CreationSkillHeldScroll = 0.0f;
 	int32 CreationSkillHeldScrollFrames = 0;
@@ -772,6 +779,7 @@ private:
 	int32 TipChoice = INDEX_NONE;
 	/** The card tells a player with no character yet how to begin. */
 	bool bTipForNewcomer = false;
+	bool bTipForGamepad = false;
 	/** The bindings revision the tip was last worded for, so a rebind rewords it. */
 	uint64 TipBindingsRevision = MAX_uint64;
 	bool bTipFeedbackAvailable = false;

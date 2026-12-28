@@ -40,7 +40,7 @@ legacy-section migration, or repairs; an untouched profile retains its exact byt
 | `display.let_screen_turn_off` | Let the Screen Turn Off | Mattekar, `MattekarUser.ini` (`bLetScreenTurnOff`) | Machine | Off; boolean (#9170). Off, the engine keeps the screen and the PC awake (a zero-distance mouse move every 50 seconds). On, that stops and the game holds only the PC awake (`ES_SYSTEM_REQUIRED`), so the screen follows Windows' power settings. Windows only; the editor never does either | Apply, at once; at startup from the saved value; put back at exit |
 | `display.resolution_scale` | Resolution Scale | Unreal scalability in `GameUserSettings.ini` | Machine | Engine/project default; 25-100 percent and clamped by Unreal. Overall Quality moves it to the tier's upscaler quality mode (ADR 0042); moving it afterwards is a free override | Apply; live scalability update; the active upscaler reads it (DLSS directly, FSR snapped to its nearest mode) |
 | `graphics.upscaler` | Upscaler | Mattekar, `MattekarUser.ini` | Machine | Auto; Auto/DLSS/FSR/TSR. Auto and an unavailable vendor resolve DLSS -> FSR -> TSR by what this machine supports; the row's value names the resolution | Apply (no preview: switching reconstructors resets temporal history); `AcUpscalerPolicy` drives `r.NGX.DLSS.Enable` / `r.FidelityFX.FSR.Enabled` + `QualityMode`, exactly one active |
-| `graphics.frame_generation` | Frame Generation | Mattekar, `MattekarUser.ini` (`DlssFrameGeneration` and `FsrFrameGeneration`, one level per vendor) | Machine | Off. Under DLSS: Off/2x/3x/4x, cycling only the levels the driver reports (a stored higher level resolves to the highest available); under FSR: Off/On; under TSR the row is disabled ("Requires DLSS or FSR"), as it is where the vendor's generator cannot run ("Not supported on this GPU") and in the editor process, where neither generator runs ("Not available in the editor") | Apply (no preview); `AcUpscalerPolicy` drives `r.Streamline.DLSSG.Enable` + `FramesToGenerate` or `r.FidelityFX.FI.Enabled`, at most one active and matching the upscaler. While DLSS-FG runs Low Latency reads "Forced by Frame Generation" and, where the driver cannot present DLSS-FG with VSync, the VSync toggle is disabled ("Off (Disabled by Frame Generation)") and `r.VSync` is held off, handed back when frame generation stops |
+| `graphics.frame_generation` | Frame Generation | Mattekar, `MattekarUser.ini` (`DlssFrameGeneration` and `FsrFrameGeneration`, one level per vendor) | Machine | Off. Under DLSS: Off/2x/3x/4x, cycling only the levels the driver reports (a stored higher level resolves to the highest available); under FSR: Off/On; under TSR the row is disabled ("Requires DLSS or FSR"), as it is where the vendor's generator cannot run ("Not supported on this GPU") and in the editor process, where neither generator runs ("Not available in the editor"); FSR reads "On (not running)" when it is on but no frames are being generated | Apply (no preview); `AcUpscalerPolicy` drives `r.Streamline.DLSSG.Enable` + `FramesToGenerate` or `r.FidelityFX.FI.Enabled`, at most one active and matching the upscaler. While DLSS-FG runs Low Latency reads "Forced by Frame Generation" and, where the driver cannot present DLSS-FG with VSync, the VSync toggle is disabled ("Off (Disabled by Frame Generation)") and `r.VSync` is held off, handed back when frame generation stops |
 | `graphics.low_latency` | Low Latency | Mattekar, `MattekarUser.ini` | Machine | On; Off/On/On+Boost. NVIDIA Reflex; the value says when this GPU has none. Off is not offered while DLSS Frame Generation runs (Streamline keeps Reflex on); the row then cycles On/Boost | Apply; `UStreamlineLibraryReflex::SetReflexMode` through reflection where supported, otherwise a no-op |
 | `graphics.preset` | Overall Quality | Unreal plus Mattekar typed adapters | Machine | High; Low/Medium/High/Ultra/Custom | Apply; reconstruct affected presentation owners |
 | `graphics.landscape` | Land Distance | Unreal scalability (Landscape; `ac.TerrainRadius` / `ac.FarTerrainRadius` per tier) | Machine | Engine High tier; 0-3 | Apply; the streamed window grows or retires its outer ring live, and the far terrain follows |
@@ -87,6 +87,7 @@ legacy-section migration, or repairs; an untouched profile retains its exact byt
 | `controls.gamepad_vibration` | Gamepad Vibration Strength | Mattekar, `MattekarUser.ini` (`GamepadVibrationStrength`) | Machine | 0.6; 0-1, 0 is off | Preview; live multiplier |
 | `controls.gamepad_lock_on` | Lock On in Combat | Mattekar, `MattekarUser.ini` (`bGamepadLockOnInCombat`) | Machine | Off; boolean | Preview; live |
 | `controls.gamepad_light_push_walks` | Light Push Walks | Mattekar, `MattekarUser.ini` (`bGamepadLightPushWalks`) | Machine | Off, the stick only runs; boolean | Preview; live |
+| `controls.gamepad_show_use` | Show What It Will Use (Use Button) | Mattekar, `MattekarUser.ini` (`bGamepadShowUse`) | Machine | On; boolean | Preview; live |
 | `controls.bindings` | Action Bindings | Mattekar account section in `MattekarUser.ini` | Account | Action defaults below; valid non-reserved keys, no conflicts | Apply; input-quiescence sequence then atomic mapping rebuild |
 | `interface.ui_scale` | UI Scale | Mattekar, `MattekarUser.ini` | Machine | 1.0; 0.75-1.50 | Preview; reconstruct native layout |
 | `interface.hud_layout_locked` | (none; retired) | Mattekar, `MattekarUser.ini` (`bHudLayoutLocked`) | Machine | Kept and saved so a profile round-trips; ignored since ADR 0046 P5-1 (#2304, the user's Q3(a)) | None: the HUD unlocks only in Edit HUD mode (a session state, never saved); `ac.HudLayoutUnlocked` stays as a diagnostic |
@@ -130,9 +131,12 @@ legacy-section migration, or repairs; an untouched profile retains its exact byt
 | `accessibility.high_contrast` | High-Contrast UI | Mattekar, `MattekarUser.ini` | Machine | Off; boolean | Preview; reconstruct shared style brushes |
 | `accessibility.mono_audio` | Mono Audio | Mattekar, `MattekarUser.ini` (`bMonoDownmix`) | Machine | Off; boolean | Preview; folds every Mattekar audio bus to mono, output kept on all speakers, Original View included |
 | `accessibility.reduced_audio_dynamics` | Reduced Audio Dynamics | Mattekar, `MattekarUser.ini` (`bReducedDynamics`) | Machine | Off; boolean | Preview; narrows the level difference between quiet cues and loud peaks on every bus |
-| `accessibility.highlight_unclimbable_slopes` | Highlight Unclimbable Slopes | Mattekar, `MattekarUser.ini` (`bHighlightUnclimbableSlopes`) | Machine | Off; boolean | Preview; tints red the outdoor ground too steep to walk up (the retail FloorZ rule), unlit and see-through, in Remastered and Original View (#8413). The Toggle Terrain Highlights key (`view.terrain_highlights`, unbound) hides and shows both highlights for the session |
-| `accessibility.highlight_impassable_water` | Highlight Impassable Water | Mattekar, `MattekarUser.ini` (`bHighlightImpassableWater`) | Machine | Off; boolean | Preview; tints magenta the landblocks that are all deep water, which players cannot enter, the same way (#8413) |
+| `accessibility.highlight_unclimbable_slopes` | Highlight Unclimbable Slopes | Mattekar, `MattekarUser.ini` (`bHighlightUnclimbableSlopes`) | Machine | Off; boolean | Preview; tints the outdoor ground too steep to walk up (red by default) (the retail FloorZ rule), unlit and see-through, in Remastered and Original View (#8413). The Toggle Terrain Highlights key (`view.terrain_highlights`, unbound) hides and shows both highlights for the session |
+| `accessibility.highlight_impassable_water` | Highlight Impassable Water | Mattekar, `MattekarUser.ini` (`bHighlightImpassableWater`) | Machine | Off; boolean | Preview; tints the landblocks that are all deep water, which players cannot enter, the same way (magenta by default, #8413) |
 | `accessibility.terrain_highlight_distance` | Terrain Highlight Distance | Mattekar, `MattekarUser.ini` (`TerrainHighlightDistance`) | Machine | 60 m, 20-150 m in 5 m steps | Preview. Sets the horizontal radius around the character for both highlights. The tint fades across the outer quarter of the radius. |
+| `accessibility.slope_highlight_color` | Slope Highlight Color | Mattekar, `MattekarUser.ini` (`SlopeHighlightColor`) | Machine | Red; Red, Orange, Yellow, SkyBlue, Blue or Magenta. No white: it vanishes on snow | Preview; the slope highlight's tint in Remastered and Original View (#9967) |
+| `accessibility.water_highlight_color` | Water Highlight Color | Mattekar, `MattekarUser.ini` (`WaterHighlightColor`) | Machine | Magenta; the same colours | Preview; the water highlight's tint in both views (#9967) |
+| `accessibility.terrain_highlight_opacity` | Highlight Opacity | Mattekar, `MattekarUser.ini` (`TerrainHighlightOpacity`) | Machine | 100%, 40-130% in 10% steps | Preview; scales the opacity of both highlights in both views. At 100% slopes are tinted 59% and water 47%, the same in both views (#9967) |
 | `audio.mattekar_effects` | Master Volume | Mattekar, `MattekarUser.ini` (`MattekarEffectsVolume`) | Machine | 1.0; 0.0-1.0; the parent of every bus, Music and Original View included | Preview; live sound-mix override |
 | `audio.world` | World Volume | Mattekar, `MattekarUser.ini` (`WorldVolume`) | Machine | 1.0; 0.0-1.0 in 0.05 steps, a child of Master Volume | Preview; live sound-mix override |
 | `audio.ambience` | Ambience Volume | Mattekar, `MattekarUser.ini` (`AmbienceVolume`) | Machine | 0.25; 0.0-1.0 in 0.05 steps, a child of Master Volume | Preview; live sound-mix override |
@@ -376,6 +380,8 @@ Modern leaves these five actions unbound.
 `ui.chat_window_toggle` (unbound in every preset; #8565) hides the Chat window, or shows it again,
 saved in the layout profile as Edit HUD's "Show on the HUD" is. Hidden Chat still receives every line
 (the log and RynthLink subscribers), and Enter or a start key shows it while the entry has the keyboard.
+In Remastered none of these keys acts while a text field has the keyboard, except that the entry's own key, where it
+types nothing (Tab), leaves the chat entry (#10083).
 
 #### Binding presets (#3699)
 
@@ -535,9 +541,9 @@ On, `AcGamepad::DefaultButtons` (`AcGamepad.cpp`, the one table to edit) gives u
 |---|---|
 | Left stick | Move, facing where the camera looks (`gamepad.move`), below |
 | Right stick | Look around (`gamepad.look`) |
-| A | Use the target the player chose, or what is in front with none near enough to use (`gamepad.use`), below |
+| A | Use the target the player chose, or what is in front with none near enough to use (`gamepad.use`), below. With another player targeted, held 0.25 s: the wheel of player actions |
 | B | Close a window, else stop the attack and clear the target (`gamepad.cancel`) |
-| X | Medium attack, or cast the selected spell in magic mode; hold for power. In peace, open or fold the details of the target (`selected.examine`) |
+| X | Medium attack, or cast the selected spell in magic mode; hold for power. In peace, open or fold the details of the target (`selected.examine`); on an enemy that is held 0.25 s, and a tap starts the fight, below |
 | Y | Jump; hold to charge |
 | LB / RB | Previous / next target: hostile ones in a combat stance, people (other players too), corpses and things to use in peace |
 | LT / RT, held | A set of eight item shortcuts (`gamepad.cross_left`, `gamepad.cross_right`), below |
@@ -557,6 +563,20 @@ What A picks by itself is selected but does not hold the next press, which looks
 chosen with LB, RB, the D-pad, a lock or the mouse does, and a corpse only until it has been opened. A looks 4 m ahead,
 then for a corpse still to be opened within 8 m on any side, on the same floor and behind no wall
 (`AcCore::FindUseTarget`, `AcGamepadLoot::FindBehindWalls`).
+
+Before the press, thin pale corners mark what A will use, with A's picture, the verb and the name under them
+(`UAcGamepadUseHintDomain`; `controls.gamepad_show_use`, on by default). The native worker answers with the same pick the
+press makes (`FindUsePickLocked`), and it selects and sends nothing. When the target the player chose is what A uses, only
+the line shows. Nothing shows where A does nothing, while a window, cursor, prompt or held attack has the pad, in a portal,
+or in Original View.
+
+With another player targeted, a tap of A acts as it is let go, and A held 0.25 s opens a wheel over that player
+(`HandleGamepadPlayerPress`, `UAcGamepadPlayerDomain`): the wheel of windows' look and handling, without its chat button.
+Clockwise from the top it has Trade, Examine, Tell, Add Friend, Swear Allegiance and Recruit (`AcPlayerActions`), each the
+action the target panel, the chat or the Social window already has. The places never move: what can't be done now is grey,
+says why in the middle while marked, and does nothing. Tell opens the on-screen keyboard with the player's name filled in;
+swearing asks first, as from the Social window. That a player is in another fellowship, or takes no requests, only the
+server knows. The wheel closes when the target changes or goes. The foot line says "Hold: Player Actions".
 
 - A corpse counts as opened once it has been, or once the game refused it, so one that can't be looted does not hold A.
   This lasts until the corpse or the session is gone.
@@ -580,8 +600,44 @@ of the screen names both. While the attack is held the D-pad does nothing else, 
 Attack Medium does this; Attack High and Attack Low on a button of their own keep their heights.
 
 With a helpful spell selected that is cast on others (`UAcGamepadCrossDomain::HelpsOthers`), LB and RB in the
-magic stance step through the players in range first, near to far, and then the hostile ones, locked on or not; a player
-is never locked on to. With any other spell no player who can't be attacked is stepped to. Pets take no spell in retail.
+magic stance step through the fellows in range first, in the fellowship's order (#10029), then the other players, near to
+far, and then the hostile ones, locked on or not; a player is never locked on to. From the enemy of the fight the first
+press goes to the first of them, not to the next enemy. With a helpful item spell (below) the player is a target too,
+before all the others: from nothing targeted, LB and RB start there. With any other spell no player who can't be attacked
+is stepped to. Pets take no spell in retail.
+
+The last friend (a player who can't be attacked, or a fellow) and the last enemy selected are remembered apart (#10029,
+`FAcGamepadSides`, `ReturnToTarget`). In a fight, selecting a spell for others goes back to that friend, and selecting an
+attack spell to that enemy, once it has stayed selected 0.2 s or X casts it; an item that waits for its target goes to the
+friend at once, in peace too, and the enemy is back when it is used or called off. A lock on that enemy comes back with it
+(`FAcGamepadLockOn`), unless another enemy was picked, the lock let go or the weapon put away meanwhile. Enemies passed with
+LB and RB on the way to a friend count for neither. Only one still there and in radar range (25 m for an item) is gone
+back to; else the selection stays. A helpful item spell (below) and one for the player alone leave the target as it is.
+
+X with a helpful item spell (Impenetrability, a bane, Blood Drinker: one the client also casts on the player, for the server
+to pass on to what the player wears or wields) needs no target (#10024, `AcCore::FindHelpfulSpellTarget`): it goes on another
+player who is targeted and can't be attacked, or is a fellow, on an item of the player's own that is selected and that the
+spell is for, and else on the player. An enemy stays targeted and locked on. Held 0.25 s, when one of the player's things suits
+the spell, it asks which piece (`FAcGamepadSpellAim`): LB and RB step through the player, those pieces and the shields carried
+(a shield can't be worn with a caster, so a cast on the player never reaches one in the magic stance), A casts on the one
+named at the foot of the screen, X on the player, B leaves; another spell or stance leaves too. Such a spell is cast as X is
+let go when there is a piece to choose. Every other spell, a wielded caster's own too, is cast on the selected target as X
+goes down.
+
+X pressed while a spell is being cast, or while the stance is still being taken, keeps that one cast (#10116,
+`FAcNativeNextCast`): the latest press only, sent when the server says the running cast is done, never earlier and never twice.
+It is dropped when that cast fails for more than a fizzle, when the character is moved, on another target (for a spell cast on
+the target), on another stance, with B, on opening a window or losing the pad, and 4 s after the press. Keyboard and mouse
+casts wait for nothing, as before.
+
+With an attack spell selected, the Auto Target option works in the magic stance as it does in the others (#10117,
+`FAcNativeNextCast::SetOptions`): when the enemy dies or is gone, or something attacks with nothing targeted, the next enemy
+is targeted. Nothing is cast by it. Taking the stance targets nothing, and with a helpful spell selected the target stays the
+player's. By keyboard and mouse Auto Target rests in the magic stance, as in retail.
+
+In peace a tap of X on an enemy (attackable, no player) takes the stance of what is wielded and attacks at medium height and
+the slider's power (`FAcNativeCombat::DrawAndAttack`). With a caster it casts the selected spell when that is one to attack a
+creature with, and otherwise only takes the stance. Held 0.25 s, X opens or folds the enemy's details as it does on anything else.
 
 A text field that has the keyboard, such as chat's, holds the pad's other buttons back: B or View leaves it first.
 
@@ -595,10 +651,10 @@ In the magic stance the D-pad has the spell bar (`HandleGamepadSpellPress`, run 
 | Button | In the magic stance |
 |---|---|
 | D-pad left / right | The spell before / after the selected one (`gamepad.spell_previous`, `gamepad.spell_next`); held, repeats and speeds up. The bar scrolls to it |
-| D-pad up, tapped | Back to the spell tab used before this one (`gamepad.spell_tabs`) |
+| D-pad up, tapped | Back to the spell tab used before this one, or with none on to the next that has a spell (`gamepad.spell_tabs`) |
 | D-pad up, held 0.25 s | The wheel of the eight tabs: the right stick marks one, letting go opens it; with nothing marked, or with B, nothing changes |
 | D-pad down | Leave the stance, as in any other |
-| X | Cast the selected spell |
+| X | Cast the selected spell; a helpful item spell on yourself or on the friend targeted, and held to choose one piece of gear |
 
 Past a tab's last spell comes the first of the next tab that has any, and before its first the last of the previous one;
 that takes a press of its own, so a held button stops at the tab's end. A wielded caster's own spell is the place before
@@ -642,15 +698,15 @@ the pad's other actions rest until it is chosen (`HandleGamepadAimPress`, `UAcTa
 |---|---|
 | A | Use it on the selected target; when that is none, only a message says so. Never opens, loots or talks |
 | X | On yourself, for an item that allows it (Y when X is the use, cancel or target button) |
-| LB / RB, D-pad up | Previous / next / nearest within 25 m of what the item takes: players for a kit, doors and chests for a key |
+| LB / RB, D-pad up | Previous / next / nearest within 25 m of what the item takes: players for a kit, the fellows first in the fellowship's order; doors and chests for a key |
 | B | Cancel, in a window too, before it closes anything |
 | LT / RT and a slot | Cancel, and use that slot's item, unless it is the same one |
 
 In the Inventory A uses it on the item under the mark, or on yourself with the mark on the main pack; on anything else, and in
 every other window, A does nothing to an item but say to choose a target. View goes back to the
 game with the item still waiting; the open windows then draw nothing until the target is chosen or the choice given up
-(`UAcHudPanel::SetLookedPast`), and are as they were after. Sticks, jump and the wheel go on as before. A spell never waits: it is cast on the
-selected target.
+(`UAcHudPanel::SetLookedPast`), and are as they were after. Sticks, jump and the wheel go on as before. A spell never waits like this; X
+chooses for it, above.
 
 While a pad is in use, a target in the world stays the target whatever is done to items in the windows
 (`UAcBridgeInput::KeepsGamepadTarget`): selecting, using, wearing or inspecting one does not take its place, so plugins that
@@ -749,6 +805,7 @@ The Map is looked at through a ring in its middle, which the map moves under (`F
 | X | The map's menu there: a marker, copy the coordinates |
 | Y | Back to the player, on the player's own level in a dungeon; zoom, search and filters stay as they are |
 | LT / RT, right stick | Zoom out and in |
+| Right stick, pressed | The list of recalls, as the Recall button opens (`FAcGamepadWindow::Other`; elsewhere it shows the details of what is marked) |
 | LB / RB | Previous / next of the search field, the filters, Dereth's map and the dungeon's |
 
 Pushed lightly, or let go, the ring is drawn onto a place just ahead (`PullReach`, `PullSpeed`, `PullPush`); nudged off a

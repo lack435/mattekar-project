@@ -52,6 +52,15 @@
 
 /** What a frame gives to the ground cover of a place the player waits for out of sight of it. */
 static constexpr double SceneCoverSeconds = 0.004;
+/** The most it gives while a loading picture hides the world, however long that frame was. */
+static constexpr double MaximumArrivalCoverSeconds = 0.05;
+
+// A fixed slice a frame is far too little where the graphics chip draws only a few frames per second: the arrival
+// opened without its ground cover, with the processor idle (#10103). A share of the frame cannot run away: it
+// lengthens even a frame the processor alone fills by no more than that share.
+static TAutoConsoleVariable<float> CVarCoveredFrameShare(TEXT("ac.biome.CoveredFrameShare"), 0.1f,
+	TEXT("Share of the last frame's time spent building ground cover while a loading picture hides the world\n")
+	TEXT("(0..0.5). 0.1 default; 0 = only the slice a frame gets in play, for comparison."));
 
 // Short grass at night: the blades face the low moon head-on and never shadow each other, so
 // they read day-bright over dark ground. Scale their albedo tint toward this at full night.
@@ -734,6 +743,12 @@ void UAcBiomeDressingDomain::RebuildCertifiedMotionMeshes()
 	}
 }
 
+double UAcBiomeDressingDomain::GetArrivalCoverSeconds(double FrameSeconds)
+{
+	const double Share = FMath::Clamp(static_cast<double>(CVarCoveredFrameShare.GetValueOnGameThread()), 0.0, 0.5);
+	return FMath::Clamp(FrameSeconds * Share, 0.0, MaximumArrivalCoverSeconds);
+}
+
 void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
 #if WITH_DEV_AUTOMATION_TESTS
@@ -746,7 +761,7 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 #endif
 	const bool bProfile = AcDomainProfile::IsEnabled();
 	double MsResponse = 0.0, MsCollect = 0.0, MsRadius = 0.0, MsPrune = 0.0, MsPending = 0.0,
-		MsScan = 0.0, MsMeso = 0.0, MsRetire = 0.0;
+		MsScan = 0.0, MsMeso = 0.0, MsRetire = 0.0, MsAwaited = 0.0;
 	const FAcAheadAllowance::FSpend Spend;
 	// While a loading hold covers the world the per-tick build caps follow the Frame Rate Limit (#4480).
 	// So does the character scene, but for the cover of a place made ready beside the one shown.
@@ -903,7 +918,8 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		}
 	}
 	const uint32 NearestTo = bPresentationValid && Presentation->bHavePlayerLandblock ? Presentation->PlayerLandblock : 0;
-	const bool bAwaited = Ctx.bCharacterScene && Ctx.bStreamsCovered;
+	const double AwaitedSeconds = Ctx.bCharacterScene && Ctx.bStreamsCovered ? SceneCoverSeconds
+		: !bStartingCoveringHold && TeleportGate && TeleportGate->HidesArrival() ? GetArrivalCoverSeconds(Dt) : 0.0;
 	if (PendingBlock && !bStartingCoveringHold && !Ctx.bStreamRests && !FAcAheadAllowance::IsSpent())
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsPending);
@@ -914,10 +930,11 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		AcDomainProfile::FScopedMs Scope(bProfile, MsScan);
 		StartNextBlock(Resident, NearestTo, *Ctx.World);
 	}
-	if (bAwaited && !Ctx.bStreamRests)
+	if (AwaitedSeconds > 0.0 && !Ctx.bStreamRests)
 	{
+		AcDomainProfile::FScopedMs Scope(bProfile, MsAwaited);
 		// The player waits for it, so one block follows the other within the frame, and the next is planned meanwhile.
-		const double Deadline = FPlatformTime::Seconds() + SceneCoverSeconds;
+		const double Deadline = FPlatformTime::Seconds() + AwaitedSeconds;
 		bool bAdvances = true;
 		while (bAdvances && FPlatformTime::Seconds() < Deadline)
 		{
@@ -941,9 +958,9 @@ void UAcBiomeDressingDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	if (bProfile)
 	{
 		UE_LOG(LogAcWorldStream, Log,
-			TEXT("[biome-prof] resident %d committed %d | response %.3f | collect %.3f | radius %.3f | prune %.3f | pending %.3f | scan %.3f | meso %.3f | retire %.3f"),
-			Resident.Num(), CommittedActors.Num(), MsResponse, MsCollect, MsRadius, MsPrune,
-			MsPending, MsScan, MsMeso, MsRetire);
+			TEXT("[biome-prof] resident %d committed %d instances %d | response %.3f | collect %.3f | radius %.3f | prune %.3f | pending %.3f | scan %.3f | meso %.3f | retire %.3f | awaited %.3f"),
+			Resident.Num(), CommittedActors.Num(), CommittedInstanceCount, MsResponse, MsCollect, MsRadius, MsPrune,
+			MsPending, MsScan, MsMeso, MsRetire, MsAwaited);
 	}
 }
 

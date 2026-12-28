@@ -1,6 +1,7 @@
 #include "AcNativeSessionWorker.h"
 
 #include "AcNativeGameplay.h"
+#include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcSelectionCycle.h"
 #include "Misc/ScopeLock.h"
 
@@ -60,6 +61,14 @@ bool FAcNativeSessionWorker::ChangeSelectionLocked(uint32 ObjectId)
 	UsePickedId = 0;
 	PreviousSelectedObjectId = SelectedObjectId;
 	SelectedObjectId = ObjectId;
+	if (const AcCore::ETargetSide Side = AcCore::GetTargetSide(WorldState, ObjectId); Side == AcCore::ETargetSide::Friend)
+	{
+		LastFriendId = ObjectId;
+	}
+	else if (Side == AcCore::ETargetSide::Enemy)
+	{
+		LastEnemyId = ObjectId;
+	}
 	// The release rehearsal's player-path smoke reads this in the packaged game's log (#7371).
 	UE_LOG(LogAcNativeSession, Log, TEXT("Native selection 0x%08X"), ObjectId);
 	SelectionRange = {};
@@ -207,7 +216,7 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestSelectionKey(uint32 Retai
 }
 
 EAcNativeGameplayResult FAcNativeSessionWorker::RequestFocusAction(EAcNativeFocusAction Action, uint32 AimSourceId,
-	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall, TOptional<TArray<uint32>> InSight)
+	bool bHelpsOthers, bool bToGive, TArray<uint32> BehindWall, TOptional<TArray<uint32>> InSight, bool bTakesCaster, uint32 ShownUseId)
 {
 	FScopeLock Lock(&UpdateMutex);
 	if (bCloseRequested.load() || Update.Phase != EAcNativeSessionPhase::InWorld)
@@ -215,7 +224,8 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestFocusAction(EAcNativeFocu
 		return EAcNativeGameplayResult::Unavailable;
 	}
 	return GameplayCommands.Enqueue(
-		FAcNativeFocusCommand{Action, AimSourceId, bHelpsOthers, bToGive, MoveTemp(BehindWall), MoveTemp(InSight)});
+		FAcNativeFocusCommand{Action, AimSourceId, bHelpsOthers, bToGive, bTakesCaster, MoveTemp(BehindWall),
+			MoveTemp(InSight), ShownUseId});
 }
 
 // Transport thread, under UpdateMutex.
@@ -240,9 +250,31 @@ AcCore::FSelectionKeyContext FAcNativeSessionWorker::MakeSelectionContextLocked(
 	return Context;
 }
 
+void FAcNativeSessionWorker::ReturnToTarget(bool bToFriend, uint32 AimSourceId)
+{
+	FScopeLock Lock(&UpdateMutex);
+	HelpStepId = 0;
+	const AcCore::ETargetSide Wanted = bToFriend ? AcCore::ETargetSide::Friend : AcCore::ETargetSide::Enemy;
+	const uint32 Id = bToFriend ? LastFriendId : LastEnemyId;
+	const bool bOnPlayer = bToFriend && SelectedObjectId == PlayerId;
+	if (bOnPlayer || AcCore::GetTargetSide(WorldState, SelectedObjectId) == Wanted ||
+		AcCore::GetTargetSide(WorldState, Id) != Wanted || ConfirmedCombatDeaths.Contains(Id) ||
+		!AcCore::CanReturnTo(WorldState, MakeSelectionContextLocked(), Id, AimSourceId != 0) ||
+		(AimSourceId && !AcCore::IsAimTarget(WorldState, AimSourceId, Id, &Salvage)))
+	{
+		return;
+	}
+	ChangeSelectionLocked(Id);
+}
+
 void FAcNativeSessionWorker::ApplyFocusAction(const FAcNativeFocusCommand& Command, double Now)
 {
 	const EAcNativeFocusAction Action = Command.Action;
+	if (Action == EAcNativeFocusAction::ReturnToFriend || Action == EAcNativeFocusAction::ReturnToEnemy)
+	{
+		ReturnToTarget(Action == EAcNativeFocusAction::ReturnToFriend, Command.AimSourceId);
+		return;
+	}
 	uint32 UseId = 0;
 	{
 		FScopeLock Lock(&UpdateMutex);
@@ -250,27 +282,7 @@ void FAcNativeSessionWorker::ApplyFocusAction(const FAcNativeFocusCommand& Comma
 		std::optional<uint32> Target;
 		if (Action == EAcNativeFocusAction::Use)
 		{
-			if (IsInventoryBusyLocked())
-			{
-				return;
-			}
-			// Pressed again on the way to a container, or before its window shows. One the walk can't reach is given up on.
-			// It keeps its mark as opened then, though another container ends its opening: unmarked, it would be the nearest
-			// new corpse again after every other one. Chosen by the player, it still opens.
-			constexpr double ApproachSeconds = 5.0;
-			const bool bOnTheWay = bInventoryUseAwaitingDone && ExternalContainer.IsOpening(FocusUse.ItemId);
-			if ((bOnTheWay || (FocusUse.ItemId && ExternalContainer.GetOpenId() == FocusUse.ItemId)) &&
-				SelectedObjectId == FocusUse.ItemId && Now < FocusUse.SentAt + ApproachSeconds)
-			{
-				return;
-			}
-			Context.BrokenOffAt = FocusUseBrokenOffAt;
-			Context.IsBehindWall = [&Command](uint32 ObjectId) { return Command.BehindWall.Contains(ObjectId); };
-			Target = AcCore::FindUseTarget(WorldState, Context, [this](uint32 ObjectId)
-			{
-				return AcCore::PlanInventoryAction(WorldState, {AcCore::EInventoryIntent::Use, ObjectId},
-					ExternalContainer.GetOpenId(), &Salvage).Refusal == AcCore::EInventoryRefusal::None;
-			});
+			Target = FindUsePickLocked(Command.BehindWall, Command.ShownUseId, /*bPressed=*/true, Now);
 		}
 		else
 		{
@@ -302,12 +314,30 @@ void FAcNativeSessionWorker::ApplyFocusAction(const FAcNativeFocusCommand& Comma
 					Context.JustClosedCorpse = 0;
 				}
 			}
-			Target = !Command.AimSourceId ? AcCore::FindStanceTarget(WorldState, Step, Context, Command.bHelpsOthers)
-				: AcCore::FindAimTarget(WorldState, Step, Context, [this, &Command](uint32 ObjectId)
-				{
-					return Command.bToGive ? AcCore::IsGiveTarget(WorldState, ObjectId)
-						: AcCore::IsAimTarget(WorldState, Command.AimSourceId, ObjectId, &Salvage);
-				});
+			const auto StepForStance = [&]()
+			{
+				return AcCore::FindStanceTarget(WorldState, Step, Context, Command.bHelpsOthers, Command.bTakesCaster);
+			};
+			const bool bHelps = Command.bHelpsOthers && !Command.AimSourceId &&
+				AcCore::GetPlayerCombatMode(WorldState) == AcCore::ECombatMode::Magic;
+			if (bHelps && SelectedObjectId != HelpStepId &&
+				AcCore::GetTargetSide(WorldState, SelectedObjectId) == AcCore::ETargetSide::Enemy)
+			{
+				// The enemy of the fight: help starts at the first fellow, not at the next enemy (#10029).
+				Context.Selection = 0;
+				Target = StepForStance();
+				Context.Selection = SelectedObjectId;
+			}
+			if (!Target || *Target == SelectedObjectId)
+			{
+				Target = !Command.AimSourceId ? StepForStance()
+					: AcCore::FindAimTarget(WorldState, Step, Context, [this, &Command](uint32 ObjectId)
+					{
+						return Command.bToGive ? AcCore::IsGiveTarget(WorldState, ObjectId)
+							: AcCore::IsAimTarget(WorldState, Command.AimSourceId, ObjectId, &Salvage);
+					}, /*bFellowsFirst=*/!Command.bToGive);
+			}
+			HelpStepId = bHelps && Target ? *Target : 0u;
 		}
 		if (!Target && Command.AimSourceId)
 		{
@@ -327,7 +357,13 @@ void FAcNativeSessionWorker::ApplyFocusAction(const FAcNativeFocusCommand& Comma
 		const bool bPlayersPick = SelectedObjectId == *Target && UsePickedId != *Target;
 		// A chosen target stays the one to use, but a corpse only until it has been.
 		const bool bChosen = Action != EAcNativeFocusAction::Use || (bPlayersPick && !bCorpse);
+		const uint32 EnemyBefore = LastEnemyId;
 		ChangeSelectionLocked(*Target);
+		if (HelpStepId == *Target && EnemyBefore)
+		{
+			// Passed on the way to a friend: the enemy of the fight is still the one to go back to.
+			LastEnemyId = EnemyBefore;
+		}
 		UsePickedId = bChosen ? 0 : *Target;
 		if (Action == EAcNativeFocusAction::Use)
 		{

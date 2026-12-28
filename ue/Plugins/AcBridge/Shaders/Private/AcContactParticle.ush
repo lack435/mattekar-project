@@ -17,11 +17,15 @@
 //   9 ember    - a flickering live ember (self-lit; the emitter supplies the hot colour)
 //  10 firefly  - a brief yellow-green flash with a soft halo
 
-float AcContactHash(float2 P)
+// Cell is a whole number. In integers, so the two cells beside a border agree on it exactly: a float hash magnifies
+// their rounding into a straight edge across the puff (#9949).
+float AcContactHash(float2 Cell)
 {
-	P = frac(P * float2(123.34, 456.21));
-	P += dot(P, P + 45.32);
-	return frac(P.x * P.y);
+	uint2 C = asuint(int2(Cell));
+	uint H = (C.x * 1597334677u) ^ (C.y * 3812015801u);
+	H = (H ^ (H >> 16)) * 2246822519u;
+	H ^= H >> 13;
+	return float(H & 0xFFFFFFu) / 16777216.0;
 }
 
 float AcContactNoise(float2 P)

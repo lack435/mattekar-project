@@ -37,7 +37,12 @@ struct FAcWorldSetSelection
 	/** The server's land records the set was baked from (FindTierRoot). */
 	TOptional<FAcPreparedOverlay> Records;
 	/** Which landblocks the set stands for, under the overlay generation they were asked at. */
-	TMap<uint32, bool> CoveredLandblocks;
+	struct FCover
+	{
+		bool bLand = false;
+		bool bObjects = false;
+	};
+	TMap<uint32, FCover> CoveredLandblocks;
 	uint64 CoveredGeneration = 0;
 };
 
@@ -261,7 +266,7 @@ static FAcWorldSetSelection SelectWorldSet(FString Source, const FString& Direct
 	}
 	else
 	{
-		UE_LOG(LogAcWorldStream, Display, TEXT("[world set] %s uses %s; %d patched landblocks stay without its cover"), *Source,
+		UE_LOG(LogAcWorldStream, Display, TEXT("[world set] %s uses %s; %d patched landblocks changed since it was baked"), *Source,
 			*Selection.TierRoot, Selection.Records ? Selection.Records->CountUnpreparedLandblocks() : 0);
 	}
 	Selection.bRetail = IsRetailSource(Source);
@@ -356,7 +361,7 @@ void AcWorldSet::RefreshSource(const FString& SessionDatDirectory)
 	}
 }
 
-bool AcWorldSet::CoversLandblock(uint32 LandblockWord)
+static FAcWorldSetSelection::FCover FindCover(uint32 LandblockWord)
 {
 	FAcWorldSetSelection& Selection = WorldSetSelection();
 	const uint64 Generation = AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Cell);
@@ -365,12 +370,29 @@ bool AcWorldSet::CoversLandblock(uint32 LandblockWord)
 		Selection.CoveredLandblocks.Reset();
 		Selection.CoveredGeneration = Generation;
 	}
-	if (const bool* bCovered = Selection.CoveredLandblocks.Find(LandblockWord))
+	if (const FAcWorldSetSelection::FCover* Cover = Selection.CoveredLandblocks.Find(LandblockWord))
 	{
-		return *bCovered;
+		return *Cover;
 	}
-	return Selection.CoveredLandblocks.Add(LandblockWord,
-		!Selection.Records || Selection.Records->IsLandblockPrepared(LandblockWord));
+	return Selection.CoveredLandblocks.Add(LandblockWord, {
+		!Selection.Records || Selection.Records->IsLandPrepared(LandblockWord),
+		!Selection.Records || Selection.Records->IsLandblockPrepared(LandblockWord)});
+}
+
+bool AcWorldSet::CoversLandblock(uint32 LandblockWord)
+{
+	return FindCover(LandblockWord).bLand;
+}
+
+bool AcWorldSet::CoversObjects(uint32 LandblockWord)
+{
+	return FindCover(LandblockWord).bObjects;
+}
+
+bool AcWorldSet::WasBakedWithObjectsOf(const FAcPreparedOverlay& Prepared, uint32 LandblockWord)
+{
+	const FAcWorldSetSelection& Selection = WorldSetSelection();
+	return Selection.Records && Selection.Records->HasSameObjects(Prepared, LandblockWord);
 }
 
 #if WITH_EDITOR

@@ -270,7 +270,7 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	Tick.EndStage(EStg::Retirement);
 	// Maintain existing terrain DF/cards, interior overrides and animation during
 	// incoherent frames too. Powder can retire then, but needs a fresh frame to spawn.
-	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_MeshRepresentation); DrainTerrainMeshRepresentation(); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_MeshRepresentation); DrainTerrainMeshRepresentation(); UpdateGroundCards(); }
 	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_InteriorAmbient); ReapplyEnvCellInteriorAmbient(); }
 	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_DepthNudge); ReapplyEnvCellDepthNudge(); }
 	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_AnimatedScenery); WakeAnimatedScenery(); }
@@ -577,7 +577,8 @@ void UAcWorldStreamer::TickTerrainSystem(FAcWorldStreamerTickState& Tick)
 		{
 			if (Word == Tick.PlayerLandblock || State().TerrainActors.Contains(Word)) { continue; }
 			// Behind a picture at rest the frame does not wait for a worker (#9552).
-			if (FAcAheadAllowance::IsOn() && !IsTerrainControlReady(Word)) { continue; }
+			// Nor for the picture of ground a server update changed; the far terrain draws that ground until then.
+			if ((FAcAheadAllowance::IsOn() || UsesDatOutdoorTerrain(Word)) && !IsTerrainControlReady(Word)) { continue; }
 			if (Made > 0 && !FAcAheadAllowance::HasRoomForStep()) { break; }
 			if (!Tick.SpawnBudget->CanAdvance(PROF_TERRAIN, TerrainDeadline, Made, FPlatformTime::Seconds())) { break; }
 			TrySpawnTerrain(Word);
@@ -777,8 +778,7 @@ void UAcWorldStreamer::TickScenerySystem(FAcWorldStreamerTickState& Tick)
 		{
 			continue;
 		}
-		const TArray<FAcScenePlacement>* Placements =
-			ResolvePlacementBlock(It.Key(), State().SceneryBin, State().LandblockScenery);
+		const TArray<FAcScenePlacement>* Placements = ResolveScenery(It.Key());
 		if (Placements && !PlacementMeshesReady(It.Key(), *Placements))
 		{
 			continue;

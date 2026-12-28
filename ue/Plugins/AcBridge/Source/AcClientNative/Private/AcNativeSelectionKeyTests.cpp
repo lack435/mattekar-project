@@ -66,9 +66,9 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSelectionKeyTestAccessTag>
 	/** #9506: a gamepad's target or use button, taken as Press takes a key. */
 	static EAcNativeGameplayResult PressFocus(FAcNativeSessionWorker& Worker, EAcNativeFocusAction Action,
 		uint32 AimSourceId = 0, TArray<uint32> BehindWall = {}, double Now = 0.0, bool bToGive = false,
-		TOptional<TArray<uint32>> InSight = {})
+		TOptional<TArray<uint32>> InSight = {}, bool bHelpsOthers = false)
 	{
-		const EAcNativeGameplayResult Result = Worker.RequestFocusAction(Action, AimSourceId, /*bHelpsOthers=*/false, bToGive,
+		const EAcNativeGameplayResult Result = Worker.RequestFocusAction(Action, AimSourceId, bHelpsOthers, bToGive,
 			MoveTemp(BehindWall), MoveTemp(InSight));
 		FAcNativeGameplayCommand Command;
 		if (Worker.GameplayCommands.Dequeue(Command))
@@ -436,6 +436,47 @@ bool FAcNativeFocusActionTest::RunTest(const FString&)
 	Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget, Kit);
 	TestEqual(TEXT("the friend, past the nearer creature"), Access::Selection(*Worker), Friend);
 
+	// #10029: a friend and an enemy are each gone back to.
+	constexpr uint32 Enemy = 0x80001209;
+	Access::PlaceCreature(*Worker, Enemy, 14.0f, 0x10);
+	const auto Return = [&Worker](EAcNativeFocusAction Action, uint32 AimSourceId = 0)
+	{
+		Access::PressFocus(*Worker, Action, AimSourceId);
+		return Access::Selection(*Worker);
+	};
+	Worker->SetSelection(Enemy);
+	TestEqual(TEXT("back to the friend"), Return(EAcNativeFocusAction::ReturnToFriend), Friend);
+	TestEqual(TEXT("and to the enemy"), Return(EAcNativeFocusAction::ReturnToEnemy), Enemy);
+	TestEqual(TEXT("with a kit too"), Return(EAcNativeFocusAction::ReturnToFriend, Kit), Friend);
+	constexpr uint32 OtherEnemy = 0x8000120A;
+	Access::PlaceCreature(*Worker, OtherEnemy, 15.0f, 0x10);
+	Access::SetCombatMode(*Worker, AcCore::ECombatMode::Magic, 1);
+	const auto Help = [&Worker]()
+	{
+		Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget, 0, {}, 0.0, false, {}, /*bHelpsOthers=*/true);
+		return Access::Selection(*Worker);
+	};
+	Worker->SetSelection(Enemy);
+	TestEqual(TEXT("from the enemy fought, help starts at a friend"), Help(), Friend);
+	TestEqual(TEXT("goes on to the enemies"), Help(), Enemy);
+	TestEqual(TEXT("through them"), Help(), OtherEnemy);
+	TestEqual(TEXT("and round"), Help(), Friend);
+	TestEqual(TEXT("the enemy fought is still the one to go back to"), Return(EAcNativeFocusAction::ReturnToEnemy), Enemy);
+	Access::SetCombatMode(*Worker, AcCore::ECombatMode::NonCombat, 2);
+	Worker->SetSelection(OtherEnemy);
+	TestEqual(TEXT("an enemy the player chose since stays"), Return(EAcNativeFocusAction::ReturnToEnemy), OtherEnemy);
+	Worker->SetSelection(Access::Player);
+	TestEqual(TEXT("the player, chosen for help, stays"), Return(EAcNativeFocusAction::ReturnToFriend), Access::Player);
+	Worker->SetSelection(Near);
+	Access::PlaceCreature(*Worker, Friend, 40.0f, 0x8);
+	TestEqual(TEXT("a friend too far for a kit is left"), Return(EAcNativeFocusAction::ReturnToFriend, Kit), Near);
+	Access::PlaceCreature(*Worker, Friend, 200.0f, 0x8);
+	TestEqual(TEXT("and one out of range for a spell"), Return(EAcNativeFocusAction::ReturnToFriend), Near);
+	Access::Deliver(*Worker, {0xF747, OtherEnemy, 0});
+	TestEqual(TEXT("and an enemy that is gone"), Return(EAcNativeFocusAction::ReturnToEnemy), Near);
+	Access::Deliver(*Worker, {0xF747, Enemy, 0});
+	Access::PlaceCreature(*Worker, Friend, 20.0f, 0x8);
+
 	// A carried tool targeting carried melee weapons: skipped by world aiming, offered in the Inventory.
 	constexpr uint32 Tool = 0x80001206;
 	constexpr uint32 CarriedWeapon = 0x80001207;
@@ -657,6 +698,42 @@ bool FAcNativeStanceAutoTargetTest::RunTest(const FString&)
 	Access::Deliver(*Worker, {0xF7B0, Access::Player, 5, 0x01B4, 0}, 8.0);
 	Access::PumpCombatAutoTarget(*Worker, 8.0);
 	TestEqual(TEXT("magic ignores both switches"), Access::Selection(*Worker), 0u);
+
+	// #10117: a gamepad with an attack spell selected.
+	const auto LoseTarget = [&Worker](uint32 Id, double Now)
+	{
+		Worker->SetSelection(Id);
+		Access::Deliver(*Worker, {0xF747, Id, 0}, Now);
+		Access::PumpCombatAutoTarget(*Worker, Now);
+	};
+	Worker->GetNextCast().SetOptions(/*bInKeeps=*/true, /*bInAutoTargets=*/true);
+	Access::PumpCombatAutoTarget(*Worker, 9.0);
+	TestEqual(TEXT("in magic a pad gets no target out of nothing"), Access::Selection(*Worker), 0u);
+	constexpr uint32 Next = 0x80002005;
+	constexpr uint32 Last = 0x80002006;
+	constexpr uint32 Bystander = 0x80002007;
+	Access::PlaceCreature(*Worker, Bystander, 10.2f, 0);
+	Access::PlaceCreature(*Worker, Next, 13.0f, Attackable);
+	Access::PlaceCreature(*Worker, Last, 14.0f, Attackable);
+	LoseTarget(Elevated, 10.0);
+	TestEqual(TEXT("the next enemy comes, not the closer bystander"), Access::Selection(*Worker), Next);
+	Worker->GetNextCast().SetOptions(true, false);
+	LoseTarget(Next, 11.0);
+	TestEqual(TEXT("not with a heal selected"), Access::Selection(*Worker), 0u);
+	Worker->GetNextCast().SetOptions(true, true);
+	Access::PumpCombatAutoTarget(*Worker, 12.0);
+	TestEqual(TEXT("but as the attack spell is selected again"), Access::Selection(*Worker), Last);
+	Worker->SetAutoTargetOptions(true, true, true);
+	Worker->GetNextCast().SetOptions(true, false);
+	Access::Deliver(*Worker, {0xF74C, Last, 0x00010000, 0, 0x003D0000, 2, 0x11}, 12.1);
+	Access::PumpCombatAutoTarget(*Worker, 12.1);
+	TestEqual(TEXT("an early death leaves the selection to a heal"), Access::Selection(*Worker), Last);
+	Worker->GetNextCast().SetOptions(true, true);
+	Access::PumpCombatAutoTarget(*Worker, 12.2);
+	TestEqual(TEXT("and is not forgotten"), Access::Selection(*Worker), Attacker);
+	Access::SetAutoTarget(*Worker, false);
+	LoseTarget(Last, 13.0);
+	TestEqual(TEXT("nor with Auto Target off"), Access::Selection(*Worker), 0u);
 	return true;
 }
 

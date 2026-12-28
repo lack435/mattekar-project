@@ -111,7 +111,7 @@ bool UAcWorldStreamer::GetTerrainGridPositions(uint32 Word, TArray<FVector>& Out
 
 UMeshComponent* UAcWorldStreamer::FindTerrainSplatSurface(uint32 Word) const
 {
-	if (UsesDatOutdoors(Word))
+	if (UsesDatOutdoorTerrain(Word))
 	{
 		return nullptr;
 	}

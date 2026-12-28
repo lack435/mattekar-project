@@ -26,6 +26,69 @@ FString AcNativeCastRefusal(AcCore::ESpellCastOutcome Outcome, const FString& Ta
 	return TEXT("That spell cannot be cast in the native client.");
 }
 
+void FAcNativeNextCast::NoteDone(uint32 Error)
+{
+	constexpr uint32 Fizzled = 0x0402u;
+	SentAt.Reset();
+	if (Error != 0u && Error != Fizzled)
+	{
+		Drop(TEXT("the one before was refused or broken off"));
+	}
+}
+
+bool FAcNativeNextCast::IsCasting(double Now) const
+{
+	constexpr double MostSeconds = 15.0;
+	return SentAt && Now < *SentAt + MostSeconds;
+}
+
+void FAcNativeNextCast::Keep(const FAcNativeCastCommand& Cast, uint32 Selection, bool bOnSelection, double Now)
+{
+	UE_LOG(LogAcNativeCasting, Log, TEXT("Spell cast spell=%u waits for the one before%s"), Cast.SpellId,
+		Kept ? *FString::Printf(TEXT(", instead of spell=%u"), Kept->Cast.SpellId) : TEXT(""));
+	Kept = FKept{Cast, Selection, bOnSelection, Now};
+}
+
+TOptional<FAcNativeCastCommand> FAcNativeNextCast::Take(uint32 Selection, bool bMagicStance, double Now)
+{
+	// Longer than a cast takes, so a press right after the last one lasts to its end.
+	constexpr double MostSeconds = 4.0;
+	if (!Kept)
+	{
+		return {};
+	}
+	const TCHAR* const Reason = !IsKeeping() ? TEXT("the gamepad left the world") : !bMagicStance ? TEXT("the stance changed")
+		: Kept->bOnSelection && Selection != Kept->Selection ? TEXT("the target changed")
+		: Now >= Kept->PressedAt + MostSeconds ? TEXT("it waited too long") : nullptr;
+	if (Reason)
+	{
+		Drop(Reason);
+		return {};
+	}
+	if (IsCasting(Now))
+	{
+		return {};
+	}
+	const FAcNativeCastCommand Cast = Kept->Cast;
+	Kept.Reset();
+	return Cast;
+}
+
+void FAcNativeNextCast::Drop(const TCHAR* Reason)
+{
+	if (Kept)
+	{
+		UE_LOG(LogAcNativeCasting, Log, TEXT("Waiting spell cast spell=%u dropped: %s"), Kept->Cast.SpellId, Reason);
+		Kept.Reset();
+	}
+}
+
+void FAcNativeNextCast::Reset()
+{
+	Kept.Reset();
+	SentAt.Reset();
+}
+
 void AcLogNativeEnchantmentUpdate(const AcCore::FInboundMessage& Message)
 {
 	const auto* Event = std::get_if<AcCore::FMagicCombatEvent>(&Message.Payload);

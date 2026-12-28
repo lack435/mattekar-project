@@ -91,20 +91,38 @@ int32 MattekarHardwareBenchmark::RecommendTier(float GpuPerfIndex, bool bVendorU
 	return Tier;
 }
 
+bool MattekarHardwareBenchmark::NeedsSecondSample(float RawGpuPerfIndex, FIntPoint OutputResolution, bool bVendorUpscaler)
+{
+	constexpr float MostLost = 1.4f;
+	const float Index = ScaleGpuIndex(RawGpuPerfIndex, OutputResolution);
+	return RecommendTier(Index * MostLost, bVendorUpscaler) != RecommendTier(Index, bVendorUpscaler);
+}
+
+int32 MattekarHardwareBenchmark::ChecksLeftAfter(int32 ChecksLeft, int32 Tier)
+{
+	return Tier == 0 ? FMath::Min(ChecksLeft, 1) : 0;
+}
+
 MattekarHardwareBenchmark::FResult MattekarHardwareBenchmark::Run(
 	FIntPoint OutputResolution, bool bVendorUpscaler)
 {
-	FResult Result;
-	Result.bVendorUpscaler = bVendorUpscaler;
 	if (!FApp::CanEverRender())
 	{
-		return Result;
+		return Judge(-1.0f, OutputResolution, bVendorUpscaler);
 	}
 	const double StartSeconds = FPlatformTime::Seconds();
 	// Only the raw indices are used; the engine's own per-group mapping is not Mattekar's.
 	const Scalability::FQualityLevels Measured = Scalability::BenchmarkQualityLevels(10);
-	Result.CpuPerfIndex = Measured.CPUBenchmarkResults;
-	Result.RawGpuPerfIndex = Measured.GPUBenchmarkResults;
+	UE_LOG(LogAcUi, Display, TEXT("Hardware benchmark: CPU index %.1f; %.2fs"), Measured.CPUBenchmarkResults, FPlatformTime::Seconds() - StartSeconds);
+	return Judge(Measured.GPUBenchmarkResults, OutputResolution, bVendorUpscaler);
+}
+
+MattekarHardwareBenchmark::FResult MattekarHardwareBenchmark::Judge(
+	float RawGpuPerfIndex, FIntPoint OutputResolution, bool bVendorUpscaler)
+{
+	FResult Result;
+	Result.bVendorUpscaler = bVendorUpscaler;
+	Result.RawGpuPerfIndex = RawGpuPerfIndex;
 	// A GPU without usable timer queries reports a zero index, which would read as the
 	// slowest hardware there is. Recommend nothing rather than Low.
 	Result.bValid = FMath::IsFinite(Result.RawGpuPerfIndex) && Result.RawGpuPerfIndex > 0.0f;
@@ -115,9 +133,9 @@ MattekarHardwareBenchmark::FResult MattekarHardwareBenchmark::Run(
 		Result.RecommendedTier = RecommendTier(Result.GpuPerfIndex, bVendorUpscaler);
 	}
 	UE_LOG(LogAcUi, Display,
-		TEXT("Hardware benchmark: GPU index %.1f (x%.2f for %dx%d) -> %.1f against the %s row, tier %d; CPU index %.1f; %.2fs"),
+		TEXT("Hardware benchmark: GPU index %.1f (x%.2f for %dx%d) -> %.1f against the %s row, tier %d"),
 		Result.RawGpuPerfIndex, Result.GpuMultiplier, OutputResolution.X, OutputResolution.Y,
 		Result.GpuPerfIndex, bVendorUpscaler ? TEXT("DLSS/FSR") : TEXT("TSR"),
-		Result.RecommendedTier, Result.CpuPerfIndex, FPlatformTime::Seconds() - StartSeconds);
+		Result.RecommendedTier);
 	return Result;
 }

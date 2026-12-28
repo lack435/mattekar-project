@@ -130,6 +130,21 @@ bool UAcWinterSpindrift::EnsurePool(UWorld& World)
 		Slot->RegisterComponent();
 		Pool.Add(Slot);
 	}
+	for (int32 Index = 0; Index < MoundCapacity; ++Index)
+	{
+		UNiagaraComponent* Slot = NewObject<UNiagaraComponent>(Rig);
+		Slot->SetupAttachment(Root);
+		Slot->SetAutoActivate(false);
+		Slot->SetAutoDestroy(false);
+		Slot->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Slot->SetCanEverAffectNavigation(false);
+		Slot->SetAsset(System);
+		Slot->RegisterComponent();
+		MoundPool.Add(Slot);
+		MoundStartSeconds[Index] = -100.0;
+	}
+	NextMoundSlot = 0;
+	NextMoundEmitSeconds = 0.0;
 	return true;
 }
 
@@ -140,10 +155,94 @@ void UAcWinterSpindrift::Reset()
 		if (IsValid(Slot)) { Slot->DeactivateImmediate(); }
 	}
 	Pool.Reset();
+	for (UNiagaraComponent* Slot : MoundPool)
+	{
+		if (IsValid(Slot)) { Slot->DeactivateImmediate(); }
+	}
+	MoundPool.Reset();
+	for (double& Started : MoundStartSeconds)
+	{
+		Started = -100.0;
+	}
+	NextMoundSlot = 0;
+	NextMoundEmitSeconds = 0.0;
 	if (IsValid(Rig)) { Rig->Destroy(); }
 	Rig = nullptr;
 	NextSearch = 0.0;
 	Used = 0;
+}
+
+bool UAcWinterSpindrift::EmitMoundPuff(UWorld& World, const FVector& AbsoluteCm, const FVector& VelocityCmPerSec,
+	float Cover, float BodyRadiusCm)
+{
+	if (Cover < 0.20f || CVarSpindrift.GetValueOnGameThread() <= 0 ||
+		UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion())
+	{
+		return false;
+	}
+	if (!EnsurePool(World) || MoundPool.IsEmpty())
+	{
+		return false;
+	}
+	const double Now = World.GetTimeSeconds();
+	if (Now < NextMoundEmitSeconds)
+	{
+		return false;
+	}
+	// Never re-activate a stateless NS_AcSpindrift slot until its previous bursts have finished (~2.5 s);
+	// recycling a still-active slot on the same frame overflows stateless spawn infos (#8622).
+	constexpr double MinSlotReuseSeconds = 2.6;
+	int32 Chosen = INDEX_NONE;
+	for (int32 Offset = 0; Offset < MoundPool.Num(); ++Offset)
+	{
+		const int32 Index = (NextMoundSlot + Offset) % MoundPool.Num();
+		if (IsValid(MoundPool[Index]) && !MoundPool[Index]->IsActive() &&
+			(Now - MoundStartSeconds[Index]) >= MinSlotReuseSeconds)
+		{
+			Chosen = Index;
+			break;
+		}
+	}
+	if (Chosen == INDEX_NONE)
+	{
+		return false;
+	}
+	UNiagaraComponent* Slot = MoundPool[Chosen];
+	NextMoundSlot = (Chosen + 1) % MoundPool.Num();
+	MoundStartSeconds[Chosen] = Now;
+	NextMoundEmitSeconds = Now + 0.45;
+
+	const FVector2D Vel2D(VelocityCmPerSec.X, VelocityCmPerSec.Y);
+	const float Speed = static_cast<float>(Vel2D.Size());
+	const float SpeedScale = FMath::Clamp((Speed - 40.0f) / 480.0f, 0.25f, 1.0f);
+	const float SizeScale = FMath::Clamp(BodyRadiusCm / 38.0f, 0.75f, 1.40f);
+	const FVector2D Along = Speed > 1.0f ? Vel2D / Speed : FVector2D(1.0, 0.0);
+	const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Along.Y, Along.X));
+	// Release at leaf-canopy height across the disturbed foliage rim so it reads as soft powder shaken from the leaves.
+	const FVector LocalPos = AbsoluteCm - FVector(World.OriginLocation) +
+		FVector(Along.X * (BodyRadiusCm * 0.25f), Along.Y * (BodyRadiusCm * 0.25f), 86.0);
+	Slot->SetWorldLocationAndRotation(LocalPos, FRotator(0.0, Yaw, 0.0));
+
+	const float ExtentXY = FMath::Clamp(54.0f * SizeScale, 42.0f, 84.0f);
+	Slot->SetVariableVec3(TEXT("User.ReleaseExtent"), FVector(ExtentXY, ExtentXY, 24.0));
+	const float Density = FMath::Lerp(0.75f, 1.25f, SpeedScale) * FMath::Clamp(Cover, 0.45f, 1.0f);
+	// Emphasize soft translucent Mist veils over crisp Powder specks so the puff reads as fine powder cloud, not dots.
+	for (int32 Weight = 1; Weight <= 4; ++Weight)
+	{
+		Slot->SetVariableInt(FName(*FString::Printf(TEXT("User.Mist%d"), Weight)),
+			FMath::Max(2, FMath::RoundToInt(Weight * 5.5f * Density)));
+		Slot->SetVariableInt(FName(*FString::Printf(TEXT("User.Powder%d"), Weight)),
+			FMath::Max(1, FMath::RoundToInt(Weight * 1.2f * Density)));
+	}
+	const float GrainScale = FMath::Lerp(1.30f, 1.75f, SpeedScale) * FMath::Clamp(SizeScale, 0.85f, 1.20f);
+	Slot->SetVariableVec2(TEXT("User.ReleaseScale"), FVector2D(GrainScale, GrainScale));
+	const FVector Kick(FMath::Lerp(28.0f, 75.0f, SpeedScale), 0.0, FMath::Lerp(58.0f, 108.0f, SpeedScale));
+	Slot->SetVariableVec3(TEXT("User.ReleaseKick"), Kick);
+	Slot->SetVariableVec3(TEXT("User.ReleaseTravel"), FVector(FMath::Lerp(35.0f, 82.0f, SpeedScale), 0.0, -16.0));
+	const float Alpha = FMath::Clamp(Cover * FMath::Lerp(0.42f, 0.64f, SpeedScale), 0.24f, 0.64f);
+	Slot->SetVariableLinearColor(TEXT("User.ContactTint"), FLinearColor(0.90f, 0.94f, 1.0f, Alpha));
+	Slot->Activate(true);
+	return true;
 }
 
 namespace

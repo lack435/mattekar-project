@@ -236,6 +236,7 @@ void UAcAssetLibrary::Deinitialize()
 	ResetAsyncAuthoredSurfaceTiers();
 	bAsyncAuthoredSurfaceTiers = false;
 	RequestedEntryTier = INDEX_NONE;
+	RequestedPlainGroundTier = INDEX_NONE;
 	bTownInteriorPipelinesRequested = false;
 	EntryRoomMaterial = nullptr;
 }

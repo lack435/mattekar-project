@@ -9,9 +9,10 @@
 class AActor;
 class UWorld;
 
-/** What the player sees when a gamepad button looks for something (#9506): asked once a press, never every frame. */
+/** What the player sees when a gamepad button looks for something (#9506): never asked every frame. */
 namespace AcGamepadSight
 {
+	bool IsBehindWall(const UWorld& World, const AActor& Player, const AActor& Target);
 	/** Those of Actors near Player that a wall or a floor hides from them. */
 	TArray<uint32> FindBehindWalls(const UWorld& World, const AActor& Player, const TMap<uint32, TWeakObjectPtr<AActor>>& Actors);
 	/** Those of Actors within radar range that are on screen with no wall between them and Player. In a crowd

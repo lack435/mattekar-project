@@ -1074,6 +1074,8 @@ def _main_body(argv, slot_stack):
                         help="prepare an additional Local slot without changing the default")
     parser.add_argument("--refresh-source-stamps", action="store_true",
                         help="refresh a prepared DAT slot's timestamps if its contents are identical")
+    parser.add_argument("--remove-superseded-slots", action="store_true",
+                        help="delete the Local slots and --cache exports no prepared DAT source uses any more")
     parser.add_argument("--skip-build", action="store_true",
                         help="reuse the current Development game binary")
     parser.add_argument("--skip-export", action="store_true",
@@ -1100,6 +1102,8 @@ def _main_body(argv, slot_stack):
     args.export_workers = min(args.export_workers, DEFAULT_EXPORT_WORKERS)
     if (args.source_slot or args.additional_dat_source) and not (args.in_place and args.cache is not None):
         parser.error("DAT source slots require --in-place and --cache")
+    if args.remove_superseded_slots and not (args.in_place and args.cache is not None):
+        parser.error("--remove-superseded-slots requires --in-place and --cache")
     process_speed.run_at_full_speed()
     dat = os.path.abspath(args.dat)
     if args.refresh_source_stamps:
@@ -1109,6 +1113,15 @@ def _main_body(argv, slot_stack):
         except (OSError, ValueError, TypeError, KeyError, activation.ActivationError) as exc:
             print(f"[cookless] could not verify Local DAT stamps: {exc}")
             return 1
+    if args.remove_superseded_slots:
+        try:
+            local = activation.resolve_local_root(base_game_source() / "Mattekar/Content/Mattekar/Rendition/Local")
+            removed = dat_source.remove_superseded_slots(local, args.cache)
+        except (OSError, ValueError, TypeError, KeyError, activation.ActivationError) as exc:
+            print(f"[cookless] could not remove superseded Local slots: {exc}")
+            return 1
+        print(f"[cookless] removed {len(removed)} superseded slot folder(s)")
+        return 0
     if args.cache is not None:
         configure_cache(args.cache)
     shared_cache = CACHE_ROOT
@@ -1205,6 +1218,7 @@ def _main_body(argv, slot_stack):
                     shared_cache, source_record["key"],
                     adopt_legacy=not (args.no_export_cache or args.additional_dat_source),
                     create=not args.skip_export)
+                dat_source.sweep_interrupted_exports(source_cache)
                 if args.skip_export and not _load_export_cache(source_cache / dat_source.EXPORT_CACHE_NAME):
                     raise ValueError("No matching DAT source export cache; run without --skip-export to prepare it")
                 configure_cache(source_cache)

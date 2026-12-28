@@ -101,6 +101,27 @@ public sealed class PackRunner
         }
     }
 
+    /// <summary>Delete the slots and export caches no prepared source uses any more. The caller holds the root
+    /// lock; whatever cannot be deleted now stays for the next time.</summary>
+    internal static async Task<BoundedProcessResult> RemoveSupersededSlotsAsync(string pythonExe, string toolsDir,
+        string datDirectory, string cacheDirectory, CancellationToken cancellationToken)
+    {
+        var start = new ProcessStartInfo
+        {
+            FileName = pythonExe,
+            WorkingDirectory = Path.GetDirectoryName(toolsDir)!,
+            CreateNoWindow = true,
+        };
+        foreach (string argument in new[] { ProcessorScript(toolsDir), "--dat", datDirectory, "--in-place",
+                     "--cache", cacheDirectory, "--remove-superseded-slots" })
+        {
+            start.ArgumentList.Add(argument);
+        }
+        start.Environment["MATTEKAR_LOW_PRIORITY"] = "1";
+        return await BoundedProcessRunner.RunAsync(start, 8192, 8192, TimeSpan.FromMinutes(10),
+            "superseded slot removal", cancellationToken);
+    }
+
     /// <summary>Run the processor on an ADR 0047 version folder where it stands
     /// (--in-place), with the DAT export and Local work in the shared cache folder. Returns its
     /// exit code (0/1/2, or -1 on cancel). The caller keeps the durable log (Line).</summary>
@@ -165,6 +186,8 @@ public sealed class PackRunner
         // would; unbuffered keeps the markers live either way.
         psi.Environment["PYTHONUNBUFFERED"] = "1";
         psi.Environment.Remove("MATTEKAR_SETUP_DAT_PROMPT");
+        // The processor raises its own and its children's priority unless this says the work is quiet.
+        psi.Environment["MATTEKAR_LOW_PRIORITY"] = slot?.LowPriority == true ? "1" : "0";
         if (confirmIncompleteDats is not null)
         {
             psi.Environment["MATTEKAR_SETUP_DAT_PROMPT"] = "1";

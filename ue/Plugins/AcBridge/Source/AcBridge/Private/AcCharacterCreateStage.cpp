@@ -819,6 +819,11 @@ bool UAcCharacterCreateStage::HasFocus() const
 	return Layer->HasFocusedDescendants();
 }
 
+bool UAcCharacterCreateStage::HasFocusInMovedParts() const
+{
+	return RowsColumn->HasFocusedDescendants() || ViewBarRow->HasFocusedDescendants();
+}
+
 FString UAcCharacterCreateStage::GetFocusedName() const
 {
 	for (const UAcCharacterCreateChoices* List : {Heritages.Get(), Professions.Get(), Towns.Get()})

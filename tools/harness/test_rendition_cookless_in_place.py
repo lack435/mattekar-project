@@ -270,6 +270,46 @@ class CacheAndFingerprintTests(unittest.TestCase):
             self.assertFalse(dat_source.refresh_slot_stamps(root, dat, pack.REQUIRED_DATS))
             self.assertEqual(json.loads(index.read_bytes()), refreshed)
 
+    def test_half_written_exports_of_an_ended_run_are_removed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            exports = Path(temporary) / "AcAssets"
+            dat_source.sweep_interrupted_exports(Path(temporary))
+            exports.mkdir()
+            for name in ("textures.accontent", ".textures.accontent.0f3a.tmp", "terrain.bin.812.0f3a.tmp"):
+                (exports / name).write_bytes(b"x")
+            dat_source.sweep_interrupted_exports(Path(temporary))
+            self.assertEqual(["textures.accontent"], [path.name for path in exports.iterdir()])
+
+    def test_superseded_slots_are_removed_and_used_or_open_ones_stay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            local, cache = root / "Local", root / "cache"
+            keys = {name: "2072-982-994-" + digit * 64
+                    for name, digit in (("retail", "1"), ("old", "2"), ("new", "3"), ("open", "4"),
+                                        ("next", "5"), ("working", "6"))}
+            caches = {}
+            for name, key in keys.items():
+                caches[name] = dat_source.prepare_cache(cache, key, adopt_legacy=False)
+                if name not in ("next", "working"):
+                    (local / key / "Sets").mkdir(parents=True)
+                    (local / key / "Sets" / "corpus.bin").write_bytes(b"corpus")
+            (local / "not-a-slot").mkdir()
+            for name, overlay in (("retail", None), ("old", "server"), ("new", "server")):
+                dat_source.register_slot(local, {"dat": "retail", "key": keys[name], "overlay": overlay,
+                                                 "dat_files": {}, "overlay_files": {}}, make_default=False)
+            # Another version of the install, prepared for its next start, shares the caches.
+            next_local = root / "versions/2026.1.1.1/game/Mattekar/Content/Mattekar/Rendition/Local"
+            next_local.mkdir(parents=True)
+            dat_source.register_slot(next_local, {"dat": "retail", "key": keys["next"], "overlay": "server",
+                                                  "dat_files": {}, "overlay_files": {}}, make_default=False)
+            with (dat_source.exclusive_install_lock(local / keys["open"]),
+                  dat_source.slot_work_lock(cache, keys["working"])):
+                dat_source.remove_superseded_slots(local, cache)
+            self.assertEqual({path.name for path in local.iterdir() if path.is_dir()},
+                             {keys["retail"], keys["new"], keys["open"], "not-a-slot"})
+            self.assertEqual({name for name, path in caches.items() if path.is_dir()}, {"retail", "new", "next", "working"})
+            self.assertTrue((local / keys["new"] / "Sets" / "corpus.bin").is_file())
+
     def test_initial_slot_reuses_legacy_outputs_without_sharing_with_second_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp).resolve()

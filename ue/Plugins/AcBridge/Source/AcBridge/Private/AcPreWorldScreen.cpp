@@ -41,8 +41,10 @@
 #include "AcPreWorldScreenInternal.h"
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcInputActionCatalog.h"
+#include "AcCharacterCreateStage.h"
 #include "AcCharacterLeaveQuestion.h"
 #include "AcCharacterScreens.h"
+#include "AcShellGamepad.h"
 #include "AcKeybindPresetLayer.h"
 #include "AcUiTheme.h"
 #include "AcUiPresentation.h"
@@ -441,17 +443,19 @@ void UAcPreWorldScreen::RefreshTip()
 	const UAcPreWorldModel* Model = SelectStage && Domain ? Domain->GetModel() : nullptr;
 	const bool bNewcomer = Model && !IsWaitingState(Model) && Model->GetIdentities().IsEmpty();
 	if (TipChoice != INDEX_NONE && BindingsRevision == TipBindingsRevision && bFeedbackAvailable == bTipFeedbackAvailable &&
-		bNewcomer == bTipForNewcomer)
+		bNewcomer == bTipForNewcomer && AcShellGamepad::IsLeading() == bTipForGamepad)
 	{
 		return;
 	}
 	TipBindingsRevision = BindingsRevision;
 	bTipFeedbackAvailable = bFeedbackAvailable;
 	bTipForNewcomer = bNewcomer;
+	bTipForGamepad = AcShellGamepad::IsLeading();
 	AcPreWorldTips::FContext Context;
 	Context.Bindings = SettingsModel ? &SettingsModel->GetCommittedBindings() : nullptr;
 	Context.bFeedbackAvailable = bFeedbackAvailable;
 	Context.bOverScene = SelectStage != nullptr;
+	Context.bGamepad = bTipForGamepad;
 	const TArray<AcPreWorldTips::ETip> Tips = AcPreWorldTips::Applicable(Context);
 	// One tip for the screen's life, chosen at random among those that apply; another only when it stops applying.
 	if (!Tips.Contains(static_cast<AcPreWorldTips::ETip>(TipChoice)))
@@ -1152,6 +1156,12 @@ void UAcPreWorldScreen::SetCreationPage(int32 Page)
 		{
 			Domain->SetCreationBareHeaded(false);
 		}
+		if (CreateStage && CreateStage->HasFocusInMovedParts())
+		{
+			// Slate holds the focused control's whole tree. Moved with it, the rows would keep that tree and never show
+			// another number (#10118), so the step's own tab takes the keyboard first.
+			FocusCreationPage();
+		}
 	}
 	for (UAcAppearanceEditor* Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
 	{
@@ -1176,6 +1186,30 @@ void UAcPreWorldScreen::SetCreationPage(int32 Page)
 	AnnounceContext(FString::Printf(
 		TEXT("%s page, %d of %d."), *PageName, CreationPage + 1,
 		AC_PREWORLD_CREATION_PAGE_COUNT));
+}
+
+void UAcPreWorldScreen::TurnCreationPage(int32 Page, bool bPad)
+{
+	const UAcPreWorldModel* Model = Domain ? Domain->GetModel() : nullptr;
+	if (!Model || Model->GetMode() != EAcPreWorldPresentationMode::Creating)
+	{
+		// The creator closed while the press waited.
+		return;
+	}
+	if (CreateStage &&
+		CreationPageTurn.DeferWhileRoutingInput(*this, [this, Page, bPad]() { TurnCreationPage(Page, bPad); }))
+	{
+		return;
+	}
+	SetCreationPage(Page);
+	if (bPad)
+	{
+		FocusPadStep();
+	}
+	else
+	{
+		FocusCreationPage();
+	}
 }
 
 void UAcPreWorldScreen::RefreshCreationContext()

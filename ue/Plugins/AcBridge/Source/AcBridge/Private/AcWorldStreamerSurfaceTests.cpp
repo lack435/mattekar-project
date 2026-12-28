@@ -12,6 +12,8 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -153,6 +155,46 @@ bool FAcWorldStreamerWeatherPruningTest::RunTest(const FString&)
 		Streamer->SurfaceWeather->SourceRoots.Contains(DynamicSource));
 	TestTrue(TEXT("other live wrappers keep their source rooted"),
 		Streamer->SurfaceWeather->SourceRoots.Contains(Source));
+
+	// Post-GC SourceRoots rebuild (#10012): a retired wrapper evicted before GC keeps its source
+	// rooted until GC collects the wrapper; the post-GC callback then drops the dead wrapper and
+	// releases its exclusive source so the next GC can collect it.
+	TStrongObjectPtr<UAcWorldStreamer> PostGcStreamer(NewObject<UAcWorldStreamer>());
+	PostGcStreamer->SurfaceWeather->RegisterPostGarbageCollect();
+	UMaterialInstanceDynamic* PostGcKeptSource = NewObject<UMaterialInstanceDynamic>(PostGcStreamer.Get());
+	UMaterialInstanceDynamic* PostGcRetiredSource = NewObject<UMaterialInstanceDynamic>(PostGcStreamer.Get());
+	UMaterialInstanceDynamic* PostGcKeptWrapper = NewObject<UMaterialInstanceDynamic>(PostGcStreamer.Get());
+	UMaterialInstanceDynamic* PostGcRetiredWrapper = NewObject<UMaterialInstanceDynamic>(PostGcStreamer.Get());
+	const TWeakObjectPtr<UMaterialInstanceDynamic> WeakKeptSource(PostGcKeptSource);
+	const TWeakObjectPtr<UMaterialInstanceDynamic> WeakRetiredSource(PostGcRetiredSource);
+	const TWeakObjectPtr<UMaterialInstanceDynamic> WeakRetiredWrapper(PostGcRetiredWrapper);
+	FAcWeatherMaterialKey PostGcKeptKey;
+	PostGcKeptKey.LandblockWord = 0xA9B4;
+	PostGcKeptKey.Source = PostGcKeptSource;
+	FAcWeatherMaterialKey PostGcRetiredKey;
+	PostGcRetiredKey.LandblockWord = 0xA9B5;
+	PostGcRetiredKey.Source = PostGcRetiredSource;
+	PostGcStreamer->SurfaceWeather->RegisterSurfaceWeatherWrapper(
+		PostGcKeptKey, *PostGcKeptWrapper, *PostGcKeptSource);
+	PostGcStreamer->SurfaceWeather->RegisterSurfaceWeatherWrapper(
+		PostGcRetiredKey, *PostGcRetiredWrapper, *PostGcRetiredSource);
+	PostGcStreamer->PruneSurfaceWeatherCaches(KeepWords);
+	TestTrue(TEXT("retired source remains rooted while its evicted wrapper has not yet been collected"),
+		PostGcStreamer->SurfaceWeather->SourceRoots.Contains(PostGcRetiredSource));
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	TestFalse(TEXT("GC collects the evicted unreferenced wrapper"), WeakRetiredWrapper.IsValid());
+	TestEqual(TEXT("post-GC rebuild removes the dead wrapper from SourceByWrapper"),
+		PostGcStreamer->SurfaceWeather->SourceByWrapper.Num(), 1);
+	TestEqual(TEXT("post-GC rebuild removes the dead wrapper from KeyByWrapper"),
+		PostGcStreamer->SurfaceWeather->KeyByWrapper.Num(), 1);
+	TestEqual(TEXT("post-GC rebuild drops the retired wrapper's exclusive source root"),
+		PostGcStreamer->SurfaceWeather->SourceRoots.Num(), 1);
+	TestTrue(TEXT("post-GC rebuild keeps the live wrapper's source rooted"),
+		PostGcStreamer->SurfaceWeather->SourceRoots.Contains(PostGcKeptSource));
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	TestFalse(TEXT("subsequent GC collects the now-unrooted retired source"), WeakRetiredSource.IsValid());
+	TestTrue(TEXT("live wrapper's source survives subsequent GC"), WeakKeptSource.IsValid());
+	PostGcStreamer->SurfaceWeather->Reset();
 	return true;
 }
 

@@ -21,6 +21,7 @@ bool FAcGamepadLockOn::MayLock() const
 void FAcGamepadLockOn::LockOn(uint32 TargetId)
 {
 	LockedId = TargetId;
+	LeftId = 0;
 	UnseenSeconds = 0.0f;
 	LostSeconds = 0.0f;
 	CameraGoal.Reset();
@@ -28,6 +29,7 @@ void FAcGamepadLockOn::LockOn(uint32 TargetId)
 
 void FAcGamepadLockOn::LetGo()
 {
+	LeftId = 0;
 	if (IsLocked())
 	{
 		bLetGo = true;
@@ -71,9 +73,20 @@ void FAcGamepadLockOn::Follow(const FFacts& Facts, float DeltaSeconds)
 	{
 		bLetGo = false;
 	}
+	if (Facts.bHelping || Facts.TargetId != PassedId)
+	{
+		PassedId = Facts.bHelping ? Facts.TargetId : 0;
+	}
+	// The way back to the fight's enemy is still to come while the one passed is selected.
+	if (!Facts.bInCombat || !Facts.bCanLock || !Facts.bPadInUse ||
+		(!Facts.bHelping && Facts.TargetId != 0 && Facts.TargetId != LeftId && Facts.TargetId != PassedId))
+	{
+		LeftId = 0;
+	}
 	if (!IsLocked())
 	{
-		if (Facts.bAutomatic && Facts.bInCombat && !bLetGo && MayLock())
+		const bool bReturns = !Facts.bHelping && LeftId != 0 && Facts.TargetId == LeftId;
+		if ((bReturns || (Facts.bAutomatic && Facts.bInCombat && !bLetGo)) && MayLock())
 		{
 			LockOn(Facts.TargetId);
 		}
@@ -92,12 +105,20 @@ void FAcGamepadLockOn::Follow(const FFacts& Facts, float DeltaSeconds)
 		const bool bOtherPicked = Facts.SelectedId != 0 && Facts.SelectedId != LockedId;
 		if (bOtherPicked || Facts.bRefused || LostSeconds >= LongestLostSeconds)
 		{
+			LeftId = bOtherPicked && Facts.bInCombat ? LockedId : 0;
 			Release();
 		}
 		return;
 	}
 	if (Facts.TargetId != LockedId)
 	{
+		if (Facts.bHelping)
+		{
+			// Another enemy passed on the way to a friend: as with the friend, the lock waits for its own.
+			LeftId = Facts.bInCombat ? LockedId : 0;
+			Release();
+			return;
+		}
 		LockOn(Facts.TargetId);
 	}
 	LostSeconds = 0.0f;

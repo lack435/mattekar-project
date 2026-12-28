@@ -1,4 +1,5 @@
 #include "AcWinterRoofSnow.h"
+#include "AcWinterRoofSnowMild.h"
 
 #include "AcAheadAllowance.h"
 #include "AcAuthoredPropPolicy.h"
@@ -27,6 +28,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -34,6 +36,7 @@
 #include "MeshDescription.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
+#include "Util/AcFrameMath.h"
 #include "Util/AcMeshCollision.h"
 #include "Util/AcWinterCap.h"
 
@@ -55,6 +58,39 @@ struct FAcWinterRoofSnowResult
 };
 
 static const TCHAR* const RoofSnowSlabMaterialPath = AcSeasonAssets::WinterRoofSnowMaterial;
+static TAutoConsoleVariable<int32> CVarMildRoofSnowBreakup(
+	TEXT("ac.Seasons.MildRoofSnowBreakup"), 1,
+	TEXT("Break up mild-winter roof snow slabs (affinity < 0.60) on capped remastered roofs using the ")
+	TEXT("painted cap's world-space patch pattern and per-material WinterCap* parameters (0 = off, 1 = on)."),
+	ECVF_Default);
+
+static bool IsRoofSnowDrawnMesh(const UStaticMeshComponent& Component);
+
+static bool FindPrimaryRoofCapParams(const AActor& Actor, AcWinterSnow::FCapProfile& OutProfile)
+{
+	bool bFound = false;
+	TInlineComponentArray<UStaticMeshComponent*> Meshes;
+	Actor.GetComponents(Meshes);
+	for (const UStaticMeshComponent* Component : Meshes)
+	{
+		if (!Component || !IsRoofSnowDrawnMesh(*Component)) { continue; }
+		for (int32 Slot = 0, Count = Component->GetNumMaterials(); Slot < Count; ++Slot)
+		{
+			const UMaterialInterface* Finish = Component->GetMaterial(Slot);
+			float MinDepth = 0.0f;
+			AcWinterSnow::FCapProfile Candidate;
+			if (Finish && UAcWinterRoofSnow::HoldsSlab(*Finish) &&
+				Finish->GetScalarParameterValue(TEXT("WinterRoofMinDepth"), MinDepth) &&
+				AcWinterSnow::ReadWinterCapParams(*Finish, Candidate) &&
+				(!bFound || Candidate.Edge < OutProfile.Edge))
+			{
+				OutProfile = Candidate;
+				bFound = true;
+			}
+		}
+	}
+	return bFound;
+}
 // The prevailing winter wind blows from the north-west: AC north is UE -Y.
 static const FVector RoofSnowWindFromWorld = FVector(-1.0, -1.0, 0.0).GetSafeNormal();
 // A placement's dressing attaches over several ticks; allow time for the detail to arrive.
@@ -138,6 +174,9 @@ namespace
 	{
 		FInt32Interval Range;
 		bool bStone = false;
+		float CapEdge = 0.55f;
+		float CapAmount = 0.0f;
+		FVector2f CapSlope{0.80f, 0.95f};
 	};
 
 	struct FRoofPart
@@ -165,7 +204,8 @@ bool UAcWinterRoofSnow::HoldsSlab(const UMaterialInterface& Finish)
 // Only the game thread touches the component and render buffers. Bulk-copy the indexed data
 // once per component. Transform, expand instances and rasterise on the worker.
 static bool CaptureRoofPart(const UStaticMeshComponent& Component, const FTransform& Placement,
-	bool bProxy, bool bStoneSheds, TArray<FRoofPart>& OutParts, int32& InOutTriangles)
+	bool bProxy, bool bStoneSheds, TArray<FRoofPart>& OutParts, int32& InOutTriangles,
+	const AcWinterSnow::FCapProfile& ProxyProfile = {})
 {
 	const UStaticMesh* Mesh = Component.GetStaticMesh();
 	// Enforce cooked access in PIE and -game too. Editor data must not hide a missing surface.
@@ -184,14 +224,22 @@ static bool CaptureRoofPart(const UStaticMeshComponent& Component, const FTransf
 	int32 Triangles = 0;
 	for (const FStaticMeshSection& Section : Lod.Sections)
 	{
+		AcWinterSnow::FCapProfile Cap;
 		if (!bProxy)
 		{
 			const UMaterialInterface* Finish = Component.GetMaterial(Section.MaterialIndex);
 			if (!Finish || !UAcWinterRoofSnow::HoldsSlab(*Finish)) { continue; }
+			// Read the painted cap's own thresholds straight from winter_cap_graph.py's scalar parameters (#9688).
+			AcWinterSnow::ReadWinterCapParams(*Finish, Cap);
+		}
+		else
+		{
+			Cap = ProxyProfile;
 		}
 		const bool bStone = bStoneSheds && Mesh->GetStaticMaterials().IsValidIndex(Section.MaterialIndex) &&
 			AcWinterStone::IsStoneSlot(Mesh->GetStaticMaterials()[Section.MaterialIndex].MaterialSlotName.ToString());
-		Part.Sections.Add({FInt32Interval(Section.FirstIndex, Section.FirstIndex + 3 * Section.NumTriangles), bStone});
+		Part.Sections.Add({FInt32Interval(Section.FirstIndex, Section.FirstIndex + 3 * Section.NumTriangles),
+			bStone, Cap.Edge, Cap.Amount, Cap.Slope});
 		Triangles += Section.NumTriangles;
 	}
 	if (!Triangles) { return true; }
@@ -223,10 +271,11 @@ static bool CaptureRoofPart(const UStaticMeshComponent& Component, const FTransf
 // A partial slab would suppress material snow even on overlapping pieces we
 // couldn't read. A successful but empty capture cannot fill those gaps either.
 static void AddRoofShellOrDiscard(const UStaticMeshComponent* Source, const FTransform& Transform, bool bStoneSheds,
-	TArray<FRoofPart>& InOutParts, int32& InOutTriangles)
+	TArray<FRoofPart>& InOutParts, int32& InOutTriangles, const AcWinterSnow::FCapProfile& ProxyProfile = {})
 {
 	const int32 Before = InOutTriangles;
-	if (!Source || !CaptureRoofPart(*Source, Transform, true, bStoneSheds, InOutParts, InOutTriangles) || InOutTriangles == Before)
+	if (!Source || !CaptureRoofPart(*Source, Transform, true, bStoneSheds, InOutParts, InOutTriangles, ProxyProfile) ||
+		InOutTriangles == Before)
 	{
 		InOutParts.Reset();
 		InOutTriangles = 0;
@@ -245,7 +294,8 @@ static void ExpandRoofParts(const TArray<FRoofPart>& Parts, TArray<AcWinterRoofS
 				{
 					OutTriangles.Add({Instance.TransformPosition(Part.Positions[Part.Indices[Index]]),
 						Instance.TransformPosition(Part.Positions[Part.Indices[Index + 1]]),
-						Instance.TransformPosition(Part.Positions[Part.Indices[Index + 2]]), Part.bTakesSnow, Section.bStone});
+						Instance.TransformPosition(Part.Positions[Part.Indices[Index + 2]]), Part.bTakesSnow, Section.bStone,
+						Section.CapEdge, Section.CapAmount, Section.CapSlope});
 				}
 			}
 		}
@@ -291,7 +341,10 @@ void UAcWinterRoofSnow::FPlacement::SetCoverWeight(float Weight)
 	if (Weight == CoverWeight)
 	{
 		// The presentation copies the shell's data over its pieces again when either changes, the paint with it.
-		for (const FCoveredPart& Part : CoveredParts) { Part.SetPaint(true); }
+		if (!bBuiltMildBreakup)
+		{
+			for (const FCoveredPart& Part : CoveredParts) { Part.SetPaint(true); }
+		}
 		return;
 	}
 	if (UStaticMeshComponent* Cover = Slab.Get())
@@ -300,8 +353,8 @@ void UAcWinterRoofSnow::FPlacement::SetCoverWeight(float Weight)
 		const bool bVisible = Weight > 0.0f && !bInteriorHidden;
 		if (Cover->IsVisible() != bVisible) { Cover->SetVisibility(bVisible); }
 	}
-	// Keep the underlying cap intact wherever the slab still lets it through.
-	if ((Weight == 1.0f) != (CoverWeight == 1.0f)) { SuppressCaps(Weight == 1.0f); }
+	// Keep the underlying cap intact wherever the slab still lets it through (including mild-winter breakup gaps).
+	if ((Weight == 1.0f) != (CoverWeight == 1.0f)) { SuppressCaps(Weight == 1.0f && !bBuiltMildBreakup); }
 	CoverWeight = Weight;
 }
 
@@ -471,6 +524,7 @@ void UAcWinterRoofSnow::Tick(float WinterWeight, double NowSeconds, const FVecto
 	bool bWaiting = false;
 	bool bAtRest = !bWinter;
 	bHoldsSlabs = false;
+	const bool bMildCVar = CVarMildRoofSnowBreakup.GetValueOnGameThread() != 0;
 	// Material caps carry the distant view. Retain a wider ring so riding back and forth
 	// near the limit does not keep rebuilding the same roofs.
 	double Nearest = MAX_dbl;
@@ -496,7 +550,9 @@ void UAcWinterRoofSnow::Tick(float WinterWeight, double NowSeconds, const FVecto
 			Placement.NextDressCheckAt = NowSeconds + 1.0;
 			bRedressed = Placement.IsRedressed();
 		}
-		if (Placement.State == EState::Bare && bRedressed)
+		const bool bMildChanged = Placement.Affinity > 0.0f && Placement.Affinity < 0.60f &&
+			Placement.bBuiltMildCVar != bMildCVar;
+		if (Placement.State == EState::Bare && (bRedressed || bMildChanged))
 		{
 			// The cover its finish wore in place of a slab, if any. Reading it again decides afresh.
 			const UMeshComponent* Placed = Cast<UMeshComponent>(Actor->GetRootComponent());
@@ -507,7 +563,8 @@ void UAcWinterRoofSnow::Tick(float WinterWeight, double NowSeconds, const FVecto
 			Placement.State = EState::Settling;
 		}
 		else if (Placement.HasSlab() &&
-			(bRedressed || Distance > FMath::Square(Placement.RangeCm + 2000.0f) || Placement.bBuiltLowDetail != bLowDetail))
+			(bRedressed || Distance > FMath::Square(Placement.RangeCm + 2000.0f) ||
+				Placement.bBuiltLowDetail != bLowDetail || bMildChanged))
 		{
 			DropSlab(It.Key(), Placement);
 		}
@@ -746,6 +803,13 @@ void UAcWinterRoofSnow::Start(uint32 Key, FPlacement& Placement)
 	const UMeshComponent* Placed = Cast<UMeshComponent>(Actor.GetRootComponent());
 	Placement.CapturedComponents.Reset();
 	Placement.bUsedShellFallback = false;
+	const bool bMildCVar = CVarMildRoofSnowBreakup.GetValueOnGameThread() != 0;
+	Placement.bBuiltMildCVar = bMildCVar;
+	AcWinterSnow::FCapProfile ProxyProfile;
+	const bool bInMildBand = Placement.Affinity > 0.0f && Placement.Affinity < 0.60f;
+	const bool bHasCappedRoof = bMildCVar && bInMildBand && FindPrimaryRoofCapParams(Actor, ProxyProfile);
+	const bool bMildBreakup = bHasCappedRoof;
+	Placement.bBuiltMildBreakup = bMildBreakup;
 	const bool bStoneSheds = Placement.bBuilding && !Placement.bBridge && Placement.DockDistanceM < 0.0f;
 	const UStaticMeshComponent* Original = Cast<UStaticMeshComponent>(Actor.GetRootComponent());
 	Placement.bDrewOriginal = Original && IsRoofSnowDrawnMesh(*Original);
@@ -776,7 +840,15 @@ void UAcWinterRoofSnow::Start(uint32 Key, FPlacement& Placement)
 	else if (bMissing)
 	{
 		Placement.bUsedShellFallback = true;
-		AddRoofShellOrDiscard(Cast<UStaticMeshComponent>(Actor.GetRootComponent()), Transform, bStoneSheds, Parts, InputTriangles);
+		// When sculpted roof parts (e.g. SM_Thatch_east/west) were already captured, recess the flat
+		// DAT proxy shell slightly below them so sculpted straw hollows win over the flat proxy (#9688).
+		FTransform ProxyPlacement = Transform;
+		if (bCapturedDetail && bMildBreakup)
+		{
+			ProxyPlacement.AddToTranslation(FVector(0.0, 0.0, 3.0));
+		}
+		AddRoofShellOrDiscard(Cast<UStaticMeshComponent>(Actor.GetRootComponent()), ProxyPlacement, bStoneSheds, Parts,
+			InputTriangles, ProxyProfile);
 	}
 	if (Parts.IsEmpty())
 	{
@@ -807,6 +879,12 @@ void UAcWinterRoofSnow::Start(uint32 Key, FPlacement& Placement)
 	Settings.bBuilding = Placement.bBuilding;
 	Settings.bShellOnly = Placement.bUsedShellFallback && !bCapturedDetail;
 	Settings.Affinity = Placement.Affinity;
+	Settings.bMildBreakup = bMildBreakup;
+	Settings.PlacementToWorld = Transform;
+	if (const UWorld* World = Actor.GetWorld())
+	{
+		Settings.PlacementToWorld.AddToTranslation(FVector(World->OriginLocation));
+	}
 	Settings.DockDistanceM = Placement.DockDistanceM;
 	Settings.bBridge = Placement.bBridge;
 	Settings.SetWorldWind(Transform, RoofSnowWindFromWorld);
@@ -881,9 +959,11 @@ void UAcWinterRoofSnow::Finish(uint32 Key, FAcWinterRoofSnowResult& Result)
 		Placements.Remove(Key);
 		return;
 	}
-	if (Placement->bBuiltLowDetail != bLowDetail)
+	if (Placement->bBuiltLowDetail != bLowDetail ||
+		(Placement->Affinity > 0.0f && Placement->Affinity < 0.60f &&
+			Placement->bBuiltMildCVar != (CVarMildRoofSnowBreakup.GetValueOnGameThread() != 0)))
 	{
-		// Quality changed while the worker ran; retry at the active detail level.
+		// Quality or mild-breakup mode changed while the worker ran; retry at the active setting.
 		Placement->State = EState::Settling;
 		Placement->MaxRetryTriangles = MAX_int32;
 		return;

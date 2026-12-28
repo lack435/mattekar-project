@@ -596,6 +596,26 @@ bool FAcCharacterScenePlacesTest::RunTest(const FString&)
 	TestFalse(TEXT("and stops one that is not"), Places.IsBuildingAhead());
 	TestTrue(TEXT("for the one that is"), Places.StartAhead() && Places.GetAll().Last() == Shoushi);
 
+	// The pointer on a choice: its place comes before the others, however far down the list.
+	Places.Show(Holtburg);
+	Places.Want({Holtburg, Yaraq, Shoushi, Sanamar}, 2);
+	Places.StartAhead();
+	Places.PointAt(Sanamar, 10.0);
+	TestFalse(TEXT("a pointer on its way over a choice begins nothing"), Places.FindPointedToBuild(10.05) != nullptr);
+	TestTrue(TEXT("one that stays begins its place"), Places.FindPointedToBuild(10.3) == Sanamar);
+	Places.BuildNext(Sanamar);
+	TestEqual(TEXT("and the one begun for later gives way"), Places.GetAll().Num(), 2);
+	TestTrue(TEXT("once"), Places.FindPointedToBuild(10.4) == nullptr);
+	Places.PointAt(nullptr, 10.5);
+	TestTrue(TEXT("it is finished though the pointer leaves"), Places.IsBuilding(Sanamar) && !Places.FindPointedToBuild(11.0));
+	Places.FinishAhead();
+	Places.PointAt(Sanamar, 12.0);
+	TestTrue(TEXT("nothing to begin for one that stands"), Places.FindPointedToBuild(13.0) == nullptr);
+	Places.PointAt(Holtburg, 14.0);
+	TestTrue(TEXT("nor for the one shown"), Places.FindPointedToBuild(15.0) == nullptr);
+
+	Places.Show(Holtburg);
+	Places.StartAhead();
 	Places.GoTo(Yaraq, false);
 	TestTrue(TEXT("shown while it is built, the unbuilt one given up"),
 		Places.GetShown() == Yaraq && Places.GetAll().Num() == 1);
@@ -980,7 +1000,7 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 		const TArray<FAcCharacterSceneGrounds::FArea> ServerListAreas = {{0x7C62u, 8, EPSOPrecachePriority::Medium}};
 		const TArray<FAcCharacterSceneGrounds::FArea> CharacterListAreas = {{0x7C62u, 8, EPSOPrecachePriority::High}};
 		FAcCharacterSceneGrounds Grounds;
-		Grounds.BeginLoad(GroundPath, EPSOPrecachePriority::Medium, ServerListAreas);
+		Grounds.BeginLoad({GroundPath, true}, EPSOPrecachePriority::Medium, ServerListAreas);
 		TestTrue(TEXT("pending load is tracked before cancellation"), Grounds.Loading.IsValid() && Grounds.Asked.Contains(GroundPath));
 		Grounds.CancelPendingLoad();
 		TestFalse(TEXT("cancellation clears pending load"), Grounds.Loading.IsValid());
@@ -992,7 +1012,7 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 
 		// Unchanged areas do not cancel a pending load (under -nullrhi Loading stays pending; under -RenderOffscreen
 		// with an already-resident asset Update advances it into Current without removing it from Asked, #9879).
-		Grounds.BeginLoad(GroundPath, EPSOPrecachePriority::Medium, ServerListAreas);
+		Grounds.BeginLoad({GroundPath, true}, EPSOPrecachePriority::Medium, ServerListAreas);
 		Grounds.Update(*Streamer, *Scenery, *Surface, ServerListAreas);
 		TestTrue(TEXT("unchanged plan keeps ground in Asked"), Grounds.Asked.Contains(GroundPath));
 		TestTrue(TEXT("unchanged plan keeps pending load or advances it"),
@@ -1000,13 +1020,13 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 		Grounds.Reset();
 
 		// Changing priority/phase (server list -> character select) cancels a pending load before consuming it.
-		Grounds.BeginLoad(GroundPath, EPSOPrecachePriority::Medium, ServerListAreas);
+		Grounds.BeginLoad({GroundPath, true}, EPSOPrecachePriority::Medium, ServerListAreas);
 		Grounds.Update(*Streamer, *Scenery, *Surface, CharacterListAreas);
 		TestFalse(TEXT("phase/priority change cancels stale server-list load"), Grounds.Loading.IsValid());
 		TestFalse(TEXT("phase/priority change removes ground from Asked so High priority can request it"), Grounds.Asked.Contains(GroundPath));
 
 		// Passing an empty plan to Update (e.g. switching to a custom-DAT server) also cancels any pending load.
-		Grounds.BeginLoad(GroundPath, EPSOPrecachePriority::High, CharacterListAreas);
+		Grounds.BeginLoad({GroundPath, true}, EPSOPrecachePriority::High, CharacterListAreas);
 		TestTrue(TEXT("pending load restarts cleanly after prior cancellation"), Grounds.Loading.IsValid() && Grounds.Asked.Contains(GroundPath));
 		Grounds.Update(*Streamer, *Scenery, *Surface, {});
 		TestFalse(TEXT("empty plan cancels pending load"), Grounds.Loading.IsValid());

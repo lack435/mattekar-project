@@ -43,6 +43,8 @@ UTextBlock* AcPreWorldScreenPrivate::AddBuildStamp(UWidgetTree& Tree, UHorizonta
 	UTextBlock* Text = AcTextStyle::MakeText(&Tree, Name, Stamp, AcTextStyle::EAcTextRole::Caption,
 		AcTextStyle::EAcTextSurface::Shell);
 	AcTextStyle::RegisterTextColor(Text, AcTextStyle::EAcPaletteRole::TextMuted);
+	// A caption wraps by default, and this one then broke where its row was first laid out narrow (#10097).
+	Text->SetAutoWrapText(false);
 	Text->SetVisibility(ESlateVisibility::HitTestInvisible);
 	UHorizontalBoxSlot* Slot = Header.AddChildToHorizontalBox(Text);
 	Slot->SetVerticalAlignment(VAlign_Center);

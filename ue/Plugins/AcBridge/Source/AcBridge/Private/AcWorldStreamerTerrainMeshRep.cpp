@@ -18,7 +18,9 @@
 
 #include "AcAssetLibrary.h"
 #include "AcDistanceFieldRebuild.h"
+#include "AcGroundCards.h"
 #include "AcMeshTextureDensity.h"
+#include "AcRegionalScenery.h"
 #include "AcRuntimeContentArchive.h"
 #include "AcRuntimeStaticMesh.h"
 #include "AcTerrainMeshRepQueue.h"
@@ -908,16 +910,40 @@ uint64 UAcWorldStreamer::GetTerrainDistanceFieldBulkBytes(const AActor& Actor) c
 	return StreamedBytes;
 }
 
-// Whether the global distance field reaches this block from the camera: its outermost clipmap at the shipped
-// view distance ends 200 m out.
+static const APlayerCameraManager* FindCamera(const UWorld* World)
+{
+	const APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+	return Controller ? Controller->PlayerCameraManager.Get() : nullptr;
+}
+
+// Whether the global distance field reaches this block from the camera.
 static bool IsInLumenRange(const UStaticMeshComponent& Component)
 {
-	constexpr double LumenRangeCm = 20000.0;
-	const UWorld* World = Component.GetWorld();
-	const APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
-	return Controller && Controller->PlayerCameraManager &&
-		Component.Bounds.GetBox().ComputeSquaredDistanceToPoint(Controller->PlayerCameraManager->GetCameraLocation()) <
-			FMath::Square(LumenRangeCm);
+	const APlayerCameraManager* Camera = FindCamera(Component.GetWorld());
+	return Camera && FAcGroundCards::FindDistanceSquared(Component, Camera->GetCameraLocation()) < FMath::Square(FAcGroundCards::RangeCm);
+}
+
+void UAcWorldStreamer::UpdateGroundCards()
+{
+	const UWorld* World = GetWorld();
+	const APlayerCameraManager* Camera = FindCamera(World);
+	UAcRegionalScenerySubsystem* Scenery = World ? World->GetSubsystem<UAcRegionalScenerySubsystem>() : nullptr;
+	if (!Camera || !Scenery)
+	{
+		return;
+	}
+	TArray<UStaticMeshComponent*> Blocks;
+	for (const TPair<uint32, TWeakObjectPtr<AActor>>& Pair : State().TerrainActors)
+	{
+		const AActor* Actor = Pair.Value.Get();
+		UStaticMeshComponent* Block = Actor ? Cast<UStaticMeshComponent>(Actor->GetRootComponent()) : nullptr;
+		// A block still waiting for its region's ground would ask for the native one's pipeline in vain.
+		if (Block && !Block->bAffectDynamicIndirectLighting && !Scenery->IsGroundBindingPending(Pair.Key))
+		{
+			Blocks.Add(Block);
+		}
+	}
+	Scenery->GetGroundCards().Update(Blocks, Camera->GetCameraLocation());
 }
 
 void UAcWorldStreamer::DrainTerrainMeshRepresentation()
@@ -961,6 +987,13 @@ void UAcWorldStreamer::DrainTerrainMeshRepresentation()
 		}
 		if (UStaticMeshComponent* Component = Result->Component.Get())
 		{
+			// It gets a new proxy here in any case, so a block whose ground is ready joins Lumen now.
+			const UWorld* World = Component->GetWorld();
+			UAcRegionalScenerySubsystem* Scenery = World ? World->GetSubsystem<UAcRegionalScenerySubsystem>() : nullptr;
+			if (Scenery && Lod.CardRepresentationData && Scenery->GetGroundCards().IsReady(*Component))
+			{
+				Component->SetAffectDynamicIndirectLighting(true);
+			}
 			Component->MarkRenderStateDirty();
 			// #9658: a first visit builds this block's field after the player arrived, so Lumen composes it coarse too.
 			bAttachedNearby |= IsInLumenRange(*Component);

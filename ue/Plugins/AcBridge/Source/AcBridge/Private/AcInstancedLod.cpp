@@ -1,15 +1,9 @@
 #include "AcInstancedLod.h"
 
-#include "AcBridgeLog.h"
-#include "AcInstallRelease.h"
-#include "MattekarGpuCrashDiagnostics.h"
-
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "CoreGlobals.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/PlatformProcess.h"
 #include "Materials/MaterialInterface.h"
 #include "StaticMeshResources.h"
 #include "UObject/UObjectIterator.h"
@@ -25,10 +19,10 @@ static constexpr float LodFadeLargeScreenSizeDefault = 0.40f;
 static bool GAcLodFadeApplied = false;
 
 static TAutoConsoleVariable<int32> CVarLodFade(
-	TEXT("ac.Foliage.LodFade"), 0,
+	TEXT("ac.Foliage.LodFade"), 1,
 	TEXT("GPU-scene instanced dithered LOD cross-fade (#9873).\n")
-	TEXT(" 0: off, hard LOD cut (default in editor, beta and stable)\n")
-	TEXT(" 1: cross-fade dithered foliage LODs (0.08 range / 400 cm cap / 0.40 taper; test channel default)"),
+	TEXT(" 0: off, hard LOD cut\n")
+	TEXT(" 1: cross-fade dithered foliage LODs (0.08 range / 400 cm cap / 0.40 taper; default)"),
 	FConsoleVariableDelegate::CreateStatic(&OnLodFadeChanged), ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarMatchInstancedLods(
@@ -263,19 +257,8 @@ bool AcInstancedLod::IsLodFadeEnabled()
 	return CVarLodFade.GetValueOnGameThread() != 0;
 }
 
-bool AcInstancedLod::ApplyLodFadeChannelDefault(IConsoleVariable& Variable, const FString& Channel)
-{
-	return MattekarGpuCrashDiagnostics::ApplyTestChannelDefault(Variable, Channel);
-}
-
 void AcInstancedLod::ApplyLodFadeStartupDefault()
 {
-	const TOptional<FAcInstallRelease> Release =
-		AcInstallRelease::Find(FPlatformProcess::ExecutablePath(), GIsEditor);
-	if (Release.IsSet() && ApplyLodFadeChannelDefault(*CVarLodFade.AsVariable(), Release->Channel))
-	{
-		UE_LOG(LogAcBridge, Log, TEXT("Instanced foliage LOD cross-fade is on for the test channel (#9873)"));
-	}
 	if (CVarLodFade.GetValueOnGameThread() != 0)
 	{
 		SyncLodFadeEngineCvars(true);

@@ -16,6 +16,7 @@ static constexpr uint32 PreparedRecordsMagic = 0x504F4B4D; // "MKOP"
 static constexpr uint32 PreparedRecordsVersion = 1;
 static constexpr int64 MaximumPreparedRecordsBytes = 64 * 1024 * 1024;
 static constexpr size_t MaximumOverlayRecordBytes = 64 * 1024 * 1024;
+static constexpr uint32 RegionRecord = 0x13000000;
 static constexpr uint8 PortalFile = static_cast<uint8>(AcCore::EDatOverlayFile::Portal);
 static constexpr uint8 CellFile = static_cast<uint8>(AcCore::EDatOverlayFile::Cell);
 static constexpr uint8 LanguageFile = static_cast<uint8>(AcCore::EDatOverlayFile::Language);
@@ -141,6 +142,26 @@ bool FAcPreparedOverlay::IsLandblockPrepared(uint32 LandblockWord) const
 	return true;
 }
 
+bool FAcPreparedOverlay::IsLandPrepared(uint32 LandblockWord) const
+{
+	const uint32 Id = (LandblockWord << 16) | 0xFFFFu;
+	return Records[CellFile].Contains(Id) ? IsCellRecordPrepared(Id) : !IsInOverlay(CellFile, Id);
+}
+
+bool FAcPreparedOverlay::HasSameObjects(const FAcPreparedOverlay& Other, uint32 LandblockWord) const
+{
+	const uint32 Id = (LandblockWord << 16) | 0xFFFEu;
+	const FDigest* Mine = Records[CellFile].Find(Id);
+	const FDigest* Theirs = Other.Records[CellFile].Find(Id);
+	return Mine && Theirs ? FMemory::Memcmp(Mine->GetData(), Theirs->GetData(), sizeof(FDigest)) == 0 : !Mine && !Theirs;
+}
+
+static bool ReadInstalledPortalRecord(const FString& DatDirectory, uint32 Id, std::vector<uint8>& OutBytes)
+{
+	return AcCore::FDatContainer::ReadInstalledRecord(
+		std::filesystem::path(*(DatDirectory / TEXT("client_portal.dat"))), Id, OutBytes);
+}
+
 bool FAcPreparedOverlay::IsUsableWithLaterRecords(const FString& DatDirectory) const
 {
 	for (const TPair<uint32, FDigest>& Record : Records[CellFile])
@@ -150,27 +171,49 @@ bool FAcPreparedOverlay::IsUsableWithLaterRecords(const FString& DatDirectory) c
 			return false;
 		}
 	}
-	for (const uint8 File : {PortalFile, LanguageFile})
+	if (const FDigest* Region = Records[PortalFile].Find(RegionRecord))
 	{
-		for (const TPair<uint32, FDigest>& Record : Records[File])
+		return IsUnchanged(PortalFile, RegionRecord, *Region);
+	}
+	return !IsInOverlay(PortalFile, RegionRecord);
+}
+
+bool FAcPreparedOverlay::HasPortalRecordChanged(const FString& DatDirectory, uint32 Id) const
+{
+	if (const FDigest* Prepared = Records[PortalFile].Find(Id))
+	{
+		return !IsUnchanged(PortalFile, Id, *Prepared);
+	}
+	// One new to the DATs too has no earlier state to hold.
+	std::vector<uint8> Installed;
+	if (!IsInOverlay(PortalFile, Id) || !ReadInstalledPortalRecord(DatDirectory, Id, Installed))
+	{
+		return false;
+	}
+	FDigest InInstalled;
+	FMemory::Memcpy(InInstalled.GetData(),
+		AcBiomeDressingArtifactPrivate::HashBytes(Installed.data(), Installed.size()).Bytes.GetData(), sizeof(FDigest));
+	return !IsUnchanged(PortalFile, Id, InInstalled);
+}
+
+TSet<uint32> FAcPreparedOverlay::FindChangedPortalRecords(const FString& DatDirectory) const
+{
+	TSet<uint32> Changed;
+	for (const TPair<uint32, FDigest>& Record : Records[PortalFile])
+	{
+		if (HasPortalRecordChanged(DatDirectory, Record.Key))
 		{
-			if (!IsUnchanged(File, Record.Key, Record.Value))
-			{
-				return false;
-			}
-		}
-		const AcCore::EDatOverlayFile Overlay = static_cast<AcCore::EDatOverlayFile>(File);
-		const std::filesystem::path Installed(*(DatDirectory / UTF8_TO_TCHAR(AcCore::GetDatOverlayDatName(Overlay))));
-		for (const uint32 Id : AcCore::GetDatOverlayIds(Overlay))
-		{
-			std::vector<uint8> Bytes;
-			if (!Records[File].Contains(Id) && AcCore::FDatContainer::ReadInstalledRecord(Installed, Id, Bytes))
-			{
-				return false;
-			}
+			Changed.Add(Record.Key);
 		}
 	}
-	return true;
+	for (const uint32 Id : AcCore::GetDatOverlayIds(AcCore::EDatOverlayFile::Portal))
+	{
+		if (!Records[PortalFile].Contains(Id) && HasPortalRecordChanged(DatDirectory, Id))
+		{
+			Changed.Add(Id);
+		}
+	}
+	return Changed;
 }
 
 int32 FAcPreparedOverlay::CountUnpreparedLandblocks() const

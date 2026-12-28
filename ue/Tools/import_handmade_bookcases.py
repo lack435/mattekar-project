@@ -1,4 +1,4 @@
-import unreal as u, json, sys
+import unreal as u, json, os, sys
 from pathlib import Path
 
 base = Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).parent
@@ -109,4 +109,46 @@ def build():
     print("BOUND_OK")
 
 
-build()
+def build_toppled(binding=None):
+    toppled_path = kit / "toppled-cases.json"
+    if not toppled_path.exists():
+        return
+    if binding is None:
+        binding = u.load_asset(root + "M_Binding")
+    assert binding, root + "M_Binding"
+    pieces = json.loads(toppled_path.read_text())
+    for k, g in pieces.items():
+        name = root + f"SM_Handmade_{k}"
+        if assets.does_asset_exist(name):
+            u.load_asset(name)
+        mesh = lib.create_prop_mesh(
+            [u.Vector(*v) for v in g["vertices"]],
+            g["triangles"],
+            [u.LinearColor(*v) for v in g["colors"]],
+            [u.Vector2D(*v) for v in g["uvs"]],
+            [u.Vector(*v) for v in g["normals"]],
+            binding,
+            name,
+            vertex_color_encoding=u.AcPreviewVertexColorEncoding.AUTHORED,
+        )
+        assert mesh, name
+        section_preserving_lods.build(
+            mesh,
+            [
+                (1, 1),
+                (0.60, 0.28),
+                (0.32, 0.105),
+                (0.16, 0.044),
+            ],
+        )
+        section_preserving_lods.save_refit(mesh)
+        print(name, mesh.get_num_lods())
+    lod_audit_dump.dump(root, kit / "lod")
+    print("TOPPLED_OK")
+
+
+if os.environ.get("MATTEKAR_TOPPLED_ONLY") == "1":
+    build_toppled()
+else:
+    build()
+    build_toppled()

@@ -24,6 +24,7 @@ class UAcAudioAccessibilityPreset;
 class FAcGamepadFocusGate;
 class FAcSettingsInputPreprocessor;
 class FAcUiFocusGuard;
+class FMattekarQuietGpuCheck;
 class SWidget;
 class UAcUiWindowManager;
 struct FAcUiEscapeStep;
@@ -260,6 +261,7 @@ public:
 	void SetDraftHighlightUnclimbableSlopes(bool bValue);
 	void SetDraftHighlightImpassableWater(bool bValue);
 	void SetDraftTerrainHighlightDistance(float Value);
+	void SetDraftTerrainHighlightOpacity(float Value);
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Settings")
 	void SetDraftMattekarEffectsVolume(float Value);
 	void SetDraftWorldVolume(float Value);
@@ -414,8 +416,14 @@ private:
 	bool AdjustDraftFrameGeneration(int32 Delta);
 	void ApplyInputRuntimeValues(class UAcBridgeInput* Input);
 	void InitializeEngineModel();
-	/** Benchmark and commit the recommended tier once, on a fresh engine profile. */
-	void RunFirstRunBenchmark();
+	/**
+	 * Commits the tier for what StartupGpuCheck measured, while nothing of the world is on the screen: at the first frames,
+	 * else behind a loading picture.
+	 */
+	void TickStartupBenchmark();
+	/** Nothing of the 3D world shows, so its settings can change unseen. */
+	bool IsWorldUnseen() const;
+	void ApplyStartupBenchmark(int32 RecommendedTier);
 	/** The deferred half of DetectRecommendedGraphics. */
 	void RunDetectBenchmark();
 	class UMattekarGameUserSettings* GetEngineSettings() const;
@@ -518,7 +526,8 @@ private:
 	bool bAppliedReducedDynamics = false;
 	bool bEngineClassChecked = false;
 	bool bEngineModelInitialized = false;
-	bool bFirstRunBenchmarkPending = false;
+	/** Measures the graphics card while the game loads: on a fresh engine profile, and again while checks are left (#10112). */
+	TSharedPtr<FMattekarQuietGpuCheck> StartupGpuCheck;
 	/** GFrameCounter when Detect was requested; 0 when none is pending. */
 	uint64 DetectBenchmarkFrame = 0;
 	bool bDisplayConfirmationPending = false;

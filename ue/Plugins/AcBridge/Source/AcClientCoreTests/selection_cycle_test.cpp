@@ -307,6 +307,96 @@ static void VerifyTargetsInSight()
 	assert(AcCore::FindStanceTarget(Scene.World, ETargetStep::Next, Context, /*bHelpsOthers=*/true) == NearMonster);
 }
 
+/** #10029: fellows first for a helpful spell and a healing kit, and the way back to a friend or an enemy. */
+static void VerifyFellowsFirst()
+{
+	using AcCore::ETargetSide;
+	using AcCore::ETargetStep;
+	constexpr uint32_t Stranger = 0x50000002u;
+	constexpr uint32_t FarStranger = 0x50000003u;
+	constexpr uint32_t NearFellow = 0x50000004u;
+	constexpr uint32_t FarFellow = 0x50000005u;
+	constexpr uint32_t GoneFellow = 0x50000006u;
+	constexpr uint32_t Monster = 0x80000021u;
+	constexpr uint32_t Smith = 0x80000022u;
+	FScene Scene;
+	std::vector<uint8_t> Login;
+	PutU32(Login, AcCore::CreatePlayerMessageType);
+	PutU32(Login, Player);
+	Scene.Consume(Login);
+	std::vector<uint8_t> Description;
+	for (const uint32_t Word : {0xF7B0u, Player, 1u, 0x13u, 0u, 1u, 0u, Player, 0u, 0u, 0u, 0u, 0u})
+	{
+		PutU32(Description, Word);
+	}
+	Scene.Consume(Description);
+	Scene.Place(Player, 0.0f, CreatureType, PlayerFlag, 4);
+	Scene.Place(Monster, 1.0f, CreatureType, Attackable, 4);
+	Scene.Place(Smith, 1.5f, CreatureType, 0, 4);
+	Scene.Place(Stranger, 2.0f, CreatureType, PlayerFlag, 4);
+	Scene.Place(FarStranger, 8.0f, CreatureType, PlayerFlag, 4);
+	Scene.Place(NearFellow, 12.0f, CreatureType, PlayerFlag, 4);
+	Scene.Place(FarFellow, 20.0f, CreatureType, PlayerFlag, 4);
+	Scene.Place(GoneFellow, 90.0f, CreatureType, PlayerFlag, 4);
+	Scene.Consume({0xCD, 0x02, 0, 0, 1, 0x28, 0, 0, 0, 8, 0, 0, 0}); // the magic stance
+
+	FSelectionKeyContext Context;
+	Context.Player.CellId = Cell;
+	Context.Player.Origin = {10.0f, 10.0f, 0.0f};
+	bool bTakesCaster = false;
+	const auto Help = [&](ETargetStep Step, uint32_t Selection)
+	{
+		Context.Selection = Selection;
+		return AcCore::FindStanceTarget(Scene.World, Step, Context, /*bHelpsOthers=*/true, bTakesCaster);
+	};
+	const auto Heal = [&](ETargetStep Step, uint32_t Selection)
+	{
+		Context.Selection = Selection;
+		return AcCore::FindAimTarget(Scene.World, Step, Context,
+			[](uint32_t Id) { return Id >= 0x50000000u && Id < 0x60000000u; }, /*bFellowsFirst=*/true);
+	};
+	const auto WalksThrough = [](const auto& Press, std::initializer_list<uint32_t> Order)
+	{
+		const std::vector<uint32_t> Ids(Order);
+		for (size_t Index = 0; Index < Ids.size(); ++Index)
+		{
+			const uint32_t Following = Ids[(Index + 1) % Ids.size()];
+			assert(Press(ETargetStep::Next, Ids[Index]) == Following);
+			assert(Press(ETargetStep::Previous, Following) == Ids[Index]);
+		}
+	};
+	// No fellowship: near to far.
+	assert(Help(ETargetStep::Next, 0) == Stranger);
+	WalksThrough(Help, {Stranger, FarStranger, NearFellow, FarFellow, Monster});
+	WalksThrough(Heal, {Stranger, FarStranger, NearFellow, FarFellow});
+	assert(AcCore::GetTargetSide(Scene.World, NearFellow) == ETargetSide::Friend);
+
+	// The roster's order, whoever is nearer, without the one out of range and the player.
+	Scene.Fellowship({GoneFellow, FarFellow, Player, NearFellow});
+	assert(Help(ETargetStep::Next, 0) == FarFellow);
+	assert(Help(ETargetStep::Previous, Smith) == FarFellow); // from what is no target, always the first
+	assert(Help(ETargetStep::Nearest, Monster) == NearFellow);
+	WalksThrough(Help, {FarFellow, NearFellow, Stranger, FarStranger, Monster});
+	assert(Heal(ETargetStep::Next, Monster) == FarFellow);
+	assert(Heal(ETargetStep::Nearest, Stranger) == NearFellow);
+	WalksThrough(Heal, {FarFellow, NearFellow, Stranger, FarStranger});
+	bTakesCaster = true;
+	assert(Help(ETargetStep::Next, Smith) == Player);
+	WalksThrough(Help, {Player, FarFellow, NearFellow, Stranger, FarStranger, Monster});
+
+	assert(AcCore::GetTargetSide(Scene.World, Monster) == ETargetSide::Enemy);
+	assert(AcCore::GetTargetSide(Scene.World, Stranger) == ETargetSide::Friend);
+	assert(AcCore::GetTargetSide(Scene.World, Smith) == ETargetSide::Neither);
+	assert(AcCore::GetTargetSide(Scene.World, Player) == ETargetSide::Neither);
+	assert(AcCore::GetTargetSide(Scene.World, 0) == ETargetSide::Neither);
+	assert(AcCore::CanReturnTo(Scene.World, Context, FarFellow, false));
+	assert(!AcCore::CanReturnTo(Scene.World, Context, GoneFellow, false));
+	assert(!AcCore::CanReturnTo(Scene.World, Context, 0x50000099u, false));
+	Scene.Place(FarFellow, 40.0f, CreatureType, PlayerFlag, 4);
+	assert(AcCore::CanReturnTo(Scene.World, Context, FarFellow, false));
+	assert(!AcCore::CanReturnTo(Scene.World, Context, FarFellow, true)); // too far to walk to with a kit
+}
+
 /** #9506: what a gamepad's target and use buttons pick. */
 static void VerifyGamepadTargets()
 {
@@ -411,6 +501,21 @@ static void VerifyGamepadTargets()
 	assert(Help(ETargetStep::Next, FarMonster) == OtherPlayer);
 	assert(Help(ETargetStep::Previous, OtherPlayer) == FarMonster);
 	assert(Help(ETargetStep::Previous, NearMonster) == OtherPlayer);
+	// One that goes on the caster as well: the caster first, then all the others.
+	const auto HelpAll = [&](ETargetStep Target, uint32_t Selection)
+	{
+		Context.Selection = Selection;
+		return AcCore::FindStanceTarget(Scene.World, Target, Context, /*bHelpsOthers=*/true, /*bTakesCaster=*/true);
+	};
+	assert(HelpAll(ETargetStep::Next, 0) == Player);
+	assert(HelpAll(ETargetStep::Previous, 0) == Player);
+	assert(HelpAll(ETargetStep::Nearest, NearMonster) == Player);
+	assert(HelpAll(ETargetStep::Next, Player) == OtherPlayer);
+	assert(HelpAll(ETargetStep::Next, OtherPlayer) == NearMonster);
+	assert(HelpAll(ETargetStep::Next, FarMonster) == Player);
+	assert(HelpAll(ETargetStep::Previous, Player) == FarMonster);
+	assert(HelpAll(ETargetStep::Previous, NearMonster) == OtherPlayer);
+	assert(HelpAll(ETargetStep::Previous, OtherPlayer) == Player);
 	assert(Step(ETargetStep::Next, OtherPlayer) == NearMonster); // a harmful one leaves the player at once
 	SetCombatMode(2, 9);
 	assert(Help(ETargetStep::Next, 0) == NearMonster); // no spell is cast in another stance
@@ -528,6 +633,27 @@ static void VerifyGamepadTargets()
 	Context.Player.Rotation = {Half, 0.0f, 0.0f, -Half};
 	assert(Use(ThirdCorpse) == Corpse);
 	assert(Step(ETargetStep::Next, Corpse) == SecondCorpse);
+	// #10023: what is shown is kept until something is clearly nearer, and a press takes it. A corpse opened since then is
+	// not what the player means.
+	Opened.clear();
+	Scene.Place(SecondCorpse, 2.0f, 0x200, 0x2001u, 0);
+	Scene.Place(Corpse, 2.3f, 0x200, 0x2001u, 0);
+	assert(Use(0) == SecondCorpse);
+	Context.ShownUse = Corpse;
+	assert(Use(0) == Corpse);
+	Scene.Place(Corpse, 2.6f, 0x200, 0x2001u, 0);
+	assert(Use(0) == SecondCorpse);
+	Context.bTakesShownUse = true;
+	assert(Use(0) == Corpse);
+	Opened.push_back(Corpse);
+	assert(Use(0) == SecondCorpse);
+	Opened.push_back(SecondCorpse);
+	assert(Use(0) == Corpse); // both done with
+	Context.ShownUse = 0;
+	Context.bTakesShownUse = false;
+	assert((AcCore::FindUseCorpses(Scene.World, Context.Player) == std::vector<uint32_t>{SecondCorpse, Corpse, ThirdCorpse, OuterCorpse}));
+	Scene.Place(Corpse, 3.0f, 0x200, 0x2001u, 0);
+	Scene.Place(SecondCorpse, 4.0f, 0x200, 0x2001u, 0);
 	// In a fight the corpses wait for the last monster, and a lock never goes to them.
 	Opened.clear();
 	SetCombatMode(2, 12);
@@ -551,6 +677,7 @@ int main()
 {
 	VerifySelectionRange();
 	VerifyTargetsInSight();
+	VerifyFellowsFirst();
 	VerifyGamepadTargets();
 	constexpr uint32_t Near = 0x80000001u;
 	constexpr uint32_t Middle = 0x80000002u;

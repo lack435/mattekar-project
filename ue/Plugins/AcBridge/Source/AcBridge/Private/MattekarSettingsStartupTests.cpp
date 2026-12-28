@@ -1,19 +1,28 @@
 #include "MattekarSettingsSubsystem.h"
+#include "AcHudLayoutTestViewport.h"
 #include "AcSettingsModel.h"
+#include "AcSettingsWidgetTestAccess.h"
 #include "MattekarGameUserSettings.h"
+#include "MattekarHardwareBenchmark.h"
 #include "MattekarPlayerSettings.h"
 #include "MattekarPlayerSettingsMigration.h"
+#include "MattekarQuietGpuCheck.h"
 #include "MattekarSettingsApplyJournal.h"
 #include "MattekarSettingsBootstrap.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "RHI.h"
+#include "RenderingThread.h"
 #include "UObject/UnrealType.h"
 
 #include <limits>
@@ -150,6 +159,9 @@ bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 			Trimmed.StartsWith(TEXT("NameplateDistance=")) ||
 			Trimmed.StartsWith(TEXT("bLowHealthWarning=")) ||
 			Trimmed.StartsWith(TEXT("LowHealthWarningThreshold=")) ||
+			Trimmed.StartsWith(TEXT("SlopeHighlightColor=")) ||
+			Trimmed.StartsWith(TEXT("WaterHighlightColor=")) ||
+			Trimmed.StartsWith(TEXT("TerrainHighlightOpacity=")) ||
 			Trimmed.StartsWith(TEXT("DefaultCameraDistance=")) ||
 			Trimmed.StartsWith(TEXT("GamepadLookSensitivity=")) ||
 			Trimmed.StartsWith(TEXT("bGamepadInvertVerticalLook=")) ||
@@ -157,6 +169,7 @@ bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 			Trimmed.StartsWith(TEXT("GamepadVibrationStrength=")) ||
 			Trimmed.StartsWith(TEXT("bGamepadLockOnInCombat=")) ||
 			Trimmed.StartsWith(TEXT("bGamepadLightPushWalks=")) ||
+			Trimmed.StartsWith(TEXT("bGamepadShowUse=")) ||
 			// ADR 0060: a missing switch reads ticked, while one of the old three-way values migrates and saves.
 			Trimmed.StartsWith(TEXT("Modern."));
 	});
@@ -205,6 +218,7 @@ bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 	TestTrue(TEXT("missing low-health warning inherits On"), Settings->GetLowHealthWarning());
 	TestEqual(TEXT("missing low-health threshold inherits 50%"), Settings->GetLowHealthWarningThreshold(), 50.0f);
 	TestEqual(TEXT("missing default camera distance inherits 6 m"), Settings->GetDefaultCameraDistance(), 6.0f);
+	TestEqual(TEXT("missing highlight opacity inherits 100%"), Settings->GetTerrainHighlightOpacity(), 100.0f);
 	TestTrue(TEXT("missing gamepad keys inherit the defaults"), Settings->GetGamepad().Equals({}));
 
 	UGameInstance* GameInstance = NewObject<UGameInstance>();
@@ -719,18 +733,36 @@ bool FMattekarSettingsTerrainHighlightDistanceTest::RunTest(const FString&)
 	Settings->ResetPlayerFacingDefaults();
 	Settings->LoadConfig(Load);
 	TestEqual(TEXT("profiles without a distance use 60 m"), Settings->GetTerrainHighlightDistance(), 60.0f);
+	TestTrue(TEXT("and without colours, red, magenta and the normal opacity"),
+		Settings->GetSlopeHighlightColor() == EAcTerrainHighlightColor::Red &&
+		Settings->GetWaterHighlightColor() == EAcTerrainHighlightColor::Magenta &&
+		Settings->GetTerrainHighlightOpacity() == 100.0f);
 
 	UAcSettingsModel* Model = NewObject<UAcSettingsModel>();
 	Model->SetCommitted(FMattekarLocalSettingsValues::FromSettings(*Settings));
 	Model->EditDraft().TerrainHighlightDistance = 95.0f;
 	Model->RefreshDirty();
 	TestTrue(TEXT("changing the radius marks the draft dirty"), Model->IsDirty());
+	Model->SetCommitted(Model->GetDraft());
+	Model->EditDraft().SlopeHighlightColor = EAcTerrainHighlightColor::SkyBlue;
+	Model->RefreshDirty();
+	TestTrue(TEXT("so does a colour"), Model->IsDirty());
+	Model->EditDraft().WaterHighlightColor = EAcTerrainHighlightColor::Orange;
+	Model->EditDraft().TerrainHighlightOpacity = 70.0f;
 	Model->GetDraft().ApplyTo(*Settings);
 	Settings->SaveConfig(CPF_Config, *Filename, &Cache, false);
 	Settings->ResetPlayerFacingDefaults();
 	Settings->LoadConfig(Load);
 	const FMattekarLocalSettingsValues Reloaded = FMattekarLocalSettingsValues::FromSettings(*Settings);
 	TestEqual(TEXT("the saved radius loads into Settings"), Reloaded.TerrainHighlightDistance, 95.0f);
+	TestTrue(TEXT("and so do the colours and the opacity"),
+		Reloaded.SlopeHighlightColor == EAcTerrainHighlightColor::SkyBlue &&
+		Reloaded.WaterHighlightColor == EAcTerrainHighlightColor::Orange && Reloaded.TerrainHighlightOpacity == 70.0f);
+	Settings->SetSlopeHighlightColor(static_cast<EAcTerrainHighlightColor>(9));
+	Settings->SetWaterHighlightColor(static_cast<EAcTerrainHighlightColor>(9));
+	TestTrue(TEXT("a value that is no colour reads as the default"),
+		Settings->GetSlopeHighlightColor() == EAcTerrainHighlightColor::Red &&
+		Settings->GetWaterHighlightColor() == EAcTerrainHighlightColor::Magenta);
 	return true;
 }
 
@@ -785,6 +817,88 @@ bool FMattekarSettingsDefaultCameraDistanceKeyTest::RunTest(const FString&)
 	TestEqual(TEXT("apply reaches the saved setting"), Settings->GetDefaultCameraDistance(), 1.2f, 0.001f);
 	Subsystem->SettingsModel->SetDefaultsDraft();
 	TestEqual(TEXT("Reset to defaults restores 6 m"), Subsystem->SettingsModel->GetDraft().DefaultCameraDistance, 6.0f);
+	return true;
+}
+
+// #10102: the check finds the engine benchmark's shaders and reports without anyone waiting for it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarSettingsQuietGpuCheckTest,
+	"Mattekar.Settings.Startup.QuietGpuCheck",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMattekarSettingsQuietGpuCheckTest::RunTest(const FString&)
+{
+	using EState = FMattekarQuietGpuCheck::EState;
+	FMattekarQuietGpuCheck Check;
+	TestTrue(TEXT("nothing is measured before it begins"), Check.Poll() == (FApp::CanEverRender() ? EState::Idle : EState::Unavailable));
+	if (GUsingNullRHI || !FApp::CanEverRender())
+	{
+		AddInfo(TEXT("No graphics card in this run: the measuring half is skipped."));
+		return true;
+	}
+	Check.Sample();
+	Check.Sample();
+	const double Deadline = FPlatformTime::Seconds() + 30.0;
+	while (Check.Poll() == EState::Running && FPlatformTime::Seconds() < Deadline)
+	{
+		FlushRenderingCommands();
+		FPlatformProcess::Sleep(0.01f);
+	}
+	TestTrue(TEXT("it reports"), Check.Poll() == EState::Done);
+	TestTrue(TEXT("a GPU index"), Check.GetGpuPerfIndex() > 0.0f);
+	return true;
+}
+
+// #10112: a first check that landed on the lowest tier is repeated once, unless the player changed the graphics since.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarSettingsHardwareCheckRepeatTest,
+	"Mattekar.Settings.Startup.HardwareCheckRepeat",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMattekarSettingsHardwareCheckRepeatTest::RunTest(const FString&)
+{
+	UMattekarPlayerSettings* Settings = NewObject<UMattekarPlayerSettings>();
+	FConfigCacheIni Cache(EConfigCacheType::Temporary);
+	const FString Filename(TEXT("HardwareCheckRepeatTest.ini"));
+	FConfigFile Empty;
+	Cache.SetFile(Filename, &Empty);
+	UObject::FLoadConfigParams Load;
+	Load.ConfigSystem = &Cache;
+	Load.Filename = Filename;
+	Settings->SetHardwareChecksLeft(1);
+	Settings->SaveConfig(CPF_Config, *Filename, &Cache, false);
+	Settings->SetHardwareChecksLeft(0);
+	Settings->LoadConfig(Load);
+	TestEqual(TEXT("the next start still knows of the repeat"), Settings->GetHardwareChecksLeft(), 1);
+
+	using namespace MattekarHardwareBenchmark;
+	const FIntPoint FullHd(1920, 1080);
+	TestTrue(TEXT("a card just under High is measured again"), NeedsSecondSample(200.0f, FullHd, true));
+	TestFalse(TEXT("one far under Medium is not"), NeedsSecondSample(36.0f, FullHd, true));
+	TestFalse(TEXT("nor one that is on Epic already"), NeedsSecondSample(1000.0f, FullHd, true));
+	const int32 AfterFirstStart = ChecksLeftAfter(UMattekarPlayerSettings::FirstStartHardwareChecksLeft, 0);
+	TestEqual(TEXT("a first check on the lowest tier leaves one more"), AfterFirstStart, 1);
+	TestEqual(TEXT("which is the last, whatever it finds"), ChecksLeftAfter(AfterFirstStart - 1, 0), 0);
+	TestEqual(TEXT("and any other tier leaves none"), ChecksLeftAfter(UMattekarPlayerSettings::FirstStartHardwareChecksLeft, 1), 0);
+
+	const FMattekarLocalSettingsValues Before;
+	FMattekarLocalSettingsValues After;
+	After.BrightnessEV = 0.4f;
+	After.MusicVolume = 0.2f;
+	TestTrue(TEXT("the first start's Brightness question and other pages are no graphics change"), Before.GraphicsEquals(After));
+	After.WaterQuality = EAcWaterQuality::Low;
+	TestFalse(TEXT("a quality row is"), Before.GraphicsEquals(After));
+	After = Before;
+	After.bDepthOfFieldEnabled = !Before.bDepthOfFieldEnabled;
+	TestFalse(TEXT("and so is a switch on the Graphics page"), Before.GraphicsEquals(After));
+
+	UMattekarSettingsSubsystem* Subsystem = NewObject<UMattekarSettingsSubsystem>(NewObject<UGameInstance>());
+	ON_SCOPE_EXIT { Subsystem->Deinitialize(); };
+	UAcSettingsModel* Model = NewObject<UAcSettingsModel>(Subsystem);
+	Model->SetDraftOverallPreset(1);
+	Model->SetCommitted(Model->GetDraft());
+	Model->SetEngineCommitted(Model->GetDraftEngine());
+	FAcSettingsWidgetTestAccess::FinishStartupCheck(*Subsystem, *Model, 1);
+	TestEqual(TEXT("a check that agrees changes nothing"), Model->GetDraftOverallPreset(), 1);
+	TestTrue(TEXT("and says nothing"), Model->GetStatusText().IsEmpty());
 	return true;
 }
 

@@ -76,6 +76,8 @@ private:
 	bool bDrawn = false;
 	bool bDrawnSlopes = false;
 	bool bDrawnWater = false;
+	FColor DrawnSlopeTint = FColor::Transparent;
+	FColor DrawnWaterTint = FColor::Transparent;
 	uint32 DrawnLandblock = 0;
 	uint64 DrawnResidency = 0;
 	FIntVector DrawnOrigin = FIntVector::ZeroValue;

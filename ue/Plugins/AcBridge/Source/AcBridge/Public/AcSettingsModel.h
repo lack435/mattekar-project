@@ -168,6 +168,9 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	bool bHighlightUnclimbableSlopes = false;
 	bool bHighlightImpassableWater = false;
 	float TerrainHighlightDistance = UMattekarPlayerSettings::DefaultTerrainHighlightDistance;
+	EAcTerrainHighlightColor SlopeHighlightColor = UMattekarPlayerSettings::DefaultSlopeHighlightColor;
+	EAcTerrainHighlightColor WaterHighlightColor = UMattekarPlayerSettings::DefaultWaterHighlightColor;
+	float TerrainHighlightOpacity = UMattekarPlayerSettings::DefaultTerrainHighlightOpacity;
 	/** #7636: the interface theme (value-initialized: Mattekar). C++ only. */
 	EAcUiStyle UiStyle{};
 	/** #8689: the ACUI theme's Background Color (default 3 = Oxblood, matching gvbz's standard). C++ only. */
@@ -211,6 +214,8 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	void ApplyTo(UMattekarPlayerSettings& Settings) const;
 	void Validate();
 	bool Equals(const FMattekarLocalSettingsValues& Other) const;
+	/** The rows of Settings > Graphics held here, but for Brightness, which the first start itself asks for (#10112). */
+	bool GraphicsEquals(const FMattekarLocalSettingsValues& Other) const;
 };
 
 /** Engine-owned display and scalability values mirrored into the settings transaction. */

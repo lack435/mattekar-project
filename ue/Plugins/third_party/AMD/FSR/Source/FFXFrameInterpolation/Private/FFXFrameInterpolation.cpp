@@ -24,6 +24,7 @@
 #include "FFXSharedBackend.h"
 #include "FFXFrameInterpolationSlate.h"
 #include "FFXFrameInterpolationCustomPresent.h"
+#include "LogFFXFrameInterpolation.h"
 #include "FFXFSRSettings.h"
 #include "FFXRDGBuilder.h"
 
@@ -46,6 +47,7 @@
 #endif
 #include "Engine/GameViewportClient.h"
 #include "UnrealClient.h"
+#include "Async/Async.h"
 
 #include "IAntiLag2.h"
 
@@ -58,6 +60,16 @@
 #define GET_RHI_VIEW_ARG ERenderTargetTexture::ShaderResource
 #define GET_TEXTURE .GetTexture()
 #endif
+
+// MATTEKAR PATCH (issue #10107; see ue/Plugins/third_party/README.md): 1 while frame interpolation
+// is on but the frames drawn are not being interpolated. The Settings row reads it by name.
+static TAutoConsoleVariable<int32> CVarFFXFINotRunning(
+	TEXT("r.FidelityFX.FI.NotRunning"),
+	0,
+	TEXT("1 while FSR frame interpolation is enabled but no frame has been interpolated for a while (written by the plugin)."),
+	ECVF_Default);
+// Rendered frames without one interpolated frame before the plugin says so.
+static constexpr uint32 GFFXFINotRunningFrames = 300u;
 
 //------------------------------------------------------------------------------------------------------
 // Helper variable declarations.
@@ -199,6 +211,9 @@ FFXFrameInterpolation::FFXFrameInterpolation()
 , PresentCount(0llu)
 , Index(0u)
 , ResetState(0u)
+, FramesNotInterpolated(0u)
+, bReportedNotRunning(false)
+, bLoggedNotRunning(false)
 , bInterpolatedFrame(false)
 {
 	UGameViewportClient::OnViewportCreated().AddRaw(this, &FFXFrameInterpolation::OnViewportCreatedHandler_SetCustomPresent);
@@ -260,17 +275,18 @@ void FFXFrameInterpolation::OnViewportCreatedHandler_SetCustomPresent()
 {
 	if (GEngine && GEngine->GameViewport)
 	{
-		FViewportRHIRef ViewportRHI = GetRHIViewport(GEngine->GameViewport->Viewport);
-		if (!ViewportRHI.IsValid())
-		{
-			GEngine->GameViewport->OnBeginDraw().AddRaw(this, &FFXFrameInterpolation::OnBeginDrawHandler);
-		}
+		// MATTEKAR PATCH (issues #6507, #10107): always wait for a draw. On 5.8 the game window
+		// already has its RHI viewport here, so adding the handler only when it is missing leaves the
+		// window without a presenter. An offscreen window has none, and OnBeginDrawHandler allows that.
+		GEngine->GameViewport->OnBeginDraw().AddRaw(this, &FFXFrameInterpolation::OnBeginDrawHandler);
 	}
 }
 
 void FFXFrameInterpolation::OnBeginDrawHandler()
 {
-	if (GEngine && GEngine->GameViewport)
+	// MATTEKAR PATCH (issue #10107): attach on the first draw with interpolation on, so a session
+	// that never turns it on presents without this plugin's custom present.
+	if (CVarEnableFFXFI.GetValueOnGameThread() != 0 && GEngine && GEngine->GameViewport)
 	{
 		FViewportRHIRef ViewportRHI = GetRHIViewport(GEngine->GameViewport->Viewport);
 		if (ViewportRHI.IsValid() && ViewportRHI->GetCustomPresent() == nullptr)
@@ -279,6 +295,9 @@ void FFXFrameInterpolation::OnBeginDrawHandler()
 			FFXFrameInterpolationCustomPresent** PresentHandler = SwapChains.Find(NativeSwapChain);
 			if (PresentHandler)
 			{
+				// Interpolation can be switched on mid-session: the RHI thread reads the viewport's custom
+				// present while it presents, so let the queued frames finish first. This happens once.
+				FlushRenderingCommands();
 				(*PresentHandler)->InitViewport(GEngine->GameViewport->Viewport, ViewportRHI);
 			}
 		}
@@ -702,7 +721,6 @@ bool FFXFrameInterpolation::InterpolateView(FRDGBuilder& GraphBuilder, FFXFrameI
 	}
 
 	auto DisplaySize = ColorBuffer->Desc.Extent;
-	bool const bOverrideSwapChain = ((CVarFSROverrideSwapChainDX12.GetValueOnAnyThread() != 0) || FParse::Param(FCommandLine::Get(), TEXT("fsrswapchain")));
 
 	ffxConfigureDescFrameGeneration ConfigDesc;
 	FMemory::Memzero(ConfigDesc);
@@ -712,7 +730,7 @@ bool FFXFrameInterpolation::InterpolateView(FRDGBuilder& GraphBuilder, FFXFrameI
 	ConfigDesc.allowAsyncWorkloads = (CVarFSRAllowAsyncWorkloads.GetValueOnAnyThread() != 0);
 	ConfigDesc.generationRect = interpolateParams->generationRect;
 	ConfigDesc.frameID = interpolateParams->frameID;
-	ConfigDesc.flags |= bOverrideSwapChain ? 0 : FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY;
+	ConfigDesc.flags |= FFXFrameInterpolationCustomPresent::GetSwapchainNotifyFlags();
 #if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || UE_BUILD_TEST)
 	ConfigDesc.flags |= CVarFFXFIShowDebugTearLines.GetValueOnAnyThread() ? FFX_FRAMEGENERATION_FLAG_DRAW_DEBUG_TEAR_LINES : 0;
 	ConfigDesc.flags |= CVarFFXFIShowDebugView.GetValueOnAnyThread() ? FFX_FRAMEGENERATION_FLAG_DRAW_DEBUG_VIEW : 0;
@@ -930,6 +948,34 @@ inline static FRDGTextureRef RegisterExternalTexture(FRDGBuilder& GraphBuilder, 
 }
 #endif
 
+// MATTEKAR PATCH (issue #10107): interpolation that is on but never happens was silent.
+void FFXFrameInterpolation::ReportWhetherInterpolating(bool bInterpolated, bool bHasPresenter, bool bHasGameView)
+{
+	const bool bMissing = !bInterpolated && !GIsEditor && CVarEnableFFXFI.GetValueOnRenderThread() != 0;
+	if (bMissing && !bHasGameView)
+	{
+		// Nothing to interpolate (a menu without a world, a minimized window): keep the count as it is.
+		return;
+	}
+	FramesNotInterpolated = bMissing ? FMath::Min(FramesNotInterpolated + 1u, GFFXFINotRunningFrames) : 0u;
+	const bool bNotRunning = FramesNotInterpolated == GFFXFINotRunningFrames;
+	if (bNotRunning != bReportedNotRunning)
+	{
+		bReportedNotRunning = bNotRunning;
+		// A console variable is set on the game thread.
+		AsyncTask(ENamedThreads::GameThread, [bNotRunning]()
+		{
+			CVarFFXFINotRunning->Set(bNotRunning ? 1 : 0, ECVF_SetByCode);
+		});
+	}
+	if (bNotRunning && !bLoggedNotRunning)
+	{
+		bLoggedNotRunning = true;
+		UE_LOG(LogFFXFI, Warning, TEXT("FSR frame generation is on but not running: %u frames drawn, none interpolated (%s)"),
+			FramesNotInterpolated, bHasPresenter ? TEXT("no view matches the game window") : TEXT("the game window has no FSR presenter"));
+	}
+}
+
 void FFXFrameInterpolation::InterpolateFrame(FRDGBuilder& InGraphBuilder)
 {
 	auto* Engine = GEngine;
@@ -1058,8 +1104,14 @@ void FFXFrameInterpolation::InterpolateFrame(FRDGBuilder& InGraphBuilder)
 			});
 	}
 
+	bool bHasGameView = false;
+	for (const TPair<const FSceneView*, FFXFrameInterpolationView>& Pair : Views)
+	{
+		bHasGameView |= Pair.Value.bEnabled && ViewportSizeXY.X > 0 && ViewportSizeXY.Y > 0;
+	}
 	Views.Empty();
 
+	ReportWhetherInterpolating(bAllowed, Presenter != nullptr, bHasGameView);
 	bInterpolatedFrame |= bAllowed;
 	if (Presenter && Presenter->GetMode() == EFFXFrameInterpolationPresentModeNative)
 	{

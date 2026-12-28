@@ -362,6 +362,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	SelectionIdentityRevision = 0;
 	PreviousSelectedObjectId = 0;
 	UsePickedId = 0;
+	LastFriendId = LastEnemyId = HelpStepId = 0;
 	FocusUse = {};
 	bFocusUsePending = false;
 	UnansweredUses.Reset();
@@ -381,9 +382,13 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	bSelectedPartVisible = false;
 	bSelectionProbeAwaitingFrame = false;
 	PublishedSelectionIndicator = {};
+	UseHintQuestion.Reset();
+	PublishedUseHint = {};
+	++UseHintRevision;
 	Combat = {};
 	HeldSpellCast.Reset();
 	HeldSpellCastSelection = 0;
+	NextCast.Reset();
 	CastAwaitingDone = 0;
 	if (Decal)
 	{

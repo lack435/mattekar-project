@@ -41,6 +41,20 @@
       "license": "CC0-1.0",
       "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "license_verified": "2026-12-13"
+    },
+    {
+      "file": "FoliageBrush-637547.mp3",
+      "id": 637547,
+      "sha256": "9239c21a736914a7edd8ebe68ff8153284f0952ee58b96249aa03f72d507986c",
+      "bytes": 1121640,
+      "retrieved": "2026-12-28",
+      "format": "Freesound HQ MP3 preview",
+      "page": "https://freesound.org/people/kyles/sounds/637547/",
+      "author": "kyles",
+      "title": "foliage leaves rustle brush movement.flac",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "license_verified": "2026-12-28"
     }
   ],
   "outputs": [
@@ -209,7 +223,84 @@
       "filters": "highpass=f=360,highpass=f=330,lowpass=f=1330,lowpass=f=1510",
       "fade_in_s": 1.85,
       "fade_out_s": 2.3
+    },
+    {
+      "file": "bush_01.wav",
+      "source": "FoliageBrush-637547.mp3",
+      "start": 1.28,
+      "duration": 0.54,
+      "gain_db": 25.31,
+      "sha256": "89afff6232ffffb4c7f719e2e64b613b393f9b6e4e7d2a362505b08a422110cb",
+      "filters": "linear-phase hp=180Hz, lp=9500Hz (no presence bump), tanh_limit=0.24",
+      "fade_in_s": 0.05,
+      "fade_out_s": 0.24
+    },
+    {
+      "file": "bush_02.wav",
+      "source": "FoliageBrush-637547.mp3",
+      "start": 6.7,
+      "duration": 0.5,
+      "gain_db": 20.027,
+      "sha256": "3f6bd34d2b5d2bf8a6fbd45d06115cea2362b23b37a810c460358ea5926e8cde",
+      "filters": "linear-phase hp=180Hz, lp=9500Hz (no presence bump), tanh_limit=0.24",
+      "fade_in_s": 0.045,
+      "fade_out_s": 0.22
+    },
+    {
+      "file": "bush_03.wav",
+      "source": "FoliageBrush-637547.mp3",
+      "start": 14.45,
+      "duration": 0.58,
+      "gain_db": 20.309,
+      "sha256": "81c6eedc073523a387236f738428f0e2ad95b7b9f501505e758e3dc60ddc9094",
+      "filters": "linear-phase hp=180Hz, lp=9500Hz (no presence bump), tanh_limit=0.24",
+      "fade_in_s": 0.055,
+      "fade_out_s": 0.26
+    },
+    {
+      "file": "bush_04.wav",
+      "source": "FoliageBrush-637547.mp3",
+      "start": 17.9,
+      "duration": 0.54,
+      "gain_db": 18.522,
+      "sha256": "a72160a829989393db90e0d313fbc416d4458b7ab2c09b63d536affdbf3a83b7",
+      "filters": "linear-phase hp=180Hz, lp=9500Hz (no presence bump), tanh_limit=0.24",
+      "fade_in_s": 0.05,
+      "fade_out_s": 0.24
+    },
+    {
+      "file": "bush_05.wav",
+      "source": "FoliageBrush-637547.mp3",
+      "start": 30.25,
+      "duration": 0.52,
+      "gain_db": 18.338,
+      "sha256": "36e6674260963889ed6580dd4092f29b9bdbfbc796a03a1b57d4fbc0b8504c1e",
+      "filters": "linear-phase hp=180Hz, lp=9500Hz (no presence bump), tanh_limit=0.24",
+      "fade_in_s": 0.05,
+      "fade_out_s": 0.24
+    },
+    {
+      "file": "bush_06.wav",
+      "source": "FoliageBrush-637547.mp3",
+      "start": 34.35,
+      "duration": 0.58,
+      "gain_db": 17.45,
+      "sha256": "a85de50e3e49cd5a7576c7d16d1d9810d9bd88cfdce53884f2807fe6f07a2c5f",
+      "filters": "linear-phase hp=180Hz, lp=9500Hz (no presence bump), tanh_limit=0.24",
+      "fade_in_s": 0.055,
+      "fade_out_s": 0.26
+    },
+    {
+      "file": "bush_07.wav",
+      "source": "FoliageBrush-637547.mp3",
+      "start": 38.65,
+      "duration": 0.56,
+      "gain_db": 17.986,
+      "sha256": "185658bf20faf8ca9b77a1a975d05d8c5a5de543e7bc8e523b4ab295065e1b9c",
+      "filters": "linear-phase hp=180Hz, lp=9500Hz (no presence bump), tanh_limit=0.24",
+      "fade_in_s": 0.05,
+      "fade_out_s": 0.25
     }
   ],
-  "process": "FFmpeg mono 32 kHz, DC removal, fades, scuffs highpass=f=115,equalizer=f=350:t=q:w=0.75:g=2.5,treble=f=2350:t=s:w=0.8:g=-4.5,lowpass=f=4850, RMS 0.0235 before limiting, alimiter=limit=0.10:attack=5:release=25:level=false:latency=true, canopy and geese per-take filters, RMS 0.043 with 0.34 peak ceiling, PCM16"
+  "process": "FFmpeg mono 32 kHz, DC removal, fades, scuffs highpass=f=115,equalizer=f=350:t=q:w=0.75:g=2.5,treble=f=2350:t=s:w=0.8:g=-4.5,lowpass=f=4850, RMS 0.0235 before limiting, alimiter=limit=0.10:attack=5:release=25:level=false:latency=true, canopy and geese per-take filters, RMS 0.043 with 0.34 peak ceiling, PCM16; mound bush swishes (linear-phase hp=180Hz, lp=9500Hz (no presence bump), tanh_limit=0.24, target RMS 0.048)"
 }

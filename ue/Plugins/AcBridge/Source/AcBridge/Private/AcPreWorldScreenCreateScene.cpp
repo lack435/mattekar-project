@@ -350,6 +350,17 @@ void UAcPreWorldScreen::PresentCreateChoices(EAcPreWorldCreationField Field)
 	List.Show(Choices, Selected, bEnabled);
 }
 
+int32 UAcPreWorldScreen::FindPointedChoice(EAcPreWorldCreationField Field) const
+{
+	if (!CreateStage)
+	{
+		return INDEX_NONE;
+	}
+	const UAcCharacterCreateChoices& List = Field == EAcPreWorldCreationField::StartArea
+		? CreateStage->GetTowns() : CreateStage->GetHeritages();
+	return List.FindPointed(bPointerLeads);
+}
+
 FText UAcPreWorldScreen::DescribeCreateCharacter() const
 {
 	const FAcPreWorldCreationCatalogState& Catalog = Domain->GetModel()->GetCreationCatalog();

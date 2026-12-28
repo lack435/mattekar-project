@@ -35,6 +35,8 @@ class UAcWinterSpindrift final : public UObject
 public:
 	static void TagCrown(UStaticMeshComponent& Component, uint32 ModelId);
 	void Tick(UAcWorldStreamer& Streamer, const FAcFrameContextV2& Context);
+	bool EmitMoundPuff(UWorld& World, const FVector& AbsoluteCm, const FVector& VelocityCmPerSec,
+		float Cover, float BodyRadiusCm);
 	void Reset();
 
 private:
@@ -43,8 +45,14 @@ private:
 	TObjectPtr<AActor> Rig = nullptr;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNiagaraComponent>> Pool;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UNiagaraComponent>> MoundPool;
 	static constexpr int32 Capacity = 3;
+	static constexpr int32 MoundCapacity = 3;
 	uint32 Sources[Capacity] = {};
+	double MoundStartSeconds[MoundCapacity] = {};
+	int32 NextMoundSlot = 0;
+	double NextMoundEmitSeconds = 0.0;
 	double NextSearch = 0.0;
 	double GroupStart = 0.0;
 	int32 Used = 0;

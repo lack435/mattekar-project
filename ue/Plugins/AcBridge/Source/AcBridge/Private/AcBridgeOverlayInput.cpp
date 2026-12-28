@@ -91,15 +91,23 @@ public:
 		if (bActive)
 		{
 			ReleasePluginInput();
-			ReleasePointerCapture();
-			ReleaseKeyboardCapture();
 			ReleaseMirroredKeys();
-			CancelVerdicts();
-			// The modal takes the pointer, so moves over it never reach Decal.
-			EndDecalHover();
+			ReleaseWindowInput();
 		}
 #else
 		(void)bActive;
+#endif
+	}
+
+	/** Ends a drag, the hover and the typing in a Decal window that the pointer no longer reaches. */
+	void ReleaseWindowInput()
+	{
+#if PLATFORM_WINDOWS
+		ReleasePointerCapture();
+		ReleaseKeyboardCapture();
+		CancelVerdicts();
+		// Later moves never reach Decal, so its hover ends now.
+		EndDecalHover();
 #endif
 	}
 
@@ -935,6 +943,14 @@ void UAcOverlayComposite::SetShellModalActive(bool bActive)
 	}
 }
 
+void UAcOverlayComposite::ReleaseWindowInput()
+{
+	if (OverlayInputPre.IsValid())
+	{
+		OverlayInputPre->ReleaseWindowInput();
+	}
+}
+
 void UAcOverlayComposite::RegisterOverlayInput()
 {
 	if (OverlayInputPre.IsValid() || !FSlateApplication::IsInitialized())
@@ -985,7 +1001,8 @@ bool UAcOverlayComposite::OverlayScreenToClient(FVector2D ScreenPos, int32& OutX
 
 bool UAcOverlayComposite::IsOverlayOpaqueAt(int32 ClientX, int32 ClientY) const
 {
-	if (OverlayScratch == nullptr)
+	// A window that does not show (the clean feed, a world still coming in) takes no pointer.
+	if (OverlayScratch == nullptr || (OverlayWidget && OverlayWidget->GetRenderOpacity() <= 0.0f))
 	{
 		return false;
 	}

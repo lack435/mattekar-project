@@ -1,4 +1,5 @@
 #include "DatTestFile.h"
+#include "AcCore/AcDatLandScenery.h"
 #include "DatMovementAfterTeleport.h"
 #include "DatInterpretedCombat.h"
 #include "DatPlayerMovementEnchantments.h"
@@ -36,6 +37,7 @@ using AcCore::FDatContainer;
 using AcCore::FDatEntry;
 using AcCoreTest::AddEntry;
 using AcCoreTest::AppendChain;
+using AcCoreTest::AppendFloats;
 using AcCoreTest::AppendWords;
 using AcCoreTest::BlockSize;
 using AcCoreTest::CheckMovementAfterTeleport;
@@ -252,56 +254,17 @@ static void CheckSharedIndex(const std::filesystem::path& Path)
 	std::filesystem::remove(OtherPath);
 }
 
-static void AppendFloats(std::vector<uint8_t>& Bytes, std::initializer_list<float> Values)
-{
-	for (float Value : Values)
-	{
-		uint32_t Word = 0;
-		std::memcpy(&Word, &Value, sizeof(Word));
-		AppendWords(Bytes, {Word});
-	}
-}
-
 static void CheckGeneratedScenery(const std::filesystem::path& Folder)
 {
 	using namespace AcCore;
+	namespace OneTree = AcCoreTest::OneTree;
 	constexpr uint32_t RegionId = 0x13000000;
-	constexpr uint32_t SetupId = 0x020012FD;
-	constexpr uint32_t SceneId = 0x120002BC;
-	constexpr uint32_t LandId = 0x0602FFFF;
+	constexpr uint32_t SetupId = OneTree::SetupId;
+	constexpr uint32_t SceneId = OneTree::SceneId;
+	constexpr uint32_t LandId = OneTree::LandId;
 	constexpr uint32_t ContactCell = 0x0602002F;
-	constexpr size_t SceneVertex = 9 * 6 + 7;
-
-	std::vector<uint8_t> Region;
-	AppendWords(Region, {RegionId, 1, 3, 0});
-	Region.resize(16 + 32);
-	AppendFloats(Region, {22.0f, 24.0f});
-	Region.resize(16 + 32 + 256 * 4);
-	Region.resize(Region.size() + 9 * 4); // GameTime scalars, empty name and lists.
-	AppendWords(Region, {2, 1, 0, 1, SceneId, 5});
-	Region.resize(Region.size() + 4 * 12); // Four terrain types with no scenes.
-	AppendWords(Region, {0, 0, 7, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, 0});
-
-	const auto MakeScene = [=](float MinSlope)
-	{
-		std::vector<uint8_t> Bytes;
-		AppendWords(Bytes, {SceneId, 1, SetupId});
-		AppendFloats(Bytes, {-11.22f, -10.5f, 0, 1, 0, 0, 0, 0.3f, 22.5f, 6.48f, 0.7f, 3, 360, MinSlope, 1});
-		AppendWords(Bytes, {0, 0, 0});
-		return Bytes;
-	};
-	std::vector<uint8_t> Land;
-	AppendWords(Land, {LandId, 0});
-	Land.resize(252);
-	Land[8 + 2 * SceneVertex] = 0x10;
-	Land[9 + 2 * SceneVertex] = 0x30;
-	for (size_t X = 0; X < 9; ++X)
-	{
-		for (size_t Y = 7; Y < 9; ++Y)
-		{
-			Land[8 + 2 * 81 + 9 * X + Y] = 1;
-		}
-	}
+	const std::vector<uint8_t> Region = OneTree::MakeRegion();
+	const std::vector<uint8_t> Land = OneTree::MakeLand();
 
 	FDatReader RegionReader(Region.data(), Region.size());
 	std::array<float, 256> Heights{};
@@ -311,7 +274,7 @@ static void CheckGeneratedScenery(const std::filesystem::path& Folder)
 	assert(ReadDatRegionHeights(RegionReader, Heights) && ReadDatSceneryLookup(RegionReader, Lookup, Ambient));
 	assert(Ambient.empty());
 	assert(DecodeDatLandBlock(Land.data(), Land.size(), Block));
-	const std::vector<uint8_t> SceneBytes = MakeScene(0.8660254f);
+	const std::vector<uint8_t> SceneBytes = OneTree::MakeScene(0.8660254f);
 	FDatSceneryScene Scene;
 	assert(DecodeDatSceneryScene(SceneBytes.data(), SceneBytes.size(), Scene));
 	const std::vector<FDatSceneryPlacement> Placements = GenerateDatScenery(Block, Heights, {}, Lookup,
@@ -326,6 +289,21 @@ static void CheckGeneratedScenery(const std::filesystem::path& Folder)
 	assert(std::abs(Tree.Scale - 1.0518113f) < 0.000001f);
 	assert(std::abs(std::abs(Frame.W) - 0.66427773f) < 0.000001f);
 	assert(std::abs(std::abs(Frame.Z) - 0.7474859f) < 0.000001f && Frame.W * Frame.Z < 0);
+
+	// What is drawn grows by the same rule.
+	FDatLandScenery Drawn([&](uint32_t Id, std::vector<uint8_t>& OutBytes)
+	{
+		OutBytes = Id == RegionId ? Region : Id == SceneId ? SceneBytes : std::vector<uint8_t>{};
+		return !OutBytes.empty();
+	});
+	const std::vector<FDatGrownObject> Grown = Drawn.Grow(Block, {});
+	assert(Grown.size() == 1 && Grown[0].Object.Id == SetupId && Grown[0].Scale == Tree.Scale);
+	assert(Grown[0].Object.Position.Origin.X == Frame.Origin.X && Grown[0].Object.Position.Origin.Z == Frame.Origin.Z);
+	FDatBuilding Building;
+	Building.Position.Origin = {130, 150, 0};
+	assert(Drawn.Grow(Block, {Building}).empty()); // the land cell of the tree
+	Building.Position.Origin.X = 100;
+	assert(Drawn.Grow(Block, {Building}).size() == 1);
 
 	std::vector<uint8_t> Setup;
 	AppendWords(Setup, {SetupId, 0, 0, 0, 0, 0, 1});
@@ -368,7 +346,21 @@ static void CheckGeneratedScenery(const std::filesystem::path& Folder)
 		assert(std::abs(Deflected.Position.Origin.Z - Expected.Position.Origin.Z) < 0.00002f);
 	}
 	{
-		Portal[SceneId] = MakeScene(1.0f);
+		// A record that breaks off after a building in the tree's land cell clears no cell, drawn or solid.
+		std::vector<uint8_t> LandInfo;
+		AppendWords(LandInfo, {LandId - 1, 0, 0, 0x10001u, 0x01000001u});
+		AppendFloats(LandInfo, {130, 150, 0, 1, 0, 0, 0});
+		AppendWords(LandInfo, {0, 0});
+		FDatLandBlockInfo Info;
+		assert(!DecodeDatLandBlockInfo(LandInfo.data(), LandInfo.size(), Info) && Info.Buildings.empty());
+		WriteMovementDat(Folder / "client_cell_1.dat", {{LandId, Land}, {LandId - 1, LandInfo}});
+		FPlayerMovementDat World;
+		assert(World.Open(Folder) && World.PrepareCell(ContactCell));
+		assert(World.GetWorld().Sweep(Input).SlidingNormal);
+		WriteMovementDat(Folder / "client_cell_1.dat", {{LandId, Land}});
+	}
+	{
+		Portal[SceneId] = OneTree::MakeScene(1.0f);
 		WriteMovementDat(PortalPath, Portal);
 		FPlayerMovementDat World;
 		assert(World.Open(Folder) && World.PrepareCell(ContactCell));
