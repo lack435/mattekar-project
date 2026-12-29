@@ -27,9 +27,18 @@ public:
 
 	void Sync();
 	void Restore();
+	/**
+	 * Coarser lamp shadows while a place comes in (#10179), then finer again until they are as they were. A place's lamps can
+	 * ask for more shadow pages than the pool holds, and the engine makes them coarser only some frames later.
+	 */
+	void Coarsen(const UWorld& World, bool bPlaceComesIn, float DeltaSeconds);
+	/** How much coarser a new place's lamp shadows start, for a view that draws this many pixels: 0 where all its pages fit. */
+	static float FindCoarseness(double DrawnPixels, int32 PoolPages);
 
 private:
 	FAcConsoleVariableOverride Overrides[3];
+	/** What is added to the lamps' shadow resolution bias now: each 1 halves the pages they ask for. */
+	float Coarseness = 0.0f;
 	int32 AppliedQuality = INDEX_NONE;
 	bool bApplied = false;
 };

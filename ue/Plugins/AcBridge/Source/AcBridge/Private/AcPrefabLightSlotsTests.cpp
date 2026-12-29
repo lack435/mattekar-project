@@ -880,8 +880,9 @@ bool FAcPrefabLightSlotLanternFixingTest::RunTest(const FString&)
 	const FString Lantern = TEXT("{\"id\": \"a\", \"kind\": \"fixture\", \"setup\": \"0x020001BC\", \"location\": [0, 0, 0]");
 	FString Error;
 	FAcPrefabLightSlotsDocument Document;
-	if (!TestTrue(TEXT("the document reads both fixings"), Document.Parse(Header + Lantern + TEXT(", \"fixing\": \"bracket\"}, ") +
+	if (!TestTrue(TEXT("the document reads every fixing"), Document.Parse(Header + Lantern + TEXT(", \"fixing\": \"bracket\", \"warm\": true}, ") +
 		Lantern.Replace(TEXT("\"a\""), TEXT("\"b\"")).Replace(TEXT("1BC"), TEXT("1BD")) + TEXT(", \"fixing\": \"chain\"}, ") +
+		Lantern.Replace(TEXT("\"a\""), TEXT("\"d\"")) + TEXT(", \"fixing\": \"ceiling_chain\"}, ") +
 		Lantern.Replace(TEXT("\"a\""), TEXT("\"c\"")) + TEXT("}") + Footer, Error)))
 	{
 		return false;
@@ -892,15 +893,21 @@ bool FAcPrefabLightSlotLanternFixingTest::RunTest(const FString&)
 		return false;
 	}
 	const FAcLightRoom* Room = Table.FindRoom(0x1);
-	if (!TestTrue(TEXT("all three slots"), Room && Room->Slots.Num() == 3))
+	if (!TestTrue(TEXT("all four slots"), Room && Room->Slots.Num() == 4))
 	{
 		return false;
 	}
 	TestTrue(TEXT("bracket"), Room->Slots[0].Fixing == EAcLanternFixing::Bracket);
 	TestTrue(TEXT("chain"), Room->Slots[1].Fixing == EAcLanternFixing::Chain);
-	TestTrue(TEXT("a slot that names none has none"), Room->Slots[2].Fixing == EAcLanternFixing::None);
+	TestTrue(TEXT("ceiling chain"), Room->Slots[2].Fixing == EAcLanternFixing::CeilingChain);
+	TestTrue(TEXT("a slot that names none has none"), Room->Slots[3].Fixing == EAcLanternFixing::None);
+
+	TestTrue(TEXT("a warm slot burns warm"), Room->Slots[0].bWarm);
+	TestFalse(TEXT("ironwork alone leaves the light as it is"), Room->Slots[1].bWarm);
 
 	const FString Refused[] = {
+		Lantern + TEXT(", \"warm\": 1}"),
+		Lantern.Replace(TEXT("0x020001BC"), TEXT("0x02000081")) + TEXT(", \"warm\": true}"),
 		Lantern + TEXT(", \"fixing\": \"rope\"}"),
 		Lantern + TEXT(", \"fixing\": 1}"),
 		TEXT("{\"id\": \"a\", \"kind\": \"wall_torch\", \"location\": [0, 0, 0], \"fixing\": \"bracket\"}"),
@@ -920,7 +927,11 @@ bool FAcPrefabLightSlotLanternFixingTest::RunTest(const FString&)
 	Placed->Kind = Slot.Kind;
 	Placed->FixtureSetup = Slot.FixtureSetup;
 	Placed->Fixing = Slot.Fixing;
+	Placed->bWarm = Slot.bWarm;
 	TestTrue(TEXT("a placed slot matches its own fixing"), Placed->Matches(Slot, false));
+	Slot.bWarm = false;
+	TestFalse(TEXT("another light rebuilds it"), Placed->Matches(Slot, false));
+	Slot.bWarm = true;
 	Slot.Fixing = EAcLanternFixing::Chain;
 	TestFalse(TEXT("so a new fixing rebuilds it"), Placed->Matches(Slot, false));
 	return true;

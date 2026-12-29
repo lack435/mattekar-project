@@ -2,6 +2,7 @@
 
 #include "AcAssetLibrary.h"
 #include "AcAudioDomain.h"
+#include "AcBoundMeshCorpus.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcCharacterSceneDomain.h"
 #include "AcCore/AcDatOverlay.h"
@@ -45,6 +46,7 @@ bool UAcBridgeSubsystem::SelectSessionContent(const FString& DatDirectory, bool 
 	}
 
 	// Refresh the DAT-backed readers before notifying rendition participants of the new catalog.
+	AcBoundMeshCorpus::Reload();
 	UAcAssetLibrary* Assets = GetDomain<UAcAssetLibrary>();
 	UAcCharacterPresentationDomain* Characters = GetDomain<UAcCharacterPresentationDomain>();
 	UAcAudioDomain* Audio = GetDomain<UAcAudioDomain>();

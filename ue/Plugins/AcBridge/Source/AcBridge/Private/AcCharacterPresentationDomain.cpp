@@ -75,6 +75,7 @@ void UAcCharacterPresentationDomain::Deinitialize()
 	ClearCreatureReplacements();
 	UnregisterSkeletalRenditionParticipant();
 	ResetRuntimeSkeletalRoutes();
+	ForgetLowerBodySplits();
 	RuntimeSkeletalCache = nullptr;
 	RuntimeContentCache = nullptr;
 	OnBridgeLost();

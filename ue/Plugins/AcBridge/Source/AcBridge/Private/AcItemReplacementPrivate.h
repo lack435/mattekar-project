@@ -5,6 +5,9 @@
 // Parse the retail Surface identifiers used in both the registration and mesh payload.
 bool AcParseSurfaceId(const FString& Text, uint32& OutSurfaceId);
 
+/** AcItemReplacement::ForgetPayload for every payload read, built or still on its way. */
+void AcForgetPayloads();
+
 // Below this screen size (UE's bounds-sphere measure: about a sword's length 2 m from the camera) a two-LOD
 // payload draws its budget mesh, so only an item seen up close pays for the detail mesh.
 inline constexpr float AcItemBudgetLodScreenSize = 0.4f;

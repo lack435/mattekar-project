@@ -82,6 +82,8 @@ public:
 	bool IsWorldPresentationDomain() const override { return true; }
 	bool DrawsCharacterScene() const override { return true; }
 	void OnWorldPresentationHibernated() override;
+	/** Status-only hibernation ended: ready the dungeon dressing before the first cell streams in again. */
+	void OnWorldPresentationResumed();
 	void ReloadLocalWorldData();
 	/** Cancels pending async asset handles and terrain mesh-rep tasks before PIE FlushAsyncLoading (#7359). */
 	void CancelPendingLoadsForTeardown();
@@ -641,6 +643,8 @@ private:
 	friend class FAcCeilingArtTest;
 	friend class FAcFloatingTowerRoomRetryTest;
 	friend class FAcDungeonBlockSourceTest;
+	friend class FAcDungeonTestLandblock;
+	friend class FAcWorldHibernationDungeonTest;
 	friend class FAcAuthoredSurfaceTierTest;
 	friend class FAcFindSceneActorsTest;
 	friend class FAcPlacedContentFestiveTest;

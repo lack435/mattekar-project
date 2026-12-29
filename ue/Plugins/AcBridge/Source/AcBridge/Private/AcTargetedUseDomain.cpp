@@ -163,7 +163,7 @@ bool UAcTargetedUseDomain::Begin(int64 InSourceIid, EAcTargetMode ItemMode)
 		return false;
 	}
 	if (const UAcCraftingDomain* Crafting = Subsystem != nullptr ? Subsystem->GetCraftingDomain() : nullptr;
-		Crafting != nullptr && Crafting->IsOperationPending())
+		Crafting != nullptr && Crafting->HoldsTargetedUse())
 	{
 		return false;
 	}

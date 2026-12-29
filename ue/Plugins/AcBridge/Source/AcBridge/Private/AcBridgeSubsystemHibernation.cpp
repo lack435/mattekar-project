@@ -9,6 +9,7 @@
 #include "AcTeleportGate.h"
 #include "AcVideoMemory.h"
 #include "AcWorldHibernateRenderer.h"
+#include "AcWorldStreamer.h"
 #include "Containers/Ticker.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -178,6 +179,10 @@ void UAcBridgeSubsystem::SetWorldPresentationHibernated(bool bHibernated)
 	if (AssetLibrary)
 	{
 		AssetLibrary->ResumeWorldPresentationCaches();
+	}
+	if (Streamer)
+	{
+		Streamer->OnWorldPresentationResumed();
 	}
 
 	const FAcVideoMemoryReading Vram = AcVideoMemory::Read();

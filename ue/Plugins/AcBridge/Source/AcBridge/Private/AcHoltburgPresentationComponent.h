@@ -4,10 +4,12 @@
 #include "AcAuthoredSurfaceTier.h"
 #include "AcPlacedSleep.h"
 #include "Containers/Map.h"
+#include "Templates/Function.h"
 #include "Util/AcPresentationAssetLoad.h"
 #include "AcHoltburgPresentationComponent.generated.h"
 
 class UStaticMeshComponent;
+struct FAcEnvCell;
 class UMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
@@ -52,7 +54,10 @@ public:
 	static bool HasWallTorch(bool bStoneMount = false);
 	/** Remove the wall torch AddWallTorch placed at Transform on Source: its meshes and flame light. */
 	static void RemoveWallTorch(UStaticMeshComponent& Source, const FTransform& Transform);
-	/** Hang the lantern from the beam of a cottage room (0x03480000) that has no lamp of its own. */
+	/** Whether a room is a cottage room (0x03480000) with no lamp of its own, and no retail lantern of the next
+	 *  room already hangs by its beam (#10209). FindCell finds a cell of the room's landblock by its index. */
+	static bool NeedsCottageLantern(const FAcEnvCell& Room, TFunctionRef<const FAcEnvCell*(uint16)> FindCell);
+	/** Hang the lantern from the beam of a cottage room that needs one. */
 	static void AddCottageLantern(UStaticMeshComponent& Source);
 	static void ReplaceSource(UMeshComponent& Source, UStaticMesh* Mesh, EAcPresentationLighting Lighting);
 	/**

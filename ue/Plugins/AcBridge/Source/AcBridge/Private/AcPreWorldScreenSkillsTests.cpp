@@ -269,6 +269,7 @@ bool FAcPreWorldSkillCreditsSpacingTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the painted spacing checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FNoStaleScrollWarning NoStaleScroll(*this);
 	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
@@ -422,6 +423,7 @@ bool FAcPreWorldSkillScrollKeptTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the painted scroll checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FNoStaleScrollWarning NoStaleScroll(*this);
 	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
@@ -504,6 +506,7 @@ bool FAcPreWorldSkillsDetailPlacementTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the painted placement checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	FNoStaleScrollWarning NoStaleScroll(*this);
 	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
 	ON_SCOPE_EXIT { AcUiPresentation::SetTextScaleOverride(PriorTextScale); };

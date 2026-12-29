@@ -46,16 +46,34 @@ class ProposeTest(unittest.TestCase):
         entry = self.propose(square_room(600.0))
         self.assertEqual((entry["minimum"], entry["gloomy_minimum"]), (1, 1))
         self.assertEqual(entry["slots"][0]["id"], "lantern")
-        self.assertEqual(entry["slots"][0]["location"], [0.0, 0.0, 295.0])
+        # The ring hangs a chain and its plate under the ceiling (#10209).
+        self.assertEqual(entry["slots"][0]["location"], [0.0, 0.0, 268.0])
+        self.assertEqual(entry["slots"][0]["fixing"], "ceiling_chain")
         walls = [slot for slot in entry["slots"] if slot["id"].startswith("wall-")]
         self.assertTrue(walls and all(slot["setup"] == "0x020001BC" and not slot.get("gloomy") for slot in walls))
         # Each faces out of its wall and stands its bracket off it, as the slot editor mounts one.
         for slot in walls:
             x, y, z = slot["location"]
-            self.assertAlmostEqual(max(abs(x), abs(y)), 300.0 - 30.0, places=3)
-            self.assertEqual(z, 230.0)
+            nx, ny, _ = slots.rotate_yaw((0.0, 1.0, 0.0), slot["yaw"])
+            self.assertAlmostEqual(-(x * nx + y * ny), 300.0 - 48.0, places=3)
+            self.assertEqual((z, slot["fixing"]), (230.0, "bracket"))
         # Every slot loads in the runtime's own rule.
         slots.load_table(json.dumps({"schema": slots.SCHEMA, "prefabs": [{"name": "p", "rooms": [entry]}]}))
+
+    def test_a_room_too_low_for_a_chain_lights_its_walls_only(self):
+        # A cottage's entry (250 cm): a hanging lantern would stand in its doorway at head height (#10209).
+        entry = self.propose(square_room(600.0, ceiling_cm=265.0))
+        self.assertNotIn("lantern", [slot["id"] for slot in entry["slots"]])
+        self.assertEqual(entry["slots"][0]["fixing"], "bracket")
+
+    def test_a_hand_lantern_stands_in_for_the_hanging_one(self):
+        # A tent's canvas holds no chain: its lantern hangs on the pole (#10209).
+        hand = {"shape": "0x0ABC0000", "setup": "0x020001BD", "location": [0, 55, 230], "yaw": 0, "fixing": "bracket"}
+        entry = self.propose(square_room(600.0), recipe={**RECIPE, "hand_lanterns": [hand]})
+        self.assertEqual([slot["location"] for slot in entry["slots"] if slot["id"] == "lantern"], [[0, 55, 230]])
+        self.assertNotIn("shape", entry["slots"][0])
+        other = self.propose(square_room(600.0), recipe={**RECIPE, "hand_lanterns": [{**hand, "shape": "0x0ABC0009"}]})
+        self.assertEqual(other["slots"][0]["location"], [0.0, 0.0, 268.0])
 
     def test_a_gloomy_copy_above_grade_lights_torches_and_a_lived_one_lanterns(self):
         entry = self.propose(square_room(2000.0, ceiling_cm=600.0))
@@ -296,12 +314,12 @@ class ProposeTest(unittest.TestCase):
     def test_a_wall_light_mounts_on_a_leaning_wall_where_it_stands(self):
         # A wall leaning in about 13 degrees (as family 03BF's do): its foot at y = -300, its top
         # (300 cm) at y = -230. At the lantern's 230 cm the wall stands at y = -246.3, and the
-        # bracket is 30 cm off that, not off the foot.
+        # bracket is 48 cm off that, not off the foot.
         room = lp.Room(0x0ABC, (0x0ABC0000,), floor_z=0.0)
         room.faces = self.quad((-300, -300, 0), (300, -300, 0), (300, -230, 300), (-300, -230, 300), (0, 0.97, -0.23))
         station = {"x": 0.0, "y": -300.0, "normal": (0.0, 1.0), "top": 300.0}
         slot = lp.wall_slot(room, station, RECIPE["heritages"]["aluvian"]["wall_lantern"])
-        self.assertAlmostEqual(slot["location"][1], -300 + 230 * 70 / 300 + 30, places=1)
+        self.assertAlmostEqual(slot["location"][1], -300 + 230 * 70 / 300 + 48, places=1)
         self.assertTrue(lp.fits(room, slot))
 
     def setUp(self):

@@ -3,6 +3,7 @@
 
 #include "AcAssetLibrary.h"
 #include "AcAuthoredPropComponent.h"
+#include "AcChandelierChain.h"
 #include "AcDungeonAmbientChannels.h"
 #include "AcDungeonChandelierFit.h"
 #include "AcDungeonMode.h"
@@ -48,20 +49,34 @@ static constexpr float AcBankQuartzReachCm = 540.f;
 static const TCHAR* AcSlotGhostMaterialPath = TEXT("/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent.M_SimpleUnlitTranslucent");
 static const FLinearColor AcSlotGhostColor(0.8f, 1.4f, 2.4f, 0.65f);
 
-static FSoftObjectPath LanternFixingMesh(EAcLanternFixing Fixing)
-{
-	switch (Fixing)
-	{
-	case EAcLanternFixing::Bracket:
-		return AcTownDecorationAssets::ObjectPath(TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/SM_LampBracket"));
-	case EAcLanternFixing::Chain:
-		return AcTownDecorationAssets::ObjectPath(TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SM_hex_chandelier_link_chain"));
-	default: return FSoftObjectPath();
-	}
-}
+// The chain unit and the ceiling plate keep the chandelier's frame. Lowered so the bottom link runs through
+// the lantern's ring; the plate stands a chain section higher, as the chandelier's own drop chain hangs from it.
+static constexpr double AcLanternChainOffsetCm = -163.4;
 
-// The chain unit keeps the chandelier's frame. Lower it so its bottom link runs through the lantern's ring.
-static const FVector AcLanternChainOffset(0.0, 0.0, -163.4);
+struct FLanternFixingPart
+{
+	FSoftObjectPath Mesh;
+	double OffsetCm = 0.0;
+};
+
+static TArray<FLanternFixingPart> LanternFixingParts(EAcLanternFixing Fixing)
+{
+	if (Fixing == EAcLanternFixing::None) { return {}; }
+	if (Fixing == EAcLanternFixing::Bracket)
+	{
+		return {{AcTownDecorationAssets::ObjectPath(TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/SM_LampBracket")), 0.0}};
+	}
+	const FString Chandelier = TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SM_hex_chandelier_");
+	TArray<FLanternFixingPart> Parts{{AcTownDecorationAssets::ObjectPath(Chandelier + TEXT("link_chain")), AcLanternChainOffsetCm}};
+	if (Fixing == EAcLanternFixing::CeilingChain)
+	{
+		for (const TCHAR* Part : {TEXT("plate_iron"), TEXT("plate_edge"), TEXT("plate_fitting")})
+		{
+			Parts.Add({AcTownDecorationAssets::ObjectPath(Chandelier + Part), AcLanternChainOffsetCm + AcChandelierChain::SectionCm});
+		}
+	}
+	return Parts;
+}
 
 static const TArray<FSoftObjectPath>& QuartzPocketMeshes()
 {
@@ -157,6 +172,7 @@ UAcPrefabLightSlotComponent* UAcPrefabLightSlotComponent::Create(UStaticMeshComp
 	Component->MoodyQuartzSpill = Slot.MoodyQuartzSpill;
 	Component->Chain = Slot.Chain;
 	Component->Fixing = Slot.Fixing;
+	Component->bWarm = Slot.bWarm;
 	Component->bBroadChandelier = Slot.bBroadChandelier;
 	Component->AnchorCellId = CellId;
 	Component->bGhost = bGhost;
@@ -172,7 +188,9 @@ UAcPrefabLightSlotComponent* UAcPrefabLightSlotComponent::Create(UStaticMeshComp
 	if (Slot.Fixing != EAcLanternFixing::None)
 	{
 		// The slot's own retries build it once this is in.
-		Component->FixingLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(LanternFixingMesh(Slot.Fixing),
+		TArray<FSoftObjectPath> Meshes;
+		for (const FLanternFixingPart& Part : LanternFixingParts(Slot.Fixing)) { Meshes.Add(Part.Mesh); }
+		Component->FixingLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Meshes),
 			FStreamableDelegate(), FStreamableManager::AsyncLoadHighPriority);
 	}
 	const bool bLantern = IsMineLantern(Slot.Kind);
@@ -211,7 +229,7 @@ UAcPrefabLightSlotComponent* UAcPrefabLightSlotComponent::CreateFitted(UStaticMe
 bool UAcPrefabLightSlotComponent::Matches(const FAcLightSlot& Slot, bool bAsGhost) const
 {
 	return bAsGhost == bGhost && Slot.Kind == Kind && Slot.Wick == LanternWick && Slot.FixtureSetup == FixtureSetup && Slot.bRock == bRock &&
-		Slot.Chain == Chain && Slot.Fixing == Fixing && Slot.bBroadChandelier == bBroadChandelier && Slot.bStoryTorch == bStoryTorch &&
+		Slot.Chain == Chain && Slot.Fixing == Fixing && Slot.bWarm == bWarm && Slot.bBroadChandelier == bBroadChandelier && Slot.bStoryTorch == bStoryTorch &&
 		Slot.bChamberQuartz == bChamberQuartz && Slot.bCeilingQuartz == bCeilingQuartz &&
 		Slot.bRecessedQuartz == bRecessedQuartz &&
 		Slot.MoodyQuartzSpill == MoodyQuartzSpill && Slot.Mount.Equals(Mount, 0.05);
@@ -607,11 +625,10 @@ bool UAcPrefabLightSlotComponent::BuildFixture(UStaticMeshComponent& Anchor)
 		}
 		return false;
 	}
-	UStaticMesh* FixingMesh = nullptr;
-	if (Fixing != EAcLanternFixing::None)
+	const TArray<FLanternFixingPart> FixingParts = LanternFixingParts(Fixing);
+	for (const FLanternFixingPart& Part : FixingParts)
 	{
-		FixingMesh = Cast<UStaticMesh>(LanternFixingMesh(Fixing).ResolveObject());
-		if (!FixingMesh)
+		if (!Cast<UStaticMesh>(Part.Mesh.ResolveObject()))
 		{
 			bFailed = !FixingLoad || FixingLoad->HasLoadCompleted();
 			return false;
@@ -640,13 +657,17 @@ bool UAcPrefabLightSlotComponent::BuildFixture(UStaticMeshComponent& Anchor)
 	Root->ComponentTags.Add(TEXT("MattekarPrefabLightSlot"));
 	if (bGhost) { MakeGhost(*Root); }
 	Root->RegisterComponent();
-	if (FixingMesh)
+	if (!FixingParts.IsEmpty())
 	{
-		AddFixing(*Root, *FixingMesh);
-		// The ironwork's own component holds the mesh from here.
+		for (const FLanternFixingPart& Part : FixingParts)
+		{
+			AddFixing(*Root, *CastChecked<UStaticMesh>(Part.Mesh.ResolveObject()), Part.OffsetCm);
+		}
+		// The ironwork's own components hold the meshes from here.
 		FixingLoad.Reset();
-		Actor->Tags.Add(AcFixtureLight::FixedLanternTag);
 	}
+	// What holds a lantern does not change its light; the store's two carry the warmer one.
+	if (bWarm) { Actor->Tags.Add(AcFixtureLight::FixedLanternTag); }
 	if (!bGhost)
 	{
 		UAcAuthoredPropComponent::Attach(*Root, FixtureSetup);
@@ -677,13 +698,13 @@ bool UAcPrefabLightSlotComponent::BuildFixture(UStaticMeshComponent& Anchor)
 	return true;
 }
 
-void UAcPrefabLightSlotComponent::AddFixing(UStaticMeshComponent& Lantern, UStaticMesh& Mesh)
+void UAcPrefabLightSlotComponent::AddFixing(UStaticMeshComponent& Lantern, UStaticMesh& Mesh, double OffsetCm)
 {
 	UStaticMeshComponent* Iron = NewObject<UStaticMeshComponent>(Lantern.GetOwner());
 	Lantern.GetOwner()->AddInstanceComponent(Iron);
 	Iron->SetupAttachment(&Lantern);
 	Iron->SetMobility(Lantern.Mobility);
-	Iron->SetRelativeLocation(Fixing == EAcLanternFixing::Chain ? AcLanternChainOffset : FVector::ZeroVector);
+	Iron->SetRelativeLocation(FVector(0.0, 0.0, OffsetCm));
 	Iron->SetStaticMesh(&Mesh);
 	// As the lantern's own housing: thin iron beside the flame, never in the camera's way.
 	Iron->SetCastShadow(false);

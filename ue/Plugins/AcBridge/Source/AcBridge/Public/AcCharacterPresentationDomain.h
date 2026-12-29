@@ -481,6 +481,8 @@ private:
 	 */
 	bool ApplyLowerBody(uint32 SetupId, const USkeletalMesh& Mesh, USkeletalMeshComponent& Component,
 		FAcActorMirrorState& State, float FramesPerSecond);
+	/** Drop each Setup's split into legs and upper body: another content slot's joint tables may split it elsewhere. */
+	static void ForgetLowerBodySplits();
 	bool ApplyReviewClip(uint32 SetupId, FAcReviewClip& Review, ASkeletalMeshActor& Actor, FAcActorMirrorState& State);
 	void ClearRuntimeAuthoritativePlayback(ASkeletalMeshActor& Actor, FAcActorMirrorState& State);
 	void PublishLegacySnowBoneContactFrame(

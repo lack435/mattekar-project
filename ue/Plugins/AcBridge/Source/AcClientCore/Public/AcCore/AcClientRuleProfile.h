@@ -99,6 +99,10 @@ namespace AcCore
 		 * for network jitter.
 		 */
 		double AppraisalInterval = 0.0;
+		/** The server answers a salvage of items with its result (0x02B4). */
+		bool bSendsSalvageResult = true;
+		/** The server says why it does nothing with a salvage bag used on an item. */
+		bool bExplainsSalvageRefusals = true;
 		/** EServerFeature bits. */
 		uint32_t MissingFeatures = 0;
 
@@ -135,6 +139,10 @@ namespace AcCore
 		Rules.LogonRetryInterval = 15.0;
 		// It silently drops an Identify that arrives less than 0.5 s after the last accepted one; leave 0.1 s for jitter.
 		Rules.AppraisalInterval = 0.6;
+		// A salvage only takes the items and hands over the bags. A bag used on an item it has no recipe for ends like a
+		// success, and one used in a combat stance ends with an error the client has no words for.
+		Rules.bSendsSalvageResult = false;
+		Rules.bExplainsSalvageRefusals = false;
 		// It reads none of these features' actions, and sends nothing for them.
 		Rules.MissingFeatures = static_cast<uint32_t>(EServerFeature::All);
 		return Rules;

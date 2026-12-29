@@ -26,6 +26,7 @@
 #include "AcNativeLinkStatus.h"
 #include "AcNativeRynthDrive.h"
 #include "AcNativeRynthUi.h"
+#include "AcNativeSalvageWatch.h"
 #include "AcNativeQuestListFilter.h"
 #include "AcNativeSelectionQueries.h"
 #include "AcCore/AcSelectionCycle.h"
@@ -372,6 +373,9 @@ private:
 	void CompleteSalvageLocked(const AcCore::FSalvageResult& Result);
 	void SetSalvageResultLocked(uint64 RequestId, uint32 TerminalState, uint32 ErrorCode);
 	void ExpireSalvage(double Now);
+	void SettleWatchedSalvage(double Now);
+	uint32 ExplainSalvageBagError(uint32 ErrorCode) const;
+	bool IsSalvageBagUseDropped() const;
 	void ObserveConfirmation(const uint8* Data, size_t Size, double Now, uint32 DecalRecordSequence = 0);
 	void SendConfirmation(const FAcNativeConfirmationAnswer& Answer, double Now);
 	AcDecal::EResult ReplyToCraftConfirmation(uint32 Type, uint32 Context, bool bAccepted);
@@ -1443,14 +1447,8 @@ private:
 	uint32 UnansweredPluginSalvages = 0;
 	TSet<FString> LoggedRynthSalvageReasons; // Transport thread; emptied when a Rynth salvage is sent.
 	AcCraftingOperationResult SalvageResult{};
-	struct FPendingSalvageCombination
-	{
-		TSet<uint32> RemainingInputs;
-		TMap<uint32, uint32> ExpectedUnits;
-		TSet<uint32> KnownBags;
-		TSet<uint32> CreatedBags;
-	};
-	TOptional<FPendingSalvageCombination> SalvageCombination;
+	TOptional<FAcNativePendingSalvageCombination> SalvageCombination;
+	TOptional<FAcNativeSalvageWatch> SalvageWatch;
 	FAcNativeCraftingPrompt CraftingPrompt;
 	struct FPendingCraftChance
 	{

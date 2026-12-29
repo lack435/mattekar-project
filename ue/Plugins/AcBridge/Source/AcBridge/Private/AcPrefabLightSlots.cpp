@@ -604,9 +604,18 @@ bool AcPrefabLightSlots::ReadSlot(const FJsonObject& Object, FAcLightSlot& OutSl
 	{
 		if (!ReadFixing(*Fixing, OutSlot.FixtureSetup, OutSlot.Fixing))
 		{
-			OutError = FString::Printf(TEXT("slot %s: fixing is bracket or chain, on a wall lantern fixture"), *OutSlot.Id);
+			OutError = FString::Printf(TEXT("slot %s: fixing is bracket, chain or ceiling_chain, on a wall lantern fixture"), *OutSlot.Id);
 			return false;
 		}
+	}
+	if (const TSharedPtr<FJsonValue> Warm = Object.TryGetField(TEXT("warm")))
+	{
+		if (Warm->Type != EJson::Boolean || AcAuthoredProp::Role(OutSlot.FixtureSetup) != AcAuthoredProp::ERole::WallLantern)
+		{
+			OutError = FString::Printf(TEXT("slot %s: warm is true or false, on a wall lantern fixture"), *OutSlot.Id);
+			return false;
+		}
+		OutSlot.bWarm = Warm->AsBool();
 	}
 	return true;
 }
@@ -616,7 +625,7 @@ bool AcPrefabLightSlots::ReadFixing(const FJsonValue& Value, uint32 SetupId, EAc
 	if (Value.Type != EJson::String || AcAuthoredProp::Role(SetupId) != AcAuthoredProp::ERole::WallLantern) { return false; }
 	const FString Name = Value.AsString();
 	OutFixing = Name == TEXT("bracket") ? EAcLanternFixing::Bracket : Name == TEXT("chain") ? EAcLanternFixing::Chain
-		: EAcLanternFixing::None;
+		: Name == TEXT("ceiling_chain") ? EAcLanternFixing::CeilingChain : EAcLanternFixing::None;
 	return OutFixing != EAcLanternFixing::None;
 }
 

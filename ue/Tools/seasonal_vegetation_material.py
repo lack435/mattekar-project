@@ -296,7 +296,7 @@ LIMIT_MATURE = (
 SPRING_COLOUR = '''
 [branch] if (Growth.x>0.0)
 {
-    return AcSpringLeaf(Surface,Growth,Local,LEAF,TRANSMISSION,LIMIT_MATURE);
+    return AcSpringLeaf(Surface,Growth,Local,LEAF,TRANSMISSION,LIMIT_MATURE,false,NightBlend);
 }
 '''
 # Blossom opens over the apple's pale leaf cards. Suppress transmitted lime
@@ -309,7 +309,7 @@ SPRING_ORCHARD = '''
         float3 Wood=Surface*1.35+float3(0.042,0.024,0.012);
         return lerp(Surface,Wood,Growth.x*(1.0-TRANSMISSION));
     }
-    float3 Young=AcSpringLeaf(Surface,Growth,Local,1.0,TRANSMISSION,LIMIT_MATURE);
+    float3 Young=AcSpringLeaf(Surface,Growth,Local,1.0,TRANSMISSION,LIMIT_MATURE,false,NightBlend);
     float3 Radius=(Local-float3(0,26.6,564))/float3(413,413,245);
     float Exposed=smoothstep(0.35,0.99,length(Radius));
     float Shade=lerp(0.48,0.93,Exposed)*lerp(1.0,0.58,TRANSMISSION);
@@ -1006,17 +1006,22 @@ def bare_broadleaf(material, asset, leaf, lift=False, orchard=False, palette=Non
 
     pigment = SPRING_ORCHARD if orchard else SPRING_COLOUR
     pigment = pigment.replace('LIMIT_MATURE', 'true' if asset in LIMIT_MATURE else 'false')
-    colour_inputs = []
+    night_blend = helper(unreal.MaterialExpressionCollectionParameter, 2850, 1410)
+    night_blend.set_editor_property('collection', unreal.load_asset(WORLD_MPC))
+    night_blend.set_editor_property('parameter_name', 'NightBlend')
+    colour_inputs = [('NightBlend', night_blend, '')]
     if palette:
         variant = helper(unreal.MaterialExpressionScalarParameter, 2850, 1490)
         variant.set_editor_property('parameter_name', 'SpringPalette')
         variant.set_editor_property('default_value', 0.0)
         variant.set_editor_property('use_custom_primitive_data', True)
         variant.set_editor_property('primitive_data_index', SPRING_PALETTE_INDEX)
-        colour_inputs = [('Variant', variant, ''), ('Variation', random, '')]
-        colours = ','.join(f'float3{colour}' for colour in palette)
+        colour_inputs += [('Variant', variant, ''), ('Variation', random, '')]
+        # Pad optional Fleck/Mottle defaults to 4 float3s before NightBlend
+        padded = list(palette) + [(0.0, 0.0, 0.0)] * (4 - len(palette))
+        colours = ','.join(f'float3{colour}' for colour in padded)
         pigment = ('Surface=AcSpringPalette(Surface,Growth,Local,LEAF,TRANSMISSION,Variant,Variation,'
-                   f'{colours});\n')
+                   f'{colours},NightBlend);\n')
     autumn_code = MARAE_AUTUMN_COLOUR if asset == 'temperate-marae-broadleaf' else AUTUMN_COLOUR
     base_node = None
     for prop, description, code, transmission, y in (
@@ -1320,7 +1325,7 @@ def dusted_wetland_leaves(material, asset):
     def shader(transmission):
         t = '1.0' if transmission else '0.0'
         gain = '0.55' if transmission else '1.0'
-        spring = SPRING_TRANSMISSION if transmission else SPRING_COLOUR.replace('LIMIT_MATURE', 'true,true')
+        spring = SPRING_TRANSMISSION if transmission else SPRING_COLOUR.replace('LIMIT_MATURE,false,NightBlend', 'true,true')
         pigment = (spring + AUTUMN_COLOUR).replace('LEAF', '1.0').replace('TRANSMISSION', t)
         return pigment + WETLAND_DUST_WEIGHT + WETLAND_DUST_CODE.replace('Gain', gain)
 

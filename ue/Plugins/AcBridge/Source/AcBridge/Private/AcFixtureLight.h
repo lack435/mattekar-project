@@ -80,7 +80,7 @@ namespace AcFixtureLight
 
 	/** On a fixture actor: a chandelier the light slots hang from a medium or long chain (#4281), which burns warmer. */
 	inline const FName WarmChandelierTag(TEXT("MattekarWarmChandelier"));
-	/** On a fixture actor: a house lantern a light slot hangs on its own ironwork (#10175), which burns warmer. */
+	/** On a fixture actor: a house lantern whose light slot is warm (the general store's, #10175). */
 	inline const FName FixedLanternTag(TEXT("MattekarFixedLantern"));
 	inline const FName BroadChandelierTag(TEXT("MattekarBroadChandelier"));
 	/** On a fixture actor: the hillside house's lamp (0x020001BC in room 0x034E0011), whose light reaches 12 m (#7845). */

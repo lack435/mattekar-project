@@ -276,14 +276,7 @@ void UAcDungeonDressing::Reset()
 	EditedRecipes.Reset();
 #endif
 	RecipeKitLoad.Reset();
-	PendingSanctuary.Reset();
-	PendingMoss.Reset();
-	MossMeshes.Reset();
-	SanctuaryMeshes.Reset();
-	PendingDrudgeHall.Reset();
-	DrudgeHallMeshes.Reset();
-	WornMeshes.Reset();
-	++RegionGeneration;
+	ForgetShapeMeshes();
 }
 
 void UAcDungeonDressing::Hibernate()
@@ -292,23 +285,21 @@ void UAcDungeonDressing::Hibernate()
 	for (UAcDungeonGenerationService* Family : GeneratedFamilies) { Family->Reset(); }
 	if (FamilyBlocks) { FamilyBlocks->Reset(); }
 	RecipeKitLoad.Reset();
-	bRecipeKitsHibernated = true;
-	PendingSanctuary.Reset();
-	PendingMoss.Reset();
-	MossMeshes.Reset();
+	ForgetShapeMeshes();
 	MossMaterials.Reset();
 	MossFern = nullptr;
 	bMossRead = false;
-	SanctuaryMeshes.Reset();
 	SanctuaryMaterials.Reset();
 	SanctuaryHidden = nullptr;
 	bSanctuaryRead = false;
-	PendingDrudgeHall.Reset();
-	DrudgeHallMeshes.Reset();
-	WornMeshes.Reset();
 	DrudgeHallDonor = nullptr;
 	bDrudgeHallRead = false;
-	++RegionGeneration;
+}
+
+void UAcDungeonDressing::Wake()
+{
+	for (UAcDungeonGenerationService* Family : GeneratedFamilies) { Family->Regenerate(); }
+	LoadRecipeKits();
 }
 
 bool UAcDungeonDressing::EnsurePassageFit(const FAcEnvCell& Cell, uint32 FullCellId, TFunctionRef<const FAcEnvCell*(uint16)> FindCell)
@@ -445,11 +436,6 @@ void UAcDungeonDressing::DressCell(UStaticMeshComponent& Shell, const FAcEnvCell
 
 void UAcDungeonDressing::Maintain(const TSet<uint32>& DesiredEnvCells)
 {
-	if (bRecipeKitsHibernated)
-	{
-		bRecipeKitsHibernated = false;
-		LoadRecipeKits();
-	}
 #if WITH_EDITOR
 	// The recipe script sets several fields at once: one regeneration for all of them.
 	for (const FString& Name : EditedRecipes) { ReloadGenerated(Name); }
@@ -550,9 +536,23 @@ void UAcDungeonDressing::ForgetPreparedBlock(uint32 LandblockWord)
 	if (FamilyBlocks) { FamilyBlocks->Forget(LandblockWord); }
 }
 
-void UAcDungeonDressing::ForgetPreparedBlocks()
+void UAcDungeonDressing::ForgetRooms()
 {
-	if (FamilyBlocks) { FamilyBlocks->ForgetAll(); }
+	for (UAcDungeonGenerationService* Family : GeneratedFamilies) { Family->ForgetGenerated(); }
+	if (FamilyBlocks) { FamilyBlocks->Reset(); }
+	ForgetShapeMeshes();
+}
+
+void UAcDungeonDressing::ForgetShapeMeshes()
+{
+	PendingSanctuary.Reset();
+	PendingMoss.Reset();
+	PendingDrudgeHall.Reset();
+	SanctuaryMeshes.Reset();
+	MossMeshes.Reset();
+	DrudgeHallMeshes.Reset();
+	WornMeshes.Reset();
+	++RegionGeneration;
 }
 
 void UAcDungeonDressing::Prefetch(uint32 LandblockWord)

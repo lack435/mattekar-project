@@ -58,7 +58,7 @@ def build_world_origin_mpc(tools, mpc_path=RUNTIME_CONTENT_ROOT, mpc_name="MPC_A
             vectors.append(p)
             changed = True
     scalars = list(mpc.get_editor_property("scalar_parameters") or [])
-    for name in ("SeasonWinter", "SeasonSpring", "SeasonAutumn"):
+    for name in ("SeasonWinter", "SeasonSpring", "SeasonAutumn", "NightBlend"):
         if name not in {str(p.get_editor_property("parameter_name")) for p in scalars}:
             p = unreal.CollectionScalarParameter()
             p.set_editor_property("parameter_name", name)

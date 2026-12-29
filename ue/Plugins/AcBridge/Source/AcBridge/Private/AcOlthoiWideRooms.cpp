@@ -54,6 +54,7 @@ IAcDungeonGenerationFamily::FJob FAcOlthoiWideRoomFamily::MakeJob(
 
 void FAcOlthoiWideRoomFamily::ForgetFits()
 {
+	RoomsNeedingRoutes.Reset();
 	if (Session) { Session = MakeShared<AcOlthoiWideRoomGenerator::FGenerationCache, ESPMode::ThreadSafe>(); }
 }
 

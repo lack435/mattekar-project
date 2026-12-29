@@ -406,6 +406,29 @@ void AcItemReplacement::ForgetPayload(const FString& Directory)
 	ForgetPayloadMaps(Directory);
 }
 
+void AcForgetPayloads()
+{
+	TSet<FString> Directories;
+	AcItemPayloads().GetKeys(Directories);
+	const auto Add = [&Directories](const auto& ByDirectory)
+	{
+		for (const auto& Entry : ByDirectory)
+		{
+			Directories.Add(Entry.Key);
+		}
+	};
+	Add(AcPayloadReads());
+	Add(AcMeshPreps());
+	for (const TPair<FObjectKey, TMap<FString, FAcItemMeshEntry>>& World : AcItemMeshesByWorld())
+	{
+		Add(World.Value);
+	}
+	for (const FString& Directory : Directories)
+	{
+		AcItemReplacement::ForgetPayload(Directory);
+	}
+}
+
 UStaticMesh* AcItemReplacement::FindMesh(const UObject& Owner, const FString& Directory)
 {
 	FAcItemMeshEntry& Entry = AcItemMeshEntry(Owner, Directory);

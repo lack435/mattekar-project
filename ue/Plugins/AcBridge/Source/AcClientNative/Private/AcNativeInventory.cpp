@@ -850,10 +850,10 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 		{
 			return;
 		}
-		if (const uint32* ErrorCode = std::get_if<uint32>(&Event->Payload); ErrorCode && *ErrorCode)
+		if (const uint32 ErrorCode = Refusal ? ExplainSalvageBagError(*Refusal) : 0u)
 		{
 			FAcNativeGameplayText Notice;
-			if (AcFormatNativeWeenieError(*ErrorCode, {}, Notice.Text, Notice.ChatType))
+			if (AcFormatNativeWeenieError(ErrorCode, {}, Notice.Text, Notice.ChatType))
 			{
 				Notice.bScreen = Notice.ChatType == 0x1A;
 				FScopeLock Lock(&UpdateMutex);
@@ -864,7 +864,7 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 			}
 			else
 			{
-				UE_LOG(LogAcNativeInventory, Log, TEXT("Ignored uncased UseDone error=0x%08X"), *ErrorCode);
+				UE_LOG(LogAcNativeInventory, Log, TEXT("Ignored uncased UseDone error=0x%08X"), ErrorCode);
 			}
 		}
 		if (bUseDoneUncertain)
@@ -929,6 +929,12 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 			// pump, keeping the original request pending; a plugin's ticket was answered with the stow.
 			PendingInventory = {};
 			PendingInventoryItem = 0;
+			return;
+		}
+		if (bUseDone && !Completion.HasFailed() && IsSalvageBagUseDropped())
+		{
+			FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_SERVER_REFUSED, 0,
+				*AcNativeInventoryRefusalText({AcCore::EInventoryRefusal::InvalidTarget}, WorldState, PendingInventoryItem));
 			return;
 		}
 		FString ErrorText;

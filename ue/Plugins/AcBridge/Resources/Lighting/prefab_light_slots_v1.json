@@ -379,10 +379,10 @@
           "minimum": 3,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [55.1, -41.9, 770], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1066.9, 507.4, 630], "yaw": -134},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [506.7, 1067.6, 630], "yaw": 134},
-            {"id": "wall-3", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-506.7, -1067.6, 630], "yaw": -46},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [55.1, -41.9, 743], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1053.9, 494.9, 630], "yaw": -134, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [493.8, 1055.1, 630], "yaw": 134, "fixing": "bracket"},
+            {"id": "wall-3", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-493.8, -1055.1, 630], "yaw": -46, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [1088.4, -528.3, 560], "yaw": 46, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 6, "location": [410, -1116.7, 560], "yaw": 0, "gloomy": true},
             {"id": "torch-3", "kind": "wall_torch", "priority": 7, "location": [-1116.7, -410, 560], "yaw": -90, "gloomy": true}
@@ -394,10 +394,10 @@
           "minimum": 3,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 0, 370], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-506.7, -1067.6, 230], "yaw": -46},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [506.7, 1067.6, 230], "yaw": 134},
-            {"id": "wall-3", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [1066.9, -507.4, 230], "yaw": 46},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 0, 343], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-493.8, -1055.1, 230], "yaw": -46, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [493.8, 1055.1, 230], "yaw": 134, "fixing": "bracket"},
+            {"id": "wall-3", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [1053.9, -494.9, 230], "yaw": 46, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [-1116.7, 290, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 6, "location": [1116.7, 410, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-3", "kind": "wall_torch", "priority": 7, "location": [410, -1116.7, 160], "yaw": 0, "gloomy": true}
@@ -409,10 +409,10 @@
           "minimum": 3,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 0, 1170], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-506.7, -1067.6, 1030], "yaw": -46},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [506.7, 1067.6, 1030], "yaw": 134},
-            {"id": "wall-3", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-1066.9, 507.4, 1030], "yaw": -134},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 0, 1143], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-493.8, -1055.1, 1030], "yaw": -46, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [493.8, 1055.1, 1030], "yaw": 134, "fixing": "bracket"},
+            {"id": "wall-3", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-1053.9, 494.9, 1030], "yaw": -134, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [1088.4, -528.3, 960], "yaw": 46, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 6, "location": [410, -1116.7, 960], "yaw": 0, "gloomy": true},
             {"id": "torch-3", "kind": "wall_torch", "priority": 7, "location": [-1116.7, -410, 960], "yaw": -90, "gloomy": true}
@@ -430,9 +430,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-590.9, 0, 670], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1031.9, 148.7, 630], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-798.1, -412.8, 630], "yaw": -46},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-590.9, 0, 643], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1013.9, 148.7, 630], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-785.1, -400.3, 630], "yaw": -46, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-380.4, 433.7, 560], "yaw": 134, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-201.7, -255, 560], "yaw": 46, "gloomy": true}
           ]
@@ -443,9 +443,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-600, 0, 370], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-798.1, -412.8, 230], "yaw": -46},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-401.9, 412.8, 230], "yaw": 134},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-600, 0, 343], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-785.1, -400.3, 230], "yaw": -46, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-414.9, 400.3, 230], "yaw": 134, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-1061.9, 148.7, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-138.1, -148.7, 160], "yaw": 90, "gloomy": true}
           ]
@@ -462,9 +462,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [834.9, 248.7, 370], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [580, -478.9, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [580, 821.1, 190], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [834.9, 248.7, 343], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [598, -478.9, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [598, 821.1, 190], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [550, -78.9, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [550, 471.1, 160], "yaw": -90, "gloomy": true}
           ]
@@ -475,9 +475,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [821.8, 94.4, 770], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [580, -615.7, 630], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1034.8, 629, 630], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [821.8, 94.4, 743], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [598, -615.7, 630], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1016.8, 629, 630], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [550, 534.3, 560], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [550, -215.7, 560], "yaw": -90, "gloomy": true}
           ]
@@ -488,9 +488,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [792.9, -55.6, 1170], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [590, 570, 1030], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1010, -621.1, 1030], "yaw": 0},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [792.9, -55.6, 1143], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [590, 552, 1030], "yaw": 180, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1010, -603.1, 1030], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [1050, 360, 960], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [550, -474.2, 960], "yaw": -90, "gloomy": true}
           ]
@@ -501,9 +501,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-834.9, 248.7, 370], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1069.7, -478.9, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-580, 798.1, 230], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-834.9, 248.7, 343], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1051.7, -478.9, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-598, 798.1, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-550, -251.9, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-550, 448.1, 160], "yaw": 90, "gloomy": true}
           ]
@@ -514,9 +514,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-821.8, 94.4, 770], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-580, -621, 630], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1038.3, 650, 590], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-821.8, 94.4, 743], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-598, -621, 630], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1020.3, 650, 590], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-550, 529, 560], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-550, -221, 560], "yaw": 90, "gloomy": true}
           ]
@@ -527,9 +527,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-792.9, -55.6, 1170], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1010, 570, 1030], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-590, -621.1, 1030], "yaw": 0},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-792.9, -55.6, 1143], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1010, 552, 1030], "yaw": 180, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-590, -603.1, 1030], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-550, 410, 960], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-1050, -474.2, 960], "yaw": -90, "gloomy": true}
           ]
@@ -546,9 +546,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-225, -75, 275], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [430, 520, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [430, -380, 230], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-225, -75, 248], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [412, 520, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [412, -380, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-420, 560, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [460, 70, 160], "yaw": 90, "gloomy": true}
           ]
@@ -559,8 +559,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-330, -530, 500], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-320, 530, 520], "yaw": 180},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-330, -512, 500], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-320, 512, 520], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [320, -560, 490], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [230, 560, 500], "yaw": 180, "gloomy": true}
           ]
@@ -577,9 +577,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [33.3, 34.3, 275], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [570, -410, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-420, 550, 230], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [33.3, 34.3, 248], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [552, -410, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-420, 532, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [497.3, 526.9, 160], "yaw": 136, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-240, -480, 160], "yaw": 0, "gloomy": true}
           ]
@@ -590,8 +590,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-430, 75, 520], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [130, 550, 530], "yaw": 180},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-412, 75, 520], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [130, 532, 530], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-460, 75, 460], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [130, 580, 460], "yaw": 180, "gloomy": true}
           ]
@@ -602,8 +602,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-430, -40, 520], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-290, -450, 530], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-412, -40, 520], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-290, -432, 530], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-460, -40, 460], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-290, -480, 460], "yaw": 0, "gloomy": true}
           ]
@@ -620,9 +620,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, -20, 275], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [540, -375, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-540, -365, 230], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, -20, 248], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [522, -375, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-522, -365, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [570, 325, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-570, 185, 160], "yaw": -90, "gloomy": true}
           ]
@@ -633,9 +633,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [1.5, 60.2, 575], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-540, -365, 530], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [480, -425, 530], "yaw": 0},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [1.5, 60.2, 548], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-522, -365, 530], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [480, -407, 530], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-570, 435, 460], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [570, 425, 460], "yaw": 90, "gloomy": true}
           ]
@@ -646,9 +646,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-75, 175, 975], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [540, -275, 780], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-540, -265, 800], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-75, 175, 948], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [522, -275, 780], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-522, -265, 800], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [570, 325, 750], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-570, 335, 730], "yaw": -90, "gloomy": true}
           ]
@@ -665,9 +665,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 30, 275], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [430, -425, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [540, 325, 230], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 30, 248], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [430, -407, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [522, 325, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-370, -455, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [30, -455, 160], "yaw": 0, "gloomy": true}
           ]
@@ -678,9 +678,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-136.7, -41.7, 695], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [540, 325, 490], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [540, -275, 500], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-136.7, -41.7, 668], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [522, 325, 490], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [522, -275, 500], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-570, 335, 450], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-570, -265, 460], "yaw": -90, "gloomy": true}
           ]
@@ -729,12 +729,12 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "legacy-torch-0004", "kind": "wall_torch", "priority": 0, "location": [-922, -760.1, 155], "yaw": 0, "required": true, "gloomy": true},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1130, -720, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [568, 410, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1112, -720, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [550, 360, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [508, -440, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-1160, -120, 160], "yaw": -90, "gloomy": true},
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-430, 115, 237], "yaw": 0, "required": true, "fixing": "chain"},
-            {"id": "lantern-2", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-55, -392, 205], "yaw": 0, "clearance": {"min": [-25, -25, -40], "max": [19, 25, 40]}, "required": true, "fixing": "bracket"}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-430, 115, 237], "yaw": 0, "required": true, "fixing": "chain", "warm": true},
+            {"id": "lantern-2", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-55, -392, 205], "yaw": 0, "clearance": {"min": [-25, -25, -40], "max": [19, 25, 40]}, "required": true, "fixing": "bracket", "warm": true}
           ]
         },
         {
@@ -743,9 +743,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-890, 470, 275], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-650, 600, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1130, 540, 230], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-890, 470, 248], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-668, 600, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1112, 590, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-1160, 540, 160], "yaw": -90, "gloomy": true}
           ]
         },
@@ -775,8 +775,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [-408.7, 36.2, 600], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [560, -400, 530], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1060, -730, 510], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [542, -400, 530], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1060, -712, 510], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-1050, 780, 460], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [590, 400, 410], "yaw": 90, "gloomy": true}
           ]
@@ -793,11 +793,12 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [375, 75, 245], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-343.6, 422.5, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-176.4, -487.5, 230], "yaw": 0},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [363.6, -465, 160], "yaw": 90, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [235, 499.3, 160], "yaw": 180, "gloomy": true}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [315.6, 309.3, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-176.4, -469.5, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-325.6, 422.5, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [363.6, -265, 160], "yaw": 90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-373.6, 72.5, 160], "yaw": -90, "gloomy": true},
+            {"id": "fallback-1", "kind": "wall_torch", "priority": 6, "location": [363.6, -415, 160], "yaw": 90, "gloomy": true}
           ]
         }
       ]
@@ -891,8 +892,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-820, 190, 580], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [310, 80, 580], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-802, 190, 580], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [310, 98, 580], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [350, 1010, 510], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-710, 750, 510], "yaw": 180, "gloomy": true}
           ]
@@ -904,9 +905,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "legacy-torch-0004", "kind": "wall_torch", "priority": 0, "location": [201.5, 1050.1, 180], "yaw": 180, "required": true, "gloomy": true},
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-155, 530, 295], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-670, 90, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [310, 80, 230], "yaw": 0},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-155, 530, 268], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-652, 90, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [310, 98, 230], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-700, 790, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-210, 1050, 160], "yaw": 180, "gloomy": true}
           ]
@@ -917,9 +918,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [625, 550, 295], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [810, 80, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [790, 1020, 230], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [625, 550, 268], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [810, 98, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [790, 1002, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [400, 240, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [400, 740, 160], "yaw": -90, "gloomy": true}
           ]
@@ -1246,9 +1247,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-75, 75, 970], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [370, 660, 830], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-310, 670, 830], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-75, 75, 943], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [352, 660, 830], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-310, 652, 830], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [360, -250, 760], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [400, 210, 760], "yaw": 90, "gloomy": true}
           ]
@@ -1259,13 +1260,13 @@
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [25, -275, 1225], "yaw": 0},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [310, -220, 1680], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-320, 540, 1230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [370, 410, 1230], "yaw": 90},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [-350, 40, 1160], "yaw": -90, "gloomy": true},
-            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 6, "location": [-290, -250, 1520], "yaw": 0, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 7, "location": [400, -40, 1160], "yaw": 90, "gloomy": true}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [210, -202, 1230], "yaw": 0, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-240, -202, 1680], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-302, 540, 1230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [352, 510, 1230], "yaw": 90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [-350, -60, 1160], "yaw": -90, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 6, "location": [-190, -250, 1610], "yaw": 0, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 7, "location": [400, 110, 1160], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -1274,9 +1275,9 @@
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [1020, -390, 1230], "yaw": 90},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [555, -810, 1680], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1010, -820, 1230], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [1002, -390, 1230], "yaw": 90, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [573, -810, 1680], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1010, -802, 1230], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [525, -810, 1160], "yaw": -90, "gloomy": true},
             {"id": "tier-1-torch", "kind": "wall_torch", "priority": 5, "location": [1050, -390, 1610], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 6, "location": [565, -350, 1160], "yaw": 180, "gloomy": true}
@@ -1289,8 +1290,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [372.6, 78.6, 370], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1020, 910, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-320, -560, 230], "yaw": -90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1002, 910, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-302, -560, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [1010, -600, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-310, 650, 160], "yaw": 180, "gloomy": true}
           ]
@@ -1301,7 +1302,7 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-890, 460, 1050], "yaw": -90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-872, 460, 1050], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [-920, 460, 980], "yaw": -90, "gloomy": true}
           ]
         },
@@ -1311,9 +1312,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-825, 25, 395], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-460, -190, 220], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-460, 120, 230], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-825, 25, 368], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-460, -172, 220], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-460, 102, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-960, -220, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-710, -220, 160], "yaw": 0, "gloomy": true}
           ]
@@ -1331,8 +1332,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [-86.7, -86.7, 310], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1000, -190, 220], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [120, -950, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1000, -172, 220], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [102, -950, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-560, 150, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-220, -560, 160], "yaw": -90, "gloomy": true}
           ]
@@ -1343,9 +1344,9 @@
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [230, 220, 730], "yaw": 90},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [230, -180, 1120], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-220, 230, 730], "yaw": 180},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [212, 220, 730], "yaw": 90, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [212, -180, 1120], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-220, 212, 730], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [260, 220, 660], "yaw": 90, "gloomy": true},
             {"id": "tier-1-torch", "kind": "wall_torch", "priority": 5, "location": [260, -180, 1110], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 6, "location": [-220, 260, 660], "yaw": 180, "gloomy": true}
@@ -1493,7 +1494,7 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [600, 134, 942], "yaw": 180},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [600, 116, 942], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [600, 164, 872], "yaw": 180, "gloomy": true}
           ]
         },
@@ -1504,10 +1505,10 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [-211, -211, 320], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [120, -980, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-960, 120, 230], "yaw": 180},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [290, -440, 160], "yaw": 0, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-440, 290, 160], "yaw": -90, "gloomy": true}
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [102, -980, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-960, 102, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-440, 290, 160], "yaw": -90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [290, -440, 160], "yaw": 0, "gloomy": true}
           ]
         },
         {
@@ -1516,8 +1517,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [200, 210, 730], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-400, 210, 730], "yaw": 180},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [200, 192, 730], "yaw": 180, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-400, 192, 730], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-440, -400, 660], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [240, -374, 660], "yaw": 90, "gloomy": true}
           ]
@@ -1528,7 +1529,7 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [433.3, -154, 801], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [433.3, -136, 801], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [433.3, -184, 741], "yaw": 0, "gloomy": true}
           ]
         }
@@ -1544,11 +1545,11 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-325, -125, 395], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [120, -990, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-960, 120, 230], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-325, -125, 368], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [102, -990, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-960, 102, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [94.1, -444.1, 160], "yaw": 134, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-220, -760, 160], "yaw": -90, "gloomy": true}
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-220, -710, 160], "yaw": -90, "gloomy": true}
           ]
         }
       ]
@@ -1563,7 +1564,7 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [142.7, -77.4, 730], "yaw": 44},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [130.2, -64.5, 730], "yaw": 44, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [163.5, -99, 660], "yaw": 44, "gloomy": true}
           ]
         },
@@ -1573,11 +1574,11 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-325, -125, 395], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [120, -990, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-960, 120, 230], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-325, -125, 368], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [102, -990, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-960, 102, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [94.1, -444.1, 160], "yaw": 134, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-220, -760, 160], "yaw": -90, "gloomy": true}
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-220, -710, 160], "yaw": -90, "gloomy": true}
           ]
         }
       ]
@@ -1592,11 +1593,11 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [25, -25, 395], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-190, 990, 220], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [120, -990, 230], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [25, -25, 368], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-172, 990, 220], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [102, -990, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [150, 510, 160], "yaw": 90, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-220, -560, 160], "yaw": -90, "gloomy": true}
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-220, -510, 160], "yaw": -90, "gloomy": true}
           ]
         }
       ]
@@ -1769,8 +1770,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [-264.4, 1.1, 259.4], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [120, -990, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [120, 960, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [102, -990, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [102, 960, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-660, 681.8, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [150, -390, 160], "yaw": 90, "gloomy": true}
           ]
@@ -1781,9 +1782,9 @@
           "minimum": 2,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-365.7, 69.9, 797.1], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-908, -649.4, 730], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [120, -608.2, 730], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-365.7, 69.9, 770.1], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-890, -649.4, 730], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [102, -608.2, 730], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-898, 681.8, 660], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [150, 641.8, 660], "yaw": 90, "gloomy": true}
           ]
@@ -1794,8 +1795,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-598, 572.7, 1006], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-593.9, -566, 1006], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-598, 554.7, 1006], "yaw": 180, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-593.9, -548, 1006], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-193.9, -596, 956], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-198, 602.7, 956], "yaw": 180, "gloomy": true}
           ]
@@ -1812,9 +1813,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-25, 75, 317], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [369, -355, 150], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-355, -369, 150], "yaw": 0}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 55, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-355, -339, 200], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [339, -355, 200], "yaw": 90, "fixing": "bracket"}
           ]
         }
       ]
@@ -1829,9 +1830,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-5.2, 6, 295.7], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [769, -355, 150], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-757, -345, 200], "yaw": -90}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 55, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [739, -355, 200], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-739, -345, 200], "yaw": -90, "fixing": "bracket"}
           ]
         }
       ]
@@ -1846,8 +1847,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-387.1, -310.5, 140], "yaw": -45},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-310.5, 387.1, 140], "yaw": -135}
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-373.7, -297, 145], "yaw": -45, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-297, 373.7, 145], "yaw": -135, "fixing": "bracket"}
           ]
         }
       ]
@@ -1904,9 +1905,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [182.1, 58, 390.8], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-285.6, -275.8, 237], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-285.6, 274.2, 237], "yaw": -90}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [182.1, 58, 363.8], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-267.6, -275.8, 237], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-267.6, 274.2, 237], "yaw": -90, "fixing": "bracket"}
           ]
         }
       ]
@@ -1921,10 +1922,10 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-135.3, -261.3, 220], "yaw": -46},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [280.4, 88.6, 220], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-122.3, -248.8, 220], "yaw": -46, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [262.4, 88.6, 220], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-282.1, 156.9, 160], "yaw": -134, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [176.1, -263, 160], "yaw": 46, "gloomy": true}
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [211.4, -227.6, 160], "yaw": 46, "gloomy": true}
           ]
         }
       ]
@@ -2057,10 +2058,10 @@
           "minimum": 3,
           "gloomy_minimum": 3,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [-370, -360, 230], "yaw": -90},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [360, -370, 680], "yaw": 0},
-            {"id": "tier-2-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [370, 360, 1130], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-360, 370, 230], "yaw": 180},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [-352, -360, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [360, -352, 680], "yaw": 0, "fixing": "bracket"},
+            {"id": "tier-2-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [352, 360, 1130], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-360, 352, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [360, -400, 160], "yaw": 0, "gloomy": true},
             {"id": "tier-1-torch", "kind": "wall_torch", "priority": 6, "location": [-400, -360, 610], "yaw": -90, "gloomy": true},
             {"id": "tier-2-torch", "kind": "wall_torch", "priority": 7, "location": [-360, 400, 1060], "yaw": 180, "gloomy": true},
@@ -2307,9 +2308,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [182.1, 56.4, 390.8], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-285.6, -275.8, 237], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-285.6, 274.2, 237], "yaw": -90}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [182.1, 56.4, 363.8], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-267.6, -275.8, 237], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-267.6, 274.2, 237], "yaw": -90, "fixing": "bracket"}
           ]
         }
       ]
@@ -2381,7 +2382,7 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [275, -175, 670], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-35, -280, 230], "yaw": 180},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-35, -298, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [-35, -250, 160], "yaw": 180, "gloomy": true}
           ]
         },
@@ -2391,9 +2392,10 @@
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "torch-1", "kind": "wall_torch", "priority": 1, "location": [165, -175, 160], "yaw": 90, "gloomy": true},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [125, -210, 680], "yaw": 0},
-            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 3, "location": [-25, -240, 610], "yaw": 0, "gloomy": true}
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [125, -192, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-25, -192, 680], "yaw": 0, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [165, -175, 160], "yaw": 90, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 4, "location": [-25, -240, 610], "yaw": 0, "gloomy": true}
           ]
         }
       ]
@@ -2485,10 +2487,10 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [375, 75, 245], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-333.6, 469.3, 230], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-176.4, -487.5, 230], "yaw": 0},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [363.6, -465, 160], "yaw": 90, "gloomy": true},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [315.6, 309.3, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-176.4, -469.5, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-325.6, 422.5, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [363.6, -265, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-373.6, -77.5, 160], "yaw": -90, "gloomy": true}
           ]
         }
@@ -3381,9 +3383,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 10, 425], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-390, -260, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [390, 280, 230], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 10, 398], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-372, -260, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [372, 280, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [420, -245, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-380, 320, 160], "yaw": 180, "gloomy": true}
           ]
@@ -3394,8 +3396,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [880, -85, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [890, 385, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [880, -67, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [872, 385, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [480, -115, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [440, 375, 160], "yaw": -90, "gloomy": true}
           ]
@@ -3447,8 +3449,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-526.6, -133.4, 230], "yaw": -32},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-220.2, -175.7, 230], "yaw": 38},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-517, -118.1, 230], "yaw": -32, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-231.3, -161.5, 230], "yaw": 38, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-520.2, 392.3, 160], "yaw": -130, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-164.5, 381.9, 160], "yaw": 122, "gloomy": true}
           ]
@@ -3459,8 +3461,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-40, -260, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [710, 280, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-22, -260, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [692, 280, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-30, 320, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [700, -300, 160], "yaw": 0, "gloomy": true}
           ]
@@ -3487,13 +3489,13 @@
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [625, 775, 245], "yaw": 0},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [870, 375, 680], "yaw": 90},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [860, -85, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [440, 325.2, 230], "yaw": -90},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [900, 375, 160], "yaw": 90, "gloomy": true},
-            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 6, "location": [410, 375.2, 610], "yaw": -90, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 7, "location": [460, -115, 160], "yaw": 0, "gloomy": true}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [835, 717, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [458, 425.2, 680], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [460, -67, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [852, 175, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [410, 425.2, 160], "yaw": -90, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 6, "location": [860, -115, 610], "yaw": 0, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 7, "location": [450, 765, 160], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -3502,8 +3504,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-260, -260, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [360, 280, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-242, -260, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [342, 280, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [350, -300, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-250, 320, 160], "yaw": 180, "gloomy": true}
           ]
@@ -3637,9 +3639,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [75, 525, 1330], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [760, -800, 710], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-245, -540, 710], "yaw": -90},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [800, 50, 640], "yaw": 90, "gloomy": true},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [760, -782, 710], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-227, -540, 710], "yaw": -90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [800, 100, 640], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [800, 850, 640], "yaw": 90, "gloomy": true}
           ]
         },
@@ -3649,8 +3651,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [440, -1100, 710], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1150, -1140, 710], "yaw": -90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [422, -1100, 710], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1132, -1140, 710], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-15.2, -1180, 640], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-1140, -720, 640], "yaw": 180, "gloomy": true}
           ]
@@ -3662,8 +3664,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [-747.5, -410, 260], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-356.2, -1150, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1138.7, 330, 230], "yaw": 180},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-356.2, -1132, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1138.7, 312, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-316.2, 270, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-1056.2, -1180, 160], "yaw": 0, "gloomy": true}
           ]
@@ -3675,8 +3677,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [25, -125, 260], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [765, 770, 230], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [405.3, -1130, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [765, 752, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [387.3, -1130, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-235, 800, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [810, -390, 160], "yaw": 90, "gloomy": true}
           ]
@@ -3694,8 +3696,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [475, -525, 260], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-310, 300.2, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1115.2, 306, 230], "yaw": 180},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-292, 300.2, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1115.2, 288, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [1063.7, -1180, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-224.7, -1040, 160], "yaw": -90, "gloomy": true}
           ]
@@ -3707,8 +3709,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [-275, 125, 1330], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-705.2, -800, 710], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [245, -720, 710], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-705.2, -782, 710], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [227, -720, 710], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [275, 800, 640], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-800, 760, 640], "yaw": -90, "gloomy": true}
           ]
@@ -3719,8 +3721,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-220, -1090, 710], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1150, -760, 710], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-202, -1090, 710], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1132, -760, 710], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [940, -1180, 640], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [194.8, -1180, 640], "yaw": 0, "gloomy": true}
           ]
@@ -3731,9 +3733,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-592.5, -245, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-415, -810, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-770, 320, 230], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-592.5, -245, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-415, -792, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-770, 302, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-375, 160, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-810, -650, 160], "yaw": -90, "gloomy": true}
           ]
@@ -3744,11 +3746,11 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-267.5, 590, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [245, 760, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-780, 420, 230], "yaw": -90},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [85, 380, 160], "yaw": 0, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-620, 800, 160], "yaw": 180, "gloomy": true}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-267.5, 590, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [227, 760, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-762, 420, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-620, 800, 160], "yaw": 180, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [85, 380, 160], "yaw": 0, "gloomy": true}
           ]
         }
       ]
@@ -3763,9 +3765,9 @@
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [852, 415, 230], "yaw": 180},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [442, 375.2, 680], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [862, -405, 230], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [852, 397, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [460, 375.2, 680], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [862, -387, 230], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [412, 375.2, 160], "yaw": -90, "gloomy": true},
             {"id": "tier-1-torch", "kind": "wall_torch", "priority": 5, "location": [902, 405, 610], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 6, "location": [412, -395, 160], "yaw": -90, "gloomy": true}
@@ -3777,9 +3779,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-75, 325, 282], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-538, -260, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [352, -270, 230], "yaw": 0},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-75, 325, 255], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-520, -260, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [352, -252, 230], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-568, 240, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-98, -300, 160], "yaw": 0, "gloomy": true}
           ]
@@ -3839,9 +3841,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-25, 75, 317], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [357, -355, 200], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-355, -357, 200], "yaw": 0}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 55, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-355, -339, 200], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [339, -355, 200], "yaw": 90, "fixing": "bracket"}
           ]
         }
       ]
@@ -3971,8 +3973,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [725, 375, 970], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [310, 1020, 710], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [384.8, -240, 710], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [328, 1020, 710], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [384.8, -222, 710], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [1065, 980, 640], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [1065, -170, 640], "yaw": 90, "gloomy": true}
           ]
@@ -3983,9 +3985,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [296.7, -721.7, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1030, -1025, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-90, -325, 230], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [296.7, -721.7, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1012, -1025, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-90, -343, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-30, -1110, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [560, -295, 160], "yaw": 180, "gloomy": true}
           ]
@@ -3996,9 +3998,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [825, -75, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1025, -660, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1035, 490, 230], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [825, -75, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1025, -642, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1017, 490, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [660, -450, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [660, 380.2, 160], "yaw": -90, "gloomy": true}
           ]
@@ -4009,9 +4011,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [447.5, 135, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [585, -230, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [310, 500, 230], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [447.5, 135, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [585, -212, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [310, 482, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [625, 440, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [270, -170, 160], "yaw": -90, "gloomy": true},
             {"id": "fallback-1", "kind": "wall_torch", "priority": 6, "location": [625, -40.3, 160], "yaw": 90, "gloomy": true}
@@ -4023,9 +4025,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [667.5, 770, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1035, 940, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [300, 600, 230], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [667.5, 770, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1017, 940, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [318, 600, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [410, 980, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [1065, 640, 160], "yaw": 90, "gloomy": true}
           ]
@@ -4037,8 +4039,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [0, -687.5, 970], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1020, -385, 710], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1020, -390, 710], "yaw": -90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1002, -385, 710], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1002, -390, 710], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [660, -1080, 640], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-690, -1080, 640], "yaw": 0, "gloomy": true}
           ]
@@ -4049,9 +4051,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-559.8, -685.9, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-200, -1060, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-930, -1050, 230], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-559.8, -685.9, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-200, -1042, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-912, -1050, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-870, -295, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-264.8, -295, 160], "yaw": 180, "gloomy": true}
           ]
@@ -4089,8 +4091,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-769, 395, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1060, 525, 230], "yaw": -90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-769, 413, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1042, 525, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-1000.2, 992.3, 160], "yaw": -130, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-644.6, 982.1, 160], "yaw": 122, "gloomy": true}
           ]
@@ -4117,10 +4119,10 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [243.3, 973.3, 260], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-140, 70, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1140, 670, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-140, 88, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1122, 670, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [790, 1160, 160], "yaw": 180, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-220, 630, 160], "yaw": -90, "gloomy": true}
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-220, 680, 160], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -4130,8 +4132,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [180, -390, 260], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [770, -40, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-410, -740, 230], "yaw": -90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [752, -40, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-392, -740, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [760, -780, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-350, 0, 160], "yaw": 180, "gloomy": true}
           ]
@@ -4143,9 +4145,9 @@
           "gloomy_minimum": 2,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [252.7, 177.4, 770], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1115.3, 1130, 710], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-390, -790, 710], "yaw": 0},
-            {"id": "wall-3", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [770, -780, 710], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1115.3, 1112, 710], "yaw": 180, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-390, -772, 710], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-3", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [752, -780, 710], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [-130, 1160, 640], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 6, "location": [-440, 470, 640], "yaw": -90, "gloomy": true},
             {"id": "torch-3", "kind": "wall_torch", "priority": 7, "location": [800, 520, 640], "yaw": 90, "gloomy": true}
@@ -4158,8 +4160,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [320, -43.3, 1290], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-410, -780, 1230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-410, 620, 1230], "yaw": -90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-392, -780, 1230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-392, 620, 1230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [660, -820, 1160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [700, 660, 1160], "yaw": 180, "gloomy": true}
           ]
@@ -4171,8 +4173,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [166.7, 100, 2090], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [710, -790, 1750], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-340, -790, 1750], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [710, -772, 1750], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-340, -772, 1750], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [800, 570, 1680], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-440, 570, 1680], "yaw": -90, "gloomy": true}
           ]
@@ -4183,9 +4185,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [670, 309, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1120, 40, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1130, 535, 230], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [670, 309, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1120, 58, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1112, 535, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [310, 50, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [350, 575, 160], "yaw": 180, "gloomy": true}
           ]
@@ -4256,8 +4258,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-500, -300, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [510, -280, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-482, -300, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [492, -280, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-490, 260, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [425.3, 260, 160], "yaw": 180, "gloomy": true}
           ]
@@ -4268,9 +4270,9 @@
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [200, 325, 230], "yaw": 0},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-220, 435, 680], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [210, 789, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [200, 343, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-202, 435, 680], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [192, 789, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [200, 295, 160], "yaw": 0, "gloomy": true},
             {"id": "tier-1-torch", "kind": "wall_torch", "priority": 5, "location": [240, 539, 610], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 6, "location": [240, 789, 160], "yaw": 90, "gloomy": true}
@@ -4291,9 +4293,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [170, 980, 230], "yaw": 90},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [200, 980, 160], "yaw": 90, "gloomy": true},
-            {"id": "fallback-1", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [155.2, 990, 230], "yaw": 180}
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [152, 980, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [200, 980, 160], "yaw": 90, "gloomy": true}
           ]
         }
       ]
@@ -4353,11 +4354,11 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [142, 221.1, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [5, -190, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-10, 570.2, 230], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [142, 221.1, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [5, -172, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [8, 570.2, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [295, -70.2, 160], "yaw": 90, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [295, 530, 160], "yaw": 90, "gloomy": true}
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [295, 480, 160], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -4367,10 +4368,10 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [-561.2, -640.6, 250], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1018.5, -1010, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-108.5, -1020, 230], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1000.5, -1010, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-108.5, -1002, 230], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-1048.5, -360, 160], "yaw": -90, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-608.5, -1050, 160], "yaw": 0, "gloomy": true}
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-558.5, -1050, 160], "yaw": 0, "gloomy": true}
           ]
         },
         {
@@ -4379,8 +4380,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [155, -190, 710], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [265, 980, 710], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [155, -172, 710], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [247, 980, 710], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-310, 920, 640], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-310, 20, 640], "yaw": -90, "gloomy": true}
           ]
@@ -4391,8 +4392,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-290, 640, 230], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-300, -80, 230], "yaw": -90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-290, 622, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-282, -80, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-140, 670, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-330, -80, 160], "yaw": -90, "gloomy": true}
           ]
@@ -4403,9 +4404,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-17.5, 910, 435], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [265, 1080, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-300, 740, 230], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-17.5, 910, 408], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [247, 1080, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-282, 740, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-240, 1120, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [295, 830, 160], "yaw": 90, "gloomy": true}
           ]
@@ -4417,8 +4418,8 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [-15.7, -663.2, 970], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [971, -945, 710], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-964, -350, 710], "yaw": -90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [953, -945, 710], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-946, -350, 710], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [645.3, -255, 640], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-689, -1040, 640], "yaw": 0, "gloomy": true}
           ]
@@ -4429,9 +4430,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [475, -525, 425], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1006, -295, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [0, -285, 230], "yaw": 180},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [475, -525, 398], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [988, -295, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [0, -303, 230], "yaw": 180, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [846, -660, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [86.3, -660, 160], "yaw": 0, "gloomy": true}
           ]
@@ -4442,9 +4443,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [487.8, -998.3, 425], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [1010.5, -735, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-10, -760, 230], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [487.8, -998.3, 398], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [992.5, -735, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [8, -760, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [850.5, -1050, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [656.3, -695, 160], "yaw": 180, "gloomy": true}
           ]
@@ -4552,9 +4553,9 @@
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [852, 415, 230], "yaw": 180},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [442, 375.2, 680], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [862, -405, 230], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [852, 397, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [460, 375.2, 680], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [862, -387, 230], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [412, 375.2, 160], "yaw": -90, "gloomy": true},
             {"id": "tier-1-torch", "kind": "wall_torch", "priority": 5, "location": [902, 405, 610], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 6, "location": [412, -395, 160], "yaw": -90, "gloomy": true}
@@ -4566,9 +4567,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-75, 325, 282], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-538, -260, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [352, -270, 230], "yaw": 0},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-75, 325, 255], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-520, -260, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [352, -252, 230], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-568, 240, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-98, -300, 160], "yaw": 0, "gloomy": true}
           ]
@@ -4594,9 +4595,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 10, 425], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-390, -260, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [390, 280, 230], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 10, 398], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-372, -260, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [372, 280, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [420, -245, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-380, 320, 160], "yaw": 180, "gloomy": true}
           ]
@@ -4607,8 +4608,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [880, -85, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [890, 385, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [880, -67, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [872, 385, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [480, -115, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [440, 375, 160], "yaw": -90, "gloomy": true}
           ]
@@ -4634,13 +4635,13 @@
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [625, 775, 245], "yaw": 0},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [870, 375, 680], "yaw": 90},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [860, -85, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [440, 325.2, 230], "yaw": -90},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [900, 375, 160], "yaw": 90, "gloomy": true},
-            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 6, "location": [410, 375.2, 610], "yaw": -90, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 7, "location": [460, -115, 160], "yaw": 0, "gloomy": true}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [835, 717, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [458, 425.2, 680], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [460, -67, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [852, 175, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [410, 425.2, 160], "yaw": -90, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 6, "location": [860, -115, 610], "yaw": 0, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 7, "location": [450, 765, 160], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -4649,8 +4650,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-260, -260, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [360, 280, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-242, -260, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [342, 280, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [350, -300, 160], "yaw": 0, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-250, 320, 160], "yaw": 180, "gloomy": true}
           ]
@@ -4676,8 +4677,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-526.6, -133.4, 230], "yaw": -32},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-220.2, -175.7, 230], "yaw": 38},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-517, -118.1, 230], "yaw": -32, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-231.3, -161.5, 230], "yaw": 38, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-520.2, 392.3, 160], "yaw": -130, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-164.5, 381.9, 160], "yaw": 122, "gloomy": true}
           ]
@@ -4688,8 +4689,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-40, -260, 230], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [710, 280, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-22, -260, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [692, 280, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-30, 320, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [700, -300, 160], "yaw": 0, "gloomy": true}
           ]
@@ -4921,9 +4922,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-25, 75, 317], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [369, -355, 150], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-355, -369, 150], "yaw": 0}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, 55, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-355, -339, 200], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [339, -355, 200], "yaw": 90, "fixing": "bracket"}
           ]
         }
       ]
@@ -5128,16 +5129,16 @@
           "minimum": 4,
           "gloomy_minimum": 4,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [-624.1, 1097.3, 238], "yaw": 134},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-593.3, 614.8, 688], "yaw": 46},
-            {"id": "tier-2-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1123.6, 712.3, 1138], "yaw": -90},
-            {"id": "tier-3-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-1121.4, 662.3, 1588], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 5, "location": [-1074.2, 584, 238], "yaw": -46},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 6, "location": [-571.7, 593.9, 168], "yaw": 46, "gloomy": true},
-            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 7, "location": [-602.5, 1118.2, 618], "yaw": 134, "gloomy": true},
-            {"id": "tier-2-torch", "kind": "wall_torch", "priority": 8, "location": [-1154, 662.3, 1068], "yaw": -90, "gloomy": true},
-            {"id": "tier-3-torch", "kind": "wall_torch", "priority": 9, "location": [-1151.7, 712.3, 1518], "yaw": -90, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 10, "location": [-820.7, 534.9, 168], "yaw": 0, "gloomy": true}
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [-637, 1084.8, 238], "yaw": 134, "fixing": "bracket"},
+            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-606.2, 627.3, 688], "yaw": 46, "fixing": "bracket"},
+            {"id": "tier-2-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-1105.6, 712.3, 1138], "yaw": -90, "fixing": "bracket"},
+            {"id": "tier-3-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-1103.4, 662.3, 1588], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 5, "location": [-1061.3, 596.5, 238], "yaw": -46, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 6, "location": [-602.5, 1118.2, 168], "yaw": 134, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 7, "location": [-571.7, 593.9, 618], "yaw": 46, "gloomy": true},
+            {"id": "tier-2-torch", "kind": "wall_torch", "priority": 8, "location": [-1154, 712.3, 1068], "yaw": -90, "gloomy": true},
+            {"id": "tier-3-torch", "kind": "wall_torch", "priority": 9, "location": [-1151.7, 662.3, 1518], "yaw": -90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 10, "location": [-1095.8, 563.2, 168], "yaw": -46, "gloomy": true}
           ]
         }
       ]
@@ -5849,9 +5850,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [260, -600, 745], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [940, -270, 630], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-420, -310, 630], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [260, -600, 718], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [922, -270, 630], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-402, -310, 630], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [970, -870, 560], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [490, -230, 560], "yaw": 180, "gloomy": true}
           ]
@@ -5862,10 +5863,10 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [735, -600, 335], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [930, -940, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [940, -270, 230], "yaw": 90},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [500, -370, 160], "yaw": -90, "gloomy": true},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [735, -600, 308], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [930, -922, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [540, -278, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [970, -320, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [680, -970, 160], "yaw": 0, "gloomy": true}
           ]
         },
@@ -5875,9 +5876,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [390, -260, 230], "yaw": 180},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [460, -270, 160], "yaw": 90, "gloomy": true},
-            {"id": "fallback-1", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [130, -510, 230], "yaw": -90}
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [390, -278, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [460, -270, 160], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -5886,9 +5886,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-383.8, -627.2, 335], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [270, -940, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-951.3, -280, 230], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-383.8, -627.2, 308], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [270, -922, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-933.3, -280, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [60, -270, 160], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-981.3, -830, 160], "yaw": -90, "gloomy": true}
           ]
@@ -5899,7 +5899,7 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [840, 10, 655], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [822, 10, 655], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [870, 10, 585], "yaw": 90, "gloomy": true}
           ]
         },
@@ -5909,8 +5909,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [565, 950, 630], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [940, 840, 630], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [565, 932, 630], "yaw": 180, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [922, 840, 630], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [525, 325, 560], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [970, 340, 560], "yaw": 90, "gloomy": true}
           ]
@@ -5921,9 +5921,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [605, 607.5, 375], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [930, 265, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [280, 265, 230], "yaw": 0},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [605, 607.5, 348], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [930, 283, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [280, 283, 230], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [930, 980, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [280, 980, 160], "yaw": 180, "gloomy": true}
           ]
@@ -5940,11 +5940,11 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [25, -225, 235], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-245, 240, 230], "yaw": 180},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [260, 230, 230], "yaw": 90},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-285, -460, 160], "yaw": -90, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [250, -500, 160], "yaw": 0, "gloomy": true}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, -452, 200], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-245, 222, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [242, 230, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [290, -215, 160], "yaw": 90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-285, -260, 160], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -5953,8 +5953,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-255, -460, 430.7], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [250, -470, 430], "yaw": 0},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-237, -460, 430.7], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [250, -452, 430], "yaw": 0, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-285, -460, 380], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [250, -500, 390], "yaw": 0, "gloomy": true}
           ]
@@ -6023,8 +6023,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [323.6, -487.5, 230], "yaw": 0},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [333.6, 459.3, 230], "yaw": 90},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [323.6, -469.5, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [315.6, 459.3, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-373.6, 422.5, 160], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-373.6, -77.5, 160], "yaw": -90, "gloomy": true}
           ]
@@ -6375,9 +6375,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, -20, 275], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [540, 375, 230], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-540, -415, 230], "yaw": -90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [0, -20, 248], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [522, 375, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-522, -415, 230], "yaw": -90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-530, 415, 160], "yaw": 180, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [530, -455, 160], "yaw": 0, "gloomy": true}
           ]
@@ -6388,9 +6388,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [1.5, 60.2, 575], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-540, -415, 530], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [540, -375, 530], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [1.5, 60.2, 548], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-522, -415, 530], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [522, -375, 530], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [570, 475, 460], "yaw": 90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-570, 435, 460], "yaw": -90, "gloomy": true}
           ]
@@ -6401,9 +6401,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-136.7, -41.7, 975], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [540, 325, 780], "yaw": 90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [540, -275, 780], "yaw": 90},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-136.7, -41.7, 948], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [522, 325, 780], "yaw": 90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [522, -275, 780], "yaw": 90, "fixing": "bracket"},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-570, 335, 730], "yaw": -90, "gloomy": true},
             {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-570, -265, 760], "yaw": -90, "gloomy": true}
           ]

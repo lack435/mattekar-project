@@ -6,6 +6,7 @@
 #include "AcTownDecorationAssets.h"
 #include "AcTownDecorationLoadTestHelpers.h"
 #include "AcWorldSet.h"
+#include "AcWorldStreamerTypes.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
@@ -102,5 +103,38 @@ bool FAcCottageLanternTest::RunTest(const FString&)
 	}
 	World->DestroyWorld(false);
 	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCottageLanternNeedTest,
+	"Mattekar.Rendering.CottageLanternNeed", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCottageLanternNeedTest::RunTest(const FString&)
+{
+	// The cottage at 0x9EA20100 (#10209): the next room's retail lantern hangs 76 cm from this room's beam mount.
+	FAcEnvCell Next;
+	Next.ShapeKey = 0x03480001;
+	FAcEnvCell Room;
+	Room.ShapeKey = 0x03480000;
+	Room.AcPos = FVector(60.0, 36.0, 136.0);
+	Room.AcRot = FQuat(FVector::UpVector, UE_DOUBLE_HALF_PI);
+	Room.Visible = {0x101, 0x102};
+	const auto FindCell = [&Next](uint16 Index) -> const FAcEnvCell* { return Index == 0x101 ? &Next : nullptr; };
+	TestTrue(TEXT("a cottage room with no lamp gets one"), UAcHoltburgPresentationComponent::NeedsCottageLantern(Room, FindCell));
+	FAcScenePlacement Lantern;
+	Lantern.ModelId = 0x020001BD;
+	// The mount turns with the room: 2.05 m along its X is 2.05 m along the landblock's Y.
+	Lantern.AcPos = FVector(60.4, 38.7, 138.95);
+	Next.Statics = {Lantern};
+	TestFalse(TEXT("not beside the next room's lantern"), UAcHoltburgPresentationComponent::NeedsCottageLantern(Room, FindCell));
+	Next.Statics[0].AcPos = FVector(62.05, 36.0, 138.95);
+	TestTrue(TEXT("a lantern elsewhere in the next room leaves it dark"), UAcHoltburgPresentationComponent::NeedsCottageLantern(Room, FindCell));
+	Next.Statics.Reset();
+	Lantern.ModelId = 0x020001BC;
+	Room.Statics = {Lantern};
+	TestFalse(TEXT("a room with its own lamp needs none"), UAcHoltburgPresentationComponent::NeedsCottageLantern(Room, FindCell));
+	Room.Statics.Reset();
+	Room.ShapeKey = 0x03480001;
+	TestFalse(TEXT("another room gets none"), UAcHoltburgPresentationComponent::NeedsCottageLantern(Room, FindCell));
+	return true;
 }
 #endif

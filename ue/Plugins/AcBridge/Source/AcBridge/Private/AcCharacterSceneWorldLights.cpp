@@ -144,11 +144,55 @@ void FAcCharacterSceneLampShadows::Sync()
 		Overrides[Index].Apply(LampShadowCVarNames[Index], Values[Index]);
 	}
 	AppliedQuality = Quality;
+	Coarseness = 0.0f;
 	bApplied = true;
+}
+
+float FAcCharacterSceneLampShadows::FindCoarseness(double DrawnPixels, int32 PoolPages)
+{
+	/** So many pixels to a page of the pool, and the heaviest places' lamps fit it from the first frame. Measured over the
+	 *  places at 1080p to 2160p with pools of 1024 and 2048 pages. */
+	static constexpr double PixelsPerPage = 1500.0;
+	static constexpr double Coarsest = 4.0;
+	return static_cast<float>(FMath::Clamp(
+		FMath::Log2(FMath::Max(DrawnPixels, 1.0) / (PixelsPerPage * FMath::Max(PoolPages, 1))), 0.0, Coarsest));
+}
+
+/** The pixels World's view draws before any upscaling. */
+static double FindDrawnPixels(const UWorld& World)
+{
+	FVector2D Size = FVector2D::ZeroVector;
+	if (const UGameViewportClient* Viewport = World.GetGameViewport())
+	{
+		Viewport->GetViewportSize(Size);
+	}
+	const IConsoleVariable* ScreenPercentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+	const double Percentage = ScreenPercentage ? ScreenPercentage->GetFloat() : 0.0;
+	return Size.X * Size.Y * (Percentage > 0.0 ? FMath::Square(Percentage / 100.0) : 1.0);
+}
+
+void FAcCharacterSceneLampShadows::Coarsen(const UWorld& World, bool bPlaceComesIn, float DeltaSeconds)
+{
+	/** Slow enough that the engine's own control keeps up with the pages finer shadows ask for. It is some frames behind,
+	 *  not some seconds, so a long frame gets no more than a short one. */
+	static constexpr float FinerPerSecond = 1.0f;
+	static constexpr float FinerPerFrame = 1.0f / 30.0f;
+	float Wanted = FMath::Max(Coarseness - FMath::Min(FinerPerSecond * DeltaSeconds, FinerPerFrame), 0.0f);
+	if (bPlaceComesIn)
+	{
+		const IConsoleVariable* Pool = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.MaxPhysicalPages"));
+		Wanted = Pool ? FindCoarseness(FindDrawnPixels(World), Pool->GetInt()) : 0.0f;
+	}
+	if (bApplied && Wanted != Coarseness)
+	{
+		Coarseness = Wanted;
+		Overrides[2].Set(FString::SanitizeFloat(Coarseness));
+	}
 }
 
 void FAcCharacterSceneLampShadows::Restore()
 {
+	Coarseness = 0.0f;
 	if (!bApplied)
 	{
 		return;

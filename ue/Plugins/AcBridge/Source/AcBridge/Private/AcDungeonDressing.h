@@ -71,9 +71,10 @@ public:
 
 	/** Game thread: read the landblock on a worker for the families that will ask for it (FAcDungeonBlockSource::Prepare). */
 	void PrepareBlock(uint32 LandblockWord);
-	/** The landblock left the streaming window: drop its prepared read, or every one when the export is loaded again. */
+	/** The landblock left the streaming window: drop its prepared read. */
 	void ForgetPreparedBlock(uint32 LandblockWord);
-	void ForgetPreparedBlocks();
+	/** The export is loaded again, maybe another content slot's: drop everything read or built from its rooms. */
+	void ForgetRooms();
 	/** Game thread, idempotent: start generating the landblock's dressing. */
 	void Prefetch(uint32 LandblockWord);
 
@@ -90,9 +91,12 @@ public:
 
 	/** Drop the cache and pending work (streamer teardown). */
 	void Reset();
-	/** Status-only hibernation (#8437): drop cached meshes, materials, and streamable handles while
-	 *  keeping editor delegates intact so Maintain/DressCell reloads recipe kits on refocus. */
+	/** Status-only hibernation (#8437): drop the generated blocks, the families' inputs, cached meshes,
+	 *  materials and streamable handles. The editor delegates stay. Nothing is dressed again until Wake. */
 	void Hibernate();
+	/** The world comes back after Hibernate: reload what the families and the kits read. Call it before a cell
+	 *  or the portal hold asks: a family without its inputs answers that it has nothing to dress (#10224). */
+	void Wake();
 
 	/**
 	 * Authoring preview (#4449 phase 4): regenerate the generated family logged as Name ("all": every one) from
@@ -112,6 +116,8 @@ private:
 	friend class FAcSanctuaryDungeonTest;
 	friend class FAcMossDungeonTest;
 	friend class FAcDrudgeHallTest;
+	friend class FAcDungeonTestLandblock;
+	friend class FAcSlotSwitchDungeonTest;
 	void DressDrudgeHall(UStaticMeshComponent& Shell, const FAcEnvCell& Cell);
 	void AttachDrudgeHall(UStaticMeshComponent& Shell, UStaticMesh& Mesh);
 	void FinishDrudgeHall(const FIntVector4& Key, AcHoltburgDetailMesh::FRenderData RenderData, double Seconds);
@@ -130,6 +136,8 @@ private:
 	void ReleaseUnused(const TSet<uint32>& DesiredEnvCells);
 	/** Shell now wears one of the per-shape meshes below; null as the mesh is made. */
 	void NoteWorn(UStaticMesh& Mesh, UStaticMeshComponent* Shell);
+	/** Drop every per-shape mesh, built or on its way. */
+	void ForgetShapeMeshes();
 	/** Drop the per-shape meshes no shell has worn for UnwornMeshSeconds; how many went. */
 	int32 ReleaseUnworn(double Now);
 	/** A recipe's ceiling pieces on each complete ceiling region drawn with its CeilingSurfaces. */
@@ -163,7 +171,6 @@ private:
 	TArray<FSoftObjectPath> RecipePaths;
 	TArray<FAcDungeonRecipeKit> RecipeKits;
 	TSharedPtr<FStreamableHandle> RecipeKitLoad;
-	bool bRecipeKitsHibernated = false;
 	/** When ReleaseUnused next looks at the generated blocks. */
 	double NextReleaseCheck = 0.0;
 	uint32 RegionGeneration = 0;

@@ -80,8 +80,9 @@ private:
 	bool TryBuild();
 	bool BuildWallTorch(UStaticMeshComponent& Anchor);
 	bool BuildFixture(UStaticMeshComponent& Anchor);
-	/** Add the ironwork that holds a wall lantern (#10175); Lantern is the fixture's root. */
-	void AddFixing(UStaticMeshComponent& Lantern, UStaticMesh& Mesh);
+	/** Add a part of the ironwork that holds a wall lantern (#10175), OffsetCm over its ring; Lantern is the
+	 *  fixture's root. */
+	void AddFixing(UStaticMeshComponent& Lantern, UStaticMesh& Mesh, double OffsetCm);
 	void Present(bool bEnabled);
 	void UpdateMineral(bool bEnabled);
 	void MakeGhost(UStaticMeshComponent& Mesh);
@@ -105,7 +106,8 @@ private:
 	bool bBroadChandelier = false;
 	EAcChandelierChain Chain = EAcChandelierChain::Short;
 	EAcLanternFixing Fixing = EAcLanternFixing::None;
-	/** Keeps the fixing's mesh loaded until the slot is built. */
+	bool bWarm = false;
+	/** Keeps the fixing's meshes loaded until the slot is built. */
 	TSharedPtr<struct FStreamableHandle> FixingLoad;
 	uint32 AnchorCellId = 0;
 	bool bGhost = false;

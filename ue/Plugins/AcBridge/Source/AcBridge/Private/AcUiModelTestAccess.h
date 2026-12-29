@@ -708,6 +708,18 @@ struct FAcUiModelTestAccess
 		}
 	}
 
+	/** The server left the salvage in flight unanswered past its timeout; its late answer may still come. */
+	static void TimeOutCrafting(UAcCraftingDomain& Domain)
+	{
+		FAcCraftingOperationResultState Result;
+		Result.RequestId = Domain.PendingRequestId;
+		Result.SubmittedBridgeEpoch = Domain.OperationBridgeEpoch;
+		Result.SubmittedPlayerEpoch = Domain.OperationPlayerEpoch;
+		Result.TerminalState = AC_CRAFTING_TERMINAL_INDETERMINATE;
+		Result.ErrorCode = AC_CRAFTING_ERROR_TIMEOUT;
+		Domain.ApplyOperationResult(Result);
+	}
+
 	/** The salvage in flight over, Summary its result: the domain's own settle. */
 	static void SettleCrafting(UAcCraftingDomain& Domain, const FString& Summary)
 	{

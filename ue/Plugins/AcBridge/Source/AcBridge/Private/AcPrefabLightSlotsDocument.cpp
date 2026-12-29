@@ -111,6 +111,16 @@ static bool AcReadDocumentSlot(const FJsonObject& Object, FAcLightSlotEntry& Out
 		}
 		OutSlot.Fixing = Fixing->AsString();
 	}
+	if (const TSharedPtr<FJsonValue> Warm = Object.TryGetField(TEXT("warm")))
+	{
+		uint32 Setup = 0;
+		if (Warm->Type != EJson::Boolean || OutSlot.Kind != TEXT("fixture") || !AcPrefabLightSlots::ReadHexId(OutSlot.Setup, Setup) ||
+			AcAuthoredProp::Role(Setup) != AcAuthoredProp::ERole::WallLantern)
+		{
+			return false;
+		}
+		OutSlot.bWarm = Warm->AsBool();
+	}
 	return true;
 }
 
@@ -293,6 +303,7 @@ static FString AcWritePrefab(const FAcLightPrefabEntry& Prefab)
 			if (Slot.bBroadChandelier) { Fields.Add(TEXT("\"broad_chandelier\": true")); }
 			if (!Slot.Chain.IsEmpty()) { Fields.Add(FString::Printf(TEXT("\"chain\": %s"), *AcJsonString(Slot.Chain))); }
 			if (!Slot.Fixing.IsEmpty()) { Fields.Add(FString::Printf(TEXT("\"fixing\": %s"), *AcJsonString(Slot.Fixing))); }
+			if (Slot.bWarm) { Fields.Add(TEXT("\"warm\": true")); }
 			Text += FString::Printf(TEXT("            {%s}%s\n"), *FString::Join(Fields, TEXT(", ")),
 				SlotIndex + 1 < Room.Slots.Num() ? TEXT(",") : TEXT(""));
 		}

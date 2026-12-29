@@ -194,6 +194,7 @@ class PrefabLightInventoryTest(unittest.TestCase):
             {"slots": [{"id": "a", "kind": "fixture", "setup": "0x020001BC", "location": [0, 0, 0], "chain": "long"}]},
             {"slots": [{"id": "a", "kind": "fixture", "setup": "0x020001BC", "location": [0, 0, 0], "fixing": "rope"}]},
             {"slots": [{"id": "a", "kind": "fixture", "setup": "0x02000081", "location": [0, 0, 0], "fixing": "chain"}]},
+            {"slots": [{"id": "a", "kind": "fixture", "setup": "0x02000081", "location": [0, 0, 0], "warm": True}]},
             {"gloomy_minimum": "1", "slots": []},
             {"gloomy_minimum": -1, "slots": []},
             {"gloomy_minimum": 1.5, "slots": []},

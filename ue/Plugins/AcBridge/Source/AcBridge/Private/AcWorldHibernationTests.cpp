@@ -5,6 +5,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcChatDomain.h"
+#include "AcDungeonTestLandblock.h"
 #include "AcFrameContext.h"
 #include "AcHudLayoutTestViewport.h"
 #include "AcLightingController.h"
@@ -258,6 +259,33 @@ bool FAcWorldHibernationDomainClassificationTest::RunTest(const FString&)
 	TestFalse(TEXT("OverlayComposite stays active"), NewObject<UAcOverlayComposite>()->IsWorldPresentationDomain());
 	TestFalse(TEXT("TeleportGate stays active"), NewObject<UAcTeleportGate>()->IsWorldPresentationDomain());
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWorldHibernationDungeonTest,
+	"Mattekar.StatusOnly.DungeonDressingResumes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #10224: after the status-only mode every generated dungeon room stayed native until the game restarted.
+bool FAcWorldHibernationDungeonTest::RunTest(const FString&)
+{
+	FHudLayoutTestViewport Viewport(UGameViewportClient::StaticClass(), EWorldType::Game);
+	UAcBridgeSubsystem* const Subsystem = Viewport.World ? Viewport.World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;
+	UAcWorldStreamer* const Streamer = Subsystem ? Subsystem->GetDomain<UAcWorldStreamer>() : nullptr;
+	if (!TestTrue(TEXT("the world streams"), Streamer && Streamer->DungeonDressing))
+	{
+		return false;
+	}
+	constexpr uint32 Room = (FAcDungeonTestLandblock::Word << 16) | 0x100;
+	FAcDungeonTestLandblock Landblock(*Streamer, *Streamer->DungeonDressing);
+	TestTrue(TEXT("the landblock is dressed"), Landblock.SelectExport({{0x100, 0x00010000}}) && Landblock.Generate());
+	TestEqual(TEXT("by its room"), Landblock.Shape(Room), 0x00010000u);
+
+	Subsystem->SetWorldPresentationHibernated(true);
+	TestFalse(TEXT("the mode lets the dressing go"), Landblock.Service->HasFit(Room));
+	Subsystem->SetWorldPresentationHibernated(false);
+	TestTrue(TEXT("back in the world, the landblock is dressed again"), Landblock.Generate());
+	TestEqual(TEXT("by the same room"), Landblock.Shape(Room), 0x00010000u);
 	return true;
 }
 

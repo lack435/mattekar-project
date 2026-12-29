@@ -829,7 +829,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 						AcGharundimCave::Attach(*Mesh, C->ShapeKey);
 						if (CanDressSharedRoom(C->ShapeKey)) { AcGeneralStore::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces); AcCottageInterior::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces); }
 						// A cottage room retail leaves without its lamp hangs the lantern from its beam (#7845).
-						if (bSharedRoom && C->ShapeKey == 0x03480000 && !C->Statics.ContainsByPredicate([](const FAcScenePlacement& S) { return S.ModelId == 0x020001BC; }))
+						if (bSharedRoom && UAcHoltburgPresentationComponent::NeedsCottageLantern(*C, FindNeighbor))
 						{
 							UAcHoltburgPresentationComponent::AddCottageLantern(*Mesh);
 						}

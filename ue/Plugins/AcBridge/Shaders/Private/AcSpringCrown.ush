@@ -17,8 +17,16 @@ float3 AcSpringCrown(float Spring, float3 RootCm, float Variation, float Species
 	return float3(Spring, Open, 0.0);
 }
 
+float3 AcSpringSoftCeil(float3 Colour)
+{
+	float ColourLight = dot(Colour, float3(0.2126, 0.7152, 0.0722));
+	float SoftCeil = 0.50;
+	float TargetLight = ColourLight * SoftCeil / max(1.0e-6, ColourLight + SoftCeil);
+	return Colour * (TargetLight / max(1.0e-6, ColourLight));
+}
+
 float3 AcSpringLeaf(float3 Surface, float3 Growth, float3 LocalCm, float Leaf, float Transmission,
-	bool LimitMature = false, bool LimitYoung = false)
+	bool LimitMature = false, bool LimitYoung = false, float NightBlend = 0.0)
 {
 	[branch] if (Growth.x <= 0.0 || Leaf <= 0.0)
 	{
@@ -68,10 +76,23 @@ float3 AcSpringLeaf(float3 Surface, float3 Growth, float3 LocalCm, float Leaf, f
 	float3 Colour = lerp(Mature, Young, Tips * Open);
 	if (LimitYoung)
 	{
-		float ColourLight = dot(Colour, float3(0.2126, 0.7152, 0.0722));
-		float SoftCeil = 0.50;
-		float TargetLight = ColourLight * SoftCeil / max(1.0e-6, ColourLight + SoftCeil);
-		Colour *= TargetLight / max(1.0e-6, ColourLight);
+		Colour = AcSpringSoftCeil(Colour);
+	}
+	else if (NightBlend > 0.0)
+	{
+		// Keep full daylight spring colour unchanged and smoothly blend to the
+		// capped night reflectance as sun elevation falls across dusk (#10169).
+		float3 NightMature = Mature;
+		if (!LimitMature)
+		{
+			float NightMatureLight = dot(NightMature, float3(0.2126, 0.7152, 0.0722));
+			NightMature *= min(1.0, 2.5 * Light / max(1.0e-6, NightMatureLight));
+		}
+		float NightYoungLight = dot(Young, float3(0.2126, 0.7152, 0.0722));
+		float3 NightYoung = Young * min(1.0, 2.8 * Light / max(1.0e-6, NightYoungLight));
+		float3 NightColour = AcSpringSoftCeil(lerp(NightMature, NightYoung, Tips * Open));
+		float NightWeight = smoothstep(0.0, 1.0, saturate(NightBlend));
+		Colour = lerp(Colour, NightColour, NightWeight);
 	}
 	if (!LimitMature)
 	{
@@ -94,9 +115,10 @@ float3 AcSpringTransmission(float3 SpringBase, float3 DefaultTransmission, float
 // A species can also wear its spring colours year round. This is pigment
 // only: the season still owns leaf loss, movement and the final winter coat.
 float3 AcSpringPalette(float3 Surface, float3 Growth, float3 LocalCm, float Leaf, float Transmission,
-	float Variant, float Variation, float3 Inner, float3 Outer, float3 Fleck = 0.0, float3 Mottle = 0.0)
+	float Variant, float Variation, float3 Inner, float3 Outer, float3 Fleck = 0.0, float3 Mottle = 0.0,
+	float NightBlend = 0.0)
 {
-	float3 Live = AcSpringLeaf(Surface, Growth, LocalCm, Leaf, Transmission);
+	float3 Live = AcSpringLeaf(Surface, Growth, LocalCm, Leaf, Transmission, false, false, NightBlend);
 	[branch] if (Variant <= 0.0 || Leaf <= 0.0)
 	{
 		return Live;
@@ -122,7 +144,15 @@ float3 AcSpringPalette(float3 Surface, float3 Growth, float3 LocalCm, float Leaf
 		Pigment = lerp(Pigment, Fleck, smoothstep(0.65, 0.94, Flush + 0.28 * Group));
 	}
 	float Value = lerp(Light, sqrt(Light), 0.42);
-	return lerp(Live, saturate(Value * Pigment), saturate(Variant));
+	float3 Palette = Value * Pigment;
+	if (NightBlend > 0.0)
+	{
+		float PaletteLight = dot(Palette, float3(0.2126, 0.7152, 0.0722));
+		float3 NightPalette = AcSpringSoftCeil(Palette * min(1.0, 2.8 * Light / max(1.0e-6, PaletteLight)));
+		float NightWeight = smoothstep(0.0, 1.0, saturate(NightBlend));
+		Palette = lerp(Palette, NightPalette, NightWeight);
+	}
+	return lerp(Live, saturate(Palette), saturate(Variant));
 }
 
 // The atlas runs from V=1 at the base to V=0 at the end of each curved

@@ -1007,8 +1007,13 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 	{
 		State->WorldLights.SyncEnabled();
 	}
-	if (!bDrawn || !State->bHaveGround)
+	if (!bDrawn)
 	{
+		return;
+	}
+	if (!State->bHaveGround)
+	{
+		CoarsenLampShadows(World);
 		return;
 	}
 	PlaceCamera(World);
@@ -1061,6 +1066,7 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 			Figure->GetStance().bShadowed, UAcLightingController::GetGlowExposureCompensation());
 	}
 	AdvanceSwitch(World.GetDeltaSeconds());
+	CoarsenLampShadows(World);
 	if (Camera && FindFigurePlace(Place))
 	{
 		if (!Veil)
@@ -1243,6 +1249,12 @@ void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
 	{
 		MakeFiguresReady();
 	}
+}
+
+void UAcCharacterSceneDomain::CoarsenLampShadows(const UWorld& World)
+{
+	State->LampShadows.Coarsen(
+		World, !State->bPlaceWhole || State->Step == ESceneStep::Settling, World.GetDeltaSeconds());
 }
 
 void UAcCharacterSceneDomain::BeginChange(bool bSettled)

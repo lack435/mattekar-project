@@ -31,8 +31,9 @@ struct FAcLightSlotEntry
 	bool bBroadChandelier = false;
 	/** A fixture's chain as written ("medium", "long", "extra-long"); empty for none, which is short. */
 	FString Chain;
-	/** A wall lantern's ironwork as written ("bracket", "chain"); empty for none. */
+	/** A wall lantern's ironwork as written ("bracket", "chain", "ceiling_chain"); empty for none. */
 	FString Fixing;
+	bool bWarm = false;
 };
 
 struct FAcLightRoomEntry

@@ -68,8 +68,8 @@ bool FAcFixtureLightTest::RunTest(const FString&)
 		Warm->Colour->R > Warm->Colour->G && Warm->Colour->G > Warm->Colour->B && Warm->Colour->B > 0.f);
 	TestNull(TEXT("a retail chandelier in a building keeps its native light"), AcFixtureLight::FindLamp(0x02000081, false));
 	const AcFixtureLight::FProfile* FixedLantern = AcFixtureLight::FindLamp(0x020001BC, /*bInDungeon*/ false, false, false, /*bFixedLantern*/ true);
-	TestTrue(TEXT("a house lantern on its own ironwork burns warmer"), FixedLantern && FixedLantern->Colour && FixedLantern->Colour->R > FixedLantern->Colour->B * 2.f);
-	TestNull(TEXT("one hung in the air keeps its native light"), AcFixtureLight::FindLamp(0x020001BC, false));
+	TestTrue(TEXT("a warm slot's house lantern burns warmer"), FixedLantern && FixedLantern->Colour && FixedLantern->Colour->R > FixedLantern->Colour->B * 2.f);
+	TestNull(TEXT("any other keeps its native light"), AcFixtureLight::FindLamp(0x020001BC, false));
 	const AcFixtureLight::FProfile* StreetLamp = AcFixtureLight::FindLamp(0x02001239, /*bInDungeon*/ false);
 	if (TestNotNull(TEXT("the Viamontian street lamp has its own light"), StreetLamp))
 	{

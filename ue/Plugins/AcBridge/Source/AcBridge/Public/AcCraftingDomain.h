@@ -124,6 +124,11 @@ public:
 		return PendingRequestId != 0u || LastTimedOutRequestId != 0u ||
 			bReconciliationPending;
 	}
+	/**
+	 * Whether a salvage in flight keeps other items from being used on a target. One the server has left unanswered
+	 * past its timeout does not: its answer may never come (#10227), and a late one changes only the window.
+	 */
+	bool HoldsTargetedUse() const { return PendingRequestId != 0u || bReconciliationPending; }
 	/** The most items one salvage takes: the bridge's request is a fixed array, a native session's has no limit. */
 	int32 GetMaxStagedItems() const;
 	/** The tone of the model's status line: a result that could not be confirmed is a warning. */

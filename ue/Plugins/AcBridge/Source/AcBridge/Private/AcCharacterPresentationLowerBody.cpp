@@ -63,6 +63,11 @@ static const FAcLowerBodySplit* FindLowerBodySplit(uint32 SetupId, const USkelet
 	return Stored.GetPtrOrNull();
 }
 
+void UAcCharacterPresentationDomain::ForgetLowerBodySplits()
+{
+	LowerBodySplits.Reset();
+}
+
 bool UAcCharacterPresentationDomain::ApplyLowerBody(uint32 SetupId, const USkeletalMesh& Mesh,
 	USkeletalMeshComponent& Component, FAcActorMirrorState& State, float FramesPerSecond)
 {

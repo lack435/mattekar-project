@@ -122,7 +122,7 @@ void UAcWorldStreamer::ReloadLocalWorldData()
 	State().EnvCellsBin = {};
 	State().SceneObjectCells = {};
 	State().EnvCellPortals = MakeShared<FAcEnvCellPortals, ESPMode::ThreadSafe>();
-	if (DungeonDressing) { DungeonDressing->ForgetPreparedBlocks(); }
+	if (DungeonDressing) { DungeonDressing->ForgetRooms(); }
 	State().LandblockScenePlacements.Reset();
 	State().LandblockScenery.Reset();
 	ClearDatOutdoorCache();
@@ -361,6 +361,14 @@ void UAcWorldStreamer::OnBridgeLost()
 	// teardown. Drop the complete session cache so reconnecting into the same resident window
 	// cannot retain per-object wrappers from the disconnected session.
 	SurfaceWeather->ResetSession();
+}
+
+void UAcWorldStreamer::OnWorldPresentationResumed()
+{
+	if (DungeonDressing)
+	{
+		DungeonDressing->Wake();
+	}
 }
 
 void UAcWorldStreamer::OnWorldPresentationHibernated()

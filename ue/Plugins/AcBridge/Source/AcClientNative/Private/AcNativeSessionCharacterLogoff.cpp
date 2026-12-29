@@ -324,6 +324,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	LoggedRynthSalvageReasons.Reset();
 	SalvageResult = {};
 	SalvageCombination.Reset();
+	SalvageWatch.Reset();
 	CraftingPrompt = {};
 	PendingCraftChances.Reset();
 	LocalCraftConfirmation.reset();

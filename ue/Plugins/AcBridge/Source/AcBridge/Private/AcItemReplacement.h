@@ -290,6 +290,9 @@ namespace AcItemReplacement
 	void ForgetPayload(const FString& Directory);
 	/** ForgetPayload's share in AcItemReplacementRecolor.cpp: the maps, region maps and recoloured materials. */
 	void ForgetPayloadMaps(const FString& Directory);
+	/** Drop everything read from the player's corpus, and every payload with what was built from it (its finishes and
+	 *  recolours follow the corpus): another content slot was selected (AcBoundMeshCorpus::Reload). */
+	void ForgetClassic();
 
 	/** Solve the rigid transform mapping Canonical onto Posed (same vertices re-posed). Fails, leaving
 	 *  OutTransform untouched, when the vertex lists do not correspond under a rigid transform. */

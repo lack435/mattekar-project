@@ -109,8 +109,13 @@ public:
 		TSharedPtr<FAcDungeonBlockSource> InBlocks = nullptr);
 	void Reset();
 	/**
-	 * Authoring preview: forget everything generated and reload the family's inputs. Work in flight lands in
-	 * the old epoch and is dropped; the caller rebuilds the streamed cells so they are dressed afresh.
+	 * Forget everything generated, and the fits it was generated from: another content slot's rooms go by the same
+	 * numbers (#10210). Work in flight lands in the old epoch and is dropped.
+	 */
+	void ForgetGenerated();
+	/**
+	 * Authoring preview: ForgetGenerated, and reload the family's inputs. The caller rebuilds the streamed cells so
+	 * they are dressed afresh.
 	 */
 	void Regenerate();
 	/** The family's log name (its recipe's name, for a recipe family). */
@@ -178,6 +183,7 @@ private:
 	friend class FAcDungeonSettledPastBudgetTest;
 	friend class FAcDungeonReleaseUnusedTest;
 	friend class FAcDungeonFinishNearestTest;
+	friend class FAcDungeonTestLandblock;
 	struct FDeferred
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Shell;

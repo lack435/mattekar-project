@@ -101,6 +101,8 @@ private:
 	/** Publish GetGlowGain() to MPC_AcLighting.GlowGain, which the fixed-emission flame materials
 	 *  (street lamps, torches, candles, chandeliers) multiply their emission by (#2998). */
 	void PublishGlowGain();
+	/** Publish Value (GAcNightBlend, 0 by day -> 1 at night) to MPC_AcWorld.NightBlend (#10169). */
+	void PublishNightBlend(float Value);
 	/** Drive the geometry sun, the atmosphere sun and the second-moon lights from the client's
 	 *  live lighting state. Dt is the real frame time for the night-light crossfade (#1477). */
 	void UpdateAcSun(const struct AcLighting& Lighting, bool bIndoors,
@@ -237,6 +239,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<class UMaterialParameterCollection> LightingCollection = nullptr;
 	bool bLightingCollectionResolved = false;
+	/** MPC_AcWorld, written by PublishNightBlend; resolved independently of LightingCollection (#10169). */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialParameterCollection> WorldCollection = nullptr;
+	bool bWorldCollectionResolved = false;
 	/** The one atmosphere-driving sun (authored or spawned, physically bright and
 	 *  lighting-channel-excluded so it never lights geometry), plus the SkyAtmosphere
 	 *  actor only when we had to spawn one; toggled off indoors where owned. */

@@ -14,7 +14,6 @@
 DEFINE_LOG_CATEGORY_STATIC(LogAcNativeSalvage, Log, All);
 
 static constexpr uint32 Retained = 0x01000000u;
-static constexpr uint32 SalvageBagItemType = 0x40000000u;
 // How long a plugin's unanswered salvage keeps the player's salvage waiting (#8241). The server result carries no
 // request id, so a late answer to the plugin's salvage would be taken for the player's: wait well past any real reply.
 static constexpr double PluginSalvageReleaseSeconds = 60.0;
@@ -208,11 +207,13 @@ EAcNativeGameplayResult FAcNativeSessionWorker::QueueSalvageLocked(const FAcNati
 // request (a nonzero id) waits for its answer. Rynth's salvage goes out at once too: held behind an unanswered one, each
 // batch after a bag combine was Busy for a minute, which Rynth takes for a server that never replies (#9323).
 // The result carries no request id, so the player's salvage also waits out any plugin salvage still unanswered.
+// Classic GDL's salvage is told by its inventory changes alone, which name no request: there each waits for the last.
 bool FAcNativeSessionWorker::IsSalvageHeldLocked(bool bPlugin) const
 {
 	if (bPlugin)
 	{
-		return SalvageRequest.IsSet() && !(bAwaitingSalvageResult && SalvageRequest.GetValue() == 0);
+		return SalvageRequest.IsSet() && (SalvageWatch.IsSet() ||
+			!(bAwaitingSalvageResult && SalvageRequest.GetValue() == 0));
 	}
 	return SalvageRequest.IsSet() || PluginSalvageHoldDeadline != 0.0;
 }
@@ -331,7 +332,16 @@ bool FAcNativeSessionWorker::SendSalvageRequest(const std::optional<AcCore::FCre
 	if (Request)
 	{
 		FScopeLock Lock(&UpdateMutex);
-		TrackSalvageCombinationLocked(*Request);
+		SalvageWatch.Reset();
+		SalvageCombination.Reset();
+		if (GetClientRules().bSendsSalvageResult)
+		{
+			TrackSalvageCombinationLocked(*Request);
+		}
+		else
+		{
+			SalvageWatch.Emplace(*Request, WorldState);
+		}
 	}
 	const uint32 Sequence = LastActionSequence.load() + 1u;
 	if (Request && SendGameAction(Sequence,
@@ -339,7 +349,7 @@ bool FAcNativeSessionWorker::SendSalvageRequest(const std::optional<AcCore::FCre
 	{
 		bAwaitingSalvageResult = true;
 		SalvageDeadline = Now + InventoryResponseSeconds;
-		if (!RequestId && !SalvageCombination.IsSet())
+		if (!RequestId && !SalvageCombination.IsSet() && !SalvageWatch.IsSet())
 		{
 			// A bag combine is answered with its new bags alone (ExpireSalvage), so no result of it can come late.
 			// An answer ends this hold only when no other plugin salvage can still be answered.
@@ -353,6 +363,7 @@ bool FAcNativeSessionWorker::SendSalvageRequest(const std::optional<AcCore::FCre
 	SetSalvageResultLocked(RequestId, AC_CRAFTING_TERMINAL_REJECTED, AC_CRAFTING_ERROR_NATIVE_NOT_READY);
 	SalvageRequest.Reset();
 	SalvageCombination.Reset();
+	SalvageWatch.Reset();
 	return false;
 }
 
@@ -470,6 +481,10 @@ void FAcNativeSessionWorker::ObserveSalvage(const AcCore::FInboundMessage& Messa
 		FScopeLock Lock(&UpdateMutex);
 		ObserveSalvageCombinationLocked(Message, Event);
 	}
+	else if (SalvageWatch.IsSet())
+	{
+		SalvageWatch->Observe(Message);
+	}
 }
 
 void FAcNativeSessionWorker::TrackSalvageCombinationLocked(const AcCore::FCreateTinkeringTool& Request)
@@ -480,7 +495,7 @@ void FAcNativeSessionWorker::TrackSalvageCombinationLocked(const AcCore::FCreate
 	{
 		return;
 	}
-	FPendingSalvageCombination Combination;
+	FAcNativePendingSalvageCombination Combination;
 	for (uint32 Id : Request.Items)
 	{
 		const AcCore::FPublicWeenieDesc* Description = FindDescription(WorldState, Id);
@@ -508,7 +523,7 @@ void FAcNativeSessionWorker::ObserveSalvageCombinationLocked(const AcCore::FInbo
 {
 	// Stock ACE combines partial bags through inventory changes alone. Require the exact
 	// removals and matching new owned bags before releasing this otherwise unanswered request.
-	FPendingSalvageCombination& Combination = SalvageCombination.GetValue();
+	FAcNativePendingSalvageCombination& Combination = SalvageCombination.GetValue();
 	if (Event && Event->Type == AcCore::EInventoryEventType::Remove &&
 		(!Event->Envelope.ObjectId || Event->Envelope.ObjectId == PlayerId))
 	{
@@ -574,6 +589,7 @@ void FAcNativeSessionWorker::CompleteSalvageLocked(const AcCore::FSalvageResult&
 	SalvageDeadline = 0.0;
 	bAwaitingSalvageResult = false;
 	SalvageCombination.Reset();
+	SalvageWatch.Reset();
 	if (!RequestId)
 	{
 		return;
@@ -601,8 +617,39 @@ void FAcNativeSessionWorker::CompleteSalvageLocked(const AcCore::FSalvageResult&
 	}
 }
 
+void FAcNativeSessionWorker::SettleWatchedSalvage(double Now)
+{
+	AcCore::FSalvageResult Result;
+	const FAcNativeSalvageWatch::EOutcome Outcome = SalvageWatch->Update(WorldState, Now, Result);
+	if (Outcome == FAcNativeSalvageWatch::EOutcome::Waiting)
+	{
+		return;
+	}
+	FScopeLock Lock(&UpdateMutex);
+	if (Outcome == FAcNativeSalvageWatch::EOutcome::Salvaged)
+	{
+		CompleteSalvageLocked(Result);
+		return;
+	}
+	// The server's own line has said why it refused. Items taken with no bag for them is a full pack, most likely.
+	const uint64 RequestId = SalvageRequest.Get(0);
+	CompleteSalvageLocked({});
+	if (Outcome == FAcNativeSalvageWatch::EOutcome::Refused)
+	{
+		SetSalvageResultLocked(RequestId, AC_CRAFTING_TERMINAL_REJECTED, AC_CRAFTING_ERROR_NATIVE_REJECTED);
+	}
+	else
+	{
+		SetSalvageResultLocked(RequestId, AC_CRAFTING_TERMINAL_INDETERMINATE, AC_CRAFTING_ERROR_LATE_RESULT_EXPIRED);
+	}
+}
+
 void FAcNativeSessionWorker::ExpireSalvage(double Now)
 {
+	if (SalvageWatch.IsSet())
+	{
+		SettleWatchedSalvage(Now);
+	}
 	if (PluginSalvageHoldDeadline && Now >= PluginSalvageHoldDeadline)
 	{
 		FScopeLock Lock(&UpdateMutex);
@@ -622,12 +669,14 @@ void FAcNativeSessionWorker::ExpireSalvage(double Now)
 	// rather than refuse the next salvage for the rest of the session. The player's still waits out the hold.
 	// A bag combine is never answered with a result, only with the new bags, and none come when the player cannot
 	// carry them: nothing late can be taken for a later salvage, so the player's is released too, unconfirmed.
-	if (!RequestId || SalvageCombination.IsSet())
+	// A watched salvage (Classic GDL) has no result to come late either.
+	if (!RequestId || SalvageCombination.IsSet() || SalvageWatch.IsSet())
 	{
 		SetSalvageResultLocked(RequestId, AC_CRAFTING_TERMINAL_INDETERMINATE, AC_CRAFTING_ERROR_LATE_RESULT_EXPIRED);
 		SalvageRequest.Reset();
 		bAwaitingSalvageResult = false;
 		SalvageCombination.Reset();
+		SalvageWatch.Reset();
 		return;
 	}
 	// The server result has no request id. Keep the player's request reserved until its
@@ -645,6 +694,31 @@ bool FAcNativeSessionWorker::TakeSalvageResult(AcCraftingOperationResult& Out)
 	Out = SalvageResult;
 	SalvageResult = {};
 	return true;
+}
+
+static bool IsPendingSalvageBagUse(const AcCore::FInventoryDecision& Pending, const AcCore::FShadowState& World)
+{
+	const AcCore::FUseWithTarget* Use = Pending.Type == AcCore::EInventoryActionType::UseWithTarget
+		? std::get_if<AcCore::FUseWithTarget>(&Pending.Payload) : nullptr;
+	const AcCore::FPublicWeenieDesc* Tool = Use ? FindDescription(World, Use->ToolId) : nullptr;
+	return Tool && (Tool->ItemType & SalvageBagItemType) != 0 && World.IsItemOwned(Use->ToolId);
+}
+
+// Classic GDL plays a motion before it reads the recipe, and that motion fails in a combat stance with a code the
+// client has no words for. Later servers send the peace mode refusal instead.
+uint32 FAcNativeSessionWorker::ExplainSalvageBagError(uint32 ErrorCode) const
+{
+	constexpr uint32 CantMoveInCombat = 0x0042u;
+	constexpr uint32 PeaceModeOnly = 0x043Au;
+	return ErrorCode == CantMoveInCombat && !GetClientRules().bExplainsSalvageRefusals &&
+		IsPendingSalvageBagUse(PendingInventory, WorldState) ? PeaceModeOnly : ErrorCode;
+}
+
+// Classic GDL ends a use it has no recipe for as if it had worked. Every recipe it has uses up the bag, whether the
+// tinkering succeeds or fails, and does so before it ends the use: a bag still here was not applied.
+bool FAcNativeSessionWorker::IsSalvageBagUseDropped() const
+{
+	return !GetClientRules().bExplainsSalvageRefusals && IsPendingSalvageBagUse(PendingInventory, WorldState);
 }
 
 bool FAcNativeSessionWorker::PlanTargetedInventoryUse(const AcCore::FInventoryIntent& Intent, double Now)

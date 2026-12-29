@@ -37,6 +37,7 @@ bool FAcUiSettlePreWorldTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the painted settle checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
 	ON_SCOPE_EXIT { AcUiPresentation::SetTextScaleOverride(PriorTextScale); };

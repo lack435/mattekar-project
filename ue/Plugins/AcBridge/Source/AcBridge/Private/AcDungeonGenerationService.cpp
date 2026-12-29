@@ -156,12 +156,20 @@ void UAcDungeonGenerationService::Reset()
 	if (Family) { Family->Reset(); }
 }
 
-void UAcDungeonGenerationService::Regenerate()
+void UAcDungeonGenerationService::ForgetGenerated()
 {
+	if (!Cache) { return; }
 	++Generation;
 	Pending.Reset(); Finished.Reset(); Built.Reset(); Generating.Reset(); Unannounced.Reset(); LastUsed.Reset();
 	Deferred.Reset(); GeneratedLoads.Reset(); ReadyWaits.Reset(); AwaitingFamily.Reset();
 	Cache = MakeShared<FAcDungeonGeneratedCache, ESPMode::ThreadSafe>();
+	if (Family) { Family->ForgetFits(); }
+}
+
+void UAcDungeonGenerationService::Regenerate()
+{
+	if (!Cache) { Cache = MakeShared<FAcDungeonGeneratedCache, ESPMode::ThreadSafe>(); }
+	ForgetGenerated();
 	if (Family)
 	{
 		Family->Reload();

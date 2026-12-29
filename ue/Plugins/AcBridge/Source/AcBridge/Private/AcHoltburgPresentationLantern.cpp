@@ -3,12 +3,46 @@
 #include "AcAuthoredPropCatalog.h"
 #include "AcAuthoredPropPolicy.h"
 #include "AcTownDecorationAssets.h"
+#include "AcWorldStreamerTypes.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TextureLightProfile.h"
 #include "GameFramework/Actor.h"
 #include "Util/AcMeshCollision.h"
+
+// The accepted beam mount, in the cottage room's native local centimetres. The hanging ring seats one
+// centimetre into the timber; the housing clears the floor.
+static const FVector AcCottageBeamMount(205.007966, -0.003963, 295.086605);
+// A retail lantern this near the mount lights the same spot.
+static constexpr double AcCottageLanternReachCm = 150.0;
+
+bool UAcHoltburgPresentationComponent::NeedsCottageLantern(const FAcEnvCell& Room, TFunctionRef<const FAcEnvCell*(uint16)> FindCell)
+{
+	if (Room.ShapeKey != 0x03480000 ||
+		Room.Statics.ContainsByPredicate([](const FAcScenePlacement& Static) { return Static.ModelId == 0x020001BC; }))
+	{
+		return false;
+	}
+	// AC metres are right-handed: the mount's Y turns over.
+	const FVector Mount = Room.AcPos +
+		Room.AcRot.RotateVector(FVector(AcCottageBeamMount.X, -AcCottageBeamMount.Y, AcCottageBeamMount.Z) / 100.0);
+	const auto HasLanternNear = [&Mount](const FAcEnvCell& Cell)
+	{
+		return Cell.Statics.ContainsByPredicate([&Mount](const FAcScenePlacement& Static)
+		{
+			return AcAuthoredProp::Role(Static.ModelId) == AcAuthoredProp::ERole::WallLantern &&
+				FVector::Dist(Static.AcPos, Mount) * 100.0 <= AcCottageLanternReachCm;
+		});
+	};
+	if (HasLanternNear(Room)) { return false; }
+	for (const int32 Index : Room.Visible)
+	{
+		const FAcEnvCell* Cell = FindCell(static_cast<uint16>(Index));
+		if (Cell && HasLanternNear(*Cell)) { return false; }
+	}
+	return true;
+}
 
 void UAcHoltburgPresentationComponent::AddCottageLantern(UStaticMeshComponent& SourceMesh)
 {
@@ -31,9 +65,7 @@ void UAcHoltburgPresentationComponent::AddCottageLantern(UStaticMeshComponent& S
 		if (!Mesh) { return; }
 		Meshes.Add(Mesh);
 	}
-	// Accepted beam mount, measured in this room's native local centimetres. The
-	// hanging ring seats one centimetre into the timber; the housing clears the floor.
-	const FTransform Mount(FQuat::Identity, FVector(205.007966, -0.003963, 295.086605), FVector(1.000046));
+	const FTransform Mount(FQuat::Identity, AcCottageBeamMount, FVector(1.000046));
 	for (UStaticMesh* Mesh : Meshes)
 	{
 		UStaticMeshComponent* Part = AddMesh(SourceMesh, SourceMesh, Mesh, EAcPresentationLighting::RetainSource, NAME_None, Mount);

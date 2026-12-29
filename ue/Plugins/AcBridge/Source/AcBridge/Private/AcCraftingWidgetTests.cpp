@@ -1302,6 +1302,11 @@ bool FAcCraftingSalvageSummaryTest::RunTest(const FString& Parameters)
 	Window.Domain->SetItemStaged(DaggerIid, true, Note);
 	FAcUiModelTestAccess::SetCraftingPending(*Window.Domain);
 	TestTrue(TEXT("a salvage in flight"), Window.Domain->IsOperationPending());
+	TestTrue(TEXT("keeps items from being used on a target"), Window.Domain->HoldsTargetedUse());
+	// #10227: a bag could not be applied, nor a kit used, until relog.
+	FAcUiModelTestAccess::TimeOutCrafting(*Window.Domain);
+	TestTrue(TEXT("one left unanswered still waits for its result, and frees the other items"),
+		Window.Domain->IsOperationPending() && !Window.Domain->HoldsTargetedUse());
 	FAcUiModelTestAccess::SettleCrafting(*Window.Domain, TEXT("Salvaged the item: 7 Steel."));
 	TestTrue(TEXT("settled: over, its summary in the footer"), !Window.Domain->IsOperationPending() &&
 		Window.Footer() == TEXT("Salvaged the item: 7 Steel."));

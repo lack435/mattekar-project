@@ -162,6 +162,8 @@ private:
 	/** The player is using the mouse, the keyboard or a gamepad, and has not been for so long that the places ahead must go on. */
 	bool IsRestingForPlayer();
 	void AdvanceSwitch(float DeltaSeconds);
+	/** #10179: coarser while a place comes in; also on a frame with no ground, or it would stay so while the next one waits. */
+	void CoarsenLampShadows(const UWorld& World);
 	/** The figure stands at Spot from now on, the place whole or to be built: only where nobody sees the cut. */
 	void GoToPlace(const FAcCharacterSceneSpot& Spot);
 	/** With little memory, what the last place was made of goes before the next one is built. */

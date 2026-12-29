@@ -70,6 +70,7 @@ bool FAcUiPointerPreWorldShellTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the painted pointer checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);

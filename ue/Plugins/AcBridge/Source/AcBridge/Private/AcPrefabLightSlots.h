@@ -56,6 +56,8 @@ enum class EAcLanternFixing : uint8
 	Bracket,
 	/** Two chain links, the upper one driven into the beam above. */
 	Chain,
+	/** Two chain links from an iron plate on the ceiling above (#10209). */
+	CeilingChain,
 };
 
 inline const FVector AcMineWickOffset(0., 0., -36.);
@@ -103,6 +105,8 @@ struct FAcLightSlot
 	EAcChandelierChain Chain = EAcChandelierChain::Short;
 	/** Wall lantern fixture only: the ironwork that holds it (#10175). */
 	EAcLanternFixing Fixing = EAcLanternFixing::None;
+	/** Wall lantern fixture only: burns the general store's warmer light (#10175) in place of the setup's own. */
+	bool bWarm = false;
 
 	/** The slot's light position, prefab-local. */
 	FVector LightLocation() const;
@@ -193,7 +197,7 @@ struct FAcLightSlotResolution
 
 namespace AcPrefabLightSlots
 {
-	/** Reads a slot's "fixing" ("bracket" or "chain") for the fixture SetupId; false when it is not a wall lantern's. */
+	/** Reads a slot's "fixing" ("bracket", "chain" or "ceiling_chain") for the fixture SetupId; false when it is not a wall lantern's. */
 	bool ReadFixing(const FJsonValue& Value, uint32 SetupId, EAcLanternFixing& OutFixing);
 	/** Keep the fitted spread and the rendered mineral on the same colour choice. */
 	uint32 MineralSeed(uint32 CellId, const FString& SlotId);
@@ -251,7 +255,7 @@ namespace AcPrefabLightSlots
 	/**
 	 * One slot entry: {"id", "kind": "wall_torch"|"fixture", "location": [x, y, z], "yaw"?, "priority"?, "setup"
 	 * (a fixture's), "clearance"?: {"min", "max"}, "covers_cm"?, "required"?, "gloomy"?, "rock"?, "broad_chandelier"?,
-	 * "chain"?}. The table and a dungeon recipe's light rules read it alike; a rule that places the slot itself
+	 * "chain"?, "fixing"?, "warm"?}. The table and a dungeon recipe's light rules read it alike; a rule that places the slot itself
 	 * reads it without a location (bNeedsLocation false).
 	 */
 	bool ReadSlot(const FJsonObject& Object, FAcLightSlot& OutSlot, FString& OutError, bool bNeedsLocation = true);

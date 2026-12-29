@@ -1293,6 +1293,14 @@ bool FAcCharacterSceneWorldLightsAndCustomDepthTest::RunTest(const FString&)
 	FAcCharacterSceneLampShadows::ResolveForTier(1, Rays, Samples, Bias);
 	TestEqual(TEXT("Medium rays"), FString(Rays), FString(TEXT("4")));
 	TestEqual(TEXT("Medium samples"), FString(Samples), FString(TEXT("4")));
+
+	// #10179: a place comes in with coarser lamp shadows only where the page pool is small for the pixels drawn.
+	TestEqual(TEXT("1080p fits High's pool"), FAcCharacterSceneLampShadows::FindCoarseness(1920.0 * 1080.0, 2048), 0.0f);
+	const float High = FAcCharacterSceneLampShadows::FindCoarseness(3840.0 * 2160.0, 2048);
+	TestTrue(TEXT("2160p does not"), High > 1.0f && High < 2.0f);
+	TestEqual(TEXT("half the pool is one step coarser"),
+		FAcCharacterSceneLampShadows::FindCoarseness(3840.0 * 2160.0, 1024), High + 1.0f, 0.001f);
+	TestEqual(TEXT("no view and no pool ask for nothing odd"), FAcCharacterSceneLampShadows::FindCoarseness(0.0, 0), 0.0f);
 	return true;
 }
 

@@ -399,6 +399,9 @@ void UAcLightingController::Initialize(UAcBridgeSubsystem& Owner)
 	GAcSunHeight = 0.0f;
 	GAcWeatherExposureOffsetEV = 0.0f;
 	GAcPlayerInDungeon = false;
+	WorldCollection = nullptr;
+	bWorldCollectionResolved = false;
+	PublishNightBlend(0.0f);
 	AppliedNightMode.Reset();
 	AppliedBrightValues.Reset();
 	AppliedDungeonMode.Reset();
@@ -413,6 +416,14 @@ void UAcLightingController::Deinitialize()
 	// No actor teardown: the subsystem's Deinitialize never reaped the lighting rig
 	// pre-extraction -- the cached lights belong to the map, and the spawned ones are
 	// transient (RF_Transient), dying with the world itself.
+	// Match Initialize: never let a dead world's night blend leak into the next one.
+	GAcNightBlend = 0.0f;
+	PublishNightBlend(0.0f);
+	GAcSunHeight = 0.0f;
+	GAcWeatherExposureOffsetEV = 0.0f;
+	GAcPlayerInDungeon = false;
+	WorldCollection = nullptr;
+	bWorldCollectionResolved = false;
 	Subsystem = nullptr;
 	WeatherPostProcessVolume = nullptr;
 	ExposureGradeVolume = nullptr;
@@ -424,11 +435,6 @@ void UAcLightingController::Deinitialize()
 	SeasonGradeVolume = nullptr;
 	SeasonGradeMaterial = nullptr;
 	DungeonViewerLight = nullptr;
-	// Match Initialize: never let a dead world's night blend leak into the next one.
-	GAcNightBlend = 0.0f;
-	GAcSunHeight = 0.0f;
-	GAcWeatherExposureOffsetEV = 0.0f;
-	GAcPlayerInDungeon = false;
 	AcMegaLightsPolicy::ApplyDungeonLocalShadows(false);
 	AcSceneExposure::ApplyEffectBlindMeter(*this, EAcExposureZone::Surface);
 }
@@ -462,6 +468,8 @@ void UAcLightingController::OnBridgeLost()
 	// The sun rays too: their weight is only updated in-world, so it would keep the last frame's.
 	SetSunRaysEnabled(false);
 	ApplySeasonGrade(0.0f);
+	GAcNightBlend = 0.0f;
+	PublishNightBlend(0.0f);
 	HideDungeonViewerLight();
 	AcMegaLightsPolicy::ApplyDungeonLocalShadows(false);
 	bNightLightsSnap = true;
@@ -622,6 +630,7 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		}
 	}
 	PublishGlowGain();         // the night glow gain the fixed-emission flame materials read
+	PublishNightBlend(GAcNightBlend); // sun-elevation night blend for spring foliage (#10169)
 	UpdateSkyRigCVars(Dt);      // re-apply ac.SkyRig* to the spawned rig when those CVars change
 }
 
@@ -822,6 +831,30 @@ void UAcLightingController::PublishGlowGain()
 		const UAcWinterFestiveDomain* Festive = Subsystem->GetDomain<UAcWinterFestiveDomain>();
 		const float Weight = Festive ? Festive->GetWindowWeight() : 0.0f;
 		Instance->SetScalarParameterValue(WindowGlowName, Weight * GetGlowExposureCompensation() * 100.0f);
+	}
+}
+
+void UAcLightingController::PublishNightBlend(float Value)
+{
+	if (!bWorldCollectionResolved)
+	{
+		bWorldCollectionResolved = true;
+		WorldCollection = LoadObject<UMaterialParameterCollection>(nullptr,
+			TEXT("/Game/Mattekar/RuntimeContent/MPC_AcWorld.MPC_AcWorld"));
+		if (!WorldCollection)
+		{
+			UE_LOG(LogAcBridge, Warning, TEXT("AC lighting: MPC_AcWorld is missing; NightBlend will not update"));
+		}
+	}
+	UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr;
+	if (!WorldCollection || !World)
+	{
+		return;
+	}
+	if (UMaterialParameterCollectionInstance* Instance = World->GetParameterCollectionInstance(WorldCollection))
+	{
+		static const FName NightBlendName(TEXT("NightBlend"));
+		Instance->SetScalarParameterValue(NightBlendName, FMath::Clamp(Value, 0.0f, 1.0f));
 	}
 }
 

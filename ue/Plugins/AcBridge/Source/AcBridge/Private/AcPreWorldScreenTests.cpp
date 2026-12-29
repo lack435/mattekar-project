@@ -752,6 +752,7 @@ bool FAcPreWorldWorstCaseLabelsFitTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the painted label checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FNoStaleScrollWarning NoStaleScroll(*this);
 	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
@@ -1023,6 +1024,7 @@ bool FAcPreWorldLoreFitsTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the painted lore checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FNoStaleScrollWarning NoStaleScroll(*this);
 	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
@@ -1116,6 +1118,7 @@ bool FAcPreWorldLoreTakesColumnWidthTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the painted lore checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FNoStaleScrollWarning NoStaleScroll(*this);
 	const TOptional<float> PriorTextScale = AcUiPresentation::GetTextScaleOverride();
@@ -1203,6 +1206,7 @@ bool FAcPreWorldLeftDragReachesPreviewAndLoreTest::RunTest(const FString& Parame
 		AddWarning(TEXT("No renderer: the pointer routing checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FNoStaleScrollWarning NoStaleScroll(*this);
 	const FString Long = FString::Join(TArray<FString>{ReferenceLore, ReferenceLore, ReferenceLore, ReferenceLore},
@@ -1289,6 +1293,7 @@ bool FAcPreWorldTextCheckCleanTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No renderer: the rendered text checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);

@@ -146,6 +146,8 @@ def wall_slot(room: Room, station: dict, kit: dict, height_cm: float | None = No
             "yaw": round(math.degrees(math.atan2(ny, nx)) - 90.0)}
     if kit["kind"] == "fixture":
         slot["setup"] = kit["setup"]
+    if "fixing" in kit:
+        slot["fixing"] = kit["fixing"]
     if rock:
         slot["rock"] = True
     return slot
@@ -379,7 +381,7 @@ def hanging_light(room: Room, recipe: dict, heritage: dict, blocked_share, limit
     if chandelier and room.area_m2 >= recipe["large_room_m2"]:
         kits.append(("chandelier", chandelier, lambda height: height >= chandelier["min_ceiling_cm"]))
     if lantern and room.area_m2 >= recipe["medium_room_m2"]:
-        kits.append(("lantern", lantern, lambda height: height <= lantern["max_ceiling_cm"]))
+        kits.append(("lantern", lantern, lambda height: lantern.get("min_ceiling_cm", 0) <= height <= lantern["max_ceiling_cm"]))
     for name, kit, suits in kits:
         for x, y in spots:
             ceiling = ceiling_above(room, x, y)
@@ -389,8 +391,18 @@ def hanging_light(room: Room, recipe: dict, heritage: dict, blocked_share, limit
                     "location": [x, y, ceiling - kit["below_ceiling_cm"]], "yaw": 0}
             if "clearance" in kit:
                 slot["clearance"] = kit["clearance"]
+            if "fixing" in kit:
+                slot["fixing"] = kit["fixing"]
             if fits(room, slot, kit["below_ceiling_cm"]) and blocked_share(slot) <= limit:
                 return slot
+    return None
+
+
+def hand_lantern(room: Room, recipe: dict) -> dict | None:
+    """The room's lantern the recipe places by hand (hand_lanterns), or None."""
+    for entry in recipe.get("hand_lanterns", ()):
+        if int(entry["shape"], 16) in room.shapes:
+            return {"id": "lantern", "kind": "fixture", "priority": 1, **{key: value for key, value in entry.items() if key != "shape"}}
     return None
 
 
@@ -460,7 +472,7 @@ def propose(room: Room, stations: list[dict], gloomy_room: bool, recipe: dict, b
     kits = {} if gloomy_room or heritage is None else recipe["heritages"][heritage]
     centre = []
     if kits:
-        hanging = hanging_light(room, recipe, kits, blocked_share, limit)
+        hanging = hand_lantern(room, recipe) or hanging_light(room, recipe, kits, blocked_share, limit)
         if hanging:
             entry_slots.append(hanging)
             centre.append((hanging["location"][0], hanging["location"][1]))

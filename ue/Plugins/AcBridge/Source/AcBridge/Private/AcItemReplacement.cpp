@@ -1,5 +1,6 @@
 #include "AcItemReplacement.h"
 
+#include "AcBoundMeshCorpus.h"
 #include "AcBridgeLog.h"
 #include "AcCharacterReads.h"
 #include "AcCreaturePilotMaterial.h"
@@ -21,7 +22,6 @@
 #include "Tasks/Task.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "Util/AcManifest.h"
 
 // Builds stage payloads under Content (AcBridge.Build.cs). Development builds read the checkout's SourceArt
 // first, so an edited payload shows on the next session without a rebuild refreshing the staged copy.
@@ -538,12 +538,36 @@ bool AcItemReplacement::DrawsTextureSet(const TMap<uint32, uint32>& Retarget, co
 
 static bool AcReadClassicBinding(uint32 SurfaceId, FAcRuntimeMaterialBindingData& OutBinding, FString& OutError);
 
+using FAcClassicMeshPtr = TSharedPtr<FAcRuntimeStaticMeshData, ESPMode::ThreadSafe>;
+
+namespace
+{
+/** What was read from the selected content slot's corpus so far (ForgetClassic). Game thread only. */
+struct FAcClassicReads
+{
+	/** The SurfaceTextures each Setup's Classic mesh draws (AcClassicTextures). */
+	TMap<uint32, TSet<uint32>> Textures;
+	/** Each base surface's hue, unset when it has none (or no Classic colour). */
+	TMap<uint32, TOptional<float>> BaseHues;
+	/** Per Setup, on the heap so a reference handed out survives the map growing. */
+	TMap<uint32, TUniquePtr<TMap<uint32, AcItemReplacement::FSurfaceTint>>> TintsBySetup;
+	/** The Classic meshes, null for one that is missing. */
+	TMap<uint32, FAcClassicMeshPtr> Meshes;
+	/** Those PrepareClassicMesh has a worker reading. */
+	TMap<uint32, UE::Tasks::TTask<FAcClassicMeshPtr>> MeshReads;
+	TMap<uint32, AcItemReplacement::FFinish> Finishes;
+	/** FindPoseTransform's answers by Setup and variant, unset for a pose that is not rigid. */
+	TMap<uint64, TOptional<FTransform>> Poses;
+};
+}
+
+static FAcClassicReads AcClassic;
+
 // The SurfaceTextures a Setup's Classic mesh draws, from its sections' bindings in the player's corpus; empty without
 // the corpus. Cached.
 static const TSet<uint32>& AcClassicTextures(uint32 SetupId)
 {
-	static TMap<uint32, TSet<uint32>> Cache;
-	if (const TSet<uint32>* Cached = Cache.Find(SetupId))
+	if (const TSet<uint32>* Cached = AcClassic.Textures.Find(SetupId))
 	{
 		return *Cached;
 	}
@@ -560,7 +584,7 @@ static const TSet<uint32>& AcClassicTextures(uint32 SetupId)
 			}
 		}
 	}
-	return Cache.Add(SetupId, MoveTemp(Textures));
+	return AcClassic.Textures.Add(SetupId, MoveTemp(Textures));
 }
 
 FString AcItemReplacement::FindMaterialPayload(uint32 SetupId, const TMap<uint32, uint32>& Retarget)
@@ -826,35 +850,10 @@ FString AcItemReplacement::LodDirectory(const FString& Directory, int32 Lod)
 	return Lod == 0 ? Directory : FPaths::Combine(Directory, FString::Printf(TEXT("lod%d"), Lod));
 }
 
-// The player's Classic bound-mesh corpus (Setup meshes and their wield-pose variants), loaded once.
-static const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe>& AcSharedClassicArchive()
-{
-	static TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Archive;
-	static bool bTried = false;
-	if (!bTried)
-	{
-		bTried = true;
-		const FString Path = AcUtil::AcLooseArtifactPath(TEXT("runtime-bound-mesh-corpus.accontent"));
-		FString Error;
-		Archive = Path.IsEmpty() ? nullptr : FAcRuntimeContentArchive::Load(Path, Error);
-		if (!Archive.IsValid())
-		{
-			UE_LOG(LogAcObjectMirror, Warning, TEXT("AC_ITEM_REPLACEMENT no Classic mesh corpus (%s): %s"),
-				*Path, *Error);
-		}
-	}
-	return Archive;
-}
-
-static FAcRuntimeContentArchive* AcClassicArchive()
-{
-	return AcSharedClassicArchive().Get();
-}
-
 // A retail surface's Classic material binding from the player's corpus; false, with the reason, when it has none.
 static bool AcReadClassicBinding(uint32 SurfaceId, FAcRuntimeMaterialBindingData& OutBinding, FString& OutError)
 {
-	FAcRuntimeContentArchive* Archive = AcClassicArchive();
+	const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe>& Archive = AcBoundMeshCorpus::Get();
 	TArray<uint8> Bytes;
 	if (!Archive)
 	{
@@ -1035,7 +1034,7 @@ TMap<uint32, AcItemReplacement::FFinish> AcItemPayloadFinishes(const FString& Di
 {
 	TMap<uint32, AcItemReplacement::FFinish> Finishes;
 	// A directory no registered Setup or candidate owns has no surfaces to look up.
-	if (AcPayloadSetup(Directory) == 0 || !AcClassicArchive())
+	if (AcPayloadSetup(Directory) == 0 || !AcBoundMeshCorpus::Get())
 	{
 		return Finishes;
 	}
@@ -1103,7 +1102,7 @@ static bool AcClassicSurfaceTexels(uint32 SurfaceId, TArray<FColor>& OutTexels, 
 	}
 	TArray<uint8> Bytes;
 	FAcRuntimeTextureData Texture;
-	if (!AcClassicArchive()->Read(EAcRuntimeContentKind::Texture2D, Binding.TextureSourceId, Binding.TextureVariant, Bytes,
+	if (!AcBoundMeshCorpus::Get()->Read(EAcRuntimeContentKind::Texture2D, Binding.TextureSourceId, Binding.TextureVariant, Bytes,
 		OutError) || !FAcRuntimeTexture::Decode(Bytes, Texture, OutError))
 	{
 		return false;
@@ -1119,12 +1118,10 @@ static bool AcClassicSurfaceTexels(uint32 SurfaceId, TArray<FColor>& OutTexels, 
 bool AcItemReplacement::FindSurfaceTint(uint32 BaseSurface, TConstArrayView<FColor> VariantTexels,
 	FSurfaceTint& OutTint)
 {
-	// The base surface's hue, unset when it has none (or no Classic colour), per surface.
-	static TMap<uint32, TOptional<float>> BaseHues;
-	TOptional<float>* BaseHue = BaseHues.Find(BaseSurface);
+	TOptional<float>* BaseHue = AcClassic.BaseHues.Find(BaseSurface);
 	if (!BaseHue)
 	{
-		BaseHue = &BaseHues.Add(BaseSurface);
+		BaseHue = &AcClassic.BaseHues.Add(BaseSurface);
 		TArray<FColor> BaseTexels;
 		FString Error;
 		float Hue = 0.0f;
@@ -1150,15 +1147,13 @@ bool AcItemReplacement::FindSurfaceTint(uint32 BaseSurface, TConstArrayView<FCol
 
 const TMap<uint32, AcItemReplacement::FSurfaceTint>& AcItemReplacement::FindSurfaceTints(uint32 SetupId)
 {
-	// Per Setup, on the heap so a reference handed out survives the map growing.
-	static TMap<uint32, TUniquePtr<TMap<uint32, FSurfaceTint>>> TintsBySetup;
-	if (const TUniquePtr<TMap<uint32, FSurfaceTint>>* Cached = TintsBySetup.Find(SetupId))
+	if (const TUniquePtr<TMap<uint32, FSurfaceTint>>* Cached = AcClassic.TintsBySetup.Find(SetupId))
 	{
 		return **Cached;
 	}
-	TMap<uint32, FSurfaceTint>& Tints = *TintsBySetup.Add(SetupId, MakeUnique<TMap<uint32, FSurfaceTint>>());
+	TMap<uint32, FSurfaceTint>& Tints = *AcClassic.TintsBySetup.Add(SetupId, MakeUnique<TMap<uint32, FSurfaceTint>>());
 	const TMap<uint32, uint32>* SurfaceMap = FindSurfaceMap(SetupId);
-	if (!SurfaceMap || !AcClassicArchive())
+	if (!SurfaceMap || !AcBoundMeshCorpus::Get())
 	{
 		return Tints;
 	}
@@ -1186,13 +1181,6 @@ const TMap<uint32, AcItemReplacement::FSurfaceTint>& AcItemReplacement::FindSurf
 	return Tints;
 }
 
-using FAcClassicMeshPtr = TSharedPtr<FAcRuntimeStaticMeshData, ESPMode::ThreadSafe>;
-
-/** The Classic meshes read so far, null for one that is missing. Game thread only. */
-static TMap<uint32, FAcClassicMeshPtr> AcClassicMeshes;
-/** Those PrepareClassicMesh has a worker reading. */
-static TMap<uint32, UE::Tasks::TTask<FAcClassicMeshPtr>> AcClassicMeshReads;
-
 static FAcClassicMeshPtr AcReadClassicMesh(const FAcRuntimeContentArchive& Archive, uint32 SetupId)
 {
 	TArray<uint8> Bytes;
@@ -1208,26 +1196,26 @@ static FAcClassicMeshPtr AcReadClassicMesh(const FAcRuntimeContentArchive& Archi
 
 const FAcRuntimeStaticMeshData* AcItemReplacement::FindClassicMesh(uint32 SetupId)
 {
-	if (const FAcClassicMeshPtr* Cached = AcClassicMeshes.Find(SetupId))
+	if (const FAcClassicMeshPtr* Cached = AcClassic.Meshes.Find(SetupId))
 	{
 		return Cached->Get();
 	}
-	const FAcRuntimeContentArchive* Archive = AcClassicArchive();
-	return AcClassicMeshes.Add(SetupId, Archive ? AcReadClassicMesh(*Archive, SetupId) : nullptr).Get();
+	const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe>& Archive = AcBoundMeshCorpus::Get();
+	return AcClassic.Meshes.Add(SetupId, Archive ? AcReadClassicMesh(*Archive, SetupId) : nullptr).Get();
 }
 
 bool AcItemReplacement::PrepareClassicMesh(uint32 SetupId)
 {
-	const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe>& Archive = AcSharedClassicArchive();
-	if (AcClassicMeshes.Contains(SetupId) || !Archive || !Archive->Contains(EAcRuntimeContentKind::StaticMesh, SetupId, 0))
+	const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe>& Archive = AcBoundMeshCorpus::Get();
+	if (AcClassic.Meshes.Contains(SetupId) || !Archive || !Archive->Contains(EAcRuntimeContentKind::StaticMesh, SetupId, 0))
 	{
-		AcClassicMeshReads.Remove(SetupId);
+		AcClassic.MeshReads.Remove(SetupId);
 		return true;
 	}
-	UE::Tasks::TTask<FAcClassicMeshPtr>* Read = AcClassicMeshReads.Find(SetupId);
+	UE::Tasks::TTask<FAcClassicMeshPtr>* Read = AcClassic.MeshReads.Find(SetupId);
 	if (!Read)
 	{
-		Read = &AcClassicMeshReads.Add(SetupId, UE::Tasks::Launch(TEXT("AcClassicMesh"),
+		Read = &AcClassic.MeshReads.Add(SetupId, UE::Tasks::Launch(TEXT("AcClassicMesh"),
 			[Archive, SetupId] { return AcReadClassicMesh(*Archive, SetupId); }, UE::Tasks::ETaskPriority::High));
 		AcCharacterReads::Add(*Read);
 	}
@@ -1235,22 +1223,21 @@ bool AcItemReplacement::PrepareClassicMesh(uint32 SetupId)
 	{
 		return false;
 	}
-	AcClassicMeshes.Add(SetupId, Read->GetResult());
-	AcClassicMeshReads.Remove(SetupId);
+	AcClassic.Meshes.Add(SetupId, Read->GetResult());
+	AcClassic.MeshReads.Remove(SetupId);
 	return true;
 }
 
 AcItemReplacement::FFinish AcItemReplacement::FindClassicFinish(uint32 SurfaceId)
 {
-	static TMap<uint32, FFinish> Finishes;
-	if (const FFinish* Known = Finishes.Find(SurfaceId))
+	if (const FFinish* Known = AcClassic.Finishes.Find(SurfaceId))
 	{
 		return *Known;
 	}
 	FAcRuntimeMaterialBindingData Binding;
 	FString Error;
 	const FFinish Finish = SurfaceId != 0 && AcReadClassicBinding(SurfaceId, Binding, Error) ? FinishFor(Binding) : FFinish{};
-	return Finishes.Add(SurfaceId, Finish);
+	return AcClassic.Finishes.Add(SurfaceId, Finish);
 }
 
 TArray<FVector3f> AcItemReplacement::FindCrystalPoints(const FAcRuntimeStaticMeshData& Mesh,
@@ -1291,9 +1278,8 @@ bool AcItemReplacement::FindPoseTransform(uint32 SetupId, uint32 Variant, FTrans
 	{
 		return true;
 	}
-	static TMap<uint64, TOptional<FTransform>> Solved;
 	const uint64 Key = (static_cast<uint64>(SetupId) << 32) | Variant;
-	if (const TOptional<FTransform>* Cached = Solved.Find(Key))
+	if (const TOptional<FTransform>* Cached = AcClassic.Poses.Find(Key))
 	{
 		if (Cached->IsSet())
 		{
@@ -1301,8 +1287,8 @@ bool AcItemReplacement::FindPoseTransform(uint32 SetupId, uint32 Variant, FTrans
 		}
 		return Cached->IsSet();
 	}
-	FAcRuntimeContentArchive* Archive = AcClassicArchive();
-	TOptional<FTransform>& Result = Solved.Add(Key);
+	const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe>& Archive = AcBoundMeshCorpus::Get();
+	TOptional<FTransform>& Result = AcClassic.Poses.Add(Key);
 	if (!Archive)
 	{
 		return false;
@@ -1329,4 +1315,10 @@ bool AcItemReplacement::FindPoseTransform(uint32 SetupId, uint32 Variant, FTrans
 		TEXT("AC_ITEM_REPLACEMENT no rigid pose for setup 0x%08X variant %u (%d vs %d vertices, %s); keeping Classic"),
 		SetupId, Variant, Canonical.Vertices.Num(), Posed.Vertices.Num(), *Error);
 	return false;
+}
+
+void AcItemReplacement::ForgetClassic()
+{
+	AcClassic = {};
+	AcForgetPayloads();
 }

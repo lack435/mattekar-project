@@ -72,6 +72,8 @@ def _slot_line(slot: dict) -> str:
         fields.append(f'"chain": {_json_string(slot["chain"])}')
     if slot.get("fixing"):
         fields.append(f'"fixing": {_json_string(slot["fixing"])}')
+    if slot.get("warm"):
+        fields.append('"warm": true')
     return "{" + ", ".join(fields) + "}"
 
 
