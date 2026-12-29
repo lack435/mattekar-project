@@ -1,4 +1,5 @@
 #include "MattekarSettingsApplyTransaction.h"
+#include "MattekarPlayerSettings.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -307,6 +308,8 @@ bool FMattekarSettingsApplyTransactionRecoveryTest::RunTest(const FString&)
 				Recovery, Error));
 		TestEqual(TEXT("complete committed drift is preserved"), Recovery.Outcome,
 			EMattekarSettingsRecoveryOutcome::CommittedActivePreserved);
+		TestTrue(TEXT("the player is told a kept edit came from outside"),
+			UMattekarPlayerSettings::GetRecoveryNotice(Recovery.Outcome).Contains(TEXT("changed outside the game")));
 		TestTrue(TEXT("drifted active pair remains byte-identical"),
 			TransactionActiveEquals(
 				Root.Path, {'b', 'a', 'd'}, TransactionCandidateMattekar));
@@ -359,6 +362,8 @@ bool FMattekarSettingsApplyTransactionRecoveryTest::RunTest(const FString&)
 		TestEqual(TEXT("zero-byte active state restores retained baseline"),
 			Recovery.Outcome,
 			EMattekarSettingsRecoveryOutcome::CommittedCorruptionRestoredBaseline);
+		TestFalse(TEXT("an emptied file is not called an outside change"),
+			UMattekarPlayerSettings::GetRecoveryNotice(Recovery.Outcome).Contains(TEXT("changed outside the game")));
 		TestTrue(TEXT("zero-byte recovery installs the retained baseline pair"),
 			TransactionActiveEquals(
 				Root.Path, TransactionBaseGame, TransactionBaseMattekar));
@@ -847,6 +852,8 @@ bool FMattekarSettingsApplyTransactionOutcomeCoverageTest::RunTest(const FString
 				Recovery, Error));
 		TestEqual(TEXT("baseline reclassification outcome"), Recovery.Outcome,
 			EMattekarSettingsRecoveryOutcome::CommittedBaselineReclassified);
+		TestTrue(TEXT("the player is told an old copy came from outside"),
+			UMattekarPlayerSettings::GetRecoveryNotice(Recovery.Outcome).Contains(TEXT("changed outside the game")));
 		TestFalse(TEXT("baseline reclassification bounds transaction retention"),
 			IFileManager::Get().DirectoryExists(*StaleDirectory));
 	}

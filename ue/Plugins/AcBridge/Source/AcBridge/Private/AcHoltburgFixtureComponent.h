@@ -27,6 +27,10 @@ private:
     /** The retail light moved to the remastered lamp head, and where it came from. */
     TWeakObjectPtr<class ULightComponent> LampLight;
     FVector LampLightRelative = FVector::ZeroVector;
+    FRotator LampLightRelativeRotation = FRotator::ZeroRotator;
+    /** How the lamp's roof and tray shade its light (#10201): soft, and at no shadow's cost. Optional. */
+    UPROPERTY(Transient) TObjectPtr<class UTextureLightProfile> LampProfile = nullptr;
+    void TakeLampLight(class ULightComponent& Light);
     void RestoreLampLight();
     bool bSourceVisible = true;
     bool bLoaded = false;

@@ -6905,6 +6905,24 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/M_bronze.M_bronze",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/SurfaceTiers/MI_bronze_SurfaceOff.MI_bronze_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/SurfaceTiers/MI_bronze_SurfaceLow.MI_bronze_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/SurfaceTiers/MI_bronze_SurfaceHigh.MI_bronze_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/SurfaceTiers/MI_bronze_SurfaceUltra.MI_bronze_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/M_iron.M_iron",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/SurfaceTiers/MI_iron_SurfaceOff.MI_iron_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/SurfaceTiers/MI_iron_SurfaceLow.MI_iron_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/SurfaceTiers/MI_iron_SurfaceHigh.MI_iron_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/SurfaceTiers/MI_iron_SurfaceUltra.MI_iron_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/Gharundim/Signs/M_Forge.M_Forge",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/Gharundim/Signs/SurfaceTiers/MI_Forge_SurfaceOff.MI_Forge_SurfaceOff",
@@ -7679,6 +7697,33 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/M_DeadwoodHighRoot.M_DeadwoodHighRoot",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodHighRoot_SurfaceOff.MI_DeadwoodHighRoot_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodHighRoot_SurfaceLow.MI_DeadwoodHighRoot_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodHighRoot_SurfaceHigh.MI_DeadwoodHighRoot_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodHighRoot_SurfaceUltra.MI_DeadwoodHighRoot_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/M_DeadwoodHollowStump.M_DeadwoodHollowStump",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodHollowStump_SurfaceOff.MI_DeadwoodHollowStump_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodHollowStump_SurfaceLow.MI_DeadwoodHollowStump_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodHollowStump_SurfaceHigh.MI_DeadwoodHollowStump_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodHollowStump_SurfaceUltra.MI_DeadwoodHollowStump_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/M_DeadwoodWindfall.M_DeadwoodWindfall",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodWindfall_SurfaceOff.MI_DeadwoodWindfall_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodWindfall_SurfaceLow.MI_DeadwoodWindfall_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodWindfall_SurfaceHigh.MI_DeadwoodWindfall_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_DeadwoodWindfall_SurfaceUltra.MI_DeadwoodWindfall_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/M_LengthwiseDeadwood.M_LengthwiseDeadwood",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood/SurfaceTiers/MI_LengthwiseDeadwood_SurfaceOff.MI_LengthwiseDeadwood_SurfaceOff",
@@ -8108,6 +8153,15 @@
         "/Game/Mattekar/Rendition/WorldArt/SettlementPortalMarker/SurfaceTiers/MI_Bronze_SurfaceLow.MI_Bronze_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/SettlementPortalMarker/SurfaceTiers/MI_Bronze_SurfaceHigh.MI_Bronze_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/SettlementPortalMarker/SurfaceTiers/MI_Bronze_SurfaceUltra.MI_Bronze_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/SharedFortifications/M_PlankBridgeWood.M_PlankBridgeWood",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/SharedFortifications/SurfaceTiers/MI_PlankBridgeWood_SurfaceOff.MI_PlankBridgeWood_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/SharedFortifications/SurfaceTiers/MI_PlankBridgeWood_SurfaceLow.MI_PlankBridgeWood_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/SharedFortifications/SurfaceTiers/MI_PlankBridgeWood_SurfaceHigh.MI_PlankBridgeWood_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/SharedFortifications/SurfaceTiers/MI_PlankBridgeWood_SurfaceUltra.MI_PlankBridgeWood_SurfaceUltra"
       ]
     },
     {

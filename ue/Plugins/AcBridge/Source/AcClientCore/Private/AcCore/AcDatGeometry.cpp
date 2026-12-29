@@ -141,7 +141,7 @@ namespace AcCore
 			{
 				Node.bSolid = Reader.U32() != 0;
 				Node.Sphere = Reader.Sphere();
-				ReadU16List(Reader, Reader.Count(2), Node.PolygonIds);
+				ReadU16List(Reader, Reader.LimitedCount(2, MaximumShortIds), Node.PolygonIds);
 			}
 		}
 		else
@@ -184,7 +184,7 @@ namespace AcCore
 					*OutDrawingSphere = Sphere;
 				}
 				const size_t PolygonCount = Reader.Count(2);
-				const size_t PortalCount = bPortal ? Reader.Count(4) : 0;
+				const size_t PortalCount = bPortal ? Reader.LimitedCount(4, MaximumShortIds) : 0;
 				Reader.Skip(PolygonCount * 2);
 				if (OutPortals)
 				{
@@ -349,7 +349,7 @@ namespace AcCore
 		{
 			return false;
 		}
-		const size_t Count = Reader.Count(16);
+		const size_t Count = Reader.LimitedCount(16, MaximumShortIds);
 		for (size_t Index = 0; Index < Count; ++Index)
 		{
 			const uint32_t CellId = Reader.U32();

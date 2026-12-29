@@ -57,6 +57,7 @@ public:
 private:
 	friend class FAcPrefabLightSlotChainTest;
 	friend class FAcPrefabLightSlotHoldingGateTest;
+	friend class FAcPrefabLightSlotLanternFixingTest;
 
 	/** What a light slot is waiting for, given the state that keeps it dark. */
 	struct FHoldState
@@ -79,6 +80,8 @@ private:
 	bool TryBuild();
 	bool BuildWallTorch(UStaticMeshComponent& Anchor);
 	bool BuildFixture(UStaticMeshComponent& Anchor);
+	/** Add the ironwork that holds a wall lantern (#10175); Lantern is the fixture's root. */
+	void AddFixing(UStaticMeshComponent& Lantern, UStaticMesh& Mesh);
 	void Present(bool bEnabled);
 	void UpdateMineral(bool bEnabled);
 	void MakeGhost(UStaticMeshComponent& Mesh);
@@ -101,6 +104,9 @@ private:
 	TWeakObjectPtr<UStaticMeshComponent> MineralWall;
 	bool bBroadChandelier = false;
 	EAcChandelierChain Chain = EAcChandelierChain::Short;
+	EAcLanternFixing Fixing = EAcLanternFixing::None;
+	/** Keeps the fixing's mesh loaded until the slot is built. */
+	TSharedPtr<struct FStreamableHandle> FixingLoad;
 	uint32 AnchorCellId = 0;
 	bool bGhost = false;
 	bool bBuilt = false;

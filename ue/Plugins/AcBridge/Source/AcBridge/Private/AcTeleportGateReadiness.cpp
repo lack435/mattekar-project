@@ -3,9 +3,13 @@
 #include "AcBiomeDressingDomain.h"
 #include "AcBridgeLog.h"
 #include "AcCharacterPresentationDomain.h"
+#include "AcCharacterSceneGrounds.h"
 #include "AcDomainProfile.h"
+#include "AcGroundWindow.h"
 #include "AcObjectMirror.h"
+#include "AcRegionalScenery.h"
 #include "AcWorldStreamer.h"
+#include "Components/StaticMeshComponent.h"
 
 #include "Engine/World.h"
 #include "Util/AcPlacePipelines.h"
@@ -162,8 +166,26 @@ FString UAcTeleportGate::DescribeOpenParts() const
 	return FString::Printf(TEXT("open:%s; last open:%s; %u pipelines compiling"), *Open, *Closed, LastPendingPipelines);
 }
 
+void UAcTeleportGate::CompileArrivalGrounds()
+{
+	const AActor* Terrain = Streamer && !bDestIndoors ? Streamer->GetTerrainActorForBiome(DestLandblock) : nullptr;
+	const UStaticMeshComponent* Surface = Terrain ? Terrain->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+	const UAcRegionalScenerySubsystem* Scenery = GetWorld() ? GetWorld()->GetSubsystem<UAcRegionalScenerySubsystem>() : nullptr;
+	if (!Surface || !Scenery)
+	{
+		return;
+	}
+	if (!ArrivalGrounds)
+	{
+		ArrivalGrounds = MakeShared<FAcCharacterSceneGrounds>();
+	}
+	const FAcCharacterSceneGrounds::FArea Area{DestLandblock, AcGroundWindow::GetPlayerRadius()};
+	ArrivalGrounds->Update(*Streamer, *Scenery, *Surface, {Area}, /*bOneAtATime=*/false);
+}
+
 bool UAcTeleportGate::AreDestinationAssetsReady()
 {
+	CompileArrivalGrounds();
 	const bool bLandblockReady = Streamer && DestLandblock != 0 &&
 		Streamer->IsLandblockRealized(DestLandblock, bDestIndoors, DestCellId);
 	const bool bWindowReady = Streamer && Streamer->IsPortalBulkComplete(DestLandblock);

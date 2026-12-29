@@ -15,9 +15,8 @@
 static constexpr uint32 DatPatchClientLanguage = 2u;
 static constexpr uint32 DatPatchProgressInterval = 500u;
 
-void FAcNativeSessionWorker::OpenDatOverlay()
+static FString FindDatOverlayRoot()
 {
-	// Before the interrogation, which reports the overlay's iterations, and before any world-entry DAT open.
 	FString InstallRoot = FPlatformMisc::GetEnvironmentVariable(TEXT("MATTEKAR_INSTALL_ROOT"));
 	if (InstallRoot.IsEmpty())
 	{
@@ -27,14 +26,32 @@ void FAcNativeSessionWorker::OpenDatOverlay()
 			InstallRoot = LocalAppData / TEXT("Mattekar");
 		}
 	}
-	if (InstallRoot.IsEmpty() || DatDirectory.IsEmpty())
+	return InstallRoot.IsEmpty() ? FString() : InstallRoot / TEXT("cache/dat-overlay");
+}
+
+FString AcFindNativeDatOverlayDirectory(const FString& Host, uint16 Port, const FString& OverlaySourceKey)
+{
+	const FString Root = FindDatOverlayRoot();
+	const std::filesystem::path Directory = AcCore::FindDatOverlayDirectory(std::filesystem::path(*Root),
+		AcCore::MakeDatOverlayServerKey(TCHAR_TO_UTF8(*Host), Port), TCHAR_TO_UTF8(*OverlaySourceKey));
+#if PLATFORM_WINDOWS
+	return FString(Directory.c_str());
+#else
+	return FString(UTF8_TO_TCHAR(Directory.c_str()));
+#endif
+}
+
+void FAcNativeSessionWorker::OpenDatOverlay()
+{
+	// Before the interrogation, which reports the overlay's iterations, and before any world-entry DAT open.
+	const FString Root = FindDatOverlayRoot();
+	if (Root.IsEmpty() || DatDirectory.IsEmpty())
 	{
 		AcCore::DeactivateDatOverlay();
 		UE_LOG(LogAcNativeSession, Warning, TEXT("Native DAT overlay unavailable (no %s); server DAT patches are not kept"),
-			InstallRoot.IsEmpty() ? TEXT("install directory") : TEXT("DAT directory"));
+			Root.IsEmpty() ? TEXT("install directory") : TEXT("DAT directory"));
 		return;
 	}
-	const FString Root = InstallRoot / TEXT("cache/dat-overlay");
 	const std::string Key = AcCore::MakeDatOverlayServerKey(TCHAR_TO_UTF8(*Host), Port);
 	if (!AcCore::ActivateDatOverlay(std::filesystem::path(*Root), Key, std::filesystem::path(*DatDirectory),
 		TCHAR_TO_UTF8(*OverlaySourceKey)))

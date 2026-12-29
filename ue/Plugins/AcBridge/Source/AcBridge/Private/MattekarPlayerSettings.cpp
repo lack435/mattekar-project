@@ -169,6 +169,19 @@ const FString& UMattekarPlayerSettings::GetUserConfigFilename()
 	return MattekarUserIni;
 }
 
+FString UMattekarPlayerSettings::GetRecoveryNotice(const EMattekarSettingsRecoveryOutcome Outcome)
+{
+	// Both files were whole and only differed from the last save: an edit by hand or an old copy put back.
+	if (Outcome == EMattekarSettingsRecoveryOutcome::CommittedActivePreserved ||
+		Outcome == EMattekarSettingsRecoveryOutcome::CommittedBaselineReclassified)
+	{
+		return TEXT("Your settings files were changed outside the game. "
+			"Please check that your settings are as you want them.");
+	}
+	return TEXT("Some of your settings files were missing or damaged and had to be repaired. "
+		"Please check that your settings are as you want them.");
+}
+
 bool UMattekarPlayerSettings::LoadAndMigrate(
 	FString& OutError,
 	FString& OutWarning)
@@ -380,8 +393,7 @@ bool UMattekarPlayerSettings::LoadAndMigrate(
 	}
 	if (Bootstrap.bReportedCorruption)
 	{
-		const FString RecoveryWarning =
-			TEXT("Settings corruption was repaired before either settings owner loaded");
+		const FString RecoveryWarning = GetRecoveryNotice(Bootstrap.RecoveryOutcome);
 		OutWarning = OutWarning.IsEmpty()
 			? RecoveryWarning : OutWarning + TEXT(". ") + RecoveryWarning;
 	}

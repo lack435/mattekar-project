@@ -37,6 +37,12 @@ static const TCHAR* const ArmsRecord =
 	TEXT(R"("subpalettes":[["0x04000BF6",0,2048]],"textures":[],"parts":[[0,"0x010008B0"],[1,"0x010008C6"],[2,)")
 	TEXT(R"("0x010008B6"],[3,"0x010008B4"],[4,"0x010008C7"],[5,"0x01000913"],[6,"0x010008B9"],[7,"0x010001EC"],[8,)")
 	TEXT(R"("0x010001EC"]]},)")
+	TEXT(R"({"location":1,"placement":1,"setup":"0x02000BBA","weenie":31715,"scale":1,"palette":"0x04000BEF",)")
+	TEXT(R"("subpalettes":[["0x04000BEF",0,2048]],"textures":[],"parts":[[0,"0x01002821"]]},)")
+	TEXT(R"({"location":1,"placement":1,"setup":"0x0200012A","weenie":31716,"scale":1,"palette":"0x04000BEF",)")
+	TEXT(R"("subpalettes":[["0x04000BEF",0,2048]],"textures":[],"parts":[[0,"0x010002A7"]]},)")
+	TEXT(R"({"location":1,"placement":1,"setup":"0x02000124","weenie":31717,"scale":1,"palette":"0x04000BEF",)")
+	TEXT(R"("subpalettes":[["0x04000BEF",0,2048]],"textures":[],"parts":[[0,"0x0100029F"]]},)")
 	TEXT(R"({"location":1,"placement":1,"setup":"0x0200130B","weenie":41512,"scale":1,"palette":"0x00000000",)")
 	TEXT(R"("subpalettes":[],"textures":[],"parts":[]},)")
 	TEXT(R"({"location":1,"placement":1,"setup":"0x020001FA","weenie":45533,"scale":1.2,"palette":"0x00000000",)")
@@ -84,7 +90,7 @@ static const FAcNativeHeldLook* FindArm(uint32 WeenieClassId)
 TArray<FAcNativeHeldLook> AcCharacterStartingArms::MakeHeld(const AcCore::FStartingArms& Arms)
 {
 	TArray<FAcNativeHeldLook> Held;
-	for (const uint32 WeenieClassId : {Arms.WeaponClassId, Arms.bShield ? AcCore::StartingShieldClassId : 0u})
+	for (const uint32 WeenieClassId : {Arms.WeaponClassId, Arms.bShield ? AcCore::StartingShieldClassId : Arms.AmmunitionClassId})
 	{
 		const FAcNativeHeldLook* const Item = WeenieClassId != 0u ? FindArm(WeenieClassId) : nullptr;
 		if (Item)

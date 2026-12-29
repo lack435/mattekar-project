@@ -59,6 +59,14 @@ public:
 		bool* bOutPending = nullptr,
 		FString* OutCandidateIdentity = nullptr,
 		FMattekarRenditionAssetResolution* OutRepresentationResolution = nullptr);
+	UStaticMesh* ResolveStreamedMesh(
+		uint32 SetupId,
+		TOptional<uint32> PlacementVariant,
+		bool* bOutPending = nullptr,
+		FString* OutCandidateIdentity = nullptr,
+		FMattekarRenditionAssetResolution* OutRepresentationResolution = nullptr);
+	/** Number of consecutive authored placement variants for a streamed Setup under the active rendition (>= 1). */
+	uint32 GetStreamedSetupMeshVariantCount(uint32 SetupId) const;
 	// True when the runtime corpus marks this Setup (at its effective placement variant) as having no
 	// drawable triangles -- empty by design, so a caller with no resolved mesh draws nothing rather
 	// than a placeholder (issue #1532). False for missing, malformed or failed art.

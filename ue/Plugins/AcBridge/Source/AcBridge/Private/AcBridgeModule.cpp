@@ -7,7 +7,7 @@
 #include "AcAutomationWorldReclaim.h"
 #include "AcFirstUseWaits.h"
 #include "AcGameThreadStallWatch.h"
-#include "AcCharacterScreens.h"
+#include "AcLobbyNativeServerData.h"
 #include "AcGamepad.h"
 #include "AcInstancedLod.h"
 #include "AcCrowdMenu.h"
@@ -82,7 +82,7 @@ public:
 		AcRuntimeAnimCodecProof::RunIfRequested();
 		AcUpscalerDebugViewGuard::Startup();
 		AcSeason::ApplyAvailabilityStartupDefault();
-		AcCharacterScreens::ApplyStartupDefault();
+		AcLobbyServerData::ApplyStartupDefault();
 		AcInstancedLod::ApplyLodFadeStartupDefault();
 		AcGamepad::ApplyStartupDefault();
 		AcShadowCasterRefresh::Startup();

@@ -10,9 +10,22 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from material_graph_edit import require_no_play_session
 from manifest_io import write_json_atomic
 import section_preserving_lods
+import lamp_housing_glow
 
 SOURCE = Path(__file__).resolve().parents[1]/'SourceArt/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern'
 DESTINATION = '/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern'
+
+
+def lit_finish(source, name):
+    """The lantern's own copy of a shared finish: its flame stands elsewhere in the mesh than the shared lantern's."""
+    path = DESTINATION+'/'+name
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        copy = unreal.load_asset(path)
+    else:
+        copy = unreal.AssetToolsHelpers.get_asset_tools().duplicate_asset(name,DESTINATION,source)
+    lamp_housing_glow.light(copy,'gharundim-hanging-lantern')
+    if not unreal.EditorAssetLibrary.save_loaded_asset(copy): raise RuntimeError('Finish save failed: '+name)
+    return copy
 
 
 def build():
@@ -32,6 +45,9 @@ def build():
     materials['edge'] = unreal.load_asset('/Game/Mattekar/Rendition/WorldArt/Gharundim/TerraceInterior/M_lantern_bronze')
     materials['flame'] = unreal.load_asset('/Game/Mattekar/Rendition/Holtburg/Fixtures/StandingCandle/M_flame')
     if not all(materials.values()): raise RuntimeError('Missing saved lantern finish')
+    materials['iron'] = lit_finish(materials['iron'],'M_iron')
+    materials['edge'] = lit_finish(materials['edge'],'M_bronze')
+    lamp_housing_glow.light_profile('WorldArt/Gharundim/HangingLantern/gharundim-hanging-lantern.ies',DESTINATION+'/LP_HangingLantern')
     task = unreal.AssetImportTask()
     task.filename = str(SOURCE/'HangingLantern.fbx')
     task.destination_path = DESTINATION

@@ -58,6 +58,63 @@ static TArray<FString> ReadLampShadows()
 	return Values;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneFeetOnPavingTest,
+	"Mattekar.UI.PreWorld.CharacterScene.FeetStandOnThePaving",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterSceneFeetOnPavingTest::RunTest(const FString&)
+{
+	// The left sole is thinner than the right one.
+	const FVector Soles[] = {FVector(-15.0, 0.0, 501.0), FVector(-15.0, 20.0, 501.0), FVector(15.0, 0.0, 502.5), FVector(15.0, 20.0, 502.5)};
+	const auto Lay = [](double Left, double Right)
+	{
+		return [Left, Right](const FVector& Point, double& OutTop)
+		{
+			OutTop = Point.X < 0.0 ? Left : Right;
+			return true;
+		};
+	};
+	TestEqual(TEXT("off the road it stands on the ground"),
+		AcCharacterSceneSpots::FindRiseUnder(Soles, [](const FVector&, double&) { return false; }), 0.0);
+	TestEqual(TEXT("on level stones the lower sole rests half a centimetre in them"),
+		AcCharacterSceneSpots::FindRiseUnder(Soles, Lay(504.0, 504.0)), 2.5);
+	TestEqual(TEXT("a higher stone under the other foot carries that one"),
+		AcCharacterSceneSpots::FindRiseUnder(Soles, Lay(502.0, 505.0)), 2.0);
+	TestEqual(TEXT("one stone under a toe is enough"), AcCharacterSceneSpots::FindRiseUnder(Soles, [](const FVector& Point, double& OutTop)
+		{
+			OutTop = 505.0;
+			return Point.X < 0.0 && Point.Y > 10.0;
+		}), 3.5);
+	TestEqual(TEXT("stones that hide next to nothing of it do not lift it"), AcCharacterSceneSpots::FindRiseUnder(Soles, Lay(501.4, 501.4)), 0.0);
+	TestEqual(TEXT("stones below the soles do not pull it down"), AcCharacterSceneSpots::FindRiseUnder(Soles, Lay(500.5, 500.5)), 0.0);
+	return true;
+}
+
+// #10206: side-on with a bow both feet are on one side of the body, and each still has its own shadow.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneFeetApartTest,
+	"Mattekar.UI.PreWorld.CharacterScene.FeetAreToldApartInAnyStance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterSceneFeetApartTest::RunTest(const FString&)
+{
+	// A person's hips, then each leg's ankle and toe.
+	const FVector AtRest[] = {FVector(0.0, 0.0, 95.0), FVector(-8.0, 8.0, 9.0), FVector(-9.0, -3.0, 2.0),
+		FVector(8.0, 8.0, 9.0), FVector(9.0, -3.0, 2.0)};
+	const FAcCharacterSceneFeet AtEase = AcCharacterSceneSpots::FindFeet(AtRest, AtRest);
+	TestEqual(TEXT("at ease the left foot"), AtEase.Left, FVector(-8.5, 2.5, 5.5));
+	TestEqual(TEXT("and the right one"), AtEase.Right, FVector(8.5, 2.5, 5.5));
+	TestEqual(TEXT("and the middle of both"), AtEase.Middle, FVector(0.0, 2.5, 5.5));
+	const FVector SideOn[] = {FVector(0.0, 0.0, 90.0), FVector(4.0, -30.0, 8.0), FVector(-6.0, -34.0, 2.0),
+		FVector(6.0, 28.0, 8.0), FVector(-4.0, 32.0, 2.0)};
+	const FAcCharacterSceneFeet Drawn = AcCharacterSceneSpots::FindFeet(SideOn, AtRest);
+	TestEqual(TEXT("side-on the left foot"), Drawn.Left, FVector(-1.0, -32.0, 5.0));
+	TestEqual(TEXT("and the right one"), Drawn.Right, FVector(1.0, 30.0, 5.0));
+	const FVector OneRaised[] = {FVector(0.0, 0.0, 90.0), FVector(-8.0, 8.0, 40.0), FVector(-9.0, -3.0, 33.0),
+		FVector(8.0, 8.0, 9.0), FVector(9.0, -3.0, 2.0)};
+	TestEqual(TEXT("a raised foot does not count"), AcCharacterSceneSpots::FindFeet(OneRaised, AtRest).Middle, AtEase.Right);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneExitTest,
 	"Mattekar.UI.PreWorld.CharacterScene.EveryExitRestores",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -110,7 +167,17 @@ bool FAcCharacterSceneExitTest::RunTest(const FString&)
 	Check(TEXT("hidden"), *Scene);
 
 	Draw(*Scene);
+	FAcFrameContextV2 Waiting;
+	Waiting.World = Fixture.World;
+	{
+		FAcConsoleVariableOverride Switch;
+		ON_SCOPE_EXIT { Switch.Restore(); };
+		Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+		Scene->TickDomain(Waiting, 0.0f);
+	}
+	TestTrue(TEXT("other pipelines wait for the place"), FAcOtherPipelinesHold::IsHeld());
 	Scene->OnBridgeLost();
+	TestFalse(TEXT("lost connection: they no longer do"), FAcOtherPipelinesHold::IsHeld());
 	Check(TEXT("lost connection"), *Scene);
 
 	Draw(*Scene);
@@ -313,6 +380,50 @@ bool FAcCharacterSceneGestureTest::RunTest(const FString&)
 		TestEqual(TEXT("nor after it"), FAcCharacterSceneGestures::FindWeight(Length + 1.0, Length), 0.0f);
 	}
 	TestEqual(TEXT("one without a length never shows"), FAcCharacterSceneGestures::FindWeight(0.0, 0.0), 0.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneStanceTest,
+	"Mattekar.UI.PreWorld.CharacterScene.StancesChangeAtEase",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterSceneStanceTest::RunTest(const FString&)
+{
+	constexpr uint32 Bow = 0x800000E8u;
+	constexpr uint32 Sword = 0x8000003Eu;
+	constexpr double Length = 1.0;
+	FAcStanceWay Way;
+	Way.Go(0u, Length, 0.25);
+	TestEqual(TEXT("nothing asked for: at ease"), Way.Style, 0u);
+	Way.Go(Bow, Length, 0.75);
+	TestTrue(TEXT("on its way to the bow"), Way.Style == Bow && Way.Seconds == 0.75);
+	Way.Go(Sword, Length, 0.25);
+	TestTrue(TEXT("another is asked for: back the way it came"), Way.Style == Bow && Way.Seconds == 0.5);
+	Way.Go(Bow, Length, 0.25);
+	TestTrue(TEXT("the first again: on from where it is"), Way.Style == Bow && Way.Seconds == 0.75);
+	Way.Go(Bow, Length, 5.0);
+	TestEqual(TEXT("no further than the stand"), Way.Seconds, Length);
+	Way.Go(Sword, Length, 5.0);
+	TestTrue(TEXT("at ease before it takes up another"), Way.Style == 0u && Way.Seconds == 0.0);
+	Way.Go(Sword, Length, 0.25);
+	TestTrue(TEXT("then that one, from its start"), Way.Style == Sword && Way.Seconds == 0.25);
+
+	Way = FAcStanceWay();
+	const auto Ask = [&Way, Length](uint32 Wanted, uint32 Goal)
+	{
+		Way.Ask(Wanted, Goal, Length);
+		return Way.bHurries;
+	};
+	TestFalse(TEXT("taken up at its own pace"), Ask(Bow, Bow));
+	Way.Go(Bow, Length, Length);
+	TestFalse(TEXT("put down at its own pace"), Ask(0u, Sword));
+	Way.Go(0u, Length, 0.25);
+	TestFalse(TEXT("still, while nothing else is asked for"), Ask(0u, Sword));
+	TestTrue(TEXT("another pick on the way out: hurry"), Ask(0u, Bow));
+	Way.Go(0u, Length, Length);
+	TestFalse(TEXT("the last pick at its own pace again"), Ask(Bow, Bow));
+	Way.Go(Bow, Length, 0.5);
+	TestTrue(TEXT("another pick on the way in: hurry back"), Ask(0u, Sword));
 	return true;
 }
 
@@ -743,11 +854,13 @@ bool FAcOtherPipelinesHoldTest::RunTest(const FString&)
 	{
 		FAcOtherPipelinesHold Hold;
 		Hold.Update(true, false, 100.0);
-		TestTrue(TEXT("held while the first place builds"), FAcOtherPipelinesHold::IsHeld() && GetThreshold() == 2);
+		TestTrue(TEXT("held while a place is awaited"), FAcOtherPipelinesHold::IsHeld() && GetThreshold() == 2);
 		Hold.Update(false, false, 120.0);
 		TestTrue(TEXT("as before once it stands"), !FAcOtherPipelinesHold::IsHeld() && GetThreshold() == Before);
 		Hold.Update(true, false, 130.0);
-		TestFalse(TEXT("the next place holds nothing back"), FAcOtherPipelinesHold::IsHeld());
+		TestTrue(TEXT("the next place holds them too"), FAcOtherPipelinesHold::IsHeld() && GetThreshold() == 2);
+		Hold.Update(false, false, 131.0);
+		TestTrue(TEXT("until it is given up"), !FAcOtherPipelinesHold::IsHeld() && GetThreshold() == Before);
 
 		Hold.Update(false, true, 140.0);
 		TestTrue(TEXT("held on the way in"), FAcOtherPipelinesHold::IsHeld());
@@ -765,6 +878,11 @@ bool FAcOtherPipelinesHoldTest::RunTest(const FString&)
 		Hold.Update(true, false, 200.0);
 		Hold.Update(true, false, 300.0);
 		TestFalse(TEXT("nor does a place that never stands"), FAcOtherPipelinesHold::IsHeld());
+		Hold.Update(true, false, 310.0);
+		TestFalse(TEXT("however long it is waited for"), FAcOtherPipelinesHold::IsHeld());
+		Hold.Update(false, false, 311.0);
+		Hold.Update(true, false, 312.0);
+		TestTrue(TEXT("though the next one does"), FAcOtherPipelinesHold::IsHeld());
 	}
 	{
 		FAcOtherPipelinesHold Hold;
@@ -866,67 +984,46 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 	TestEqual(TEXT("Lugian visible ground skips behind-camera tundra paint"), FindAround(8, true),
 		FString(TEXT("MI_TundraTerrain_Common_Ultra")));
 
-	// Server-list and no-history planning (#9798).
+	// What comes first (#9798, #9989).
 	{
-		FAcCharacterSceneGrounds::FPlanInput Fresh;
-		Fresh.ShownHeritage = 1u;
-		Fresh.SceneRadius = 1;
-		Fresh.EntryRadius = 8;
-		Fresh.bBeforeList = true;
-		const TArray<FAcCharacterSceneGrounds::FArea> Areas = FAcCharacterSceneGrounds::PlanAreas(Fresh);
-		TestTrue(TEXT("no history plans starting towns and creator places"), Areas.Num() >= 11);
-		if (Areas.Num() >= 6)
+		using FArea = FAcCharacterSceneGrounds::FArea;
+		const auto At = [](uint32 Heritage) { return &AcCharacterSceneSpots::Find(Heritage); };
+		const auto ListBlocks = [](const TArray<FArea>& Areas)
 		{
-			TestEqual(TEXT("first starting town is Holtburg"), Areas[0].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(1).Landblock));
-			TestEqual(TEXT("second starting town is Yaraq"), Areas[1].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(2).Landblock));
-			TestEqual(TEXT("third starting town is Shoushi"), Areas[2].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(3).Landblock));
-			TestEqual(TEXT("fourth starting town is Sanamar"), Areas[3].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(4).Landblock));
-			TestEqual(TEXT("first creator place after towns is Umbraen"), Areas[4].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(5).Landblock));
-			TestEqual(TEXT("next creator place is Gear Knight"), Areas[5].Landblock, static_cast<uint32>(AcCharacterSceneSpots::Find(6).Landblock));
-		}
-		for (const FAcCharacterSceneGrounds::FArea& Area : Areas)
+			TArray<uint32> Blocks;
+			for (const FArea& Area : Areas)
+			{
+				Blocks.Add(Area.Landblock);
+			}
+			return Blocks;
+		};
+		const TArray<const FAcCharacterSceneSpot*> Wanted = {At(3), At(2)};
+		const TArray<const FAcCharacterSceneSpot*> Others = {At(1), At(2), At(3), At(4), At(5)};
+		FAcCharacterSceneGrounds::FPlanInput Plan;
+		Plan.SceneRadius = 1;
+		Plan.EntryRadius = 8;
+		Plan.OtherPlaces = Others;
+		TestTrue(TEXT("a new player's are the creator's places in order"), ListBlocks(FAcCharacterSceneGrounds::PlanAreas(Plan)) ==
+			TArray<uint32>{At(1)->Landblock, At(2)->Landblock, At(3)->Landblock, At(4)->Landblock, At(5)->Landblock});
+		Plan.EntryLandblock = 0x7C62u;
+		Plan.WantedPlaces = Wanted;
+		Plan.PointedPlace = At(5);
+		const TArray<FArea> Areas = FAcCharacterSceneGrounds::PlanAreas(Plan);
+		if (TestTrue(TEXT("where they enter, what they point at, their characters' places, the rest, each once"), ListBlocks(Areas) ==
+			TArray<uint32>{0x7C62u, At(5)->Landblock, At(3)->Landblock, At(2)->Landblock, At(1)->Landblock, At(4)->Landblock}))
 		{
-			TestEqual(TEXT("no-history requests stay at medium priority"), Area.Priority, EPSOPrecachePriority::Medium);
-			TestEqual(TEXT("no-history requests use scene radius"), Area.Radius, 1);
+			TestEqual(TEXT("the entry uses the player's radius"), Areas[0].Radius, 8);
+			TestFalse(TEXT("and looks to all sides"), Areas[0].View.IsSet());
+			TestTrue(TEXT("a place only to where its camera looks"), Areas[1].View.IsSet());
+			Plan.AspectRatio = 32.0 / 9.0;
+			TestTrue(TEXT("a wide screen looks for grounds farther to the sides"),
+				FAcCharacterSceneGrounds::PlanAreas(Plan)[1].View->HalfView > Areas[1].View->HalfView);
 		}
-	}
-	{
-		const FAcCharacterSceneSpot* Holtburg = &AcCharacterSceneSpots::Find(1);
-		const TArray<const FAcCharacterSceneSpot*> Wanted = {Holtburg};
-		FAcCharacterSceneGrounds::FPlanInput Returning;
-		Returning.EntryLandblock = 0x7C62u;
-		Returning.EntryRadius = 8;
-		Returning.ShownHeritage = 1u;
-		Returning.SceneRadius = 1;
-		Returning.WantedPlaces = Wanted;
-		Returning.bBeforeList = true;
-		const TArray<FAcCharacterSceneGrounds::FArea> OnList = FAcCharacterSceneGrounds::PlanAreas(Returning);
-		TestEqual(TEXT("returning player on server list plans entry plus wanted"), OnList.Num(), 2);
-		if (OnList.Num() == 2)
-		{
-			TestEqual(TEXT("entry landblock comes first"), OnList[0].Landblock, 0x7C62u);
-			TestEqual(TEXT("entry uses player radius"), OnList[0].Radius, 8);
-			TestFalse(TEXT("entry scans all directions without camera frustum filter"), OnList[0].View.IsSet());
-			TestEqual(TEXT("server list keeps entry at medium priority"), OnList[0].Priority, EPSOPrecachePriority::Medium);
-			TestEqual(TEXT("wanted place follows at medium priority"), OnList[1].Priority, EPSOPrecachePriority::Medium);
-			TestTrue(TEXT("scene place carries its camera view to skip behind-camera grounds"), OnList[1].View.IsSet());
-		}
-		Returning.AspectRatio = 32.0 / 9.0;
-		const TArray<FAcCharacterSceneGrounds::FArea> OnWideList = FAcCharacterSceneGrounds::PlanAreas(Returning);
-		if (OnList.Num() == 2 && TestEqual(TEXT("a wide screen plans as many"), OnWideList.Num(), 2))
-		{
-			TestTrue(TEXT("and looks for grounds farther to the sides"),
-				OnWideList[1].View->HalfView > OnList[1].View->HalfView);
-		}
-		Returning.bBeforeList = false;
-		const TArray<FAcCharacterSceneGrounds::FArea> AtSelect = FAcCharacterSceneGrounds::PlanAreas(Returning);
-		if (TestEqual(TEXT("character select plans entry plus wanted"), AtSelect.Num(), 2))
-		{
-			TestEqual(TEXT("character select raises entry to high priority"), AtSelect[0].Priority, EPSOPrecachePriority::High);
-		}
-		Returning.bBeforeList = true;
-		Returning.bUsesOtherDats = true;
-		TestTrue(TEXT("server with its own DATs gets no requests"), FAcCharacterSceneGrounds::PlanAreas(Returning).IsEmpty());
+		Plan.AwaitedPlace = At(4);
+		TestTrue(TEXT("a place waited for goes alone"), ListBlocks(FAcCharacterSceneGrounds::PlanAreas(Plan)) ==
+			TArray<uint32>{At(4)->Landblock});
+		Plan.bUsesOtherDats = true;
+		TestTrue(TEXT("server with its own DATs gets no requests"), FAcCharacterSceneGrounds::PlanAreas(Plan).IsEmpty());
 	}
 	// DAT directory equivalence for default-folder and custom-folder servers (#9798).
 	{
@@ -939,8 +1036,7 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 		TestTrue(TEXT("unresolved scene DAT folder is suppressed"),
 			FAcCharacterSceneGrounds::UsesOtherDatDirectory(FString(), TEXT("C:/Turbine/Asheron's Call")));
 	}
-	// Switching from a played account to an unplayed account invalidates immediately during settle and
-	// clears prior wanted places so the starting-town fallback applies (#9798).
+	// Switching from a played account to an unplayed account invalidates immediately during settle (#9798).
 	{
 		FAcLobbyState Lobby;
 		FAcLobbyServer Server;
@@ -970,67 +1066,40 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 		Finder.Follow(Lobby, []() { return FString(); }, 1.1);
 		TestFalse(TEXT("switching accounts invalidates previous server-list plan during settle"), Finder.IsCurrent());
 
-		// Once settled, the new choice becomes current again and clearing prior wanted places restores
-		// the starting-town fallback.
+		// Once settled, the new choice becomes current again.
 		Finder.Follow(Lobby, []() { return FString(); }, 1.1 + FAcLastPlayedLookFinder::SettleSeconds + 0.1);
 		TestTrue(TEXT("finder is current again once switched account settles"), Finder.IsCurrent());
 		TestNull(TEXT("unplayed account has no last-played look"), Finder.Get());
-
-		FAcCharacterScenePlaces Places;
-		Places.Show(&AcCharacterSceneSpots::Find(1));
-		Places.Want({&AcCharacterSceneSpots::Find(2)}, 2);
-		TestEqual(TEXT("prior session left wanted places"), Places.GetWanted().Num(), 1);
-		Places.Want({}, 2);
-		FAcCharacterSceneGrounds::FPlanInput AfterSwitch;
-		AfterSwitch.ShownHeritage = 1u;
-		AfterSwitch.SceneRadius = 1;
-		AfterSwitch.EntryRadius = 8;
-		AfterSwitch.WantedPlaces = Places.GetWanted();
-		AfterSwitch.bBeforeList = true;
-		const TArray<FAcCharacterSceneGrounds::FArea> Areas = FAcCharacterSceneGrounds::PlanAreas(AfterSwitch);
-		TestTrue(TEXT("clearing prior wanted places restores starting-town fallback"), Areas.Num() >= 11 &&
-			Areas[0].Landblock == static_cast<uint32>(AcCharacterSceneSpots::Find(1).Landblock) &&
-			Areas[1].Landblock == static_cast<uint32>(AcCharacterSceneSpots::Find(2).Landblock));
 	}
-	// Cancelling a pending load on plan invalidation (selection switch, empty areas, or phase/priority change)
-	// discards the handle and removes it from Asked so the old plan's ground cannot compile at stale priority (#9798).
+	// A ground still loading for an area no longer planned is given up, so it can be asked for again (#9798).
 	{
 		const FSoftObjectPath GroundPath(TEXT("/Game/Mattekar/RuntimeContent/SurfaceShaderVariants/"
 			"MI_AcSurfaceTerrain_Common_Ultra.MI_AcSurfaceTerrain_Common_Ultra"));
-		const TArray<FAcCharacterSceneGrounds::FArea> ServerListAreas = {{0x7C62u, 8, EPSOPrecachePriority::Medium}};
-		const TArray<FAcCharacterSceneGrounds::FArea> CharacterListAreas = {{0x7C62u, 8, EPSOPrecachePriority::High}};
+		const FAcCharacterSceneGrounds::FArea Entry{0x7C62u, 8};
+		const FAcCharacterSceneGrounds::FArea Other{0x7D64u, 1};
 		FAcCharacterSceneGrounds Grounds;
-		Grounds.BeginLoad({GroundPath, true}, EPSOPrecachePriority::Medium, ServerListAreas);
-		TestTrue(TEXT("pending load is tracked before cancellation"), Grounds.Loading.IsValid() && Grounds.Asked.Contains(GroundPath));
-		Grounds.CancelPendingLoad();
-		TestFalse(TEXT("cancellation clears pending load"), Grounds.Loading.IsValid());
-		TestFalse(TEXT("cancellation removes unrequested ground from Asked"), Grounds.Asked.Contains(GroundPath));
+		Grounds.Begin({GroundPath, true}, Entry);
+		Grounds.CancelLoads({Other, Entry});
+		TestTrue(TEXT("a plan in another order keeps it"), Grounds.Jobs.Num() == 1 && Grounds.Asked.Contains(GroundPath));
+		Grounds.CancelLoads({Other});
+		TestTrue(TEXT("a plan without its area gives it up"), Grounds.Jobs.IsEmpty() && !Grounds.Asked.Contains(GroundPath));
 
 		UAcWorldStreamer* Streamer = NewObject<UAcWorldStreamer>();
-		AActor* Actor = World->SpawnActor<AActor>();
-		UStaticMeshComponent* Surface = NewObject<UStaticMeshComponent>(Actor);
+		UStaticMeshComponent* Surface = NewObject<UStaticMeshComponent>(World->SpawnActor<AActor>());
+		Grounds.Begin({GroundPath, true}, Entry);
+		Grounds.Update(*Streamer, *Scenery, *Surface, {}, /*bOneAtATime=*/false);
+		TestTrue(TEXT("and so does an empty plan"), Grounds.Jobs.IsEmpty() && !Grounds.Asked.Contains(GroundPath));
 
-		// Unchanged areas do not cancel a pending load (under -nullrhi Loading stays pending; under -RenderOffscreen
-		// with an already-resident asset Update advances it into Current without removing it from Asked, #9879).
-		Grounds.BeginLoad({GroundPath, true}, EPSOPrecachePriority::Medium, ServerListAreas);
-		Grounds.Update(*Streamer, *Scenery, *Surface, ServerListAreas);
-		TestTrue(TEXT("unchanged plan keeps ground in Asked"), Grounds.Asked.Contains(GroundPath));
-		TestTrue(TEXT("unchanged plan keeps pending load or advances it"),
-			Grounds.Loading.IsValid() || Grounds.Current.IsValid());
-		Grounds.Reset();
-
-		// Changing priority/phase (server list -> character select) cancels a pending load before consuming it.
-		Grounds.BeginLoad({GroundPath, true}, EPSOPrecachePriority::Medium, ServerListAreas);
-		Grounds.Update(*Streamer, *Scenery, *Surface, CharacterListAreas);
-		TestFalse(TEXT("phase/priority change cancels stale server-list load"), Grounds.Loading.IsValid());
-		TestFalse(TEXT("phase/priority change removes ground from Asked so High priority can request it"), Grounds.Asked.Contains(GroundPath));
-
-		// Passing an empty plan to Update (e.g. switching to a custom-DAT server) also cancels any pending load.
-		Grounds.BeginLoad({GroundPath, true}, EPSOPrecachePriority::High, CharacterListAreas);
-		TestTrue(TEXT("pending load restarts cleanly after prior cancellation"), Grounds.Loading.IsValid() && Grounds.Asked.Contains(GroundPath));
-		Grounds.Update(*Streamer, *Scenery, *Surface, {});
-		TestFalse(TEXT("empty plan cancels pending load"), Grounds.Loading.IsValid());
-		TestFalse(TEXT("empty plan removes unrequested ground from Asked"), Grounds.Asked.Contains(GroundPath));
+		// They leave threads for a place asked for, and for entering the world.
+		int32 Begun = 0;
+		TestTrue(TEXT("one at a time, the first has room"), Grounds.HasRoom(/*bOneAtATime=*/true));
+		while (Grounds.HasRoom(/*bOneAtATime=*/false) && Begun < 1000)
+		{
+			Grounds.Begin({GroundPath, true}, Entry);
+			++Begun;
+			TestFalse(TEXT("one at a time, the next has none"), Grounds.HasRoom(/*bOneAtATime=*/true));
+		}
+		TestTrue(TEXT("only so many at once"), Begun >= 1 && Begun <= FPlatformMisc::NumberOfCoresIncludingHyperthreads() / 2 + 1);
 	}
 	return true;
 }

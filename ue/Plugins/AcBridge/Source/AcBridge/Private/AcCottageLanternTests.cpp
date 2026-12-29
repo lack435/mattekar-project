@@ -28,7 +28,9 @@ bool FAcCottageLanternTest::RunTest(const FString&)
 		AcTownDecorationAssets::RequiredSets(0xBA9E, 0x03480001).Contains(ESet::CottageLantern));
 	const TSharedPtr<FStreamableHandle> Load = LoadTownDecorationForTest(*this,
 		AcTownDecorationAssets::Paths(ESet::CottageLantern), TEXT("Lantern assets"));
-	if (!Load) { return false; }
+	const TSharedPtr<FStreamableHandle> LightLoad = LoadTownDecorationForTest(*this,
+		AcTownDecorationAssets::Paths(ESet::CottageLanternLight), TEXT("Lantern light profile"));
+	if (!Load || !LightLoad) { return false; }
 	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
 	if (!TestNotNull(TEXT("Preview world"), World)) { return false; }
 	AActor* Actor = World->SpawnActor<AActor>();
@@ -61,6 +63,8 @@ bool FAcCottageLanternTest::RunTest(const FString&)
 		UPointLightComponent* Light = Lights[0];
 		TestTrue(TEXT("Light remains inside the accepted housing"),
 			Light->GetComponentLocation().Equals(FVector(-3386.7, -494.54, 5659.08), 0.1));
+		TestTrue(TEXT("The housing shades its light, straight down"),
+			Light->IESTexture && Light->GetForwardVector().Equals(FVector::DownVector, .001));
 		TestTrue(TEXT("Shared lantern color"), Light->GetLightColor().Equals(
 			FLinearColor(250.0f / 255.0f, 215.0f / 255.0f, 156.0f / 255.0f), 0.01f));
 		TestEqual(TEXT("Shared fixture intensity units"), Light->IntensityUnits, ELightUnits::Unitless);

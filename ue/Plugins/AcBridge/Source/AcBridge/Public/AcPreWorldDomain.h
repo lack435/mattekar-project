@@ -74,6 +74,8 @@ public:
 	bool IsRetailScreenPresented() const { return RetailRosterScreen || RetailCreationScreen; }
 	bool RequestSelect(uint32 Gid);
 	bool RequestEnter();
+	/** On the way into the world, over character select or over the creator whose character the server just made. */
+	bool IsEntering() const;
 	bool CanRestoreSelectedCharacter() const;
 	bool RequestRestoreSelectedCharacter();
 	bool RequestDelete(
@@ -237,6 +239,7 @@ private:
 	friend class FAcRetailCreationSkillsHelpTest;
 	friend class FAcPreWorldCoveredWorldTest;
 	friend class FAcPreWorldNativeTemplateRefreshTest;
+	friend class FAcPreWorldEnterCreatedTest;
 	friend class FAcPreWorldNativeCustomDatTest;
 	friend class FAcPreWorldCreationLockLifetimeTest;
 	friend class FAcPreWorldKitIgnoresLocksTest;
@@ -298,6 +301,14 @@ private:
 	bool bKeepNativeCreation = false;
 	void OpenNativeCreation(const FAcNativeSessionUpdate& Update, FKeptNativeCreation&& Opening);
 	void LeaveNativeCreation(const FAcNativeSessionUpdate& Update);
+	/** The creator is done with: its character was made, or the session has gone on without it. */
+	void EndNativeCreation();
+	/** The server made the draft's character: it enters the world at once, as retail has it (#10181). */
+	void EnterCreated(const FAcNativeSessionUpdate& Update);
+	/** Character select with the created character chosen, for one that could not enter. */
+	void ShowCreatedInRoster(const FAcNativeSessionUpdate& Update, uint32 CharacterId);
+	/** The character just made, while it enters the world; the creator stays up until the world covers it. */
+	uint32 EnteringCreatedId = 0;
 	uint32 NativeCreationRequestId = 0;
 	uint32 NativeDeletionRequestId = 0;
 	uint32 NativeRestoreRequestId = 0;

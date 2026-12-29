@@ -8,7 +8,7 @@
 // first, and on a slow or busy drive the fault that brings it back can outlast a mixer callback.
 //
 // Reads the ranges in with large I/Os, raises the process's working-set quota by their size and
-// locks them. Returns the bytes it added to the quota, for UnpinAcMusicBankPages. Where the platform
+// locks them. The quota call must never trim the process (#10168). Returns the bytes it added to the quota, for UnpinAcMusicBankPages. Where the platform
 // cannot lock (or Windows refuses the quota), it only touches the pages so they are resident at load,
 // and returns 0.
 int64 PinAcMusicBankPages(TConstArrayView<TConstArrayView<uint8>> Openings);

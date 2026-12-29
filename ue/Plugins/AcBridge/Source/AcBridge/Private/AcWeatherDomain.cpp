@@ -1026,6 +1026,8 @@ void UAcWeatherDomain::SetupEffects()
 		RoofDepthCapture->OrthoWidth = AcWeatherDomainInternal::RoofMaskExtent;
 		RoofDepthCapture->CaptureSource = ESceneCaptureSource::SCS_SceneDepth;
 		RoofDepthCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+		// Only depth is read, and a capture draws these with pipelines nothing prepares (#10109).
+		RoofDepthCapture->SetShowFlagSettings({FEngineShowFlagsSetting{TEXT("Translucency"), false}});
 		RoofDepthCapture->bCaptureEveryFrame = false;
 		RoofDepthCapture->bCaptureOnMovement = false;
 		RoofDepthCapture->TextureTarget = RoofDepthTarget;

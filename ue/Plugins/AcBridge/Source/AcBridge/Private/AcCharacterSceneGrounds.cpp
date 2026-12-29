@@ -1,7 +1,9 @@
 #include "AcCharacterSceneGrounds.h"
 
+#include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterSceneCamera.h"
 #include "AcCharacterSceneDomain.h"
 #include "AcCharacterSceneSpots.h"
 #include "AcCharacterSceneState.h"
@@ -16,7 +18,11 @@
 #include "Algo/StableSort.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
+#include "Engine/Engine.h"
 #include "Engine/StreamableManager.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
@@ -32,29 +38,31 @@ TArray<FAcCharacterSceneGrounds::FArea> FAcCharacterSceneGrounds::PlanAreas(cons
 	{
 		return Areas;
 	}
-	if (Input.EntryLandblock != 0u)
-	{
-		// On the server list every request stays one compile at a time at medium priority behind the hold;
-		// at character select the chosen character's destination steps up to high priority.
-		const EPSOPrecachePriority EntryPriority = Input.bBeforeList ? EPSOPrecachePriority::Medium : EPSOPrecachePriority::High;
-		Areas.Add({Input.EntryLandblock, Input.EntryRadius, EntryPriority});
-	}
-	for (const FAcCharacterSceneSpot* Place : Input.WantedPlaces)
+	const auto AddPlace = [&Areas, &Input](const FAcCharacterSceneSpot* Place)
 	{
 		if (Place)
 		{
-			Areas.AddUnique({Place->Landblock, AcGroundWindow::LimitRadius(Input.SceneRadius, Place->SceneryRadius), EPSOPrecachePriority::Medium,
+			Areas.AddUnique({Place->Landblock, AcGroundWindow::LimitRadius(Input.SceneRadius, Place->SceneryRadius),
 				AcCharacterSceneSpots::FindScenePlace(*Place, Input.AspectRatio)});
 		}
-	}
-	if (Input.WantedPlaces.IsEmpty())
+	};
+	if (Input.AwaitedPlace)
 	{
-		for (const uint32 Heritage : AcCharacterSceneSpots::ListNearest(Input.ShownHeritage, /*bTownsFirst=*/true))
-		{
-			const FAcCharacterSceneSpot& Spot = AcCharacterSceneSpots::Find(Heritage);
-			Areas.AddUnique({Spot.Landblock, AcGroundWindow::LimitRadius(Input.SceneRadius, Spot.SceneryRadius), EPSOPrecachePriority::Medium,
-				AcCharacterSceneSpots::FindScenePlace(Spot, Input.AspectRatio)});
-		}
+		AddPlace(Input.AwaitedPlace);
+		return Areas;
+	}
+	if (Input.EntryLandblock != 0u)
+	{
+		Areas.Add({Input.EntryLandblock, Input.EntryRadius});
+	}
+	AddPlace(Input.PointedPlace);
+	for (const FAcCharacterSceneSpot* Place : Input.WantedPlaces)
+	{
+		AddPlace(Place);
+	}
+	for (const FAcCharacterSceneSpot* Place : Input.OtherPlaces)
+	{
+		AddPlace(Place);
 	}
 	return Areas;
 }
@@ -129,60 +137,17 @@ TArray<FAcCharacterSceneGrounds::FGround> FAcCharacterSceneGrounds::FindGrounds(
 }
 
 void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery,
-	const UStaticMeshComponent& Surface, TConstArrayView<FArea> Areas)
+	const UStaticMeshComponent& Surface, TConstArrayView<FArea> Areas, bool bOneAtATime)
 {
-	if (Areas.IsEmpty())
-	{
-		CancelPendingLoad();
-		return;
-	}
-	if (Loading && LoadingAreas != Areas)
-	{
-		CancelPendingLoad();
-	}
-	if (!PipelineStateCache::IsPSOPrecachingEnabled())
+	CancelLoads(Areas);
+	if (Areas.IsEmpty() || !PipelineStateCache::IsPSOPrecachingEnabled())
 	{
 		return;
 	}
-	if (Loading)
-	{
-		if (Loading->IsLoadingInProgress())
-		{
-			return;
-		}
-		// A missing one is reported by what draws it.
-		if (UMaterialInterface* Ground = Cast<UMaterialInterface>(Loading->GetLoadedAsset()))
-		{
-			UE_LOG(LogAcBridge, Verbose, TEXT("Character scene: ground %s asked for ahead"), *Ground->GetName());
-			Current = Ground;
-			CurrentSeconds = FPlatformTime::Seconds();
-			const FAsked* Wanted = Asked.Find(LoadingPath);
-			bNear = Wanted && Wanted->bNear;
-			Request(*Ground, Surface, bNear && Priority != EPSOPrecachePriority::Medium);
-		}
-		Loading.Reset();
-		LoadingPath.Reset();
-		LoadingAreas.Reset();
-	}
-	if (AcUtil::CountCompiling(Compiling) > 0)
+	Jobs.RemoveAll([&Surface](FJob& Job) { return !Advance(Job, Surface); });
+	if (!HasRoom(bOneAtATime))
 	{
 		return;
-	}
-	Compiling.Reset();
-	if (UMaterialInterface* Ground = Current.Get())
-	{
-		if (!UAcRegionalScenerySubsystem::HasGroundShaders(*Ground))
-		{
-			return;
-		}
-		if (bShadersMissing || (bNear && !bCardsRequested))
-		{
-			Request(*Ground, Surface, bNear && (!bShadersMissing || bCardsRequested));
-			return;
-		}
-		UE_LOG(LogAcBridge, Verbose, TEXT("Character scene: ground %s ready after %.0f ms"), *Ground->GetName(),
-			(FPlatformTime::Seconds() - CurrentSeconds) * 1000.0);
-		Current.Reset();
 	}
 	const UMaterialInstance* Drawn = Cast<UMaterialInstance>(Surface.GetMaterial(0));
 	const TWeakObjectPtr<const UMaterialInterface> Ground = Drawn ? Drawn->Parent.Get() : nullptr;
@@ -196,11 +161,15 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 		for (const FGround& Next : FindGrounds(Streamer, Scenery, Area))
 		{
 			const FAsked* Before = Asked.Find(Next.Path);
-			if (!Before || (Next.bNear && !Before->bNear))
+			if (Before && (Before->bNear || !Next.bNear))
 			{
-				BeginLoad(Next, Area.Priority, Areas);
+				continue;
+			}
+			if (!HasRoom(bOneAtATime))
+			{
 				return;
 			}
+			Begin(Next, Area);
 		}
 	}
 	DoneAreas = Areas;
@@ -208,41 +177,176 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 	DoneTerrain = Terrain;
 }
 
-void FAcCharacterSceneGrounds::BeginLoad(const FGround& Ground, EPSOPrecachePriority InPriority, TConstArrayView<FArea> InAreas)
+void FAcCharacterSceneGrounds::Begin(const FGround& Ground, const FArea& Area)
 {
-	Loading = UAssetManager::GetStreamableManager().RequestAsyncLoad(Ground.Path);
-	LoadingPath = Ground.Path;
-	LoadingAreas = InAreas;
-	Priority = InPriority;
-	Asked.Add(Ground.Path, {Loading, Ground.bNear});
+	FJob& Job = Jobs.AddDefaulted_GetRef();
+	Job.Ground = Ground;
+	Job.Area = Area;
+	Job.Load = UAssetManager::GetStreamableManager().RequestAsyncLoad(Ground.Path);
+	Asked.Add(Ground.Path, {Job.Load, Ground.bNear});
 }
 
-void FAcCharacterSceneGrounds::CancelPendingLoad()
+bool FAcCharacterSceneGrounds::Advance(FJob& Job, const UStaticMeshComponent& Surface)
 {
-	if (Loading)
+	if (Job.Load)
 	{
-		Loading->CancelHandle();
-		Loading.Reset();
+		if (Job.Load->IsLoadingInProgress())
+		{
+			return true;
+		}
+		// A missing one is reported by what draws it.
+		UMaterialInterface* Loaded = Cast<UMaterialInterface>(Job.Load->GetLoadedAsset());
+		Job.Load.Reset();
+		if (!Loaded)
+		{
+			return false;
+		}
+		UE_LOG(LogAcBridge, Verbose, TEXT("Character scene: ground %s asked for ahead"), *Loaded->GetName());
+		Job.Material = Loaded;
+		Job.Seconds = FPlatformTime::Seconds();
+		Request(Job, *Loaded, Surface);
 	}
-	if (LoadingPath.IsValid())
+	if (AcUtil::CountCompiling(Job.Compiling) > 0)
 	{
-		Asked.Remove(LoadingPath);
-		LoadingPath.Reset();
+		return true;
 	}
-	LoadingAreas.Reset();
+	UMaterialInterface* Material = Job.Material.Get();
+	if (!Material)
+	{
+		return false;
+	}
+	if (!UAcRegionalScenerySubsystem::HasGroundShaders(*Material))
+	{
+		return true;
+	}
+	// Asked again until nothing compiles: the first answer may name only the gathering of the pipelines, or in the editor
+	// none, for shaders still to compile.
+	Request(Job, *Material, Surface);
+	if (AcUtil::CountCompiling(Job.Compiling) > 0)
+	{
+		return true;
+	}
+	UE_LOG(LogAcBridge, Verbose, TEXT("Character scene: ground %s ready after %.0f ms"), *Material->GetName(),
+		(FPlatformTime::Seconds() - Job.Seconds) * 1000.0);
+	return false;
 }
 
-void FAcCharacterSceneGrounds::Request(UMaterialInterface& Ground, const UStaticMeshComponent& Surface, bool bCards)
+void FAcCharacterSceneGrounds::Request(FJob& Job, UMaterialInterface& Material, const UStaticMeshComponent& Surface)
 {
-	Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(Ground, Surface, Priority, bCards);
-	bCardsRequested = bCards;
-	bShadersMissing = !UAcRegionalScenerySubsystem::HasGroundShaders(Ground);
+	// Medium would wait behind thousands the engine asks for. What the player waits for is raised above both
+	// (AcUtil::BoostScenePipelines) as soon as it stands.
+	Job.Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(
+		Material, Surface, EPSOPrecachePriority::High, Job.Ground.bNear);
+}
+
+bool FAcCharacterSceneGrounds::HasRoom(bool bOneAtATime) const
+{
+	if (bOneAtATime)
+	{
+		return Jobs.IsEmpty();
+	}
+	// Half of the threads the engine compiles on (three quarters of all).
+	const int32 Threads = FMath::Max(FPlatformMisc::NumberOfCoresIncludingHyperthreads() * 3 / 8, 1);
+	int32 Taken = 0;
+	for (const FJob& Job : Jobs)
+	{
+		Taken += FMath::Max(Job.Compiling.Num(), 1);
+	}
+	return Taken < Threads;
+}
+
+void FAcCharacterSceneGrounds::CancelLoads(TConstArrayView<FArea> Kept)
+{
+	Jobs.RemoveAll([this, Kept](const FJob& Job)
+	{
+		if (!Job.Load || Kept.Contains(Job.Area))
+		{
+			return false;
+		}
+		Job.Load->CancelHandle();
+		Asked.Remove(Job.Ground.Path);
+		DoneAreas.Reset();
+		return true;
+	});
 }
 
 void FAcCharacterSceneGrounds::Reset()
 {
-	CancelPendingLoad();
+	CancelLoads();
 	*this = FAcCharacterSceneGrounds();
+}
+
+bool UAcCharacterSceneDomain::IsPlaceAwaited() const
+{
+	if (!State || State->bLeaving)
+	{
+		return false;
+	}
+	if (!bShown || !State->bPlaceWhole)
+	{
+		// Before the first is asked for, too: the game still starts.
+		return bShown || !State->Spot;
+	}
+	return State->Wanted != State->Spot && !State->Places.IsStanding(State->Wanted);
+}
+
+void UAcCharacterSceneDomain::CompileGroundsAhead()
+{
+	FAcCharacterSceneState& Scene = *State;
+	const bool bAwaited = IsPlaceAwaited();
+	if (!Scene.bPlaceWhole || Scene.bLeaving || (Scene.Wanted != Scene.Spot && !bAwaited))
+	{
+		return;
+	}
+	const AActor* Terrain = Streamer ? Streamer->GetTerrainActorForBiome(Scene.Spot->Landblock) : nullptr;
+	const UStaticMeshComponent* Surface = Terrain ? Terrain->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+	UAcRegionalScenerySubsystem* Scenery = Subsystem->GetWorld()->GetSubsystem<UAcRegionalScenerySubsystem>();
+	if (!Surface || !Scenery)
+	{
+		return;
+	}
+	const UAcPreWorldDomain* PreWorld = Subsystem ? Subsystem->GetDomain<UAcPreWorldDomain>() : nullptr;
+	const UAcPreWorldModel* Model = PreWorld ? PreWorld->GetModel() : nullptr;
+	const EAcPreWorldPresentationMode Mode = Model ? Model->GetMode() : EAcPreWorldPresentationMode::Disconnected;
+	const bool bBeforeList = Mode != EAcPreWorldPresentationMode::CharacterList &&
+		Mode != EAcPreWorldPresentationMode::Creating && Mode != EAcPreWorldPresentationMode::Entering;
+	if (bBeforeList && !Scene.LastPlayed.IsCurrent())
+	{
+		Scene.Grounds.CancelLoads();
+		return;
+	}
+	FAcCharacterSceneGrounds::FPlanInput Plan;
+	Plan.EntryLandblock = FollowedGid > 0 ? Scene.EntryLandblock : 0u;
+	Plan.EntryRadius = AcGroundWindow::GetPlayerRadius();
+	Plan.SceneRadius = AcGroundWindow::FindSceneRadius();
+	Plan.AspectRatio = AcCharacterSceneCamera::FindAspectRatio(*Subsystem->GetWorld());
+	Plan.AwaitedPlace = bAwaited ? Scene.Wanted : nullptr;
+	Plan.PointedPlace = Scene.Places.GetPointed();
+	Plan.WantedPlaces = Scene.Places.GetWanted();
+	const FString DatDirectory = AcResolveSessionDatDirectory(Subsystem);
+	TArray<const FAcCharacterSceneSpot*, TInlineAllocator<16>> Others;
+	for (const uint32 Heritage : AcCharacterSceneSpots::ListNearest(Scene.Spot->Heritage, /*bTownsFirst=*/true))
+	{
+		Others.Add(&Scene.Landmarks.Find(Heritage, DatDirectory));
+	}
+	Plan.OtherPlaces = Others;
+	Plan.bUsesOtherDats = UsesOtherDats();
+	if (!bAwaited)
+	{
+		Scenery->RequestReliefPipelines();
+	}
+	constexpr uint32 HoltburgLandblock = 0xA9B4u;
+	if (!Plan.bUsesOtherDats && (Plan.EntryLandblock == HoltburgLandblock || Scene.Spot->Landblock == HoltburgLandblock))
+	{
+		if (UAcAssetLibrary* Assets = Subsystem->GetDomain<UAcAssetLibrary>())
+		{
+			Assets->RequestTownInteriorPipelines();
+		}
+	}
+	// A compile that began runs to its end, up to 20 s with others beside it. Someone may enter the world any moment, and
+	// where to is not known before a character's first time in it on this machine: its own grounds would wait (#9989).
+	const bool bMayEnterUnknown = !bAwaited && Mode == EAcPreWorldPresentationMode::CharacterList && Plan.EntryLandblock == 0u;
+	Scene.Grounds.Update(*Streamer, *Scenery, *Surface, FAcCharacterSceneGrounds::PlanAreas(Plan), bMayEnterUnknown);
 }
 
 bool UAcCharacterSceneDomain::IsPicking() const
@@ -250,7 +354,7 @@ bool UAcCharacterSceneDomain::IsPicking() const
 	// Not IsBeforeList: a native session's lobby is Ready until the world, through these screens too.
 	const UAcPreWorldDomain* PreWorld = Subsystem ? Subsystem->GetDomain<UAcPreWorldDomain>() : nullptr;
 	const UAcPreWorldModel* Model = PreWorld ? PreWorld->GetModel() : nullptr;
-	return Model && (Model->GetMode() == EAcPreWorldPresentationMode::CharacterList ||
+	return Model && !PreWorld->IsEntering() && (Model->GetMode() == EAcPreWorldPresentationMode::CharacterList ||
 		Model->GetMode() == EAcPreWorldPresentationMode::Creating);
 }
 
@@ -295,4 +399,17 @@ bool UAcCharacterSceneDomain::UsesOtherDats() const
 		State->bServerUsesOtherDats = FAcCharacterSceneGrounds::UsesOtherDatDirectory(State->DatDirectory, ServerDats);
 	}
 	return State->bServerUsesOtherDats;
+}
+
+void UAcCharacterSceneDomain::AdvanceClearing()
+{
+	FAcCharacterSceneState& Scene = *State;
+	if (Scene.bClearing && Streamer && !Streamer->IsRetiring() && FPlatformTime::Seconds() - Scene.PlaceSeconds > 0.1)
+	{
+		Scene.bClearing = false;
+		if (GEngine)
+		{
+			GEngine->ForceGarbageCollection(true);
+		}
+	}
 }

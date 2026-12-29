@@ -6,7 +6,10 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackagePath.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHoldPacingBudgetScaleTest,
 	"Mattekar.Streaming.Portal.HoldPacing",
@@ -101,6 +104,50 @@ bool FAcHoldAssetPacerTest::RunTest(const FString&)
 		Scene.Tick(false, 1.0);
 		TestEqual(TEXT("the last to stop returns the engine's own"), Slice->GetFloat(), Original);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHoldUncookedLoadTest,
+	"Mattekar.Streaming.Portal.HoldLoadsUncookedContent",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcHoldUncookedLoadTest::RunTest(const FString&)
+{
+	// #10188: a hold left uncooked content to the engine's slice, and a slow editor lifted it on an empty town.
+	// Nothing else loads during this test, so what finishes was loaded by the pacer.
+	FlushAsyncLoading();
+	FPackagePath Source;
+	if (!TestTrue(TEXT("the source package is mounted"),
+		FPackagePath::TryFromPackageName(TEXT("/Engine/BasicShapes/Cube"), Source)))
+	{
+		return false;
+	}
+	bool bLoaded = false;
+	// A copy under its own name, so it is never in memory already.
+	const FName Copy = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/AcHoldUncookedLoad"));
+	LoadPackageAsync(Source, Copy, FLoadPackageAsyncDelegate::CreateLambda(
+		[&bLoaded](const FName&, UPackage* Package, EAsyncLoadingResult::Type Result)
+	{
+		bLoaded = Package && Result == EAsyncLoadingResult::Succeeded;
+	}));
+	ON_SCOPE_EXIT
+	{
+		// The delegate points at this test's stack.
+		FlushAsyncLoading();
+	};
+
+	FAcHoldAssetPacer Pacer(false);
+	for (int32 Frame = 0; Frame < 20 && !bLoaded; ++Frame)
+	{
+		Pacer.Tick(true, 1.0, true);
+	}
+	TestFalse(TEXT("in view of the player the engine's own slice does the loading"), bLoaded);
+	for (int32 Frame = 0; Frame < 200 && !bLoaded; ++Frame)
+	{
+		Pacer.Tick(true, 1.0);
+		FPlatformProcess::Sleep(0.001f);
+	}
+	TestTrue(TEXT("behind a hold's cover the pacer loads as well"), bLoaded);
 	return true;
 }
 

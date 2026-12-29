@@ -22,6 +22,13 @@ static uint32 HashCreationDress(const TArray<ElementType>& Elements, uint32 Seed
 	return FCrc::MemCrc32(Elements.GetData(), Elements.Num() * sizeof(ElementType), HashCombineFast(Seed, Elements.Num()));
 }
 
+/** How far a figure turns to look past the shield it holds up, and the other way past the crossbow it aims. */
+static constexpr double GuardedTurn = 66.0;
+static constexpr double AimingTurn = -31.0;
+/** Retail's combat styles with an arrow on the bow and a quarrel in the crossbow. */
+static constexpr uint32 BowCombat = 0x8000003Fu;
+static constexpr uint32 CrossbowCombat = 0x80000041u;
+
 /** The heritage whose scene is the starting town Area; 0 for a town with none. */
 static uint32 FindTownHeritage(const FAcPreWorldCreationCatalogState& Catalog, uint32 Area)
 {
@@ -75,6 +82,11 @@ bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 	{
 		return false;
 	}
+	if (EnteringCreatedId)
+	{
+		// The scene is the entry's from here: the figure stands on as it was made.
+		return true;
+	}
 	Scene->SetCloseUp(CreationZoom->GetCloseness());
 	static constexpr float TurnsPerSecond = 9.0f;
 	const float Turned = FMath::Abs(CreationTurn) < 0.1f ? CreationTurn : CreationTurn * (1.0f - FMath::Exp(-Dt * TurnsPerSecond));
@@ -109,11 +121,23 @@ bool UAcPreWorldDomain::UpdateCreationScene(float Dt)
 	static constexpr int32 SkillsPage = 2;
 	static constexpr int32 SummaryPage = 5;
 	const bool bReady = NativeCreationPage == ProfessionPage || NativeCreationPage == SkillsPage;
-	const AcCore::FStartingArms Arms = NativeCreation && (bReady || NativeCreationPage == SummaryPage)
+	AcCore::FStartingArms Arms = NativeCreation && (bReady || NativeCreationPage == SummaryPage)
 		? FindCreationArms() : AcCore::FStartingArms();
 	FAcCharacterSceneStance Stance;
 	Stance.Style = bReady ? Arms.Style : 0u;
-	Stance.bGuarded = bReady && Arms.bShield;
+	if (bReady && Arms.bShield)
+	{
+		Stance.Turn = GuardedTurn;
+	}
+	else if (Stance.Style == CrossbowCombat)
+	{
+		Stance.Turn = AimingTurn;
+	}
+	CreationZoom->MakeRoomForBow(Stance.Style == BowCombat || Stance.Style == CrossbowCombat);
+	if (!bReady)
+	{
+		Arms.AmmunitionClassId = 0u;
+	}
 	Signature = HashCombineFast(Signature, HashCombineFast(Arms.WeaponClassId * 2u + (Arms.bShield ? 1u : 0u), Stance.Style));
 	Signature = FMath::Max(Signature, 1u);
 	if (Signature == CreationSceneSignature && Scene->IsShowingLook())

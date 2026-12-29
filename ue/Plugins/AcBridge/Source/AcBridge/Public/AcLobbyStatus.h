@@ -13,6 +13,8 @@ enum class EAcLobbyStatusAction : uint8
 	ServerSettings,
 	/** Hand an unprepared DAT folder to Mattekar Setup (when CanPrepareDatFolder() is true). */
 	PrepareDataFolder,
+	/** Log in to this server again. */
+	TryAgain,
 };
 
 /**

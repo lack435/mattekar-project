@@ -55,8 +55,18 @@ private:
 	friend class FAcDungeonBlockSourceTest;
 #endif
 	using FBlock = TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe>;
-	/** Any thread: read and index the landblock; null when the file does not read. */
-	static FBlock Read(const AcEnvCellBlock::FSource& Source,
+	/** What a server changed since the export. */
+	struct FServerChanges
+	{
+		FServerChanges(const UAcWorldStreamer& Streamer, uint32 Word);
+		TMap<uint32, TOptional<FAcEnvCell>> Rooms;
+		TSet<uint32> Environments;
+	};
+	/**
+	 * Any thread: read the landblock, with the rooms a server changed as they are now, and index it; null when the
+	 * file does not read. A room whose Environment changed is left out: its exported shape is not the one drawn.
+	 */
+	static FBlock Read(const AcEnvCellBlock::FSource& Source, FServerChanges&& Changes,
 		const TSharedRef<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>& Features);
 
 	/** The landblocks read or being read. */

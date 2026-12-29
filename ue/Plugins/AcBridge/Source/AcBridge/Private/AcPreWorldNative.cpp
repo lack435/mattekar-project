@@ -25,12 +25,10 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 		if (NativeRevision)
 		{
 			NativeRevision = 0;
-			NativeCreation.Reset();
+			EndNativeCreation();
 			KeptNativeCreation = {};
-			NativeCreationRequestId = 0;
 			NativeDeletionRequestId = 0;
 			NativeRestoreRequestId = 0;
-			CreationDraft.Reset();
 			PendingOperation = {};
 			Model->SetTransportState(false, EAcPreWorldPresentationMode::Disconnected, FString(), false);
 			Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());
@@ -54,6 +52,15 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 		{
 		case EAcNativeSessionPhase::CharacterList:
 		{
+			if (EnteringCreatedId)
+			{
+				// The list may come again before the session acts on the entry.
+				if (Update->EntryRefusedCharacterId == EnteringCreatedId)
+				{
+					ShowCreatedInRoster(*Update, EnteringCreatedId);
+				}
+				break;
+			}
 			const bool bRestoring = NativeRestoreRequestId && Update->Restoration.RequestId == NativeRestoreRequestId;
 			const bool bDeleting = NativeDeletionRequestId && Update->Deletion.RequestId == NativeDeletionRequestId;
 			if (bRestoring || bDeleting)
@@ -105,13 +112,7 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 				PendingOperation = {};
 				if (Update->Creation.State == EResult::Succeeded)
 				{
-					RememberCreatedLook(*Update);
-					NativeCreation.Reset();
-					NativeCreationRequestId = 0;
-					CreationDraft.Reset();
-					Model->ClearCreationDraft();
-					ApplyNativeRoster(*Update, Update->Creation.CharacterId);
-					Model->SetOperationState(EAcPreWorldOperationStatus::Succeeded, Update->Creation.Message);
+					EnterCreated(*Update);
 				}
 				else
 				{
@@ -127,16 +128,23 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 			break;
 		}
 		case EAcNativeSessionPhase::Entering:
+			if (EnteringCreatedId && !RetailCreationScreen)
+			{
+				break;
+			}
+			EndNativeCreation();
 			Model->SetTransportState(true, EAcPreWorldPresentationMode::Entering, TEXT("Entering the world..."), true);
 			break;
 		case EAcNativeSessionPhase::ReturningToCharacterList:
 			Model->SetTransportState(true, EAcPreWorldPresentationMode::Entering, TEXT("Returning to Character Select..."), false);
 			break;
 		case EAcNativeSessionPhase::InWorld:
+			EndNativeCreation();
 			Model->ReplaceSnapshot(0, NativeRevision, AC_PREWORLD_MODE_IN_WORLD, 0, 0, 0, false, {});
 			Model->SetOperationState(EAcPreWorldOperationStatus::Succeeded, FString());
 			break;
 		default:
+			EnteringCreatedId = 0;
 			Model->SetTransportState(false, EAcPreWorldPresentationMode::Disconnected, FString(), false);
 			break;
 		}
@@ -196,7 +204,11 @@ void UAcPreWorldDomain::TickNative(const FAcNativeSessionUpdate* Update, float D
 		TeardownRetailRosterScreen();
 		TeardownScreen();
 	}
-	if (NativeCreation && Model->GetMode() == EAcPreWorldPresentationMode::Creating)
+	if (EnteringCreatedId)
+	{
+		UpdatePreview(Dt);
+	}
+	else if (NativeCreation && Model->GetMode() == EAcPreWorldPresentationMode::Creating)
 	{
 		if (bCreationDraftAppliedThisTick)
 		{

@@ -27,6 +27,8 @@ FString PropAsset(AcAuthoredProp::ERole Role, const FString& Part);
 FTransform OrientPart(AcAuthoredProp::ERole Role, const FString& Part, const FTransform& Mount);
 /** Optional slot-0 material override for a colour-variant role that reuses another role's mesh; empty otherwise. */
 FString RoleMaterialOverridePath(AcAuthoredProp::ERole Role);
+/** The light profile of a lamp whose own housing shades its light (#10201), or empty. */
+FString LightProfilePath(AcAuthoredProp::ERole Role);
 /** The road arrow sign's per-destination material for its weenie class. */
 FString RoadSignMaterialPath(uint32 WeenieClassId);
 }

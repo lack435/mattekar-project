@@ -133,7 +133,7 @@ enum class EAcMusicBankLoadFailure : uint8
 class FAcMusicSampleBank final
 {
 public:
-	// Returns the cached shipped bank immediately when already resident in this editor session
+	// Returns the cached shipped bank immediately when already resident in this session
 	// and manifest.json is unchanged; returns null otherwise without performing file I/O beyond a stat.
 	static TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> FindCachedShipped();
 	static TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe> LoadShipped(FString& OutError,
@@ -142,7 +142,7 @@ public:
 	// and invokes OnComplete with the bank, error text, elapsed seconds, and whether it was a cache hit.
 	static void LaunchShippedLoad(
 		TFunction<void(TSharedPtr<const FAcMusicSampleBank, ESPMode::ThreadSafe>, const FString&, double, bool)> OnComplete);
-	// Releases the editor-session shipped bank cache so mapped WAV files can be replaced on disk.
+	// Releases the shipped bank cache so mapped WAV files can be replaced on disk.
 	// Returns true when no live consumer still holds a previous shipped bank reference and all
 	// queued bank unmaps have completed.
 	static bool ClearShippedCache();

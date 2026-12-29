@@ -1,8 +1,10 @@
 #include "AcCore/AcPhysicsDat.h"
 
 #include <cassert>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <new>
 #include <utility>
 
 using AcCore::DecodeDatEnvCell;
@@ -61,6 +63,48 @@ public:
 	std::vector<uint8_t> Bytes;
 };
 
+static size_t LargestAllocation = 0;
+
+void* operator new(size_t Size)
+{
+	LargestAllocation = Size > LargestAllocation ? Size : LargestAllocation;
+	if (void* Memory = std::malloc(Size ? Size : 1))
+	{
+		return Memory;
+	}
+	throw std::bad_alloc();
+}
+
+void operator delete(void* Memory) noexcept
+{
+	std::free(Memory);
+}
+
+void operator delete(void* Memory, size_t) noexcept
+{
+	std::free(Memory);
+}
+
+/**
+ * A server's records come from someone else, and a matching hash only says that they arrived as sent. Whatever a
+ * count, an index or a length says, a reader answers, and takes no memory for things the record has no bytes for.
+ */
+template <typename DecodeType>
+static void CheckAbsurdValues(const FRecord& Record, DecodeType Decode)
+{
+	for (uint32_t Absurd : {0xFFFFFFFFu, 0x7FFFFFFFu, 0x3FFFFFFFu, 0x00FFFFFFu, 0x0000FFFFu, 0x7FC00000u})
+	{
+		for (size_t Offset = 0; Offset + sizeof(Absurd) <= Record.Bytes.size(); ++Offset)
+		{
+			std::vector<uint8_t> Bytes = Record.Bytes;
+			std::memcpy(Bytes.data() + Offset, &Absurd, sizeof(Absurd));
+			LargestAllocation = 0;
+			Decode(Bytes);
+			assert(LargestAllocation < 64 * 1024);
+		}
+	}
+}
+
 template <typename RecordType, typename CheckType>
 static void CheckRecord(FRecord Record, bool (*Decode)(const uint8_t*, size_t, RecordType&), CheckType Check)
 {
@@ -72,6 +116,11 @@ static void CheckRecord(FRecord Record, bool (*Decode)(const uint8_t*, size_t, R
 		assert(!Decode(Record.Bytes.data(), Size, Value));
 		assert(!Value.Id);
 	}
+	CheckAbsurdValues(Record, [Decode](const std::vector<uint8_t>& Bytes)
+	{
+		RecordType Damaged{};
+		Decode(Bytes.data(), Bytes.size(), Damaged);
+	});
 	Record.Byte(0);
 	assert(!Decode(Record.Bytes.data(), Record.Bytes.size(), Value));
 	assert(!Value.Id);
@@ -151,6 +200,12 @@ static void CheckGfxObj()
 	assert((SurfaceData.Drawing.Polygons.at(7).Positive == std::vector<uint8_t>{1, 0}));
 	assert(SurfaceData.Drawing.Polygons.at(7).Negative.empty());
 	assert(!AcCore::DecodeDatGfxObjDrawing(Record.Bytes.data(), Record.Bytes.size() - 5, Drawing, &SurfaceData));
+	CheckAbsurdValues(Record, [](const std::vector<uint8_t>& Bytes)
+	{
+		AcCore::FDatGfxObjDrawing Damaged;
+		AcCore::FDatGfxObjSurfaceData DamagedSurfaces;
+		AcCore::DecodeDatGfxObjDrawing(Bytes.data(), Bytes.size(), Damaged, &DamagedSurfaces);
+	});
 	assert(Drawing.Portals.empty() && Drawing.Polygons.empty());
 	assert(Drawing.Id == 0 && SurfaceData.Surfaces.empty() && SurfaceData.Drawing.Vertices.empty());
 	CheckRecord<FDatGfxObj>(std::move(Record), DecodeDatGfxObj, [](const FDatGfxObj& Value)
@@ -245,6 +300,11 @@ static void CheckBuildingEntrances()
 		assert(!AcCore::DecodeDatBuildingEntrances(Record.Bytes.data(), Size, Buildings));
 		assert(Buildings.empty());
 	}
+	CheckAbsurdValues(Record, [](const std::vector<uint8_t>& Bytes)
+	{
+		std::vector<AcCore::FDatBuilding> Damaged;
+		AcCore::DecodeDatBuildingEntrances(Bytes.data(), Bytes.size(), Damaged);
+	});
 }
 
 static void CheckCells()
@@ -351,8 +411,72 @@ static void CheckSetup()
 	});
 }
 
+// Whole records that make more things in the world than anything real does: each would cost the game its memory or
+// its frame rate, so they are no records.
+static void CheckCrowdedRecords()
+{
+	const auto ReadsSetup = [](uint32_t Parts, uint32_t Cylinders, uint32_t Spheres, uint32_t Holding = 0, uint32_t Placements = 0)
+	{
+		FRecord Record;
+		Record.Words({0x02000001, 0, Parts});
+		Record.Zeros(Parts * 4);
+		Record.Word(Holding);
+		for (uint32_t Index = 0; Index < Holding; ++Index)
+		{
+			Record.Word(Index);
+			Record.Zeros(32);
+		}
+		Record.Words({0, Placements}); // No connection points.
+		for (uint32_t Index = 0; Index < Placements; ++Index)
+		{
+			Record.Word(Index);
+			Record.Zeros(Parts * 28 + 4); // Frames and no hooks.
+		}
+		Record.Word(Cylinders);
+		Record.Zeros(Cylinders * 20);
+		Record.Word(Spheres);
+		Record.Zeros(Spheres * 16);
+		Record.Zeros(16 + 32 + 4 + 20); // Sizes, two spheres, no lights, default ids.
+		FDatSetup Setup;
+		const bool bReads = DecodeDatSetup(Record.Bytes.data(), Record.Bytes.size(), Setup);
+		assert(Setup.Parts.size() == (bReads ? Parts : 0) && Setup.Placements.size() == (bReads ? Placements : 0));
+		assert(Setup.HoldingLocations.size() == (bReads ? Holding : 0));
+		return bReads;
+	};
+	assert(ReadsSetup(256, 256, 256, 256, 256));
+	assert(!ReadsSetup(0, 0, 0, 257, 0) && !ReadsSetup(0, 0, 0, 0, 257));
+	assert(!ReadsSetup(257, 0, 0) && !ReadsSetup(1, 257, 0) && !ReadsSetup(1, 0, 257));
+
+	const auto ReadsBlock = [](uint32_t Objects)
+	{
+		FRecord Record;
+		Record.Words({0x1234FFFE, 0, Objects});
+		Record.Zeros(Objects * 32);
+		Record.Word(0); // No buildings.
+		AcCore::FDatLandBlockInfo Block;
+		std::vector<AcCore::FDatBuilding> Buildings;
+		const bool bReads = AcCore::DecodeDatLandBlockInfo(Record.Bytes.data(), Record.Bytes.size(), Block);
+		assert(bReads == AcCore::DecodeDatBuildingEntrances(Record.Bytes.data(), Record.Bytes.size(), Buildings));
+		return bReads;
+	};
+	assert(ReadsBlock(8192) && !ReadsBlock(8193));
+
+	const auto ReadsRoom = [](uint32_t Objects)
+	{
+		FRecord Record;
+		Record.Words({0x12340100, 2, 0x12340100, 0, 0}); // No surfaces, portals or visible cells.
+		Record.Zeros(28);
+		Record.Word(Objects);
+		Record.Zeros(Objects * 32);
+		FDatEnvCell Room;
+		return DecodeDatEnvCell(Record.Bytes.data(), Record.Bytes.size(), Room);
+	};
+	assert(ReadsRoom(8192) && !ReadsRoom(8193));
+}
+
 int main()
 {
+	CheckCrowdedRecords();
 	CheckGfxObj();
 	CheckEnvironment();
 	CheckBuildingEntrances();

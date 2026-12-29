@@ -142,6 +142,20 @@ bool FAcPreparedOverlay::IsLandblockPrepared(uint32 LandblockWord) const
 	return true;
 }
 
+TSet<uint32> FAcPreparedOverlay::FindCellRecords(uint32 LandblockWord) const
+{
+	TSet<uint32> Ids;
+	for (const uint32 Id : AcCore::GetWorldDatOverlayIds(LandblockWord << 16))
+	{
+		Ids.Add(Id);
+	}
+	for (TMultiMap<uint32, uint32>::TConstKeyIterator Id = CellRecordsByLandblock.CreateConstKeyIterator(LandblockWord); Id; ++Id)
+	{
+		Ids.Add(Id.Value());
+	}
+	return Ids;
+}
+
 bool FAcPreparedOverlay::IsLandPrepared(uint32 LandblockWord) const
 {
 	const uint32 Id = (LandblockWord << 16) | 0xFFFFu;
@@ -164,12 +178,19 @@ static bool ReadInstalledPortalRecord(const FString& DatDirectory, uint32 Id, st
 
 bool FAcPreparedOverlay::IsUsableWithLaterRecords(const FString& DatDirectory) const
 {
-	for (const TPair<uint32, FDigest>& Record : Records[CellFile])
+	// A removed record draws from the DATs like a changed one. Once most are gone, the content without them is nearer.
+	int32 Patched = 0;
+	int32 Gone = 0;
+	for (const uint8 File : {PortalFile, CellFile, LanguageFile})
 	{
-		if (!IsInOverlay(CellFile, Record.Key))
+		for (const TPair<uint32, FDigest>& Record : Records[File])
 		{
-			return false;
+			++(IsInOverlay(File, Record.Key) ? Patched : Gone);
 		}
+	}
+	if (Gone > Patched)
+	{
+		return false;
 	}
 	if (const FDigest* Region = Records[PortalFile].Find(RegionRecord))
 	{
@@ -214,6 +235,20 @@ TSet<uint32> FAcPreparedOverlay::FindChangedPortalRecords(const FString& DatDire
 		}
 	}
 	return Changed;
+}
+
+TSet<uint32> FAcPreparedOverlay::FindNewEnvironments(const FString& DatDirectory) const
+{
+	TSet<uint32> New;
+	for (const uint32 Id : AcCore::GetDatOverlayIds(AcCore::EDatOverlayFile::Portal))
+	{
+		std::vector<uint8> Installed;
+		if ((Id >> 24) == 0x0D && !Records[PortalFile].Contains(Id) && !ReadInstalledPortalRecord(DatDirectory, Id, Installed))
+		{
+			New.Add(Id);
+		}
+	}
+	return New;
 }
 
 int32 FAcPreparedOverlay::CountUnpreparedLandblocks() const

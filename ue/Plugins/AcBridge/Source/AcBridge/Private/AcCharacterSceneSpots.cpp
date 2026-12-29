@@ -294,6 +294,46 @@ FVector AcCharacterSceneSpots::FindFieldBehind(const FVector& FigurePlace, doubl
 	return FigurePlace + Ahead * (HalfSizeCm * (FMath::Abs(Ahead.X) + FMath::Abs(Ahead.Y)) + Gap);
 }
 
+/** How deep the foot on the highest stone may sink: that hides nothing one would miss, and the other foot stands so much
+ *  nearer to its own, where daylight under a sole reads as floating. */
+static constexpr double MostSunkCm = 0.5;
+
+FAcCharacterSceneFeet AcCharacterSceneSpots::FindFeet(TConstArrayView<FVector> Parts, TConstArrayView<FVector> AtRest)
+{
+	/** An ankle or a toe is no higher than this over the ground, in centimetres. */
+	static constexpr double HighestFoot = 20.0;
+	FVector Sums[] = {FVector::ZeroVector, FVector::ZeroVector};
+	int32 Counts[] = {0, 0};
+	for (int32 Index = 0; Index < FMath::Min(Parts.Num(), AtRest.Num()); ++Index)
+	{
+		if (Parts[Index].Z < HighestFoot)
+		{
+			const int32 Side = AtRest[Index].X < 0.0 ? 0 : 1;
+			Sums[Side] += Parts[Index];
+			++Counts[Side];
+		}
+	}
+	const auto Average = [](const FVector& Sum, int32 Count)
+	{
+		return Count ? Sum / Count : FVector{FVector::ZeroVector};
+	};
+	return {Average(Sums[0] + Sums[1], Counts[0] + Counts[1]), Average(Sums[0], Counts[0]), Average(Sums[1], Counts[1])};
+}
+
+double AcCharacterSceneSpots::FindRiseUnder(
+	TConstArrayView<FVector> Soles, TFunctionRef<bool(const FVector&, double&)> FindTop)
+{
+	double Rise = 0.0;
+	for (const FVector& Sole : Soles)
+	{
+		if (double Top = 0.0; FindTop(Sole, Top))
+		{
+			Rise = FMath::Max(Rise, Top - Sole.Z - MostSunkCm);
+		}
+	}
+	return Rise;
+}
+
 /** Half the view across a screen of this shape with the lens at its widest: every screen keeps a 16:9 one's height. */
 static double FindWidestHalfView(const FAcCharacterSceneSpot& Spot, double AspectRatio)
 {

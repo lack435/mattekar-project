@@ -16,7 +16,7 @@ namespace AcCore
 			return false;
 		}
 		Reader.Skip(4); // EnvCell count.
-		const size_t StaticCount = Reader.Count(32);
+		const size_t StaticCount = Reader.LimitedCount(32, MaximumStaticObjects);
 		if (bReadStatics)
 		{
 			Record.Statics.resize(StaticCount);
@@ -36,7 +36,7 @@ namespace AcCore
 			Building.ModelId = Reader.U32();
 			Building.Position = Reader.Frame();
 			Reader.Skip(4); // Building leaves.
-			Building.Entrances.resize(Reader.Count(8));
+			Building.Entrances.resize(Reader.LimitedCount(8, MaximumShortIds));
 			for (FDatBuildingEntrance& Entrance : Building.Entrances)
 			{
 				Entrance.Flags = Reader.U16();
@@ -115,7 +115,7 @@ namespace AcCore
 		}
 		if (Record.Flags & 2)
 		{
-			Record.StaticObjects.resize(Reader.Count(32));
+			Record.StaticObjects.resize(Reader.LimitedCount(32, MaximumStaticObjects));
 			for (FDatStaticObject& Object : Record.StaticObjects)
 			{
 				Object = {Reader.U32(), Reader.Frame()};

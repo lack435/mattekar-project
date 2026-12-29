@@ -130,9 +130,9 @@ void UAcWorldStreamer::TickRoadPaving(bool bHavePlayerLandblock, uint32 PlayerLa
 }
 
 bool UAcWorldStreamer::FindRoadPavingRise(uint32 Landblock, const FVector& WorldPoint, double& OutRiseCm,
-	double& OutGroundZ) const
+	double& OutGroundZ, double ReachCm) const
 {
-	return RoadPaving && RoadPaving->FindRoadPavingRise(Landblock, WorldPoint, OutRiseCm, OutGroundZ);
+	return RoadPaving && RoadPaving->FindRoadPavingRise(Landblock, WorldPoint, OutRiseCm, OutGroundZ, ReachCm);
 }
 
 static void SetPhysicalRoads(UMeshComponent& Terrain, float Value)
@@ -317,11 +317,8 @@ void UAcRoadPavingStreamer::AdvanceRoadPaving(UAcWorldStreamer& Streamer, uint32
 }
 
 bool UAcRoadPavingStreamer::FindRoadPavingRise(uint32 Landblock, const FVector& WorldPoint, double& OutRiseCm,
-	double& OutGroundZ) const
+	double& OutGroundZ, double ReachCm) const
 {
-	// How far from a stone a point still counts as on it: a point that falls in a joint reads the
-	// stones either side.
-	constexpr double ReachCm = 10.0;
 	const int32 LbX = static_cast<int32>((Landblock >> 8) & 0xFF), LbY = static_cast<int32>(Landblock & 0xFF);
 	bool bFound = false;
 	// Every stone belongs to the block holding its centre, so a point near an edge also reads the

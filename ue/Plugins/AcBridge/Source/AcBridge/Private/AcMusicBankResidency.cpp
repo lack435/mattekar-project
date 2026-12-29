@@ -13,6 +13,13 @@
 // read-modify-write of the process's working-set limits that must not interleave with another.
 static FCriticalSection GAcMusicWorkingSetMutex;
 
+// Moves the minimum only: VirtualLock may lock no more than that. Windows trims the process to the
+// maximum inside this very call, even though the maximum is not enforced afterwards, so one near the
+// minimum threw the whole game out of its working set and every thread, audio included, stalled on
+// page faults (#10168). The machine's whole memory is a maximum no process can be over.
+// Windows documents a limit of the available pages less 512 but takes this and far more (1 TB too), and
+// a maximum from the memory free now would trim again on a full machine. If a Windows did refuse, the
+// pages are only touched, as below.
 static bool AdjustAcMusicWorkingSet(int64 DeltaBytes)
 {
 	FScopeLock Lock(&GAcMusicWorkingSetMutex);
@@ -24,7 +31,13 @@ static bool AdjustAcMusicWorkingSet(int64 DeltaBytes)
 		return false;
 	}
 	const int64 NewMinimum = FMath::Max<int64>(static_cast<int64>(Minimum) + DeltaBytes, 0);
-	const int64 NewMaximum = FMath::Max<int64>(static_cast<int64>(Maximum) + DeltaBytes, NewMinimum);
+	MEMORYSTATUSEX Memory{};
+	Memory.dwLength = sizeof(Memory);
+	if (!::GlobalMemoryStatusEx(&Memory))
+	{
+		return false;
+	}
+	const int64 NewMaximum = FMath::Max3(static_cast<int64>(Memory.ullTotalPhys), static_cast<int64>(Maximum), NewMinimum);
 	return ::SetProcessWorkingSetSizeEx(::GetCurrentProcess(), static_cast<SIZE_T>(NewMinimum),
 		static_cast<SIZE_T>(NewMaximum), Flags) != 0;
 }

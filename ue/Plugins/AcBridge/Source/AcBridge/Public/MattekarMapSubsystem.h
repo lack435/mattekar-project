@@ -31,16 +31,19 @@ struct FMattekarMapTileKey
 	int32 X = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
 	int32 Y = 0;
+	/** Browned like an old chart (AcMapAtlas::GradeParchment), for the creator's town map. */
+	bool bParchment = false;
 
 	bool operator==(const FMattekarMapTileKey& Other) const
 	{
-		return Level == Other.Level && X == Other.X && Y == Other.Y;
+		return Level == Other.Level && X == Other.X && Y == Other.Y && bParchment == Other.bParchment;
 	}
 };
 
 FORCEINLINE uint32 GetTypeHash(const FMattekarMapTileKey& Key)
 {
-	return HashCombine(HashCombine(GetTypeHash(Key.Level), GetTypeHash(Key.X)), GetTypeHash(Key.Y));
+	return HashCombine(HashCombine(HashCombine(GetTypeHash(Key.Level), GetTypeHash(Key.X)), GetTypeHash(Key.Y)),
+		GetTypeHash(Key.bParchment));
 }
 
 USTRUCT()
@@ -147,6 +150,8 @@ public:
 	int32 GetPoiFeatureCount(int32 Level) const;
 	/** The town or outpost at these map coordinates, by the game's own locations (not the player's); empty in the wild. */
 	FString FindTownName(double EastWest, double NorthSouth) const;
+	/** Where the town or outpost of this name stands (normalized, north up), by the same locations. */
+	bool FindTownPlace(const FString& Name, FVector2D& OutNormalized) const;
 	bool IsPoiHovered(const FString& Id) const { return HoveredPoiId == Id; }
 	const FString& GetHoveredPoi() const { return HoveredPoiId; }
 	/** The hovered location's, marker's or group's; empty with none. */

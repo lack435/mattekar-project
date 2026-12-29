@@ -266,3 +266,9 @@ private:
 	FAcNativeSession();
 	TUniquePtr<FAcNativeSessionWorker> Worker;
 };
+
+/**
+ * The folder of the DAT overlay a session on this server lays over these DATs (AcCore/AcDatOverlay.h), whether or not
+ * it exists yet; empty without an install or user folder.
+ */
+ACCLIENTNATIVE_API FString AcFindNativeDatOverlayDirectory(const FString& Host, uint16 Port, const FString& OverlaySourceKey);

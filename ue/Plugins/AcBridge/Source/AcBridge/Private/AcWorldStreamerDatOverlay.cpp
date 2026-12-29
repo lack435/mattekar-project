@@ -110,6 +110,41 @@ void UAcWorldStreamer::RetireWorldDatEnvCellPresentation(uint32 Id)
 	State().StreamSteadyKey = {};
 }
 
+bool UAcWorldStreamer::ReadServerRoom(uint32 Id, TOptional<FAcEnvCell>& OutRoom) const
+{
+	OutRoom.Reset();
+	std::vector<uint8> Bytes;
+	const AcCore::EDatOverlayRecord Record = AcCore::ReadWorldDatOverlayRecord(Id, Bytes);
+	if (Record == AcCore::EDatOverlayRecord::Purged)
+	{
+		return true;
+	}
+	if (Record == AcCore::EDatOverlayRecord::Absent)
+	{
+		// The export's room came from a record the server took back since: the installed DAT's stands again, if it has one.
+		if (!State().PreparedOverlay.IsCellRecordListed(Id))
+		{
+			return false;
+		}
+		const FString* Directory = FindWorldDatDirectory();
+		if (!Directory || Directory->IsEmpty() || !AcCore::FDatContainer::ReadInstalledRecord(
+			std::filesystem::path(*(*Directory / TEXT("client_cell_1.dat"))), Id, Bytes, 4 * 1024 * 1024))
+		{
+			return true;
+		}
+	}
+	FAcEnvCell Decoded;
+	if (Record == AcCore::EDatOverlayRecord::Invalid || !DecodeStreamedEnvCell(Id, Bytes, Decoded))
+	{
+		return false;
+	}
+	// The export's shape tables (portal planes, floor patches, arches) key on the shape, so a
+	// patched cell that keeps an exported shape draws and collides like the exported one.
+	State().EnvCellPortals->FillStreamedCellShape(Decoded);
+	OutRoom.Emplace(MoveTemp(Decoded));
+	return true;
+}
+
 void UAcWorldStreamer::ApplyWorldDatEnvCell(uint32 Id)
 {
 	// A room prepared from this very record is already loaded, with its dressing. One that was overridden
@@ -119,20 +154,10 @@ void UAcWorldStreamer::ApplyWorldDatEnvCell(uint32 Id)
 	{
 		return;
 	}
-	std::vector<uint8> Bytes;
-	const AcCore::EDatOverlayRecord Record = AcCore::ReadWorldDatOverlayRecord(Id, Bytes);
 	TOptional<FAcEnvCell> NewCell;
-	if (Record != AcCore::EDatOverlayRecord::Purged)
+	if (!ReadServerRoom(Id, NewCell))
 	{
-		FAcEnvCell Decoded;
-		if (Record != AcCore::EDatOverlayRecord::Available || !DecodeStreamedEnvCell(Id, Bytes, Decoded))
-		{
-			return;
-		}
-		// The export's shape tables (portal planes, floor patches, arches) key on the shape, so a
-		// patched cell that keeps an exported shape draws and collides like the exported one.
-		State().EnvCellPortals->FillStreamedCellShape(Decoded);
-		NewCell.Emplace(MoveTemp(Decoded));
+		return;
 	}
 	if (!State().OverriddenEnvCells.Contains(Id))
 	{
@@ -146,29 +171,66 @@ void UAcWorldStreamer::ApplyWorldDatEnvCell(uint32 Id)
 	++State().DatRoomGeometryRevision;
 }
 
-void UAcWorldStreamer::OverlayWorldDatEnvCells(uint32 LandblockWord, TMap<uint32, FAcEnvCell>& InOutCells) const
+TMap<uint32, TOptional<FAcEnvCell>> UAcWorldStreamer::FindChangedRooms(uint32 LandblockWord) const
+{
+	TMap<uint32, TOptional<FAcEnvCell>> Changed;
+	if (!State().WorldDatOverlayGeneration)
+	{
+		return Changed;
+	}
+	for (const uint32 Id : State().PreparedOverlay.FindCellRecords(LandblockWord))
+	{
+		TOptional<FAcEnvCell> Room;
+		if (IsEnvCellRecord(Id) && !State().PreparedOverlay.IsCellRecordPrepared(Id) && ReadServerRoom(Id, Room))
+		{
+			Changed.Add(Id, MoveTemp(Room));
+		}
+	}
+	return Changed;
+}
+
+TSet<uint32> UAcWorldStreamer::FindChangedEnvironments() const
+{
+	TSet<uint32> Changed = State().NewEnvironments;
+	for (const uint32 Id : State().ChangedPortalRecords)
+	{
+		if ((Id >> 24) == 0x0D)
+		{
+			Changed.Add(Id);
+		}
+	}
+	return Changed;
+}
+
+bool UAcWorldStreamer::HasServerBuildingCells(uint32 LandblockWord) const
 {
 	if (!State().WorldDatOverlayGeneration)
 	{
-		return;
+		return false;
 	}
-	for (uint32 Id : AcCore::GetWorldDatOverlayIds(LandblockWord << 16))
+	if (const bool* bKnown = State().ServerBuildingBlocks.Find(LandblockWord))
 	{
-		if (!IsEnvCellRecord(Id) || State().PreparedOverlay.IsCellRecordPrepared(Id))
+		return *bKnown;
+	}
+	bool bHasBuildings = false;
+	for (const TPair<uint32, TOptional<FAcEnvCell>>& Room : FindChangedRooms(LandblockWord))
+	{
+		bHasBuildings |= Room.Value.IsSet() && Room.Value->bSeenOutside;
+	}
+	return State().ServerBuildingBlocks.Add(LandblockWord, bHasBuildings);
+}
+
+void UAcWorldStreamer::OverlayWorldDatEnvCells(uint32 LandblockWord, TMap<uint32, FAcEnvCell>& InOutCells) const
+{
+	for (TPair<uint32, TOptional<FAcEnvCell>>& Room : FindChangedRooms(LandblockWord))
+	{
+		if (Room.Value.IsSet())
 		{
-			continue;
+			InOutCells.Add(Room.Key, MoveTemp(Room.Value.GetValue()));
 		}
-		std::vector<uint8> Bytes;
-		const AcCore::EDatOverlayRecord Record = AcCore::ReadWorldDatOverlayRecord(Id, Bytes);
-		FAcEnvCell Decoded;
-		if (Record == AcCore::EDatOverlayRecord::Purged)
+		else
 		{
-			InOutCells.Remove(Id);
-		}
-		else if (Record == AcCore::EDatOverlayRecord::Available && DecodeStreamedEnvCell(Id, Bytes, Decoded))
-		{
-			State().EnvCellPortals->FillStreamedCellShape(Decoded);
-			InOutCells.Add(Id, MoveTemp(Decoded));
+			InOutCells.Remove(Room.Key);
 		}
 	}
 }
@@ -242,10 +304,11 @@ void UAcWorldStreamer::RefreshWorldDatOverlay()
 	RefreshDatOutdoorOverlay(Changes);
 	if (Changes.bReset)
 	{
+		State().ServerBuildingBlocks.Reset();
 		RestoreWorldDatEnvCells();
 		for (uint32 Block : State().LoadedEnvCellBlocks)
 		{
-			for (uint32 Id : AcCore::GetWorldDatOverlayIds(Block << 16))
+			for (const uint32 Id : State().PreparedOverlay.FindCellRecords(Block))
 			{
 				ApplyWorldDatEnvCell(Id);
 			}
@@ -254,6 +317,7 @@ void UAcWorldStreamer::RefreshWorldDatOverlay()
 	}
 	for (uint32 Id : Changes.Ids)
 	{
+		State().ServerBuildingBlocks.Remove(Id >> 16);
 		ForgetOpenGround(Id >> 16); // read for blocks whose rooms are not loaded too
 		if (State().LoadedEnvCellBlocks.Contains(Id >> 16))
 		{

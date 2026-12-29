@@ -1,6 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "AcRoadPaving.h"
 #include "AcRoadPavingPlacement.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRoadPavingPlacementTest,
     "Mattekar.WorldArt.RoadPavingPlacement",
@@ -170,7 +173,7 @@ bool FAcRoadPavingPlacementTest::RunTest(const FString& Parameters)
     // Resting objects lift onto the stone tops (#2753): every point of a paved road, joints included,
     // reads the flat terrain at Z 100 and a rise above it no taller than the tallest stone. The east
     // and west neighbours sit 50 cm lower and higher, so the samples stay clear of those edges.
-    const TArray<double> Tops = {5.0, 4.0, 3.0};
+    const TArray<FStoneTop> Tops = {{5.0}, {4.0}, {3.0}};
     bool bEveryPointCovered = true, bGroundsMatch = true, bRisesBounded = true;
     for (double X = 537.0; X < BlockCm - 500.0; X += 997.0)
     {
@@ -185,6 +188,24 @@ bool FAcRoadPavingPlacementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Every point of a paved road finds a stone"), bEveryPointCovered);
     TestTrue(TEXT("The stone reports the terrain under it"), bGroundsMatch);
     TestTrue(TEXT("Stones rise just above the terrain"), bRisesBounded);
+    // A worn stone leans: it stands higher on one side of its middle than on the other.
+    const FTransform& Leaning = Layout.Instances[0][Layout.Instances[0].Num() / 2];
+    const auto RiseBeside = [&](double Offset)
+    {
+        double Rise = 0.0, Ground = 0.0;
+        const FVector Point = Leaning.GetLocation() + FVector(Offset, 0, 0);
+        StoneRise(Layout, Sizes, {{5.0, 0.05, 0.0}, {4.0}, {3.0}}, Point.X, Point.Y, 0.5, Rise, Ground);
+        return Rise;
+    };
+    TestEqual(TEXT("A leaning stone is as high as its own slope makes it"), RiseBeside(5.0) - RiseBeside(-5.0),
+        0.5 * Leaning.GetScale3D().Z / Leaning.GetScale3D().X, 1e-3);
+    TArray<TObjectPtr<UStaticMesh>> Meshes;
+    TArray<FVector> MeshSizes;
+    TArray<FStoneTop> MeshTops;
+    TObjectPtr<UMaterialInterface> Material = nullptr;
+    TestTrue(TEXT("The stones load"), LoadPrototypes(Meshes, MeshSizes, MeshTops, Material));
+    TestFalse(TEXT("Every stone tells how it leans"),
+        MeshTops.ContainsByPredicate([](const FStoneTop& Top) { return Top.SlopeX == 0.0 && Top.SlopeY == 0.0; }));
     double UnusedRise = 0.0, UnusedGround = 0.0;
     TestFalse(TEXT("A road-free block has no stone"),
         StoneRise(Bare, Sizes, Tops, 9600, -9600, 10.0, UnusedRise, UnusedGround));

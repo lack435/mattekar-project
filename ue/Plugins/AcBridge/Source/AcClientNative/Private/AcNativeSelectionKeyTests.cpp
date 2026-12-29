@@ -419,6 +419,11 @@ bool FAcNativeFocusActionTest::RunTest(const FString&)
 	Press(EAcNativeFocusAction::NextTarget, 14.0, {Near});
 	TestEqual(TEXT("much later, from one out of sight: the nearest in sight"),
 		Press(EAcNativeFocusAction::NextTarget, 30.0, {Near}), Near);
+	Access::PlaceCreature(*Worker, Hidden, 12.0f, 0x10);
+	Access::SetCurrentAttacker(*Worker, Hidden);
+	Access::Deliver(*Worker, {0xF7B0, Access::Player, 2, 0x01B4, 0}, 31.0);
+	TestEqual(TEXT("a monster that attacks from behind"), Press(EAcNativeFocusAction::NearestTarget, 32.0, {Near}), Hidden);
+	TestEqual(TEXT("but not long after"), Press(EAcNativeFocusAction::NearestTarget, 47.0, {Near}), Near);
 	Access::PlaceCreature(*Worker, Hidden, 200.0f, 0);
 	Access::PlaceCreature(*Worker, Far, 55.0f, 0);
 

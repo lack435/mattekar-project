@@ -7,7 +7,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "AcParticleTestWorld.h"
 #include "AcStaticParticles.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/TextureLightProfile.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHoltburgFixtureRoutingTest,
@@ -53,6 +55,7 @@ bool FAcHoltburgFixtureRoutingTest::RunTest(const FString& Parameters)
 	{
 		TestNotNull(Name, LoadObject<UObject>(nullptr, *(FString(TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/")) + Name)));
 	}
+	TestNotNull(TEXT("LP_StreetLamp"), LoadObject<UObject>(nullptr, TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/LP_StreetLamp")));
 	for (const FSoftObjectPath& Path : UAcFireComponent::AssetPaths())
 	{
 		TestNotNull(*Path.ToString(), Path.TryLoad());
@@ -78,7 +81,18 @@ bool FAcHoltburgFixtureRoutingTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Its flame is the lamp profile's"), FMath::IsNearlyEqual(Width, AcFire::StreetLamp().Footprint.X, .01f));
 		}
 	}
+	// The setup light takes the housing's shade (#10201), pointing down the post, and gives it back with the lamp.
+	UPointLightComponent* Light = NewObject<UPointLightComponent>(Actor);
+	Light->SetupAttachment(Mesh);
+	Light->SetRelativeLocationAndRotation(FVector(280, 0, 20), FRotator(0, 30, 0));
+	Light->RegisterComponent();
+	Lamp->TakeLampLight(*Light);
+	TestNotNull(TEXT("The light wears the lamp's profile"), Light->IESTexture.Get());
+	TestTrue(TEXT("It looks down the post"), Light->GetForwardVector().Equals(FVector::DownVector, .001));
 	Lamp->DestroyComponent();
+	TestNull(TEXT("The profile goes with the lamp"), Light->IESTexture.Get());
+	TestTrue(TEXT("The light returns to its own place"), Light->GetRelativeLocation().Equals(FVector(280, 0, 20), .01) &&
+		Light->GetRelativeRotation().Equals(FRotator(0, 30, 0), .01));
 	for (const UAcFireComponent* Fire : LampFires)
 	{
 		TestFalse(TEXT("Destroying the lamp retires its fire"), IsValid(Fire) && Fire->IsRegistered());

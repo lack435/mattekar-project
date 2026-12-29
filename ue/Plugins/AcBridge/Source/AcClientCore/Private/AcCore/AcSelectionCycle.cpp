@@ -367,7 +367,7 @@ namespace AcCore
 		return bNext ? Roster.front() : Roster.back();
 	}
 
-	static uint32_t GetCurrentAttacker(const FShadowState& World)
+	uint32_t GetCurrentAttacker(const FShadowState& World)
 	{
 		const std::optional<FPlayerDescriptionQualities>& Qualities = World.GetQualities();
 		if (!Qualities)
@@ -567,6 +567,12 @@ namespace AcCore
 		}
 		if (Step == ETargetStep::Nearest)
 		{
+			const FShadowObject* Attacker = Context.Attacker ? FindPlaced(World, Context.Attacker) : nullptr;
+			if (Attacker && IsPeacefulMonster(Player, Attacker->Description.Weenie) &&
+				IsCandidate(World, Player, Context, ECandidateKind::Anything, Context.Attacker, *Attacker))
+			{
+				return Context.Attacker;
+			}
 			if (Context.IsInSight)
 			{
 				std::optional<uint32_t> Seen = Cycle(

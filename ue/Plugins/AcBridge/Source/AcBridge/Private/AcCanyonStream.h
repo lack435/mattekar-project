@@ -19,6 +19,8 @@ public:
 	bool Covers(uint32 Word) const { return Tier->Contains(Word); }
 	/** The ground Word is drawn with in place of Native; empty where this region leaves it as it is. */
 	FSoftObjectPath FindGround(uint32 Word, const FSoftObjectPath& Native) const;
+	/** What the cliffs of any landblock are drawn with. */
+	static TArray<FSoftObjectPath> ListReliefMaterials();
 	void Clear(UAcRegionalScenerySubsystem& Owner);
 	void Update(UAcRegionalScenerySubsystem& Owner, const UAcWorldStreamer& Streamer, const TSet<uint32>& Resident, uint32 PlayerWord);
 	static void ApplyFields(UMaterialInstanceDynamic& Material, const UAcRegionalSceneryData& Region);

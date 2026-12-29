@@ -83,20 +83,35 @@ namespace AcWorldStreamerPrivate
 	struct FSceneryBatchGroup
 	{
 		uint32 ModelId = 0;
+		TOptional<uint32> PlacementVariant;
 		bool bDefaultAnimated = false;
 		bool bLeafySplitBatch = false;
 		TArray<FAcScenePlacement> Placements;
 		uint32 StablePlacementCount = 0;
 	};
 
-	/** Group a landblock's scenery placements by model, splitting mixed bare-eligible broadleaf models so
-	 *  root-cover >= BareTreeRootCoverThreshold instances swap to SM_Bare_* in settled Winter. The callbacks
-	 *  take the presentation model: SampleWinterCoverFn returns the root cover the batch's instances carry, and
-	 *  IsOasisCrownFn picks out the broadleaves that turn on a sheltered oasis. They get their own batch, first
-	 *  for their model, holding only them, so any one of its placements identifies it. */
+	/** Deterministic spatial choice of a placement variant (unset for canonical 0, else 1..VariantCount-1).
+	 *  Depends only on landblock, model, and quantized AC position so a tree keeps the same variant at every
+	 *  distance, after world-origin rebasing, and across reloads. Always unset when VariantCount <= 1. */
+	TOptional<uint32> ChooseSceneryPlacementVariant(
+		uint32 LandblockWord, uint32 ModelId, const FVector& AcPos, uint32 VariantCount);
+
+	/** Group a landblock's scenery placements by model (and authored placement variant when VariantCountFn
+	 *  reports > 1), splitting mixed bare-eligible broadleaf models so root-cover >= BareTreeRootCoverThreshold
+	 *  instances swap to SM_Bare_* in settled Winter. The callbacks take the presentation model:
+	 *  SampleWinterCoverFn returns the root cover the batch's instances carry, and IsOasisCrownFn picks out
+	 *  the broadleaves that turn on a sheltered oasis. They get their own batch, first for their (model, variant),
+	 *  holding only them, so any one of its placements identifies it. */
 	void BuildSceneryBatchGroups(const TArray<FAcScenePlacement>& Placements,
 		const TSet<uint32>& AnimatedModels,
 		TFunctionRef<bool(uint32)> HasBareTreeMeshFn,
+		TFunctionRef<float(uint32, const FVector&)> SampleWinterCoverFn,
+		TFunctionRef<bool(uint32, const FVector&)> IsOasisCrownFn, TArray<FSceneryBatchGroup>& OutGroups);
+
+	void BuildSceneryBatchGroups(uint32 LandblockWord, const TArray<FAcScenePlacement>& Placements,
+		const TSet<uint32>& AnimatedModels,
+		TFunctionRef<uint32(uint32)> VariantCountFn,
+		TFunctionRef<bool(uint32, TOptional<uint32>)> HasBareTreeMeshFn,
 		TFunctionRef<float(uint32, const FVector&)> SampleWinterCoverFn,
 		TFunctionRef<bool(uint32, const FVector&)> IsOasisCrownFn, TArray<FSceneryBatchGroup>& OutGroups);
 

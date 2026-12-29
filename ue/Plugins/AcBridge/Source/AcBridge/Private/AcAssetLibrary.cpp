@@ -87,6 +87,10 @@ void UAcAssetLibrary::Initialize(UAcBridgeSubsystem& Owner)
 			}
 			bRuntimeContentReady = RuntimeContentCache->ConfigureArchive(
 				ArchivePath, RuntimeBudgetBytes, RuntimeError);
+			// Every model of the streamed window is in use at once. A dense town a server builds can need more
+			// than the budget, and a refused model leaves a hole. An explicit budget stays the limit.
+			constexpr uint64 InUseLimitBytes = 1024ull * 1024ull * 1024ull;
+			RuntimeContentCache->SetInUseLimitBytes(RuntimeBudgetText.IsEmpty() ? InUseLimitBytes : 0);
 			if (!bRuntimeContentReady)
 			{
 				UE_LOG(LogAcAssets, Warning,
@@ -840,6 +844,17 @@ UStaticMesh* UAcAssetLibrary::ResolveStreamedMesh(
 	FString* OutCandidateIdentity,
 	FMattekarRenditionAssetResolution* OutRepresentationResolution)
 {
+	return ResolveStreamedMesh(
+		SetupId, {}, bOutPending, OutCandidateIdentity, OutRepresentationResolution);
+}
+
+UStaticMesh* UAcAssetLibrary::ResolveStreamedMesh(
+	uint32 SetupId,
+	TOptional<uint32> PlacementVariant,
+	bool* bOutPending,
+	FString* OutCandidateIdentity,
+	FMattekarRenditionAssetResolution* OutRepresentationResolution)
+{
 	// Clear the out-params up front (see ResolveMirroredMesh) so the null-resolver fallback
 	// preserves the old always-cleared contract.
 	if (bOutPending) { *bOutPending = false; }
@@ -847,8 +862,13 @@ UStaticMesh* UAcAssetLibrary::ResolveStreamedMesh(
 	if (OutRepresentationResolution) { *OutRepresentationResolution = {}; }
 	return SetupMeshResolver
 		? SetupMeshResolver->ResolveStreamedMesh(
-			SetupId, bOutPending, OutCandidateIdentity, OutRepresentationResolution)
+			SetupId, PlacementVariant, bOutPending, OutCandidateIdentity, OutRepresentationResolution)
 		: nullptr;
+}
+
+uint32 UAcAssetLibrary::GetStreamedSetupMeshVariantCount(uint32 SetupId) const
+{
+	return SetupMeshResolver ? SetupMeshResolver->GetStreamedSetupMeshVariantCount(SetupId) : 1u;
 }
 
 void UAcAssetLibrary::BeginMirroredSetupMeshResidencyFrame()

@@ -4,6 +4,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcCharacterSceneLights.h"
+#include "AcCharacterSceneSpots.h"
 #include "AcEffectsDomain.h"
 #include "AcGarmentSeams.h"
 #include "AcItemReplacementComponent.h"
@@ -11,8 +12,12 @@
 #include "AcObjectMirror.h"
 #include "AcParticlePresentation.h"
 #include "AcRetainedPartAnimInstance.h"
+#include "AcRuntimeSkeletalCacheDomain.h"
+#include "AcRuntimeSkeletalMesh.h"
 #include "AcStaticParticles.h"
 #include "AcStaticWeaponElementComponent.h"
+#include "AcWorldStreamer.h"
+#include "Algo/Compare.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/DecalComponent.h"
@@ -41,10 +46,12 @@ static constexpr double LongestBodyCompileSeconds = 15.0;
 /** Built by ue/Tools/character_contact_shadow_material.py. */
 static const TCHAR* const ContactShadowPath =
 	TEXT("/Game/Mattekar/RuntimeContent/CharacterScreens/M_CharacterContactShadow.M_CharacterContactShadow");
-/** How far a figure turns to look past the shield it holds up. */
-static constexpr double GuardedTurn = 66.0;
-/** About as long as it takes up another stance. */
+/** To face the other way round for what the other hand holds: about as long as it takes up a stance. */
 static constexpr float StanceTurnSeconds = 0.2f;
+/** A stone no further than this from a point of a sole is under it. */
+static constexpr double SoleReachCm = 0.5;
+/** About as long as a turned figure takes to stand on other stones. */
+static constexpr float PavingRiseSeconds = 0.15f;
 static const FName ContactShadowStrength(TEXT("Strength"));
 
 static USkeletalMeshComponent* FindRig(AActor* Actor)
@@ -255,9 +262,27 @@ void UAcCharacterSceneFigure::Turn(float DeltaDegrees)
 	YawDegrees = FRotator::NormalizeAxis(YawDegrees + DeltaDegrees);
 }
 
-static double FindStanceTurn(const FAcCharacterSceneStance& Stance, double SpotTurn)
+double UAcCharacterSceneFigure::FindStanceTurn(const FAcCharacterSceneStance& Of, double SpotTurn) const
 {
-	return Stance.bGuarded ? GuardedTurn : Stance.bMirrored ? -SpotTurn : SpotTurn;
+	const double AtEase = Of.bMirrored ? -SpotTurn : SpotTurn;
+	// Turned before a shield or crossbow comes up, and until it is down again: it passes beside the face.
+	return Of.Turn ? FMath::Lerp(AtEase, *Of.Turn, FMath::SmoothStep(0.0, 0.5, Gestures.GetStanceShare())) : AtEase;
+}
+
+bool UAcCharacterSceneFigure::ChangesStance() const
+{
+	// A character stands at ease, and one gives way to another as they are.
+	if (!bChanging || bRestoring || !Shown.Actor || !ShownLook || !Look || ShownKey != 0 || NextKey != 0)
+	{
+		return false;
+	}
+	const auto IsSame = [](const FAcComposedHeldItem& One, const FAcComposedHeldItem& Other)
+	{
+		return One.Appearance.WeenieClassId == Other.Appearance.WeenieClassId &&
+			One.Appearance.SetupId == Other.Appearance.SetupId && One.PlacementId == Other.PlacementId;
+	};
+	return Stance.Style != ShownStance.Style || (ShownStance.Style != 0u && Look->Body.SetupId != ShownLook->Body.SetupId) ||
+		!Algo::Compare(Look->Held, ShownLook->Held, IsSame);
 }
 
 double UAcCharacterSceneFigure::FindStandTurn(double SpotTurn) const
@@ -279,7 +304,7 @@ void UAcCharacterSceneFigure::Clear()
 
 void UAcCharacterSceneFigure::TakeNext(UAcBridgeSubsystem& Subsystem)
 {
-	if (!bChanging || !bNextWhole)
+	if (!bChanging || !bNextWhole || WaitsForEase())
 	{
 		return;
 	}
@@ -329,7 +354,6 @@ void UAcCharacterSceneFigure::Leave()
 void UAcCharacterSceneFigure::Reveal(UAcBridgeSubsystem& Subsystem)
 {
 	Gestures.SetBody(AcResolveSessionDatDirectory(&Subsystem), ShownLook->Body.SetupId, !Shown.Held.IsEmpty());
-	Gestures.SetStance(ShownStance.Style);
 	SetHidden(Shown, false);
 }
 
@@ -417,28 +441,44 @@ void UAcCharacterSceneFigure::Update(
 			Waiting->bWhole = Dress(World, Subsystem, Place, Waiting->Look, Waiting->Body);
 		}
 	}
-	const double TurnBefore = FindStandTurn(SpotTurn);
+	const auto Take = [this, &Subsystem, SpotTurn]
+	{
+		const double TurnBefore = FindStandTurn(SpotTurn);
+		TakeNext(Subsystem);
+		if (bStanceTaken)
+		{
+			bStanceTaken = false;
+			TurnLeft = static_cast<float>(TurnBefore - FindStanceTurn(ShownStance, SpotTurn));
+		}
+	};
 	if (bTakeNow)
 	{
-		TakeNext(Subsystem);
-	}
-	if (bStanceTaken)
-	{
-		bStanceTaken = false;
-		TurnLeft = static_cast<float>(TurnBefore - FindStanceTurn(ShownStance, SpotTurn));
+		Take();
 	}
 	FMath::CriticallyDampedSmoothing(TurnLeft, TurnLeftRate, 0.0f, 0.0f, World.GetDeltaSeconds(), StanceTurnSeconds);
 	if (Shown.Actor)
 	{
 		const FTransform Turned(FRotator(0.0, Place.Rotator().Yaw + YawDegrees, 0.0), Place.GetLocation());
-		// Every frame: an item's effects and replacement come when they are loaded.
-		Present(Shown);
-		Shown.Actor->SetActorTransform(FTransform(Turned.GetRotation(), Turned.GetLocation(), FVector(ShownLook->Scale)));
+		const auto Stand = [this, &Turned]
+		{
+			// Every frame: an item's effects and replacement come when they are loaded.
+			Present(Shown);
+			Shown.Actor->SetActorTransform(FTransform(Turned.GetRotation(), Turned.GetLocation(), FVector(ShownLook->Scale)));
+		};
+		Stand();
 		LookTowards(Shown, Eye, World.GetDeltaSeconds());
 		UAcCharacterPresentationDomain* Presentation = Subsystem.GetDomain<UAcCharacterPresentationDomain>();
 		if (USkeletalMeshComponent* Rig = FindRig(Shown.Actor); Rig && Presentation)
 		{
+			const bool bEases = ChangesStance();
+			Gestures.SetStance(bEases ? 0u : ShownStance.Style, bEases ? Stance.Style : 0u);
 			Gestures.Update(*Presentation, *Rig, bMayMove && !bChanging);
+			if (bTakeNow && bEases && Gestures.IsAtEase())
+			{
+				// At once: seen waiting, it would be faded over to.
+				Take();
+				Stand();
+			}
 		}
 		if (USkeletalMeshComponent* Rig = bNewBody ? FindRig(Shown.Actor) : nullptr)
 		{
@@ -568,6 +608,89 @@ void UAcCharacterSceneFigure::LookTowards(FAcCharacterSceneBody& Body, const FVe
 	Instance->SetHeadTurn(Body.HeadBones, Body.HeadYaw);
 }
 
+bool UAcCharacterSceneFigure::FindSoles(const UAcBridgeSubsystem& Subsystem, TArray<FVector>& OutSoles) const
+{
+	OutSoles.Reset();
+	const UAcRuntimeSkeletalCacheDomain* Rigs = Subsystem.GetDomain<UAcRuntimeSkeletalCacheDomain>();
+	const UAcCharacterPresentationDomain* Presentation = Subsystem.GetDomain<UAcCharacterPresentationDomain>();
+	const USkeletalMeshComponent* Rig = FindRig(Shown.Actor);
+	const USkeletalMesh* Mesh = Rig ? Rig->GetSkeletalMeshAsset() : nullptr;
+	const FAcRuntimeSkeletalBoundsBasis* Basis = Mesh && Rigs ? Rigs->FindBoundsBasis(*Mesh) : nullptr;
+	Basis = Basis || !Mesh || !Presentation ? Basis : Presentation->FindRestoredBoundsBasis(*Mesh);
+	if (!Basis || Basis->BoneBoxes.Num() != Rig->GetNumBones())
+	{
+		return false;
+	}
+	const FTransform Place(Shown.Actor->GetActorQuat(), Shown.Actor->GetActorLocation());
+	for (const FAcRuntimeSkeletalBoundsBasis::FSole& Sole : Basis->Soles)
+	{
+		if (!Rig->IsBoneHidden(Sole.Bone))
+		{
+			OutSoles.Add(Place.InverseTransformPosition(Rig->GetBoneTransform(Sole.Bone).TransformPosition(FVector(Sole.Point))));
+		}
+	}
+	return true;
+}
+
+void UAcCharacterSceneFigure::StandOnPaving(const UAcBridgeSubsystem& Subsystem, const UAcWorldStreamer& Streamer, uint32 Landblock,
+	const FVector& Ground, float DeltaSeconds)
+{
+	const bool bElsewhere = !Ground.Equals(PavingGround);
+	PavingGround = Ground;
+	if (bElsewhere)
+	{
+		PavingRise = PavingRiseRate = 0.0;
+	}
+	if (!Shown.Actor)
+	{
+		SolesOf.Reset();
+		return;
+	}
+	// A foot raised in a gesture is not what it stands on.
+	const bool bNewFeet = SolesOf.Get() != Shown.Actor;
+	if (bNewFeet || !Gestures.IsPlaying())
+	{
+		SolesOf = FindSoles(Subsystem, Soles) ? Shown.Actor.Get() : nullptr;
+	}
+	const FTransform Feet(Shown.Actor->GetActorQuat(), Ground);
+	TArray<FVector> Points;
+	Points.Reserve(Soles.Num());
+	for (const FVector& Sole : Soles)
+	{
+		Points.Add(Feet.TransformPosition(Sole));
+	}
+	bool bAnyStone = false;
+	double Wanted = AcCharacterSceneSpots::FindRiseUnder(Points, [&Streamer, &bAnyStone, Landblock](const FVector& Point, double& OutTop)
+	{
+		double Rise = 0.0;
+		double Terrain = 0.0;
+		const bool bPaved = Streamer.FindRoadPavingRise(Landblock, Point, Rise, Terrain, SoleReachCm);
+		OutTop = Terrain + Rise;
+		bAnyStone |= bPaved;
+		return bPaved;
+	});
+	// Feet that never rest (an Olthoi's) would have it bob: while it faces one way it stands as high as they needed yet.
+	const double Yaw = Feet.Rotator().Yaw;
+	const bool bSameFeet = !bElsewhere && !bNewFeet && !Gestures.IsBetweenStances();
+	if (bAnyStone && bSameFeet && FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, PavingYaw)) < 0.5)
+	{
+		Wanted = FMath::Max(Wanted, PavingRiseWanted);
+	}
+	else
+	{
+		PavingYaw = Yaw;
+	}
+	PavingRiseWanted = Wanted;
+	if (bElsewhere || bNewFeet)
+	{
+		PavingRise = Wanted;
+		PavingRiseRate = 0.0;
+	}
+	// Turned, it steps from stone to stone.
+	FMath::CriticallyDampedSmoothing(PavingRise, PavingRiseRate, Wanted, 0.0, DeltaSeconds, PavingRiseSeconds);
+	Shown.Actor->SetActorLocation(Ground + FVector(0.0, 0.0, PavingRise));
+}
+
 void UAcCharacterSceneFigure::GroundShadows(FAcCharacterSceneBody& Body)
 {
 	USkeletalMeshComponent* Rig = FindRig(Body.Actor);
@@ -596,25 +719,21 @@ void UAcCharacterSceneFigure::GroundShadows(FAcCharacterSceneBody& Body)
 			Body.Shadows.Add(Shadow);
 		}
 	}
-	FVector Middle[] = {FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector};
-	int32 Count[] = {0, 0, 0};
-	for (int32 Bone = 1; Bone < CountRigBones(*Rig); ++Bone)
+	const int32 Bones = CountRigBones(*Rig);
+	TArray<FVector, TInlineAllocator<64>> Parts;
+	TArray<FVector, TInlineAllocator<64>> AtRest;
+	for (int32 Bone = 1; Bone < Bones; ++Bone)
 	{
-		const FVector Part = Rig->GetSocketTransform(Rig->GetBoneName(Bone), RTS_Component).GetTranslation();
-		// Ankles and toes, by side.
-		if (Part.Z < 20.0)
-		{
-			const int32 Side = Part.X < 0.0 ? 1 : 2;
-			Middle[Side] += Part;
-			++Count[Side];
-			Middle[0] += Part;
-			++Count[0];
-		}
+		Parts.Add(Rig->GetSocketTransform(Rig->GetBoneName(Bone), RTS_Component).GetTranslation());
+		// Every part hangs on the root itself, so its own place is its place in the figure.
+		AtRest.Add(Rig->GetSkeletalMeshAsset()->GetRefSkeleton().GetRefBonePose()[Bone].GetTranslation());
 	}
+	const FAcCharacterSceneFeet Feet = AcCharacterSceneSpots::FindFeet(Parts, AtRest);
+	const FVector Places[] = {Feet.Middle, Feet.Left, Feet.Right};
 	for (int32 Index = 0; Index < Body.Shadows.Num(); ++Index)
 	{
-		const FVector Place = Count[Index] ? Middle[Index] / Count[Index] : FVector::ZeroVector;
-		Body.Shadows[Index]->SetRelativeLocationAndRotation(FVector(Place.X, Place.Y, 0.0), FRotator(-90.0, 0.0, 0.0));
+		Body.Shadows[Index]->SetRelativeLocationAndRotation(FVector(Places[Index].X, Places[Index].Y, 0.0),
+			FRotator(-90.0, 0.0, 0.0));
 	}
 }
 

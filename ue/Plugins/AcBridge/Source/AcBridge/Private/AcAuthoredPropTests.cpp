@@ -844,6 +844,10 @@ bool FAcWallLanternLightTest::RunTest(const FString& Parameters)
 	Light->SetIntensity(180.f);
 	Overlay->UpdateLamp();
 	const FVector FlameCentre = AcUtil::DrawnGeometryBox(*Overlay->Parts[4]).GetCenter();
+	const FRotator NativeRotation = Light->GetRelativeRotation();
+	Overlay->ApplyLightProfile(true);
+	TestNotNull(TEXT("The housing shades its light"), Light->IESTexture.Get());
+	TestTrue(TEXT("The shaded light looks straight down its lamp"), Light->GetForwardVector().Equals(FVector::DownVector, .001));
 	TestTrue(TEXT("Fixture light comes from the authored flame"), Light->GetComponentLocation().Equals(FlameCentre, 0.1));
 	TestTrue(TEXT("The flame is not at retail's light point"),
 		!FlameCentre.Equals(Source->GetComponentTransform().TransformPosition(NativeLightLocation), 1.0));
@@ -904,6 +908,8 @@ bool FAcWallLanternLightTest::RunTest(const FString& Parameters)
 	TInlineComponentArray<UPointLightComponent*> Lights(Actor);
 	TestEqual(TEXT("No new fixture lights"), Lights.Num(), 1);
 	Overlay->Restore();
+	TestNull(TEXT("Retail lantern is lit all round again"), Light->IESTexture.Get());
+	TestTrue(TEXT("Retail light turns back"), Light->GetRelativeRotation().Equals(NativeRotation, .01));
 	TestTrue(TEXT("Retail lantern lights from its own light point again"),
 		Light->GetRelativeLocation().Equals(NativeLightLocation, 0.01));
 	Overlay->DestroyComponent();

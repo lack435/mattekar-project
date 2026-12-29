@@ -29,6 +29,10 @@ struct FAcMusicPitchWobble
 // The playback-rate multiplier the wobble gives a note Seconds after it starts.
 double GetAcMusicPitchWobble(const FAcMusicPitchWobble& Wobble, double Seconds);
 
+// Ends a note within Frames, over its own release or, with bFadeThroughout, over all that is left. A note already fading
+// goes on from its level. Remaining over ReleaseFrames, at most 1, is that level.
+void EndAcMusicNoteWithin(int32& Remaining, int32& ReleaseFrames, int32 Frames, bool bFadeThroughout = false);
+
 // One turn in radians, for the voices' oscillators and the score's pitch wobble.
 inline constexpr double MusicTwoPi = 6.28318530717958647692;
 

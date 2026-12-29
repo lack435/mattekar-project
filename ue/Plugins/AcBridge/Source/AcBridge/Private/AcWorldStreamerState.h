@@ -178,10 +178,12 @@ struct FAcWorldStreamerState
 	TMap<uint32, TSharedPtr<FAcDatMesh>> DatRooms;
 	TMap<uint32, TSharedPtr<AcCore::FDatEnvironment>> DatRoomEnvironments;
 	uint64 WorldDatOverlayGeneration = 0;
+	mutable TMap<uint32, bool> ServerBuildingBlocks; // whether the server's own rooms in a block show outside, as asked
 	FAcPreparedOverlay PreparedOverlay;
 	FString PreparedDatDirectory;
 	/** Portal records the prepared content holds in an earlier state, and the models asked about them so far. */
 	TSet<uint32> ChangedPortalRecords;
+	TSet<uint32> NewEnvironments;
 	TMap<uint32, bool> ChangedModels;
 	uint64 DatRoomPortalOverlayGeneration = 0;
 	uint64 DatRoomGeometryRevision = 0;
@@ -341,9 +343,12 @@ inline bool UAcWorldStreamer::BlockHasBuildingCells(uint32 LandblockWord) const
 	if (State().EnvCellsBin.IsBacked())
 	{
 		const FAcPlacementBin::FSpan* Span = State().EnvCellsBin.Table.Find(LandblockWord);
-		return Span != nullptr && Span->bHasBuildings;
+		if (Span && Span->bHasBuildings)
+		{
+			return true;
+		}
 	}
-	return false;
+	return HasServerBuildingCells(LandblockWord);
 }
 
 inline void UAcWorldStreamer::MarkResidencyChanged()

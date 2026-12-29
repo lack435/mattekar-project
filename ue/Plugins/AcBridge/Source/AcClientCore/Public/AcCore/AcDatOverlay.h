@@ -47,6 +47,9 @@ namespace AcCore
 	AC_CORE_API const char* GetDatOverlayDatName(EDatOverlayFile File);
 	/** A folder name for the server the player connected to: host and port, lowercase, filesystem-safe. */
 	AC_CORE_API std::string MakeDatOverlayServerKey(const std::string& Host, uint16_t Port);
+	/** Where ActivateDatOverlay keeps an overlay; empty for a key that would lead elsewhere. */
+	AC_CORE_API std::filesystem::path FindDatOverlayDirectory(const std::filesystem::path& Root,
+		const std::string& ServerKey, const std::string& BaseSourceKey = {});
 	/** The highest iteration in the installed DAT's own iteration set, without any overlay; 0 when unreadable. */
 	AC_CORE_API uint32_t ReadInstalledDatIteration(const std::filesystem::path& DatPath);
 

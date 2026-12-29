@@ -71,6 +71,61 @@ namespace AcCore
 		return Colors;
 	}
 
+	/** Gives the gray entries at the dark end of Colors' range First to End the hue of the first coloured one after them. */
+	static void ColorDarkEnd(std::vector<uint32_t>& Colors, size_t First, size_t End)
+	{
+		const auto FindMost = [](uint32_t Color)
+		{
+			return std::max({(Color >> 16) & 0xFFu, (Color >> 8) & 0xFFu, Color & 0xFFu});
+		};
+		const auto IsColored = [&FindMost](uint32_t Color)
+		{
+			const uint32_t Least = std::min({(Color >> 16) & 0xFFu, (Color >> 8) & 0xFFu, Color & 0xFFu});
+			return (FindMost(Color) - Least) * 2u >= FindMost(Color);
+		};
+		// Darker than this, a gray or silver colour has a hue by rounding.
+		constexpr uint32_t ClearMost = 16;
+		const auto Range = Colors.begin() + First;
+		const auto Hue = std::find_if(Range, Colors.begin() + End,
+			[&](uint32_t Color) { return FindMost(Color) >= ClearMost && IsColored(Color); });
+		if (Hue == Colors.begin() + End)
+		{
+			return;
+		}
+		for (auto Color = Range; Color != Hue; ++Color)
+		{
+			if (IsColored(*Color))
+			{
+				continue;
+			}
+			const uint32_t Most = std::min(FindMost(*Color), FindMost(*Hue));
+			uint32_t Tinted = *Color & 0xFF000000u;
+			for (const uint32_t Shift : {16u, 8u, 0u})
+			{
+				Tinted |= (((*Hue >> Shift) & 0xFFu) * Most / FindMost(*Hue)) << Shift;
+			}
+			*Color = Tinted;
+		}
+	}
+
+	// The range of an Olthoi's colour chosen at creation; its first entry is a sample of the colour, not a shade.
+	static constexpr uint32_t OlthoiColorOffset = 192;
+	static constexpr uint32_t OlthoiColorCount = 64;
+
+	std::vector<uint32_t> ComposeShownPalette(const FDatContainer& Portal, uint32_t Id, const std::vector<FSubpalette>& Subpalettes)
+	{
+		constexpr uint32_t OlthoiSoldier = 0x04001FADu;
+		constexpr uint32_t OlthoiSpitter = 0x04001FAEu;
+		std::vector<uint32_t> Colors = ComposeObjectPalette(Portal, Id, Subpalettes);
+		const bool bColored = (Id == OlthoiSoldier || Id == OlthoiSpitter) && std::any_of(Subpalettes.begin(), Subpalettes.end(),
+			[](const FSubpalette& Range) { return Range.Offset == OlthoiColorOffset && Range.ColorCount == OlthoiColorCount; });
+		if (bColored && Colors.size() >= OlthoiColorOffset + OlthoiColorCount)
+		{
+			ColorDarkEnd(Colors, OlthoiColorOffset + 1, OlthoiColorOffset + OlthoiColorCount);
+		}
+		return Colors;
+	}
+
 	static uint32_t FindDatImagePalette(const FDatContainer& Portal, uint32_t ImageId)
 	{
 		std::vector<uint8_t> Bytes;

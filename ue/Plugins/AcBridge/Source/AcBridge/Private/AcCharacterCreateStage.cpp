@@ -60,6 +60,9 @@ static constexpr float NameTitleRuleWidth = 400.0f;
 /** The shade behind the name on the summary, whose gold is as light as snow. It is soft far past its box, so that is held
  *  inside the words': the feet above stay in the light. */
 static constexpr float NameShadeStrength = 0.6f;
+/** The name's frame is this much wider than the room for its letters. */
+static constexpr float NameRoomSides = 24.0f;
+static constexpr float NamePencilSize = 18.0f;
 static const FMargin NameShadeInset(60.0f, 44.0f, 60.0f, 16.0f);
 /** The least the words that ask for a name shrink to, in a field too narrow for them. */
 static constexpr int32 SmallestNameSize = 12;
@@ -374,7 +377,16 @@ void UAcCharacterCreateStage::PlaceName(UEditableTextBox& Name, UWidget& FigureC
 	NameField = &Name;
 	NameFrame = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreWorldCreateNameBox"));
 	NameFrame->SetMinDesiredHeight(CreateActionHeight);
-	NameFrame->SetContent(&Name);
+	UOverlay* NameLine = Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("PreWorldCreateNameLine"));
+	NameFrame->SetContent(NameLine);
+	UOverlaySlot* NamePlace = NameLine->AddChildToOverlay(&Name);
+	NamePlace->SetHorizontalAlignment(HAlign_Fill);
+	NamePlace->SetVerticalAlignment(VAlign_Fill);
+	UAcCharacterCreateViewIcon* Pencil = Tree->ConstructWidget<UAcCharacterCreateViewIcon>(
+		UAcCharacterCreateViewIcon::StaticClass(), TEXT("PreWorldCreateNamePencil"));
+	Pencil->Configure(EAcCharacterCreateViewIcon::Write, NamePencilSize);
+	NamePencil = Pencil;
+	NameLine->AddChildToOverlay(Pencil)->SetVerticalAlignment(VAlign_Center);
 	Name.SetJustification(ETextJustify::Center);
 	UVerticalBox* Block = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PreWorldCreateNameBlock"));
 	UOverlay* Shaded = CastChecked<UOverlay>(AcCharacterScreenStyle::ShadeBehind(
@@ -434,58 +446,107 @@ void UAcCharacterCreateStage::StyleName(bool bAgain)
 {
 	using namespace AcCharacterScreenStyle;
 	const bool bTitle = Step == EAcCharacterCreateStep::Summary;
+	const bool bEmpty = NameField->GetText().IsEmpty();
 	const FText Hint = bTitle ? LOCTEXT("CreateNameHint", "Name your character") : LOCTEXT("CreateNameLabel", "Name");
-	int32 Size = bTitle ? AcCharacterScreenStyle::NameSize : RowNameSize;
-	if (FSlateApplication::IsInitialized() && NameRoom > 0.0f)
+	const bool bBare = bTitle && !bEmpty;
+	// What asks for a name is quieter than a name.
+	int32 Size = !bTitle ? RowNameSize : bEmpty ? HeadingSize : AcCharacterScreenStyle::NameSize;
+	float TitleHeight = 0.0f;
+	/** Beside what asks for a name, so that it stands in the middle. */
+	float HintSide = 0.0f;
+	if (FSlateApplication::IsInitialized())
 	{
-		// A long name is set smaller on the summary, so that all of it shows; what asks for one, on every step.
-		const FSlateFontInfo Font = AcTextStyle::Font(EAcCreateRole::Identity, AcTextStyle::EAcTextSurface::Shell, Size);
-		const FText Shown = bTitle && !NameField->GetText().IsEmpty() ? NameField->GetText() : Hint;
-		const float Width = static_cast<float>(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()
-			->Measure(Shown, Font).X);
-		const int32 Smallest = bTitle ? RowNameSize : SmallestNameSize;
-		Size = Width > NameRoom ? FMath::Max(Smallest, FMath::FloorToInt32(Size * NameRoom / Width)) : Size;
+		FSlateFontMeasure& Measure = *FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const auto FontOf = [](int32 At)
+		{
+			return AcTextStyle::Font(EAcCreateRole::Identity, AcTextStyle::EAcTextSurface::Shell, At);
+		};
+		TitleHeight = static_cast<float>(Measure.GetMaxCharacterHeight(FontOf(AcCharacterScreenStyle::NameSize)));
+		if (NameRoom > 0.0f)
+		{
+			// A long name is set smaller on the summary, so that all of it shows; what asks for one, on every step.
+			const FText Shown = bBare ? NameField->GetText() : Hint;
+			const float Width = static_cast<float>(Measure.Measure(Shown, FontOf(Size)).X);
+			const int32 Smallest = bBare ? RowNameSize : SmallestNameSize;
+			Size = Width > NameRoom ? FMath::Max(Smallest, FMath::FloorToInt32(Size * NameRoom / Width)) : Size;
+			HintSide = FMath::Max(0.0f, (NameRoom - static_cast<float>(Measure.Measure(Shown, FontOf(Size)).X)) * 0.5f);
+		}
 	}
-	// With no name there is a field to fill in.
-	const bool bBare = bTitle && !NameField->GetText().IsEmpty();
-	if (!bAgain && bTitle == bNameIsTitle && bBare == bNameIsBare && Size == NameSize)
+
+	const bool bFocused = NameField->HasKeyboardFocus();
+	const bool bHovered = NameField->IsHovered();
+	if (!bAgain && bTitle == bNameIsTitle && bBare == bNameIsBare && bFocused == bNameIsFocused &&
+		bHovered == bNameIsHovered && Size == NameSize &&
+		FMath::IsNearlyEqual(HintSide, NameHintSide, 0.5f))
 	{
 		return;
 	}
 	bNameIsTitle = bTitle;
 	bNameIsBare = bBare;
-	CreateSetShown(*NameRule, bBare, ESlateVisibility::HitTestInvisible);
+	bNameIsFocused = bFocused;
+	bNameIsHovered = bHovered;
+	NameHintSide = HintSide;
+	CreateSetShown(*NameRule, bTitle, ESlateVisibility::HitTestInvisible);
+	// The line a name is written on: bright under the pointer and while it is typed on, a quiet rule under a name.
+	const bool bOpen = bEmpty || bFocused || bHovered;
+	AcTextStyle::RegisterBrushColor(NameRule, AcTextStyle::EAcPaletteRole::Accent,
+		bFocused || bHovered ? 1.0f : bEmpty ? 0.8f : 0.45f);
+	CastChecked<USizeBox>(NameRule->GetContent())->SetWidthOverride(bOpen ? NameRoom + NameRoomSides
+		: FMath::Min(NameRoom + NameRoomSides, NameTitleRuleWidth * AcUiPresentation::GetTextScale()));
+	static constexpr float PencilRoom = NamePencilSize + 6.0f;
+	CreateSetShown(*NamePencil, bTitle && bEmpty && HintSide >= PencilRoom, ESlateVisibility::HitTestInvisible);
+	NamePencil->SetRenderOpacity(bFocused || bHovered ? 1.0f : 0.7f);
+	CastChecked<UOverlaySlot>(NamePencil->Slot)->SetPadding(
+		FMargin(FMath::Max(8.0f, HintSide - PencilRoom), 0.0f, 0.0f, 0.0f));
 	CreateSetShown(*NameShade, bTitle, ESlateVisibility::HitTestInvisible);
 	NameField->SetHintText(Hint);
 	NameSize = Size;
+	// The cursor waits before what asks for a name, not in the middle of its words.
+	NameField->SetJustification(bTitle && bEmpty ? ETextJustify::Left : ETextJustify::Center);
+	// The first letter moves nothing under the name.
+	const float Height = bTitle ? FMath::Max(CreateActionHeight, TitleHeight) : CreateActionHeight;
+	NameFrame->SetMinDesiredHeight(Height);
 	if (const TSharedPtr<SWidget> Box = NameField->GetCachedWidget())
 	{
 		if (SEditableText* Text = FindEditableText(*Box))
 		{
-			// On the last step the hint is what the page asks for, not an aside.
-			static constexpr float AskingOpacity = 0.8f;
 			static constexpr float HintOpacity = 0.35f;
-			Text->SetHintTextOpacity(bTitle ? AskingOpacity : HintOpacity);
+			static constexpr float AskingOpacity = 0.6f;
+			static constexpr float HighContrastOpacity = 0.85f;
+			Text->SetHintTextOpacity(AcUiPresentation::IsHighContrast() ? HighContrastOpacity
+				: bTitle ? AskingOpacity : HintOpacity);
 		}
 	}
 	AcTextStyle::StyleTextBox(NameField);
 	if (bTitle)
 	{
-		// The name itself, straight on the scene; the field shows under the pointer and while it is typed in.
+		// The name itself stands straight on the scene. While it is still to write, a soft ground over the line shows where
+		// to click: brighter under the pointer, dark while the field waits for its first letter.
 		FEditableTextBoxStyle Style = NameField->GetWidgetStyle();
-		if (bBare)
+		const auto Ground = [&Style, bEmpty](AcTextStyle::EAcPaletteRole Role, float Opacity)
 		{
-			FSlateBrush Bare = Style.BackgroundImageNormal;
-			Bare.DrawAs = ESlateBrushDrawType::NoDrawType;
-			Style.SetBackgroundImageNormal(Bare);
-			Style.SetBackgroundImageReadOnly(Bare);
-		}
-		Style.TextStyle.SetColorAndOpacity(FSlateColor(AcTextStyle::Accent()));
+			FSlateBrush Brush = Style.BackgroundImageNormal;
+			Brush.TintColor = FSlateColor(AcTextStyle::Color(Role, Opacity));
+			Brush.OutlineSettings.Width = 0.0f;
+			Brush.OutlineSettings.CornerRadii = FVector4(4.0f, 4.0f, 0.0f, 0.0f);
+			if (!bEmpty)
+			{
+				Brush.DrawAs = ESlateBrushDrawType::NoDrawType;
+			}
+			return Brush;
+		};
+		const FSlateBrush Rest = Ground(AcTextStyle::EAcPaletteRole::Text, 0.07f);
+		Style.SetBackgroundImageNormal(Rest);
+		Style.SetBackgroundImageReadOnly(Rest);
+		Style.SetBackgroundImageHovered(Ground(AcTextStyle::EAcPaletteRole::Text, 0.15f));
+		Style.SetBackgroundImageFocused(Ground(AcTextStyle::EAcPaletteRole::Backdrop, 0.55f));
+		const FLinearColor Ink = bEmpty ? AcTextStyle::Text() : AcTextStyle::Accent();
+		Style.TextStyle.SetColorAndOpacity(FSlateColor(Ink));
 		Style.TextStyle.SetShadowOffset(FVector2D(0.0, 1.5));
 		Style.TextStyle.SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f));
-		Style.SetPadding(FMargin(8.0f, 0.0f));
+		Style.SetPadding(FMargin(8.0f + (bEmpty ? HintSide : 0.0f), 0.0f, 8.0f, 0.0f));
 		NameField->SetWidgetStyle(Style);
-		NameField->SetForegroundColor(AcTextStyle::Accent());
+		NameField->SetForegroundColor(Ink);
 	}
 	AcTextStyle::RegisterControlFont(NameField, EAcCreateRole::Identity, AcTextStyle::EAcTextSurface::Shell, Size);
 }
@@ -680,6 +741,10 @@ void UAcCharacterCreateStage::Show(bool bShow, bool bPassing)
 
 bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 {
+	if (NameField->HasKeyboardFocus() != bNameIsFocused || NameField->IsHovered() != bNameIsHovered)
+	{
+		StyleName(false);
+	}
 	const float PanelWidth = AcCharacterScreenStyle::PanelWidthFor(ViewSize);
 	const float StepsHeight = static_cast<float>(StepsColumn->GetDesiredSize().Y);
 	// Its text measures a little differently once scaled, so a small change in it is the scale's own and refits nothing.
@@ -773,7 +838,7 @@ bool UAcCharacterCreateStage::Fit(const FVector2D& ViewSize)
 	Loading->Fit(CentreLeft, CentreWidth);
 	const float NameWidth = bSummary ? FMath::Min(CentreWidth, NameTitleWidth * AcUiPresentation::GetTextScale()) : CentreWidth;
 	NameFrame->SetWidthOverride(NameWidth);
-	NameRoom = NameWidth - 24.0f;
+	NameRoom = NameWidth - NameRoomSides;
 	StyleName(false);
 	const float ControlsRoom = FMath::Min(CentreWidth, bOverActions ? Width - (Edge + PanelWidth + GroupGap) * 2.0f : CentreWidth)
 		- CreateViewBarPadding * 2.0f;

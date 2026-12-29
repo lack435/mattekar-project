@@ -260,11 +260,6 @@ TArray<FAcUiInventoryItem> UAcUiInventoryModel::GetViewItems(EAcInventoryView Vi
 			const int32 BSlot = GetManualSlot(B.Iid);
 			if (ASlot != BSlot) return ASlot < BSlot;
 		}
-		else if (Sort == EAcInventorySort::Name)
-		{
-			const int32 Compare = A.Name.Compare(B.Name, ESearchCase::IgnoreCase);
-			if (Compare != 0) return Compare < 0;
-		}
 		else if (Sort == EAcInventorySort::Type && A.ItemType != B.ItemType)
 		{
 			return A.ItemType < B.ItemType;
@@ -276,6 +271,12 @@ TArray<FAcUiInventoryItem> UAcUiInventoryModel::GetViewItems(EAcInventoryView Vi
 		else if (Sort == EAcInventorySort::Burden && A.BaseBurden != B.BaseBurden)
 		{
 			return A.BaseBurden > B.BaseBurden;
+		}
+		// Items the chosen key leaves equal go by name, so the same items stand together (#10150).
+		if (Sort != EAcInventorySort::Manual && Sort != EAcInventorySort::Physical)
+		{
+			const int32 Compare = A.Name.Compare(B.Name, ESearchCase::IgnoreCase);
+			if (Compare != 0) return Compare < 0;
 		}
 		if (A.ParentIid != B.ParentIid) return A.ParentIid < B.ParentIid;
 		if (A.Ordinal != B.Ordinal) return A.Ordinal < B.Ordinal;

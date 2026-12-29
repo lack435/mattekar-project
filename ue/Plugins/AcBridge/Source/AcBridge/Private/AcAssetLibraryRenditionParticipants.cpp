@@ -434,7 +434,7 @@ void FAcStaticMeshRenditionParticipant::CompletePrepare(
 					EAcRuntimeContentRequestFailure::None;
 				FString RuntimeError;
 				if (Domain->RuntimeContentCache &&
-					!Domain->RuntimeContentCache->GetRequestFailure(
+					Domain->RuntimeContentCache->AwaitBoundStaticMesh(
 						SourceId, Variant, RuntimeFailure, RuntimeError))
 				{
 					return;

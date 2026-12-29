@@ -10,6 +10,7 @@ class SVerticalBox;
 class UAcUiButton;
 class UBorder;
 class UHorizontalBox;
+class UScrollBox;
 class UVerticalBox;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FAcUiLevelChosenEvent, int32);
@@ -20,7 +21,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FAcUiLevelChosenEvent, int32);
  * the top ("1" is the highest); the shown level is lit (a toggled Compact button), the others are quiet
  * Ghost buttons, and the marked level (where the player stands) has a red dot at its leading edge and says
  * so in its accessible label. A click
- * chooses that level (OnLevelChosen); the window decides what to show.
+ * chooses that level (OnLevelChosen); the window decides what to show. With more levels than its room the column
+ * scrolls, and a newly shown level is brought into view.
  *
  * It never takes the keyboard (ADR 0046 section 6). Experimental (mod-facing, may still change; ADR
  * 0046 Kit exit).
@@ -68,8 +70,11 @@ private:
 	void EnsureList();
 	void Refresh();
 	void ApplyTheme();
+	void BringSelectedIntoView();
 	void HandleLevelClicked(UAcUiButton& Button, const FAcUiPayload& Payload);
 
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> Scroll = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> List = nullptr;
 	UPROPERTY(Transient)

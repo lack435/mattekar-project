@@ -120,6 +120,7 @@ bool FAcPreWorldKeyboardTraversalTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No Slate application: the key checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = MakeHostedScreen(*this, Viewport);
@@ -265,6 +266,7 @@ bool FAcPreWorldRestoreCreatorFocusTest::RunTest(const FString&)
 		AddWarning(TEXT("No Slate application: the focus checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = MakeHostedScreen(*this, Viewport);
@@ -310,6 +312,7 @@ bool FAcPreWorldLeavingCreationFocusTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No Slate application: the focus checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = MakeHostedScreen(*this, Viewport);

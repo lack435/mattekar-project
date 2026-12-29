@@ -599,4 +599,65 @@ bool FMattekarRenditionPreWorldArtProviderPlanTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMattekarRenditionSetupMeshVariantCountTest,
+	"Mattekar.Rendition.SetupMesh.VariantCount",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMattekarRenditionSetupMeshVariantCountTest::RunTest(const FString&)
+{
+	constexpr uint32 MultiDid = 0x0200129A;
+	constexpr uint32 SingleDid = 0x0200129B;
+	constexpr uint32 WieldDid = 0x0200004E;
+
+	TArray<FMattekarRenditionProviderRecord> Providers;
+	Providers.Add(MattekarRenditionProviderTestSupport::MakeTestSetupMeshProvider(
+		MultiDid, {}, EMattekarRenditionPackRole::Base,
+		EMattekarRenditionChoiceV1::Remastered, TEXT("base-multi"),
+		TEXT("multi-v0"), TEXT("/Game/AcAssets/Test/Multi0.Multi0")));
+	Providers.Add(MattekarRenditionProviderTestSupport::MakeTestSetupMeshProvider(
+		MultiDid, 1u, EMattekarRenditionPackRole::Base,
+		EMattekarRenditionChoiceV1::Remastered, TEXT("base-multi"),
+		TEXT("multi-v1"), TEXT("/Game/AcAssets/Test/Multi1.Multi1")));
+	Providers.Add(MattekarRenditionProviderTestSupport::MakeTestSetupMeshProvider(
+		MultiDid, 2u, EMattekarRenditionPackRole::Base,
+		EMattekarRenditionChoiceV1::Remastered, TEXT("base-multi"),
+		TEXT("multi-v2"), TEXT("/Game/AcAssets/Test/Multi2.Multi2")));
+	Providers.Add(MattekarRenditionProviderTestSupport::MakeTestSetupMeshProvider(
+		SingleDid, {}, EMattekarRenditionPackRole::Base,
+		EMattekarRenditionChoiceV1::Remastered, TEXT("base-single"),
+		TEXT("single-v0"), TEXT("/Game/AcAssets/Test/Single0.Single0")));
+	// Non-consecutive Classic wield pose variant must never trigger scenery variant splitting.
+	Providers.Add(MattekarRenditionProviderTestSupport::MakeTestSetupMeshProvider(
+		WieldDid, {}, EMattekarRenditionPackRole::Local,
+		EMattekarRenditionChoiceV1::Classic, TEXT("local-classic"),
+		TEXT("wield-canonical"), TEXT("/Game/AcAssets/Test/Wield0.Wield0")));
+	Providers.Add(MattekarRenditionProviderTestSupport::MakeTestSetupMeshProvider(
+		WieldDid, 101u, EMattekarRenditionPackRole::Local,
+		EMattekarRenditionChoiceV1::Classic, TEXT("local-classic"),
+		TEXT("wield-p101"), TEXT("/Game/AcAssets/Test/Wield101.Wield101")));
+
+	TMap<FMattekarRenditionSetupMeshIndexKey, FMattekarRenditionProviderRecord> Index;
+	FString Error;
+	FMattekarRenditionProviderPlan::BuildAcPortalSetupMeshIndex(Providers, Index, Error);
+	TestTrue(TEXT("variant count index builds cleanly"), Error.IsEmpty());
+
+	TestEqual(TEXT("Remastered multi-variant setup reports 3 variants"),
+		FMattekarRenditionProviderPlan::CountAcPortalSetupMeshVariants(
+			Index, MultiDid, EMattekarRenditionChoiceV1::Remastered), 3u);
+	TestEqual(TEXT("Classic request on multi-variant setup stays 1"),
+		FMattekarRenditionProviderPlan::CountAcPortalSetupMeshVariants(
+			Index, MultiDid, EMattekarRenditionChoiceV1::Classic), 1u);
+	TestEqual(TEXT("Canonical-only Remastered setup reports 1"),
+		FMattekarRenditionProviderPlan::CountAcPortalSetupMeshVariants(
+			Index, SingleDid, EMattekarRenditionChoiceV1::Remastered), 1u);
+	TestEqual(TEXT("Classic wield-pose setup reports 1 in Remastered"),
+		FMattekarRenditionProviderPlan::CountAcPortalSetupMeshVariants(
+			Index, WieldDid, EMattekarRenditionChoiceV1::Remastered), 1u);
+	TestEqual(TEXT("Unknown setup reports 1"),
+		FMattekarRenditionProviderPlan::CountAcPortalSetupMeshVariants(
+			Index, 0x02009999u, EMattekarRenditionChoiceV1::Remastered), 1u);
+	return true;
+}
+
 #endif

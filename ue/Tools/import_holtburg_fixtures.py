@@ -8,10 +8,15 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preview_holtburg_doors import material as door_material
 from preview_holtburg_lanterns import material
+from lamp_housing_glow import light_profile
+
+
+DIRECTORY = Path(__file__).resolve().parents[1] / 'SourceArt/Mattekar/Rendition/Holtburg'
+ROOT = '/Game/Mattekar/Rendition/Holtburg/Fixtures/'
 
 
 def build():
-    directory = Path(__file__).resolve().parents[1] / 'SourceArt/Mattekar/Rendition/Holtburg'
+    directory = DIRECTORY
     raw = (directory / 'holtburg-fixtures.json').read_bytes()
     provenance = json.loads((directory / 'holtburg-fixtures.provenance.json').read_text())
     if hashlib.sha256(raw).hexdigest() != provenance['promotion']['sha256']:
@@ -19,7 +24,7 @@ def build():
     data = json.loads(raw)
     if data['schema'] != 'mattekar.authored-holtburg-fixtures.v1':
         raise RuntimeError('Unsupported Holtburg fixture payload')
-    root = '/Game/Mattekar/Rendition/Holtburg/Fixtures/'
+    root = ROOT
     for kind in ('iron', 'glass', 'flame', 'door_hardware'):
         geometry = data['meshes'][kind]
         path = root + 'M_' + kind
@@ -34,6 +39,7 @@ def build():
         for asset in (mat, mesh):
             if not unreal.EditorAssetLibrary.save_loaded_asset(asset):
                 raise RuntimeError('Fixture asset save failed: ' + asset.get_name())
+    light_profile('Holtburg/street-lamp.ies', ROOT + 'LP_StreetLamp')
     print('HOLT_FIXTURES_IMPORT saved lamp and door assets')
 
 

@@ -867,6 +867,65 @@ bool FAcPrefabLightSlotChainTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPrefabLightSlotLanternFixingTest,
+	"Mattekar.Lighting.PrefabLightSlots.LanternFixing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPrefabLightSlotLanternFixingTest::RunTest(const FString&)
+{
+	// A wall lantern slot names the ironwork that holds it (#10175).
+	const FString Header = TEXT("{\"schema\": \"mattekar.prefab-light-slots.v1\", \"prefabs\": [{\"name\": \"p\", \"rooms\": [")
+		TEXT("{\"name\": \"r\", \"cells\": [\"0x1\"], \"minimum\": 1, \"slots\": [");
+	const FString Footer = TEXT("]}]}]}");
+	const FString Lantern = TEXT("{\"id\": \"a\", \"kind\": \"fixture\", \"setup\": \"0x020001BC\", \"location\": [0, 0, 0]");
+	FString Error;
+	FAcPrefabLightSlotsDocument Document;
+	if (!TestTrue(TEXT("the document reads both fixings"), Document.Parse(Header + Lantern + TEXT(", \"fixing\": \"bracket\"}, ") +
+		Lantern.Replace(TEXT("\"a\""), TEXT("\"b\"")).Replace(TEXT("1BC"), TEXT("1BD")) + TEXT(", \"fixing\": \"chain\"}, ") +
+		Lantern.Replace(TEXT("\"a\""), TEXT("\"c\"")) + TEXT("}") + Footer, Error)))
+	{
+		return false;
+	}
+	FAcPrefabLightTable Table;
+	if (!TestTrue(TEXT("the table reads what the document writes"), Table.LoadFromString(Document.Write(), Error)))
+	{
+		return false;
+	}
+	const FAcLightRoom* Room = Table.FindRoom(0x1);
+	if (!TestTrue(TEXT("all three slots"), Room && Room->Slots.Num() == 3))
+	{
+		return false;
+	}
+	TestTrue(TEXT("bracket"), Room->Slots[0].Fixing == EAcLanternFixing::Bracket);
+	TestTrue(TEXT("chain"), Room->Slots[1].Fixing == EAcLanternFixing::Chain);
+	TestTrue(TEXT("a slot that names none has none"), Room->Slots[2].Fixing == EAcLanternFixing::None);
+
+	const FString Refused[] = {
+		Lantern + TEXT(", \"fixing\": \"rope\"}"),
+		Lantern + TEXT(", \"fixing\": 1}"),
+		TEXT("{\"id\": \"a\", \"kind\": \"wall_torch\", \"location\": [0, 0, 0], \"fixing\": \"bracket\"}"),
+		Lantern.Replace(TEXT("\"fixture\""), TEXT("\"wall_torch\"")) + TEXT(", \"fixing\": \"bracket\"}"),
+		Lantern.Replace(TEXT("0x020001BC"), TEXT("0x02000081")) + TEXT(", \"fixing\": \"chain\"}"),
+	};
+	for (const FString& Slot : Refused)
+	{
+		FAcPrefabLightTable Bad;
+		TestFalse(FString::Printf(TEXT("the table refuses %s"), *Slot), Bad.LoadFromString(Header + Slot + Footer, Error));
+		FAcPrefabLightSlotsDocument BadDocument;
+		TestFalse(FString::Printf(TEXT("the document refuses %s"), *Slot), BadDocument.Parse(Header + Slot + Footer, Error));
+	}
+
+	FAcLightSlot Slot = Room->Slots[0];
+	UAcPrefabLightSlotComponent* Placed = NewObject<UAcPrefabLightSlotComponent>();
+	Placed->Kind = Slot.Kind;
+	Placed->FixtureSetup = Slot.FixtureSetup;
+	Placed->Fixing = Slot.Fixing;
+	TestTrue(TEXT("a placed slot matches its own fixing"), Placed->Matches(Slot, false));
+	Slot.Fixing = EAcLanternFixing::Chain;
+	TestFalse(TEXT("so a new fixing rebuilds it"), Placed->Matches(Slot, false));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPrefabLightSlotHoldingGateTest,
 	"Mattekar.Lighting.PrefabLightSlots.HoldingGate",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

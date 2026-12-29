@@ -80,6 +80,8 @@ namespace AcFixtureLight
 
 	/** On a fixture actor: a chandelier the light slots hang from a medium or long chain (#4281), which burns warmer. */
 	inline const FName WarmChandelierTag(TEXT("MattekarWarmChandelier"));
+	/** On a fixture actor: a house lantern a light slot hangs on its own ironwork (#10175), which burns warmer. */
+	inline const FName FixedLanternTag(TEXT("MattekarFixedLantern"));
 	inline const FName BroadChandelierTag(TEXT("MattekarBroadChandelier"));
 	/** On a fixture actor: the hillside house's lamp (0x020001BC in room 0x034E0011), whose light reaches 12 m (#7845). */
 	inline const FName LongReachLampTag(TEXT("MattekarLongReachLamp"));
@@ -88,9 +90,16 @@ namespace AcFixtureLight
 	inline const FName ServerLitTag(TEXT("MattekarServerLit"));
 
 	/** The light of an authored lamp at this placement, applied while the lamp is shown; or null. bWarmChandelier:
-	 *  the placement carries WarmChandelierTag. */
-	inline const FProfile* FindLamp(uint32 SetupId, bool bInDungeon, bool bWarmChandelier = false, bool bBroadChandelier = false)
+	 *  the placement carries WarmChandelierTag; bBroadChandelier and bFixedLantern likewise. */
+	inline const FProfile* FindLamp(uint32 SetupId, bool bInDungeon, bool bWarmChandelier = false, bool bBroadChandelier = false,
+		bool bFixedLantern = false)
 	{
+		if (bFixedLantern && AcAuthoredProp::Role(SetupId) == AcAuthoredProp::ERole::WallLantern)
+		{
+			// An oil flame: retail's near-white light left grey stone looking cold beside a wall torch.
+			static const FProfile FixedLantern{FLinearColor(FColor(255, 183, 110))};
+			return &FixedLantern;
+		}
 		// Gharu'ndim pedestal lamp (#2985): the old vertex-light fill sat metres outside the post, so the
 		// emitter moves into the glass with a pale cool flame. The softer, shorter pool was chosen in the
 		// bazaar.

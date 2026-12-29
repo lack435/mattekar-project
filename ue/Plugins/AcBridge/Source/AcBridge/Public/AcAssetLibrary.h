@@ -238,6 +238,15 @@ public:
 		bool* bOutPending = nullptr,
 		FString* OutCandidateIdentity = nullptr,
 		FMattekarRenditionAssetResolution* OutRepresentationResolution = nullptr);
+	/** Placement-variant Setup mesh for streamed scenery (unset -> canonical; 1..N-1 -> authored variants). */
+	UStaticMesh* ResolveStreamedMesh(
+		uint32 SetupId,
+		TOptional<uint32> PlacementVariant,
+		bool* bOutPending = nullptr,
+		FString* OutCandidateIdentity = nullptr,
+		FMattekarRenditionAssetResolution* OutRepresentationResolution = nullptr);
+	/** Number of consecutive authored placement variants for a streamed Setup under the active rendition (>= 1). */
+	uint32 GetStreamedSetupMeshVariantCount(uint32 SetupId) const;
 	/** The Setup mesh for a mirrored object, touching the mirror's residency source. PlacementVariant
 	 *  selects the wield-posed mesh for the object's live placement_id (issue #1515); unset -> the
 	 *  canonical Resting/Default mesh. A placement the runtime corpus does not carry is normalized back

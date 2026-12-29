@@ -218,8 +218,14 @@ void FAcCreationZoom::Move(float Nearer)
 	{
 		return;
 	}
+	const float From = GetCloseness();
 	bByHand = true;
-	Closeness = FMath::Clamp(Closeness + Nearer, AcCharacterSceneFraming::FullFigure, AcCharacterSceneFraming::Face);
+	Closeness = FMath::Clamp(From + Nearer, AcCharacterSceneFraming::FullFigure, AcCharacterSceneFraming::Face);
+}
+
+float FAcCreationZoom::GetCloseness() const
+{
+	return bHasBow && !bByHand ? FMath::Min(Closeness, AcCharacterSceneFraming::WithBow) : Closeness;
 }
 
 void FAcCreationZoom::Reset()

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcRoadPaving.h"
 #include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
@@ -42,7 +43,7 @@ private:
 
 	void TickRoadPaving(UAcWorldStreamer& Streamer, bool bHavePlayerLandblock, uint32 PlayerLandblock, bool bIndoors,
 		bool bDeferUnseen);
-	bool FindRoadPavingRise(uint32 Landblock, const FVector& WorldPoint, double& OutRiseCm, double& OutGroundZ) const;
+	bool FindRoadPavingRise(uint32 Landblock, const FVector& WorldPoint, double& OutRiseCm, double& OutGroundZ, double ReachCm) const;
 	bool PrepareRoadPaving(UAcWorldStreamer& Streamer, uint32 Word);
 	void AdvanceRoadPaving(UAcWorldStreamer& Streamer, uint32 Word, FAcRoadPavingBlock& Block, double Deadline);
 	void RemoveRoadPaving(UAcWorldStreamer& Streamer, uint32 Word);
@@ -62,7 +63,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class UStaticMesh>> RoadPavingMeshes;
 	TArray<FVector> RoadPavingSizes;
-	TArray<double> RoadPavingTops;
+	TArray<AcRoadPaving::FStoneTop> RoadPavingTops;
 	UPROPERTY(Transient)
 	TObjectPtr<class UMaterialInterface> RoadPavingMaterial = nullptr;
 	/** Prototypes stream in asynchronously on the first in-world tick; paving waits for them. */

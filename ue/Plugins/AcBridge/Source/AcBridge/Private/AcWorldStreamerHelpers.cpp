@@ -403,9 +403,49 @@ UAcStaticParticleComponent* AcWorldStreamerPrivate::AttachPlacementEffects(UAcEf
 	return Program;
 }
 
+TOptional<uint32> AcWorldStreamerPrivate::ChooseSceneryPlacementVariant(
+	uint32 LandblockWord, uint32 ModelId, const FVector& AcPos, uint32 VariantCount)
+{
+	if (VariantCount <= 1u)
+	{
+		return {};
+	}
+	// Quantize AC landblock-local meters to 10 cm buckets so tiny float noise cannot flip a tree's
+	// variant while nearby placements several meters apart hash independently.
+	const uint64 Qx = static_cast<uint64>(static_cast<uint32>(FMath::RoundToInt(AcPos.X * 10.0)));
+	const uint64 Qy = static_cast<uint64>(static_cast<uint32>(FMath::RoundToInt(AcPos.Y * 10.0)));
+	const uint64 Qz = static_cast<uint64>(static_cast<uint32>(FMath::RoundToInt(AcPos.Z * 10.0)));
+	uint64 H = (static_cast<uint64>(LandblockWord) << 32) ^ static_cast<uint64>(ModelId);
+	auto Mix = [](uint64 X) -> uint64
+	{
+		X += 0x9E3779B97F4A7C15ull;
+		X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ull;
+		X = (X ^ (X >> 27)) * 0x94D049BB133111EBull;
+		return X ^ (X >> 31);
+	};
+	H = Mix(H ^ Mix(Qx));
+	H = Mix(H ^ Mix(Qy));
+	H = Mix(H ^ Mix(Qz));
+	const uint32 Index = static_cast<uint32>(H % static_cast<uint64>(VariantCount));
+	return Index == 0u ? TOptional<uint32>() : TOptional<uint32>(Index);
+}
+
 void AcWorldStreamerPrivate::BuildSceneryBatchGroups(const TArray<FAcScenePlacement>& Placements,
 	const TSet<uint32>& AnimatedModels,
 	TFunctionRef<bool(uint32)> HasBareTreeMeshFn,
+	TFunctionRef<float(uint32, const FVector&)> SampleWinterCoverFn,
+	TFunctionRef<bool(uint32, const FVector&)> IsOasisCrownFn, TArray<FSceneryBatchGroup>& OutGroups)
+{
+	BuildSceneryBatchGroups(0u, Placements, AnimatedModels,
+		[](uint32) { return 1u; },
+		[&HasBareTreeMeshFn](uint32 ModelId, TOptional<uint32>) { return HasBareTreeMeshFn(ModelId); },
+		SampleWinterCoverFn, IsOasisCrownFn, OutGroups);
+}
+
+void AcWorldStreamerPrivate::BuildSceneryBatchGroups(uint32 LandblockWord, const TArray<FAcScenePlacement>& Placements,
+	const TSet<uint32>& AnimatedModels,
+	TFunctionRef<uint32(uint32)> VariantCountFn,
+	TFunctionRef<bool(uint32, TOptional<uint32>)> HasBareTreeMeshFn,
 	TFunctionRef<float(uint32, const FVector&)> SampleWinterCoverFn,
 	TFunctionRef<bool(uint32, const FVector&)> IsOasisCrownFn, TArray<FSceneryBatchGroup>& OutGroups)
 {
@@ -420,11 +460,12 @@ void AcWorldStreamerPrivate::BuildSceneryBatchGroups(const TArray<FAcScenePlacem
 	OutGroups.Reset();
 	OutGroups.Reserve(ModelIds.Num());
 
-	const auto EmitGroup = [&OutGroups](uint32 ModelId, bool bDefaultAnimated, bool bLeafySplit,
-		TArray<FAcScenePlacement>&& GroupPlacements)
+	const auto EmitGroup = [&OutGroups](uint32 ModelId, TOptional<uint32> PlacementVariant,
+		bool bDefaultAnimated, bool bLeafySplit, TArray<FAcScenePlacement>&& GroupPlacements)
 	{
 		FSceneryBatchGroup& Group = OutGroups.AddDefaulted_GetRef();
 		Group.ModelId = ModelId;
+		Group.PlacementVariant = PlacementVariant;
 		Group.bDefaultAnimated = bDefaultAnimated;
 		Group.bLeafySplitBatch = bLeafySplit;
 		Group.Placements = MoveTemp(GroupPlacements);
@@ -434,10 +475,9 @@ void AcWorldStreamerPrivate::BuildSceneryBatchGroups(const TArray<FAcScenePlacem
 		}
 	};
 
-	for (const uint32 ModelId : ModelIds)
+	const auto EmitModelSlice = [&](uint32 ModelId, TOptional<uint32> PlacementVariant,
+		bool bDefaultAnimated, TArray<FAcScenePlacement>&& SlicePlacements)
 	{
-		const bool bDefaultAnimated = AnimatedModels.Contains(ModelId);
-		TArray<FAcScenePlacement> ModelPlacements = MoveTemp(PlacementsByModel.FindChecked(ModelId));
 		const uint32 PresentationModelId = AcDarkDestinyScenery::PresentationSetup(ModelId);
 		const bool bBroadleaf = !bDefaultAnimated && AcSeasonVegetation::IsWinterBroadleaf(PresentationModelId);
 		if (bBroadleaf)
@@ -445,25 +485,25 @@ void AcWorldStreamerPrivate::BuildSceneryBatchGroups(const TArray<FAcScenePlacem
 			// #8578: the crown flag is per component, so oasis trees that turn in a sheltered block get their own batch.
 			TArray<FAcScenePlacement> Oasis;
 			TArray<FAcScenePlacement> Rest;
-			for (const FAcScenePlacement& Placement : ModelPlacements)
+			for (const FAcScenePlacement& Placement : SlicePlacements)
 			{
 				(IsOasisCrownFn(PresentationModelId, Placement.AcPos) ? Oasis : Rest).Add(Placement);
 			}
 			if (Oasis.Num() > 0)
 			{
-				EmitGroup(ModelId, false, false, MoveTemp(Oasis));
+				EmitGroup(ModelId, PlacementVariant, false, false, MoveTemp(Oasis));
 				if (Rest.IsEmpty())
 				{
-					continue;
+					return;
 				}
-				ModelPlacements = MoveTemp(Rest);
+				SlicePlacements = MoveTemp(Rest);
 			}
 		}
-		if (bBroadleaf && ModelPlacements.Num() > 1 && HasBareTreeMeshFn(ModelId))
+		if (bBroadleaf && SlicePlacements.Num() > 1 && HasBareTreeMeshFn(ModelId, PlacementVariant))
 		{
 			TArray<FAcScenePlacement> BareEligible;
 			TArray<FAcScenePlacement> LeafyOnly;
-			for (const FAcScenePlacement& Placement : ModelPlacements)
+			for (const FAcScenePlacement& Placement : SlicePlacements)
 			{
 				if (SampleWinterCoverFn(PresentationModelId, Placement.AcPos) >= AcSeasonVegetation::BareTreeRootCoverThreshold)
 				{
@@ -476,12 +516,42 @@ void AcWorldStreamerPrivate::BuildSceneryBatchGroups(const TArray<FAcScenePlacem
 			}
 			if (BareEligible.Num() > 0 && LeafyOnly.Num() > 0)
 			{
-				EmitGroup(ModelId, false, false, MoveTemp(BareEligible));
-				EmitGroup(ModelId, false, true, MoveTemp(LeafyOnly));
-				continue;
+				EmitGroup(ModelId, PlacementVariant, false, false, MoveTemp(BareEligible));
+				EmitGroup(ModelId, PlacementVariant, false, true, MoveTemp(LeafyOnly));
+				return;
 			}
 		}
-		EmitGroup(ModelId, bDefaultAnimated, false, MoveTemp(ModelPlacements));
+		EmitGroup(ModelId, PlacementVariant, bDefaultAnimated, false, MoveTemp(SlicePlacements));
+	};
+
+	for (const uint32 ModelId : ModelIds)
+	{
+		const bool bDefaultAnimated = AnimatedModels.Contains(ModelId);
+		TArray<FAcScenePlacement> ModelPlacements = MoveTemp(PlacementsByModel.FindChecked(ModelId));
+		const uint32 VariantCount = bDefaultAnimated ? 1u : FMath::Max(1u, VariantCountFn(ModelId));
+		if (VariantCount <= 1u)
+		{
+			EmitModelSlice(ModelId, {}, bDefaultAnimated, MoveTemp(ModelPlacements));
+			continue;
+		}
+		TArray<TArray<FAcScenePlacement>> VariantBuckets;
+		VariantBuckets.SetNum(static_cast<int32>(VariantCount));
+		for (FAcScenePlacement& Placement : ModelPlacements)
+		{
+			const TOptional<uint32> Chosen =
+				ChooseSceneryPlacementVariant(LandblockWord, ModelId, Placement.AcPos, VariantCount);
+			VariantBuckets[static_cast<int32>(Chosen.Get(0u))].Add(MoveTemp(Placement));
+		}
+		for (uint32 VariantIdx = 0u; VariantIdx < VariantCount; ++VariantIdx)
+		{
+			TArray<FAcScenePlacement>& Bucket = VariantBuckets[static_cast<int32>(VariantIdx)];
+			if (Bucket.IsEmpty())
+			{
+				continue;
+			}
+			const TOptional<uint32> Variant = VariantIdx == 0u ? TOptional<uint32>() : TOptional<uint32>(VariantIdx);
+			EmitModelSlice(ModelId, Variant, false, MoveTemp(Bucket));
+		}
 	}
 }
 

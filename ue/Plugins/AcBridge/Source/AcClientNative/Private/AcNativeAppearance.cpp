@@ -171,7 +171,7 @@ void FAcNativeAppearance::Prepare(const AcCore::FCreateObject& Object, const FSt
 	{
 		Composed.Base = Appearance.PaletteId;
 		Composed.Ranges = Appearance.Subpalettes;
-		Composed.Colors = AcCore::ComposeObjectPalette(*Dat, Composed.Base, Composed.Ranges);
+		Composed.Colors = AcCore::ComposeShownPalette(*Dat, Composed.Base, Composed.Ranges);
 	}
 
 	FScopeLock Lock(&Mutex);
@@ -374,7 +374,7 @@ void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, con
 		}
 		else
 		{
-			Cached.Colors = AcCore::ComposeObjectPalette(*Portal, Cached.Base, Cached.Ranges);
+			Cached.Colors = AcCore::ComposeShownPalette(*Portal, Cached.Base, Cached.Ranges);
 		}
 		UE_LOG(LogAcNativeAppearance, Verbose, TEXT("Palette input object=0x%08X base=0x%08X ranges=%u colors=%u parts=%u"),
 			Object.ObjectId, Cached.Base, static_cast<uint32>(Cached.Ranges.size()), static_cast<uint32>(Cached.Colors.size()),
@@ -518,7 +518,7 @@ bool FAcNativeAppearance::ComposeObject(const AcCore::FCreateObject& Object, con
 		{
 			Cached.Base = Appearance.PaletteId;
 			Cached.Ranges = Appearance.Subpalettes;
-			Cached.Colors = AcCore::ComposeObjectPalette(*Portal, Cached.Base, Cached.Ranges);
+			Cached.Colors = AcCore::ComposeShownPalette(*Portal, Cached.Base, Cached.Ranges);
 		}
 		if (!Cached.Colors.empty() && Cached.Colors.size() <= AC_PALETTE_MAX_COLORS)
 		{

@@ -32,6 +32,16 @@ bool FAcGamepadChannelTest::RunTest(const FString&)
 		TestEqual(FString::Printf(TEXT("the default on '%s'"), Channel), Variable->GetInt() != 0,
 			FCString::Strcmp(Channel, TEXT("test")) == 0);
 		Console.UnregisterConsoleObject(Name, false);
+
+		for (const int32 PlayerValue : {0, 1})
+		{
+			IConsoleVariable* Player = Console.RegisterConsoleVariable(Name, 0, TEXT("test only"), ECVF_Default);
+			Player->Set(*FString::FromInt(PlayerValue), ECVF_SetBySystemSettingsIni);
+			AcGamepad::ApplyChannelDefault(*Player, Channel);
+			TestEqual(FString::Printf(TEXT("the player's %d kept on '%s'"), PlayerValue, Channel),
+				Player->GetInt(), PlayerValue);
+			Console.UnregisterConsoleObject(Name, false);
+		}
 	}
 	return true;
 }

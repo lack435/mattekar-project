@@ -287,6 +287,17 @@ static void VerifyTargetsInSight()
 	Seen = {Corpse, Corpse + 1, NearMonster};
 	assert(Step(ETargetStep::Next, Corpse) == Corpse + 1);
 
+	// The monster that attacks the player comes before the corpse at their feet, also from behind; a step passes on.
+	Context.Attacker = NearMonster;
+	assert(Step(ETargetStep::Nearest, 0) == NearMonster);
+	assert(Step(ETargetStep::Nearest, Corpse + 1) == NearMonster);
+	Seen = {Corpse + 1};
+	assert(Step(ETargetStep::Nearest, 0) == NearMonster);
+	assert(Step(ETargetStep::Next, 0) == Corpse + 1);
+	Context.Attacker = OtherPlayer;
+	assert(Step(ETargetStep::Nearest, 0) == Corpse + 1);
+	Context.Attacker = 0;
+
 	// Fighting: monsters alone, those in sight first; one behind the player's back can still be reached.
 	SetCombatMode(2, 2);
 	Seen = {Smith, FarMonster};

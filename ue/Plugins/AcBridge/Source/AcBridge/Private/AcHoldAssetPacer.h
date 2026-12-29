@@ -18,7 +18,9 @@ class FAcMeshArrivals;
 // here. A mesh over the budget by itself still arrives, and then nothing more does that frame.
 //
 // Only cooked content uploads that way. The editor finishes its meshes through the asset compiler, so there
-// the engine keeps its slice, and a hold only adds the part a Frame Rate Limit scales it by (#4480).
+// the engine keeps its slice, and a hold adds the part a Frame Rate Limit scales it by (#4480). It also loads on
+// the game thread what a cooked game loads beside it, so out of view each frame gives it UncookedLoadScale slices
+// or more: on 5 ms of a slow frame, a fresh editor's first town was still empty when its hold gave up (#10188).
 class FAcHoldAssetPacer
 {
 public:
@@ -28,6 +30,8 @@ public:
 	static constexpr double InViewUploadSeconds = 0.006;
 	/** Assumed at the start of a hold, until its uploads have been measured (0.7 ms on a desktop 3080 Ti). */
 	static constexpr double InitialSecondsPerMegabyte = 0.001;
+	/** The least of the engine's slices one frame out of view loads of uncooked content: 40 ms at its 5 ms default. */
+	static constexpr double UncookedLoadScale = 8.0;
 
 	FAcHoldAssetPacer();
 	explicit FAcHoldAssetPacer(bool bInPaceUploads);

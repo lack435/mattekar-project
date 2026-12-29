@@ -17,6 +17,37 @@ static void RenderMeterUntil(FAcMusicRenderer& Renderer, uint64 Target)
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMusicCutNoteTest,
+	"Mattekar.Audio.Music.CutNoteNeverGetsLouder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMusicCutNoteTest::RunTest(const FString&)
+{
+	const auto Level = [](int32 Remaining, int32 ReleaseFrames)
+	{
+		return FMath::Min(1.0f, static_cast<float>(Remaining) / ReleaseFrames);
+	};
+	// 1.2 s of release at 48 kHz, cut to 40 ms at different points of the note.
+	for (const bool bFadeThroughout : {false, true})
+	{
+		for (const int32 Left : {96000, 57600, 28800, 5760, 1921, 1920, 300, 1})
+		{
+			int32 Remaining = Left;
+			int32 ReleaseFrames = 57600;
+			const float Before = Level(Remaining, ReleaseFrames);
+			EndAcMusicNoteWithin(Remaining, ReleaseFrames, 1920, bFadeThroughout);
+			TestEqual(TEXT("The note ends in time"), Remaining, FMath::Min(Left, 1920));
+			TestTrue(FString::Printf(TEXT("With %d frames left it goes on from its level"), Left),
+				FMath::IsNearlyEqual(Level(Remaining, ReleaseFrames), Before, 0.001f));
+		}
+	}
+	int32 Remaining = 96000;
+	int32 ReleaseFrames = 480;
+	EndAcMusicNoteWithin(Remaining, ReleaseFrames, 1920);
+	TestEqual(TEXT("A sounding note keeps its own short release"), ReleaseFrames, 480);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMusicMeterTransitionTest,
 	"Mattekar.Audio.Music.MeterChangesOnBarAndKeepsTransport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

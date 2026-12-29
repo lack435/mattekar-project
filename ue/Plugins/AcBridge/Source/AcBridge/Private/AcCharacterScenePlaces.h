@@ -34,6 +34,7 @@ public:
 	bool IsBuilding(const FAcCharacterSceneSpot* Spot) const { return Ahead == Spot; }
 	/** The player's pointer or focus is on the choice of Spot, or on none (null). */
 	void PointAt(const FAcCharacterSceneSpot* Spot, double Now);
+	const FAcCharacterSceneSpot* GetPointed() const { return Pointed; }
 	/** The place pointed at, once it has been for a moment, which goes before anything else made ready; null when there is
 	 *  nothing to build for it. */
 	const FAcCharacterSceneSpot* FindPointedToBuild(double Now) const;

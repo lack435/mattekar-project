@@ -220,7 +220,8 @@ private:
 	/** The screen's name field, its box, the line it stands on where it is the summary's title, and the words under it. */
 	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> NameField = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> NameFrame = nullptr;
-	UPROPERTY(Transient) TObjectPtr<UWidget> NameRule = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UBorder> NameRule = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UWidget> NamePencil = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UWidget> NameShade = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> WhoText = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> KnownText = nullptr;
@@ -247,6 +248,9 @@ private:
 	bool bNameIsTitle = false;
 	/** A title with nothing around it. */
 	bool bNameIsBare = false;
+	bool bNameIsFocused = false;
+	bool bNameIsHovered = false;
+	float NameHintSide = 0.0f;
 	int32 NameSize = 0;
 	/** The room a title name has, from the last Fit. */
 	float NameRoom = 0.0f;

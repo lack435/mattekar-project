@@ -1,17 +1,39 @@
 #pragma once
 
 #include "AcLobbyLink.h"
+#include "AcLobbyNativeServerData.h"
+#include "AcLobbyStore.h"
 #include "AcNativeDecalSidecar.h"
 #include "AcNativeRenderDegrades.h"
 #include "AcNativeSession.h"
 #include "Containers/UnrealString.h"
 #include "Templates/UniquePtr.h"
 
+/** One login's particulars, kept while the server's published records are fetched first. */
+struct FAcNativeLogin
+{
+	FString Host;
+	uint16 Port = 0;
+	FString Account;
+	FString Password;
+	FString DatDirectory;
+	FString DatFolderId;
+	bool bOpenDecalEndpoint = false;
+	EAcLobbyEmulator Emulator = EAcLobbyEmulator::Ace;
+
+	FAcNativeLogin() = default;
+	FAcNativeLogin(const FAcNativeLogin&) = delete;
+	FAcNativeLogin& operator=(const FAcNativeLogin&) = delete;
+	~FAcNativeLogin() { AcLobbyCredentials::Scrub(Password); }
+};
+
 // The lobby's native backend state (UAcLobbyDomain::Native): the session, its plugin host and the launcher link.
 struct FAcNativeLobbySession
 {
 	// Before Session, so it is destroyed after it: the closed endpoint lets the plugin host exit on its own.
 	FAcNativeDecalSidecar DecalHost;
+	/** Before Session too: no other Mattekar changes the server's records while this session may read them. */
+	TSharedPtr<IFileHandle> ServerDataInUse;
 	TUniquePtr<FAcNativeSession> Session;
 	FAcNativeSessionUpdate Update;
 	FAcNativeRenderDegrades RenderDegrades;
@@ -53,4 +75,12 @@ struct FAcNativeLobbySession
 	FString LauncherPipe;
 	FString LauncherCharacter;
 	double LauncherDeadline = 0.0;
+	TSharedPtr<FAcLobbyServerDataSource> ServerDataSource;
+	/** The web; tests put their own here. */
+	TSharedPtr<IAcServerDataTransport> ServerDataTransport;
+	/** Set from Play until its session starts. */
+	TUniquePtr<FAcNativeLogin> PendingLogin;
+	TUniquePtr<FAcServerDataFetch> ServerDataFetch;
+	/** That this session plays with an earlier set; said once the player sees the world. */
+	FText ServerDataNotice;
 };

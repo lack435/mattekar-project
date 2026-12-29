@@ -466,6 +466,68 @@ USkeletalMesh* FAcRuntimeSkeletalMesh::BuildPrepared(const FAcRuntimeSkeletalMes
 	return Mesh;
 }
 
+/** The lowest point of Data's surface in each cell of a grid on the floor, where that is near the lowest of all. */
+static void AddSoles(const FAcRuntimeSkeletalMeshData& Data, TConstArrayView<FMatrix44f> ToBone, FAcRuntimeSkeletalBoundsBasis& Basis)
+{
+	constexpr float LargestRise = 8.0f;
+	constexpr float SmallestCell = 2.5f;
+	constexpr float MostCells = 32.0f;
+	FBox3f All(ForceInit);
+	for (const FAcRuntimeSkinnedVertex& Vertex : Data.Vertices)
+	{
+		All += Vertex.Position;
+	}
+	const float Top = All.Min.Z + LargestRise;
+	FBox3f Low(ForceInit);
+	for (const FAcRuntimeSkinnedVertex& Vertex : Data.Vertices)
+	{
+		if (Vertex.Position.Z < Top) { Low += Vertex.Position; }
+	}
+	if (!Low.IsValid) { return; }
+	const float Cell = FMath::Max3(SmallestCell, Low.GetSize().X / MostCells, Low.GetSize().Y / MostCells);
+	struct FLowest
+	{
+		FVector3f Point;
+		const FAcRuntimeSkinnedVertex* Vertex = nullptr;
+	};
+	TMap<FIntPoint, FLowest> Cells;
+	for (int32 Index = 0; Index + 2 < Data.Indices.Num(); Index += 3)
+	{
+		const FAcRuntimeSkinnedVertex* Corners[3];
+		for (int32 Corner = 0; Corner < 3; ++Corner) { Corners[Corner] = &Data.Vertices[Data.Indices[Index + Corner]]; }
+		const FVector3f A = Corners[0]->Position;
+		const FVector3f AB = Corners[1]->Position - A;
+		const FVector3f AC = Corners[2]->Position - A;
+		if (A.Z + FMath::Min3(0.0f, AB.Z, AC.Z) >= Top) { continue; }
+		const float Longest = FMath::Sqrt(FMath::Max3(AB.SizeSquared2D(), AC.SizeSquared2D(), (AC - AB).SizeSquared2D()));
+		// Every corner, and between them often enough to miss no cell of a large face.
+		const int32 Steps = FMath::Clamp(FMath::CeilToInt32(2.0f * Longest / Cell), 1, 4 * static_cast<int32>(MostCells));
+		for (int32 Across = 0; Across <= Steps; ++Across)
+		{
+			for (int32 Along = 0; Along <= Steps - Across; ++Along)
+			{
+				const float B = static_cast<float>(Across) / Steps;
+				const float C = static_cast<float>(Along) / Steps;
+				const FVector3f Point = A + AB * B + AC * C;
+				if (Point.Z >= Top) { continue; }
+				FLowest& Lowest = Cells.FindOrAdd(FIntPoint(FMath::FloorToInt32(Point.X / Cell), FMath::FloorToInt32(Point.Y / Cell)));
+				if (!Lowest.Vertex || Point.Z < Lowest.Point.Z)
+				{
+					Lowest = {Point, Corners[B > C ? (2.0f * B + C > 1.0f ? 1 : 0) : (2.0f * C + B > 1.0f ? 2 : 0)]};
+				}
+			}
+		}
+	}
+	for (const TPair<FIntPoint, FLowest>& Entry : Cells)
+	{
+		const int32 Bone = Entry.Value.Vertex->StrongestBone();
+		if (ToBone.IsValidIndex(Bone))
+		{
+			Basis.Soles.Add({Bone, FVector3f(ToBone[Bone].TransformPosition(Entry.Value.Point))});
+		}
+	}
+}
+
 FAcRuntimeSkeletalBoundsBasis FAcRuntimeSkeletalMesh::MakeBoundsBasis(const FAcRuntimeSkeletalMeshData& Data)
 {
 	FAcRuntimeSkeletalBoundsBasis Basis;
@@ -488,21 +550,20 @@ FAcRuntimeSkeletalBoundsBasis FAcRuntimeSkeletalMesh::MakeBoundsBasis(const FAcR
 	for (const FTransform& Pose : ComponentPoses) { ToBone.Add(FMatrix44f(Pose.ToInverseMatrixWithScale())); }
 	for (const FAcRuntimeSkinnedVertex& Vertex : Data.Vertices)
 	{
-		int32 Strongest = 0;
 		for (int32 Influence = 0; Influence < 4; ++Influence)
 		{
-			Strongest = Vertex.BoneWeights[Influence] > Vertex.BoneWeights[Strongest] ? Influence : Strongest;
 			const int32 BoneIndex = Vertex.InfluenceBone(Influence);
 			if (Vertex.BoneWeights[Influence] > 0.0f && Basis.BoneBoxes.IsValidIndex(BoneIndex))
 			{
 				Basis.BoneBoxes[BoneIndex] += FVector3f(ToBone[BoneIndex].TransformPosition(Vertex.Position));
 			}
 		}
-		if (const int32 Owner = Vertex.InfluenceBone(Strongest); Basis.OwnBoxes.IsValidIndex(Owner))
+		if (const int32 Owner = Vertex.StrongestBone(); Basis.OwnBoxes.IsValidIndex(Owner))
 		{
 			Basis.OwnBoxes[Owner] += FVector3f(ToBone[Owner].TransformPosition(Vertex.Position));
 		}
 	}
+	AddSoles(Data, ToBone, Basis);
 	return Basis;
 }
 

@@ -52,6 +52,16 @@ bool FAcRuntimeSkeletalAnimatedBoundsTest::RunTest(const FString&)
 	const FVector ClosedLeaf(90, 2, 100);
 	const FVector OpenLeaf(-2, 90, 100);
 	const FAcRuntimeSkeletalBoundsBasis Basis = FAcRuntimeSkeletalMesh::MakeBoundsBasis(Data);
+	// Its underside (#10178) is the foot of the leaf, from end to end, each cell at its lowest.
+	FBox3f Underside(ForceInit);
+	bool bOnTheFloor = !Basis.Soles.IsEmpty();
+	for (const FAcRuntimeSkeletalBoundsBasis::FSole& Sole : Basis.Soles)
+	{
+		Underside += Sole.Point;
+		bOnTheFloor = bOnTheFloor && Sole.Bone == 1 && FMath::IsNearlyZero(Sole.Point.Z, 0.1f);
+	}
+	TestTrue(TEXT("the underside is the foot of the leaf"), bOnTheFloor);
+	TestTrue(TEXT("from end to end"), FMath::IsNearlyZero(Underside.Min.X, 0.1f) && FMath::IsNearlyEqual(Underside.Max.X, 100.0f, 0.1f));
 	const TArray<uint8> OpenStream = MakeDoorStream(90.0f);
 	const FBox Measured = FAcRuntimeSkeletalMesh::MeasurePoseStream(Basis, OpenStream, 2, 2);
 	TestTrue(TEXT("measured box is valid"), bool(Measured.IsValid));

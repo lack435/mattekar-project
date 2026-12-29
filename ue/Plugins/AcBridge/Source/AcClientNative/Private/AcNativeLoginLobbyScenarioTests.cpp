@@ -124,6 +124,11 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeLoginLobbyScenarioTest>::Run(FAcN
 	Test.TestTrue(TEXT("the response completes this creation on the same session"),
 		Update.Creation.RequestId == Request && Update.Creation.State == FAcNativeSessionUpdate::FCharacterMutationResult::EState::Succeeded &&
 		Update.Characters.Num() == 1 && Update.Characters[0].Id == Character);
+	Test.TestTrue(TEXT("a character not in the list is taken"), Worker.RequestEnter(Character + 1));
+	Worker.PumpRequests(FPlatformTime::Seconds());
+	Worker.Poll(Update);
+	Test.TestTrue(TEXT("and refused at the list"), Update.Phase == EAcNativeSessionPhase::CharacterList &&
+		Update.EntryRefusedCharacterId == Character + 1);
 	uint64 PreviousEntry = 0;
 	for (int32 Entry = 0; Entry < 2; ++Entry)
 	{

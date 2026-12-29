@@ -32,7 +32,7 @@ int main()
 		Holds(Gear, 12748) && Holds(Gear, 15269));
 	assert(Gear[0].WeenieClassId == 12741 && Gear[1].Count == 250);
 	FStartingArms Arms = ChooseStartingArms(Aluvian, HunterTrained, HunterSpecialized);
-	assert(Arms.WeaponClassId == 12741 && !Arms.bShield && Arms.Style == 0x800000E8);
+	assert(Arms.WeaponClassId == 12741 && !Arms.bShield && Arms.Style == 0x8000003F && Arms.AmmunitionClassId == 31717);
 
 	// Another people's weapon for the same skills.
 	assert(Holds(ListStartingGear(Gharundim, Hunter), 12746));
@@ -50,10 +50,10 @@ int main()
 
 	// The older weapon skills, as Dark Destiny's Bow Hunter trains them: the bow comes before Item Enchantment's wand.
 	Arms = ChooseStartingArms(Aluvian, {14, 2, 32, 6}, {});
-	assert(Arms.WeaponClassId == 12741 && !Arms.bShield && Arms.Style == 0x800000E8);
+	assert(Arms.WeaponClassId == 12741 && !Arms.bShield && Arms.Style == 0x8000003F && Arms.AmmunitionClassId == 31717);
 	// Each has a weapon of its kind, the same for every people: axe, bow, crossbow, dagger, mace, spear, staff, sword, atlatl,
 	// cestus.
-	const uint32_t Older[][3] = {{1, 45534, 0x8000003E}, {2, 12741, 0x800000E8}, {3, 12749, 0x800000E9}, {4, 45538, 0x8000003E},
+	const uint32_t Older[][3] = {{1, 45534, 0x8000003E}, {2, 12741, 0x8000003F}, {3, 12749, 0x80000041}, {4, 45538, 0x8000003E},
 		{5, 12744, 0x8000003E}, {9, 45546, 0x8000003E}, {10, 45550, 0x8000003E}, {11, 45553, 0x8000003E},
 		{12, 12746, 0x8000013B}, {13, 12742, 0x8000003C}};
 	for (const uint32_t (&Skill)[3] : Older)
@@ -62,6 +62,8 @@ int main()
 		{
 			Arms = ChooseStartingArms(Heritage, {34, Skill[0]}, {});
 			assert(IsOlderWeaponSkill(Skill[0]) && Arms.WeaponClassId == Skill[1] && Arms.Style == Skill[2]);
+			const uint32_t Ammunition = Skill[1] == 12741 ? 31717 : Skill[1] == 12749 ? 31716 : Skill[1] == 12746 ? 31715 : 0;
+			assert(Arms.AmmunitionClassId == Ammunition);
 		}
 		// ACE's list knows nothing of them.
 		assert(ListStartingGear(Aluvian, {Skill[0]}).empty());

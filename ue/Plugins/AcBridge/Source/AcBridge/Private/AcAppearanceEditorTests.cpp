@@ -115,4 +115,44 @@ bool FAcAppearanceEditorFaceAndHairTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #10192: the creator leaves the Olthoi Soldier's Skin row out but still hands over its picker. Shown so first, the row has
+// its colours once another heritage brings it back.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAppearanceEditorPickerOfALeftOutRowTest,
+	"Mattekar.UI.AppearanceEditor.PickerOfALeftOutRow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAppearanceEditorPickerOfALeftOutRowTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UWidgetTree> Tree(NewObject<UWidgetTree>(GetTransientPackage()));
+	UVerticalBox* Panel = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CreatorRows"));
+	Tree->RootWidget = Panel;
+	TStrongObjectPtr<UAcAppearanceEditor> Editor(NewObject<UAcAppearanceEditor>(GetTransientPackage()));
+	Editor->Initialize(*Tree, *Panel);
+	Editor->SetCompact(true);
+	FAcPreWorldCreationChoiceRow Hair;
+	Hair.Field = EAcPreWorldCreationField::HairColor;
+	FAcPreWorldCreationChoiceRow Skin;
+	Skin.Field = EAcPreWorldCreationField::SkinShade;
+	FAcPreWorldAppearancePicker Picker;
+	Picker.Colors = {FColor::Red, FColor::Green};
+	Picker.Values = {1, 2};
+	const TMap<int32, FAcPreWorldAppearancePicker> Pickers = {
+		{static_cast<int32>(Hair.Field), Picker}, {static_cast<int32>(Skin.Field), Picker}};
+	const auto InItsRow = [&Tree](const TCHAR* Name, const TCHAR* Row)
+	{
+		const UWidget* Found = Tree->FindWidget(Name);
+		return Found && Found->GetParent() && Found->GetParent() == Tree->FindWidget(Row);
+	};
+	Editor->ShowRows({Hair}, Pickers);
+	Editor->ShowRows({Hair, Skin}, Pickers);
+	TestTrue(TEXT("the row left out at first has its colours"), InItsRow(TEXT("CreationSkinShadeStops"), TEXT("CreationSkinShadeRow")));
+	TestTrue(TEXT("as the one always shown"), InItsRow(TEXT("CreationHairColorSwatches"), TEXT("CreationHairColorRow")));
+	const UPanelWidget* Row = Cast<UPanelWidget>(Tree->FindWidget(TEXT("CreationSkinShadeRow")));
+	const int32 Children = Row ? Row->GetChildrenCount() : 0;
+	Editor->ShowRows({Hair}, Pickers);
+	Editor->ShowRows({Hair, Skin}, Pickers);
+	TestTrue(TEXT("once, however often it goes and comes back"), Row && Row->GetChildrenCount() == Children);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

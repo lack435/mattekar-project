@@ -784,23 +784,42 @@ def dust_conifer(material, sky=True, umbrella_sky=None):
     apply_surface_glints(material, rest_position, weight, inputs)
 
 
+def _dry_base_for_transmission(material, tx_source):
+    """Find the unscaled dry pigment node feeding a material's default transmission node."""
+    tx_pins = pins(material, tx_source)
+    for name in ('Color', 'Field', 'A'):
+        if name in tx_pins:
+            return tx_pins[name]
+    raise RuntimeError(f'{material.get_name()}: cannot find dry base pigment on {tx_source.get_name()}')
+
+
 def _dusting_colour(material, sky, code, umbrella_sky):
     mel = unreal.MaterialEditingLibrary
 
     def shader(transmission):
-        return code.replace('Gain', '0.55' if transmission else '1.0').replace(
+        text = code.replace('Gain', '0.55' if transmission else '1.0').replace(
             'Transmission', '1.0' if transmission else '0.0')
+        if transmission:
+            text = text.replace(
+                'return AcSpringNeedle(Surface,Tip.x*Needle,Flush,1.0);',
+                'return AcSpringTransmission(BaseSpring,Surface,DryBase);')
+        return text
 
     tip = _fir_tips(material)
     existing = find_custom(material, DUSTING)
     if existing is not None:
-        for transmission, node in enumerate((existing, find_custom(material, DUSTING + ' transmission'))):
+        tx_node = find_custom(material, DUSTING + ' transmission')
+        for transmission, node in enumerate((existing, tx_node)):
             if 'Tip' not in pins(material, node):
                 pin = unreal.CustomInput()
                 pin.set_editor_property('input_name', 'Tip')
                 node.set_editor_property('inputs', list(node.get_editor_property('inputs')) + [pin])
                 if not mel.connect_material_expressions(tip, '', node, 'Tip'):
                     raise RuntimeError(material.get_name() + ' cannot bind fir tips')
+            if transmission:
+                dry_base = _dry_base_for_transmission(material, pins(material, node)['Surface'])
+                _ensure_custom_pin(material, mel, node, 'BaseSpring', existing)
+                _ensure_custom_pin(material, mel, node, 'DryBase', dry_base)
             node.set_editor_property('include_file_paths', [SNOW_SHADING_INCLUDE, SPRING_INCLUDE])
             node.set_editor_property('code', shader(transmission))
         return existing
@@ -818,16 +837,22 @@ def _dusting_colour(material, sky, code, umbrella_sky):
         exposure = mel.create_material_expression(material, unreal.MaterialExpressionVertexNormalWS, 2600, 1140)
     pivot = mel.create_material_expression(material, unreal.MaterialExpressionTextureCoordinate, 2600, 1220)
     pivot.set_editor_property('coordinate_index', 1)
+    dust = None
     for prop, description, transmission, y in (
             (unreal.MaterialProperty.MP_BASE_COLOR, DUSTING, False, 700),
             (unreal.MaterialProperty.MP_SUBSURFACE_COLOR, DUSTING + ' transmission', True, 820)):
         source, output = root_input(material, prop)
+        bindings = [('Surface', source, output), ('Color', color, ''), ('Sky', exposure, ''),
+                    ('Pivot', pivot, ''), ('Season', season, ''), ('Cover', cover, ''), ('Tip', tip, '')]
+        if transmission:
+            dry_base = _dry_base_for_transmission(material, source)
+            bindings.extend([('BaseSpring', dust, ''), ('DryBase', dry_base, '')])
         node = custom_node(material, description, shader(transmission),
-                       [('Surface', source, output), ('Color', color, ''), ('Sky', exposure, ''),
-                        ('Pivot', pivot, ''), ('Season', season, ''), ('Cover', cover, ''), ('Tip', tip, '')],
-                       unreal.CustomMaterialOutputType.CMOT_FLOAT3, 2900, y)
+                       bindings, unreal.CustomMaterialOutputType.CMOT_FLOAT3, 2900, y)
         node.set_editor_property('include_file_paths', [SNOW_SHADING_INCLUDE, SPRING_INCLUDE])
         assert mel.connect_material_property(node, '', prop)
+        if not transmission:
+            dust = node
     return find_custom(material, DUSTING)
 
 
@@ -992,19 +1017,28 @@ def bare_broadleaf(material, asset, leaf, lift=False, orchard=False, palette=Non
         colours = ','.join(f'float3{colour}' for colour in palette)
         pigment = ('Surface=AcSpringPalette(Surface,Growth,Local,LEAF,TRANSMISSION,Variant,Variation,'
                    f'{colours});\n')
-    pigment += MARAE_AUTUMN_COLOUR if asset == 'temperate-marae-broadleaf' else AUTUMN_COLOUR
+    autumn_code = MARAE_AUTUMN_COLOUR if asset == 'temperate-marae-broadleaf' else AUTUMN_COLOUR
+    base_node = None
     for prop, description, code, transmission, y in (
             (unreal.MaterialProperty.MP_BASE_COLOR, BARE_CROWN, BARE_CODE, '0.0', 1500),
             (unreal.MaterialProperty.MP_SUBSURFACE_COLOR, BARE_CROWN + ' transmission',
              BARE_TRANSMISSION_CODE, '1.0', 1600)):
         source, output = root_input(material, prop)
-        node = custom_node(material, description, fill(pigment.replace('TRANSMISSION', transmission) + code),
-                           [('Surface', source, output), ('Mask', mask, ''), ('Local', local, ''),
-                            ('Winter', weight, ''), ('Normal', normal, ''), ('Growth', growth, ''),
-                            ('Autumn', autumn, '')] + colour_inputs,
-                           unreal.CustomMaterialOutputType.CMOT_FLOAT3, 3300, y)
+        bindings = [('Surface', source, output), ('Mask', mask, ''), ('Local', local, ''),
+                    ('Winter', weight, ''), ('Normal', normal, ''), ('Growth', growth, ''),
+                    ('Autumn', autumn, '')] + colour_inputs
+        node_pigment = pigment + autumn_code
+        if transmission == '1.0' and not orchard:
+            dry_base = _dry_base_for_transmission(material, source)
+            bindings.extend([('BaseSpring', base_node, ''), ('DryBase', dry_base, '')])
+            tx_spring = SPRING_TRANSMISSION + (pigment if palette else '')
+            node_pigment = tx_spring + autumn_code
+        node = custom_node(material, description, fill(node_pigment.replace('TRANSMISSION', transmission) + code),
+                           bindings, unreal.CustomMaterialOutputType.CMOT_FLOAT3, 3300, y)
         node.set_editor_property('include_file_paths', [SPRING_INCLUDE, AUTUMN_INCLUDE])
         assert mel.connect_material_property(node, '', prop)
+        if transmission == '0.0':
+            base_node = node
 
     if material.get_editor_property('blend_mode') == unreal.BlendMode.BLEND_OPAQUE:
         source, output = helper(unreal.MaterialExpressionConstant, 3100, 2300), ''
@@ -1270,6 +1304,13 @@ def _ensure_custom_pin(material, mel, node, name, source):
         raise RuntimeError(material.get_name() + ' cannot bind ' + name)
 
 
+SPRING_TRANSMISSION = '''
+[branch] if (Growth.x>0.0)
+{
+    return AcSpringTransmission(BaseSpring,Surface,DryBase);
+}
+'''
+
 def dusted_wetland_leaves(material, asset):
     """Wetland leaves go dormant in Winter under sky-exposed settled snow dusting (#8230), and fall where the tree
     swaps to bare wood (#8584); plus Spring and Autumn."""
@@ -1279,15 +1320,20 @@ def dusted_wetland_leaves(material, asset):
     def shader(transmission):
         t = '1.0' if transmission else '0.0'
         gain = '0.55' if transmission else '1.0'
-        spring = SPRING_COLOUR.replace('LIMIT_MATURE', 'false')
+        spring = SPRING_TRANSMISSION if transmission else SPRING_COLOUR.replace('LIMIT_MATURE', 'true,true')
         pigment = (spring + AUTUMN_COLOUR).replace('LEAF', '1.0').replace('TRANSMISSION', t)
         return pigment + WETLAND_DUST_WEIGHT + WETLAND_DUST_CODE.replace('Gain', gain)
 
     static = _wetland_static_affinity(material, mel)
     existing = find_custom(material, WETLAND_DUSTING)
     if existing is not None:
-        for transmission, node in enumerate((existing, find_custom(material, WETLAND_DUSTING + ' transmission'))):
+        tx_node = find_custom(material, WETLAND_DUSTING + ' transmission')
+        dry_base = _dry_base_for_transmission(material, pins(material, tx_node)['Surface'])
+        for transmission, node in enumerate((existing, tx_node)):
             _ensure_custom_pin(material, mel, node, 'Static', static)
+            if transmission:
+                _ensure_custom_pin(material, mel, node, 'BaseSpring', existing)
+                _ensure_custom_pin(material, mel, node, 'DryBase', dry_base)
             node.set_editor_property('include_file_paths', [SNOW_SHADING_INCLUDE, SPRING_INCLUDE, AUTUMN_INCLUDE])
             node.set_editor_property('code', shader(transmission))
         dust = existing
@@ -1308,18 +1354,23 @@ def dusted_wetland_leaves(material, asset):
         autumn = autumn_crown(material, asset, helper, growth)
         # Keep Autumn crown untouched by any future bare-strip pass; this master uses WETLAND_DUSTING.
         autumn.set_editor_property('desc', '')
+        dust = None
         for prop, description, transmission, y in (
                 (unreal.MaterialProperty.MP_BASE_COLOR, WETLAND_DUSTING, False, 1500),
                 (unreal.MaterialProperty.MP_SUBSURFACE_COLOR, WETLAND_DUSTING + ' transmission', True, 1600)):
             source, output = root_input(material, prop)
+            bindings = [('Surface', source, output), ('Normal', normal, ''), ('Pivot', pivot, ''),
+                        ('Season', season, ''), ('Cover', cover, ''), ('Static', static, ''),
+                        ('Local', local, ''), ('Growth', growth, ''), ('Autumn', autumn, '')]
+            if transmission:
+                dry_base = _dry_base_for_transmission(material, source)
+                bindings.extend([('BaseSpring', dust, ''), ('DryBase', dry_base, '')])
             node = custom_node(material, description, shader(transmission),
-                               [('Surface', source, output), ('Normal', normal, ''), ('Pivot', pivot, ''),
-                                ('Season', season, ''), ('Cover', cover, ''), ('Static', static, ''),
-                                ('Local', local, ''), ('Growth', growth, ''), ('Autumn', autumn, '')],
-                               unreal.CustomMaterialOutputType.CMOT_FLOAT3, 3300, y)
+                               bindings, unreal.CustomMaterialOutputType.CMOT_FLOAT3, 3300, y)
             node.set_editor_property('include_file_paths', [SNOW_SHADING_INCLUDE, SPRING_INCLUDE, AUTUMN_INCLUDE])
             assert mel.connect_material_property(node, '', prop)
-        dust = find_custom(material, WETLAND_DUSTING)
+            if not transmission:
+                dust = node
 
     inputs = {str(name): source for name, source in zip(mel.get_material_expression_input_names(dust),
                                                        mel.get_inputs_for_material_expression(material, dust))

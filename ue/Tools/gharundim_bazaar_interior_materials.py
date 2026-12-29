@@ -37,6 +37,7 @@ def red_tile_glaze(material):
 def finishes(textures):
     from gharundim_bazaar_materials import finish as exterior_finish,expression
     from material_graph_edit import batch,quiet,surface_tail,mesh_position
+    import lamp_housing_glow
     directory=ROOT.parent/'Bazaar'
     import authored_roof_weather as weather
     catalogue=json.loads((directory/'finishes.json').read_text(encoding='ascii'))
@@ -67,6 +68,8 @@ def finishes(textures):
                            'Plate':{'texture':'adobe_base'},'Scale':(.24,.10,.18)[index],
                            'Finish':float(index)}}
             material=finish(ROOT,role,row,textures)
+            if role!='lamp_glass':
+                lamp_housing_glow.light(material,'gharundim-lamp')
         elif role.startswith('floor_'):
             floor_index={'floor_red':0,'floor_olive':1,'floor_ochre':2,'floor_grout':3}[role]
             row={'shader':'floor_surface.hlsl','specular':(.28,.42,.36,.18)[floor_index],

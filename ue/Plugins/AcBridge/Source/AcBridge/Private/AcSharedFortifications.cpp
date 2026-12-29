@@ -3,6 +3,7 @@
 #include "AcTownDecorationAssets.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Util/AcMeshCollision.h"
 
@@ -34,6 +35,14 @@ TArray<FSoftObjectPath> AcSharedFortifications::AssetPaths(bool bDetails)
 	{
 		if (IsDetail(Identity) != bDetails) { continue; }
 		Paths.Add(AcTownDecorationAssets::ObjectPath(FString::Printf(TEXT("%sSM_%08X"), AssetRoot, Identity)));
+		if (Identity == 0x01000E2A)
+		{
+			for (uint32 Variant = 1; Variant < 6; ++Variant)
+			{
+				Paths.Add(AcTownDecorationAssets::ObjectPath(
+					FString::Printf(TEXT("%sSM_%08X_V%u"), AssetRoot, Identity, Variant)));
+			}
+		}
 	}
 	if (bDetails) { return Paths; }
 	for (const TCHAR* Name : {TEXT("banner_cloth"), TEXT("banner_iron")})
@@ -59,9 +68,29 @@ void AcSharedFortifications::Attach(UStaticMeshComponent& Source, uint32 ModelOr
 			if (!Finish.MaterialInterface) { return; }
 		}
 	}
-	UStaticMesh* Mesh = AcTownDecorationAssets::Resolve<UStaticMesh>(
-		FString::Printf(TEXT("%sSM_%08X"), AssetRoot, ModelOrShape));
-	UStaticMeshComponent* Shell = UAcHoltburgPresentationComponent::AddMesh(Source, Source, Mesh, EAcPresentationLighting::RetainSource);
+	FTransform PanelMount = FTransform::Identity;
+	FString AssetPath = FString::Printf(TEXT("%sSM_%08X"), AssetRoot, ModelOrShape);
+	if (ModelOrShape == 0x01000E2A)
+	{
+		// Deterministic placement selection across 6 shared-row variants x 0/180 deg flip
+		// (12 orientations, symmetric about X=0 so floor rows continue through 2 m seams; #9888).
+		const FVector Absolute = Source.GetWorld()
+			? Source.GetComponentLocation() + FVector(Source.GetWorld()->OriginLocation)
+			: Source.GetComponentLocation();
+		const uint32 Hash = GetTypeHash(FIntVector(Absolute.GridSnap(1.0)));
+		const uint32 Variant = Hash % 6u;
+		if (Variant > 0u)
+		{
+			AssetPath = FString::Printf(TEXT("%sSM_%08X_V%u"), AssetRoot, ModelOrShape, Variant);
+		}
+		if (((Hash / 6u) & 1u) != 0u)
+		{
+			PanelMount = FTransform(FRotator(0.0, 180.0, 0.0));
+		}
+	}
+	UStaticMesh* Mesh = AcTownDecorationAssets::Resolve<UStaticMesh>(AssetPath);
+	UStaticMeshComponent* Shell = UAcHoltburgPresentationComponent::AddMesh(
+		Source, Source, Mesh, EAcPresentationLighting::RetainSource, NAME_None, PanelMount);
 	if (!Shell) { return; }
 	if (ModelOrShape == 0x01001117 || ModelOrShape == 0x01001161)
 	{

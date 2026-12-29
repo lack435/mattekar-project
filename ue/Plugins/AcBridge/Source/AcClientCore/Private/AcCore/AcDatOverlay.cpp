@@ -3,6 +3,7 @@
 #include "AcCore/AcByteReader.h"
 #include "AcCore/AcDatContainer.h"
 #include "AcDatInflate.h"
+#include "AcDatOverlayFile.h"
 #include "AcDatOverlayIndex.h"
 
 #include <algorithm>
@@ -23,10 +24,10 @@ namespace AcCore
 	static constexpr uint32_t OverlayMagic = 0x4F444B4Du; // "MKDO"
 	static constexpr uint32_t OverlayVersion = 1;
 	static constexpr uint64_t OverlayHeaderSize = 8;
-	static constexpr size_t RecordHeaderSize = 14;
-	static constexpr uint8_t RecordStored = 1;
-	static constexpr uint8_t RecordPurged = 2;
-	static constexpr uint8_t RecordIterationApplied = 3;
+	static constexpr size_t RecordHeaderSize = DatOverlayRecordHeaderSize;
+	static constexpr uint8_t RecordStored = static_cast<uint8_t>(EDatOverlayRecordKind::Stored);
+	static constexpr uint8_t RecordPurged = static_cast<uint8_t>(EDatOverlayRecordKind::Purged);
+	static constexpr uint8_t RecordIterationApplied = static_cast<uint8_t>(EDatOverlayRecordKind::IterationApplied);
 	static constexpr uint32_t MaximumBaseIterations = 100000;
 	static constexpr size_t MaximumWorldRequests = 128;
 	static constexpr size_t WorldRequestsPerPump = 16;
@@ -37,22 +38,13 @@ namespace AcCore
 	{
 		enum class EWorldRequestStage : uint8_t { Queued, Sent };
 
-		struct FOverlayRecord
-		{
-			uint64_t PayloadOffset = 0;
-			uint32_t Size = 0;
-			uint32_t Iteration = 0;
-			bool bCompressed = false;
-			bool bPurged = false;
-		};
-
 		struct FOverlayFile
 		{
 			std::filesystem::path Path;
 			std::ofstream Writer;
 			uint64_t Length = 0;
 			bool bWritable = false;
-			std::map<uint32_t, FOverlayRecord> Records;
+			std::map<uint32_t, FDatOverlayRecord> Records;
 			std::set<uint32_t> AppliedIterations;
 			// The installed DAT's iteration set, ascending; bHasBase is false when the DAT or its record is missing.
 			std::vector<uint32_t> BaseIterations;
@@ -105,6 +97,23 @@ namespace AcCore
 		{
 			Bytes[Byte] = static_cast<uint8_t>(Value >> (8 * Byte));
 		}
+	}
+
+	const char* GetDatOverlayFileName(EDatOverlayFile File)
+	{
+		return ToIndex(File) < DatOverlayFileCount ? OverlayFileNames[ToIndex(File)] : "";
+	}
+
+	std::array<uint8_t, DatOverlayRecordHeaderSize> EncodeDatOverlayRecordHeader(EDatOverlayRecordKind Kind, uint32_t Id,
+		uint32_t Iteration, bool bCompressed, uint32_t Size)
+	{
+		std::array<uint8_t, DatOverlayRecordHeaderSize> Header{};
+		Header[0] = static_cast<uint8_t>(Kind);
+		PutU32(Header.data() + 1, Id);
+		PutU32(Header.data() + 5, Iteration);
+		Header[9] = static_cast<uint8_t>(bCompressed ? 1u : 0u);
+		PutU32(Header.data() + 10, Size);
+		return Header;
 	}
 
 	static bool WriteOverlayHeader(const std::filesystem::path& Path)
@@ -176,7 +185,7 @@ namespace AcCore
 			}
 			else
 			{
-				FOverlayRecord& Entry = OutFile.Records[Id];
+				FDatOverlayRecord& Entry = OutFile.Records[Id];
 				Entry = {};
 				Entry.PayloadOffset = PayloadOffset;
 				Entry.Size = Size;
@@ -313,6 +322,20 @@ namespace AcCore
 		return RebuildOverlayFile(Path) && OpenOverlayFile(Path, OutFile);
 	}
 
+	bool LoadDatOverlayFile(const std::filesystem::path& Path, FDatOverlayFileContents& OutContents)
+	{
+		FOverlayFile File;
+		if (!LoadOverlayFile(Path, File))
+		{
+			OutContents = {};
+			return false;
+		}
+		OutContents.Length = File.Length;
+		OutContents.Records = std::move(File.Records);
+		OutContents.AppliedIterations = std::move(File.AppliedIterations);
+		return true;
+	}
+
 	static void LoadBaseIterations(const std::filesystem::path& DatPath, FOverlayFile& InOutFile)
 	{
 		std::vector<uint8_t> Record;
@@ -349,12 +372,8 @@ namespace AcCore
 		{
 			return false;
 		}
-		std::array<uint8_t, RecordHeaderSize> Header{};
-		Header[0] = Kind;
-		PutU32(Header.data() + 1, Id);
-		PutU32(Header.data() + 5, Iteration);
-		Header[9] = static_cast<uint8_t>(bCompressed ? 1u : 0u);
-		PutU32(Header.data() + 10, static_cast<uint32_t>(Size));
+		const std::array<uint8_t, RecordHeaderSize> Header = EncodeDatOverlayRecordHeader(
+			static_cast<EDatOverlayRecordKind>(Kind), Id, Iteration, bCompressed, static_cast<uint32_t>(Size));
 		File.Writer.write(reinterpret_cast<const char*>(Header.data()), static_cast<std::streamsize>(Header.size()));
 		if (Size)
 		{
@@ -376,7 +395,7 @@ namespace AcCore
 			File.AppliedIterations.insert(Iteration);
 			return true;
 		}
-		FOverlayRecord& Entry = File.Records[Id];
+		FDatOverlayRecord& Entry = File.Records[Id];
 		Entry = {};
 		Entry.PayloadOffset = PayloadOffset;
 		Entry.Size = static_cast<uint32_t>(Size);
@@ -481,20 +500,28 @@ namespace AcCore
 		return Key + "_" + std::to_string(Port);
 	}
 
-	bool ActivateDatOverlay(const std::filesystem::path& Root, const std::string& ServerKey,
-		const std::filesystem::path& DatDirectory, const std::string& BaseSourceKey)
+	std::filesystem::path FindDatOverlayDirectory(const std::filesystem::path& Root, const std::string& ServerKey,
+		const std::string& BaseSourceKey)
 	{
 		const bool bSafeKey = !ServerKey.empty() && ServerKey.find_first_not_of('.') != std::string::npos &&
 			ServerKey.find_first_of("/\\:") == std::string::npos;
-		std::array<FOverlayFile, DatOverlayFileCount> Files;
-		bool bLoaded = false;
 		const bool bSafeSource = BaseSourceKey.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz-") ==
 			std::string::npos;
-		if (bSafeKey && bSafeSource && !Root.empty())
+		if (!bSafeKey || !bSafeSource || Root.empty())
 		{
-			const std::filesystem::path ServerDirectory = Root / ServerKey;
-			const std::filesystem::path Directory = BaseSourceKey.empty() ? ServerDirectory :
-				ServerDirectory / "dat-sources" / BaseSourceKey;
+			return {};
+		}
+		return BaseSourceKey.empty() ? Root / ServerKey : Root / ServerKey / "dat-sources" / BaseSourceKey;
+	}
+
+	bool ActivateDatOverlay(const std::filesystem::path& Root, const std::string& ServerKey,
+		const std::filesystem::path& DatDirectory, const std::string& BaseSourceKey)
+	{
+		std::array<FOverlayFile, DatOverlayFileCount> Files;
+		bool bLoaded = false;
+		const std::filesystem::path Directory = FindDatOverlayDirectory(Root, ServerKey, BaseSourceKey);
+		if (!Directory.empty())
+		{
 			std::error_code Error;
 			std::filesystem::create_directories(Directory, Error);
 			bLoaded = !Error;
@@ -571,7 +598,7 @@ namespace AcCore
 			{
 				return EDatOverlayRecord::Absent;
 			}
-			const FOverlayRecord& Record = Found->second;
+			const FDatOverlayRecord& Record = Found->second;
 			if (Record.bPurged)
 			{
 				return EDatOverlayRecord::Purged;

@@ -464,7 +464,24 @@ bool FAcChatHiddenComposeTest::RunTest(const FString& Parameters)
 	Slate.SetUserFocusToGameViewport(Slate.GetUserIndexForKeyboard());
 	Fixture.Settle(&Chat);
 	TestTrue(TEXT("and hidden once the keyboard goes"), Chat.IsElementCollapsed());
+	// Called off with a gamepad.
+	Chat.ChatEntry->SetText(FText::FromString(Chat.ChatEntry->GetText().ToString() + TEXT("hi")));
+	const FString Typed = Chat.ChatEntry->GetText().ToString();
+	Chat.DropUntouchedTell();
+	TestEqual(TEXT("what the player typed stays"), Chat.ChatEntry->GetText().ToString(), Typed);
+	TestTrue(TEXT("another tell"), Chat.BeginTellRecipient(TEXT("Ann"), true) && !Chat.ChatEntry->GetText().IsEmpty());
+	Chat.DropUntouchedTell();
+	TestTrue(TEXT("one with nothing typed goes"), Chat.ChatEntry->GetText().IsEmpty());
+	TestTrue(TEXT("a tell before a sent line"), Chat.BeginTellRecipient(TEXT("Ann"), true));
+	const FText Prefill = Chat.ChatEntry->GetText();
+	Chat.ChatEntry->OnTextCommitted.Broadcast(FText::FromString(TEXT("/bug")), ETextCommit::OnEnter);
+	TestTrue(TEXT("the line went"), Chat.ChatEntry->GetText().IsEmpty());
+	Chat.ChatEntry->SetText(Prefill);
+	Chat.DropUntouchedTell();
+	TestEqual(TEXT("the same text typed after it stays"), Chat.ChatEntry->GetText().ToString(), Prefill.ToString());
 	Chat.ChatEntry->SetText(FText::GetEmpty());
+	Slate.SetUserFocusToGameViewport(Slate.GetUserIndexForKeyboard());
+	Fixture.Settle(&Chat);
 
 	{
 		UAcEditHudDomain* EditHud = NewObject<UAcEditHudDomain>();

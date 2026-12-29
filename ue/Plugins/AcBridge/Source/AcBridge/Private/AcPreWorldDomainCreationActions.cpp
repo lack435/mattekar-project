@@ -1,7 +1,9 @@
 #include "AcPreWorldDomain.h"
 
+#include "AcCharacterScreens.h"
 #include "AcPreWorldCreationCredits.h"
 #include "AcPreWorldModel.h"
+#include "AcPreWorldNativeCreation.h"
 #include "Containers/StringConv.h"
 
 // ADR 0020's creator actions on the settled echo: Randomize, Create and Create with unused attributes, and
@@ -276,4 +278,71 @@ int32 UAcPreWorldDomain::GetPresentedTotalAttributeCredits() const
 		Total += Presented.attributes[Index];
 	}
 	return static_cast<int32>(FMath::Clamp<int64>(Total, 0, MAX_int32));
+}
+
+bool UAcPreWorldDomain::RequestCancelCreation(bool bKeepDraft)
+{
+	if (EnteringCreatedId)
+	{
+		return false;
+	}
+	bKeepNativeCreation = bKeepDraft;
+	// Cancel is the recovery escape from an already-open native creator. It
+	// remains available when a malformed catalog/state disables every action
+	// that reads or submits that draft.
+	if (Model == nullptr || !Model->IsValid() ||
+		Model->IsStale() ||
+		Model->GetMode() != EAcPreWorldPresentationMode::Creating)
+	{
+		return false;
+	}
+	if (bKeepDraft && NativeCreation && Model->HasCreationState())
+	{
+		if (bCreationDraftAppliedThisTick)
+		{
+			bCreationDraftAppliedThisTick = false;
+			PublishNativeCreation(/*bAcknowledgeProposal=*/true);
+		}
+		// Flush unapplied native draft edits (and queued steps behind an identity edit) into NativeCreation before
+		// CreationDraft.Reset() discards them so LeaveNativeCreation keeps what the player saw.
+		for (int32 Pass = 0; Pass < 4; ++Pass)
+		{
+			const AcPreWorldCreationProposal Echo = Model->GetCreationState().Echo;
+			TOptional<AcPreWorldCreationProposal> Due = CreationDraft.TakeDue(Echo);
+			if (!Due.IsSet())
+			{
+				if (!CreationDraft.ReplayQueued(Model->GetCreationCatalog(), Model->GetCreationState()))
+				{
+					break;
+				}
+				Due = CreationDraft.TakeDue(Model->GetCreationState().Echo);
+				if (!Due.IsSet())
+				{
+					break;
+				}
+			}
+			const bool bChooseProfession = Due->template_index != Echo.template_index;
+			if (!NativeCreation->Apply(*Due, bChooseProfession, AcCharacterScreens::IsEnabled()))
+			{
+				break;
+			}
+			CreationDraft.MarkSent(*Due, Echo);
+			PublishNativeCreation(/*bAcknowledgeProposal=*/true);
+		}
+	}
+	CreationDraft.Reset();
+	// Cancel wins over a Randomize or Create still waiting for the draft.
+	QueuedCreationAction = EAcPreWorldQueuedCreationAction::None;
+	if (PendingOperation.bActive &&
+		PendingOperation.Operation == AC_PREWORLD_OPERATION_APPLY_PROPOSAL)
+	{
+		// A draft proposal is in flight: the draft is discarded now and Cancel goes when it answers. A new
+		// queue starts its own retry count.
+		bCancelCreationQueued = true;
+		QueuedCancelSubmitFailures = 0;
+		Model->OnPreWorldChanged.Broadcast();
+		return true;
+	}
+	return SubmitOperation(
+		AC_PREWORLD_OPERATION_CANCEL_CREATE, 0u);
 }

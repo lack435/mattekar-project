@@ -1261,6 +1261,7 @@ FString FAcLightSlotEditSession::Control(UWorld& World, const FString& Action, c
 		Slot.Kind = Text;
 		Args.TryGetStringField(TEXT("setup"), Slot.Setup);
 		Args.TryGetStringField(TEXT("chain"), Slot.Chain);
+		Args.TryGetStringField(TEXT("fixing"), Slot.Fixing);
 		FString Stem = Slot.Kind == TEXT("wall_torch") ? TEXT("torch") : Slot.Kind.Replace(TEXT("_"), TEXT("-"));
 		Args.TryGetStringField(TEXT("id"), Stem);
 		Slot.Id = FAcPrefabLightSlotsDocument::UniqueSlotId(*Room, Stem);

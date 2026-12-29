@@ -13,7 +13,7 @@ namespace AcUtil
 	 * quarters of it is nothing World draws, and a place that waited for it was ready long before (#9672).
 	 *
 	 * Takes in World's components, and what we ask for ourselves because no component does: bodies (AcBodyPipelines), water,
-	 * far terrain and horizon. Not the engine's own passes. Looks only while anything compiles at all. Game thread only.
+	 * far terrain, horizon and canyon cliffs. Not the engine's own passes. Looks only while anything compiles at all. Game thread only.
 	 */
 	uint32 BoostWorldPipelines(const UWorld& World);
 
@@ -30,26 +30,26 @@ namespace AcUtil
 
 /**
  * Lets the driver compile, for a while, only what something on screen waits for (#9672): what a place, a body or a part of
- * portal space draws with. On a new driver cache the engine asks at the start for hundreds of pipelines for later, and
- * they take the threads the first place needs. They stay in the queue, and go on once nothing waits. Game thread only.
+ * portal space draws with. On a new driver cache the engine asks for thousands of pipelines for later, and they take the
+ * threads a place needs (#9989). They stay in the queue, and go on once nothing waits. Game thread only.
  */
 class FAcOtherPipelinesHold final
 {
 public:
 	~FAcOtherPipelinesHold() { Release(); }
 
-	/** Asked every frame. bPlaceBuilds: no place stands yet; only the first of a run holds anything back. bEnters: a
-	 *  character is on the way into the world, until portal space has had time for its first draw. */
-	void Update(bool bPlaceBuilds, bool bEnters, double NowSeconds);
+	/** Asked every frame. bPlaceAwaited: the player waits for a place to stand; one that never does holds the rest back
+	 *  only so long. bEnters: a character is on the way into the world, until portal space has had time for its first draw. */
+	void Update(bool bPlaceAwaited, bool bEnters, double NowSeconds);
 	void Release();
 
-	/** Whether the one hold of this run is on. */
+	/** Whether a hold is on. */
 	static bool IsHeld();
 
 private:
 	FAcConsoleVariableOverride Threshold;
+	/** Since when a place is awaited; 0 while none is. */
 	double PlaceSeconds = 0.0;
 	double EnterSeconds = 0.0;
 	double EnteredSeconds = 0.0;
-	bool bPlaceDone = false;
 };

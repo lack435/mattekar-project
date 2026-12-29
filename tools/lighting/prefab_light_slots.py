@@ -54,6 +54,8 @@ class Slot:
     # The fixture defaults to the retail chandelier drop.
     chain: str = "short"
     broad_chandelier: bool = False
+    # What holds a wall lantern (#10175): "bracket", "chain", or nothing.
+    fixing: str = ""
 
     def _to_prefab(self, point):
         if self.kind == "ceiling_quartz":
@@ -131,7 +133,7 @@ def parse_slot(entry: dict) -> Slot:
     return Slot(entry["id"], kind, int(entry.get("priority", 0)), _vector(entry["location"], "location"),
                 float(entry.get("yaw", 0.0)), setup, clearance, max(float(entry.get("covers_cm", DEFAULT_COVERS_CM)), 0.0),
                 bool(entry.get("required", False)), _gloomy_flag(entry), _rock_flag(entry, kind), _chain(entry, kind, setup),
-                _broad_chandelier(entry, kind, setup))
+                _broad_chandelier(entry, kind, setup), _fixing(entry, kind, setup))
 
 
 def _gloomy_flag(entry: dict) -> bool:
@@ -165,6 +167,19 @@ def _chain(entry: dict, kind: str, setup: int) -> str:
     if chain not in CHAINS or ("chain" in entry and (kind != "fixture" or setup not in CHANDELIER_SETUPS)):
         raise ValueError(f"slot {entry.get('id')}: expected a chandelier with chain in {CHAINS}")
     return chain
+
+
+FIXINGS = ("bracket", "chain")
+# AcAuthoredProp::Role's WallLantern: only its setups take a fixing.
+WALL_LANTERN_SETUPS = frozenset({0x0200010C, 0x020001BA, 0x020001BB, 0x020001BC, 0x020001BD, 0x020001BE, 0x020001BF, 0x02000283, 0x02000284})
+
+
+def _fixing(entry: dict, kind: str, setup: int) -> str:
+    if "fixing" not in entry:
+        return ""
+    if entry["fixing"] not in FIXINGS or kind != "fixture" or setup not in WALL_LANTERN_SETUPS:
+        raise ValueError(f"slot {entry.get('id')}: fixing is one of {FIXINGS}, on a wall lantern fixture")
+    return entry["fixing"]
 
 
 def _surface_set(entry: dict, field: str, required: bool) -> tuple[int, ...]:

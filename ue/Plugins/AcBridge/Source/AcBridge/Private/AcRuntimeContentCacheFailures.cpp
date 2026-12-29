@@ -44,6 +44,24 @@ bool UAcRuntimeContentCacheDomain::GetRequestFailure(
 	return false;
 }
 
+bool UAcRuntimeContentCacheDomain::AwaitBoundStaticMesh(
+	uint32 SourceId,
+	uint32 Variant,
+	EAcRuntimeContentRequestFailure& OutFailure,
+	FString& OutError)
+{
+	if (GetRequestFailure(SourceId, Variant, OutFailure, OutError))
+	{
+		return false;
+	}
+	if (IsRequestPending(SourceId, Variant) || RequestBoundStaticMesh(SourceId, Variant))
+	{
+		return true;
+	}
+	// Without a recorded failure the queue was only full: ask again next time.
+	return !GetRequestFailure(SourceId, Variant, OutFailure, OutError);
+}
+
 void UAcRuntimeContentCacheDomain::RecordFailure(
 	uint64 Key, const FString& Error, bool bBudgetFailure, bool bPinFailure,
 	EAcRuntimeContentRequestFailure FailureType)

@@ -6,6 +6,7 @@
 #include "HAL/Platform.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
+#include "Templates/FunctionFwd.h"
 
 /**
  * The light on a face in the creator's close-up, where the player compares it with the skin swatches: set against the
@@ -89,11 +90,25 @@ struct FAcCharacterSceneSpot
 	float HazeDensity = 0.005f;
 };
 
+/** Where a figure's feet are, in its own space: the middle of both and of each one, all the origin with none on the ground. */
+struct FAcCharacterSceneFeet
+{
+	FVector Middle = FVector::ZeroVector;
+	FVector Left = FVector::ZeroVector;
+	FVector Right = FVector::ZeroVector;
+};
+
 namespace AcCharacterSceneSpots
 {
+	/** The feet of a figure whose Parts are where they are given: the ankles and toes near the ground. AtRest are the same
+	 *  parts as the body is built, which tell one foot from the other also where a stance brings both to one side. */
+	FAcCharacterSceneFeet FindFeet(TConstArrayView<FVector> Parts, TConstArrayView<FVector> AtRest);
 	/** The middle of a level square field, HalfSizeCm each way along the axes, that lies wholly behind a figure at
 	 *  FigurePlace for a camera looking along CameraYaw. */
 	FVector FindFieldBehind(const FVector& FigurePlace, double CameraYaw, double HalfSizeCm);
+	/** How far to lift a figure so that no stone hides more than a few millimetres of its Soles, points on them as it stands
+	 *  on the ground, and the gap under them is the smallest; 0 where there is no stone. FindTop gives the height of the stone at a point, or false. */
+	double FindRiseUnder(TConstArrayView<FVector> Soles, TFunctionRef<bool(const FVector&, double&)> FindTop);
 	/** Spot's camera view for AcGroundWindow frustum checks (landblock, absolute Unreal cm, camera yaw). */
 	AcGroundWindow::FScenePlace FindScenePlace(const FAcCharacterSceneSpot& Spot, double AspectRatio = 16.0 / 9.0);
 	/** Heritage's spot, or the Aluvian one for a heritage that has none yet, or for 0 (unknown). */

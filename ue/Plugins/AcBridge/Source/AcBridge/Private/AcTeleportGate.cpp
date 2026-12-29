@@ -554,6 +554,10 @@ void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		RebuildDistanceFieldOnceVisible();
 		CoveringHoldTicks = HidesWorld() ? CoveringHoldTicks + 1u : 0u;
 		InvalidateTickTeleportCache();
+		if (!bHolding)
+		{
+			ArrivalGrounds.Reset();
+		}
 	};
 	// The world's assets load through this slice, not the engine's own: it spreads their uploads, over a hold's
 	// frames (#9364), where it also grows with a Frame Rate Limit's (#4480), and over those of play.

@@ -428,6 +428,7 @@ public:
 	}
 
 private:
+	friend class FAcLobbyServerDataLoginTest;
 	friend class FAcLobbyServerStatusLifecycleTest;
 	friend struct FAcLobbySceneTestAccess;
 	friend struct FAcNativeDecalChoiceTestAccess;
@@ -464,6 +465,14 @@ private:
 	/** bOpenDecalEndpoint: Decal is installed; the saved Load Decal choice decides the host at world entry. */
 	bool StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
 		bool bOpenDecalEndpoint, const FString& DatFolderId, EAcLobbyEmulator Emulator);
+	/** Start the session StartNative prepared (Native->PendingLogin). */
+	bool BeginNativeSession();
+	/** #10013: fetch what a listed server publishes before its session starts; false for any other server. */
+	bool BeginServerDataFetch();
+	void TickServerData();
+	void PostServerDataNotice();
+	/** The login ends before it had a session. */
+	void EndServerDataLogin(const FAcLobbyStatusMessage& Message, EAcUiTone Tone);
 	FString ResolveLoginDatFolder(const FString& Host, uint16 Port) const;
 	static FAcLobbyStatusMessage DescribeLoginDatProblem(const FString& Directory);
 	bool RequestPlayInternal(const FString& ServerId, const FString& AccountId, bool bRefreshDatStamps);

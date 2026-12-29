@@ -56,6 +56,16 @@ struct FAcRuntimeSkinnedVertex
 	{
 		return Index == 0 ? BoneIndex : AdditionalBoneIndices[Index - 1];
 	}
+	/** The bone that moves it most; the first of equals. */
+	uint16 StrongestBone() const
+	{
+		int32 Strongest = 0;
+		for (int32 Influence = 1; Influence < 4; ++Influence)
+		{
+			Strongest = BoneWeights[Influence] > BoneWeights[Strongest] ? Influence : Strongest;
+		}
+		return InfluenceBone(Strongest);
+	}
 };
 
 struct FAcRuntimeSkeletalMeshData
@@ -96,6 +106,15 @@ struct FAcRuntimeSkeletalBoundsBasis
 	 * A garment's skirt follows several bones, and BoneBoxes gives each the whole of it. Empty when it was not measured.
 	 */
 	TArray<FBox3f> OwnBoxes;
+	/** A point on the figure's underside, near the lowest it reaches at rest: a person's soles. */
+	struct FSole
+	{
+		int32 Bone = INDEX_NONE;
+		/** In the bone's space. */
+		FVector3f Point = FVector3f::ZeroVector;
+	};
+	/** A few centimetres apart. Empty when it was not measured. */
+	TArray<FSole> Soles;
 
 	/** The boxes to frame or point at a figure with. */
 	const TArray<FBox3f>& GetFigureBoxes() const { return OwnBoxes.IsEmpty() ? BoneBoxes : OwnBoxes; }

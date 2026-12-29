@@ -202,6 +202,11 @@ void UAcPreWorldScreen::PresentTipSteps(TConstArrayView<FText> Steps)
 static constexpr float QuietEntrySeconds = 3.0f;
 static constexpr float LongEntrySeconds = 8.0f;
 
+FText UAcPreWorldScreen::FindLongEntryStatus() const
+{
+	return EnteringSeconds >= LongEntrySeconds ? LOCTEXT("SelectLongEntry", "Still waiting for the server...") : FText::GetEmpty();
+}
+
 UAcCharacterSceneDomain* UAcPreWorldScreen::FindScene() const
 {
 	return Domain && Domain->Subsystem ? Domain->Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr;
@@ -321,13 +326,19 @@ void UAcPreWorldScreen::TickScene(float DeltaSeconds)
 		(Scene->IsFigureLeaving() || Scene->IsShowingLook() != CreateStage->IsShown());
 	SelectStage->GetPresence().SetHeld(bHeld);
 	CreateStage->GetPresence().SetHeld(bHeld);
-	const UAcPreWorldModel* Model = Domain ? Domain->GetModel() : nullptr;
 	const float EnteringBefore = EnteringSeconds;
-	EnteringSeconds = Model && Model->GetMode() == EAcPreWorldPresentationMode::Entering ? EnteringSeconds + DeltaSeconds : 0.0f;
+	EnteringSeconds = Domain && Domain->IsEntering() ? EnteringSeconds + DeltaSeconds : 0.0f;
 	const auto Passed = [EnteringBefore, this](float Seconds) { return EnteringBefore < Seconds && EnteringSeconds >= Seconds; };
 	if (Passed(QuietEntrySeconds) || Passed(LongEntrySeconds))
 	{
-		PresentSceneSelection();
+		if (CreateStage->IsShown())
+		{
+			PresentCreateStage();
+		}
+		else
+		{
+			PresentSceneSelection();
+		}
 	}
 	EnterButton->SetLuminous(true, UMattekarPlayerSettings::Get()->GetReduceEnvironmentalMotion());
 	if (bOverScene && Scene)
@@ -471,8 +482,8 @@ void UAcPreWorldScreen::PresentSceneSelection()
 	if (View.bWaiting)
 	{
 		const bool bEntering = Model->GetMode() == EAcPreWorldPresentationMode::Entering;
-		View.Status = bEntering && EnteringSeconds >= LongEntrySeconds
-			? LOCTEXT("SelectLongEntry", "Still waiting for the server...")
+		const FText Long = FindLongEntryStatus();
+		View.Status = !Long.IsEmpty() ? Long
 			: bEntering && EnteringSeconds < QuietEntrySeconds ? FText::GetEmpty() : BrandStatusText->GetText();
 	}
 	else if (Model->IsStale() || (Operation != EAcPreWorldOperationStatus::Idle &&

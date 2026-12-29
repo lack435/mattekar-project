@@ -86,6 +86,8 @@ void UAcLobbyDomain::EnterNativeLobby()
 	Native->PreviousAccountScope = FPlatformMisc::GetEnvironmentVariable(TEXT("MATTEKAR_ACCOUNT_SCOPE"));
 	StoreDirectory = AcLobbyStore::DefaultDirectory();
 	LoadStore();
+	Native->ServerDataSource = MakeShared<FAcLobbyServerDataSource>();
+	Native->ServerDataSource->Open(StoreDirectory);
 	Phase = EAcLobbyPhase::Idle;
 	FString LauncherPipe;
 	if (FParse::Value(FCommandLine::Get(), TEXT("MattekarNativeLogin="), LauncherPipe, false))
@@ -120,6 +122,7 @@ static bool TickRetiringNativeSessions(float)
 				continue;
 			}
 			Entry.Session.Reset();
+			Entry.ServerDataInUse.Reset();
 			Entry.DecalHost.Release(Now);
 		}
 		if (Entry.DecalHost.IsRunning())
@@ -253,21 +256,62 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 		Broadcast();
 		return false;
 	}
-	const FString AccountScope = AcLocalSettingsScope::DeriveAccountScope(Host, Port, Account);
+	Native->PendingLogin = MakeUnique<FAcNativeLogin>();
+	FAcNativeLogin& Login = *Native->PendingLogin;
+	Login.Host = Host;
+	Login.Port = Port;
+	Login.Account = Account;
+	Login.Password = Password;
+	AcLobbyCredentials::Scrub(Password);
+	Login.DatDirectory = DatDirectory;
+	Login.DatFolderId = DatFolderId;
+	Login.bOpenDecalEndpoint = bOpenDecalEndpoint;
+	Login.Emulator = Emulator;
+	LoginAccountName = Account;
+	LoginServerHost = Host;
+	LoginServerPort = Port;
+	Native->LocalContentStatus = {};
+	Native->bUnsavedDefaultAceLogin = false;
+	const bool bAwaitsList = Native->ServerDataSource && Native->ServerDataSource->IsFirstListComing();
+	if (bAwaitsList || BeginServerDataFetch())
+	{
+		Phase = EAcLobbyPhase::LoggingIn;
+		SetStatus(bAwaitsList ? FAcLobbyStatusMessage::MakePlain(NSLOCTEXT("MattekarLobby", "NativeConnecting", "Connecting to the server..."))
+			: AcLobbyServerData::DescribeProgress({}), EAcUiTone::Normal);
+		Broadcast();
+		return true;
+	}
+	return BeginNativeSession();
+}
+
+bool UAcLobbyDomain::BeginNativeSession()
+{
+	const TUniquePtr<FAcNativeLogin> Login = MoveTemp(Native->PendingLogin);
+	const FString& DatDirectory = Login->DatDirectory;
+	// A fetch hands over the folder it holds; a login without one takes it here.
+	if (!Native->ServerDataInUse && !FAcServerDataFetch::HoldFolder(AcFindNativeDatOverlayDirectory(Login->Host, Login->Port,
+		AcResolveDatOverlaySourceKey(DatDirectory, Login->DatFolderId)), Native->ServerDataInUse))
+	{
+		const bool bCanRetry = State.FindServerAt(LoginServerHost, LoginServerPort) != nullptr;
+		EndServerDataLogin(AcLobbyServerData::DescribeFailure(EAcServerDataOutcome::InUse, bCanRetry), EAcUiTone::Negative);
+		return false;
+	}
+	const FString AccountScope = AcLocalSettingsScope::DeriveAccountScope(Login->Host, Login->Port, Login->Account);
 	WaitForRetiringNativeAccount(AccountScope);
 	ApplyNativeRynthCoreChoice();
 	// The link opens wherever RynthHost is installed, so a Load RynthCore ticked at character select can connect it.
-	Native->Session = FAcNativeSession::Start(Host, Port, Account, Password, DatDirectory, bOpenDecalEndpoint,
-		AcResolveDatOverlaySourceKey(DatDirectory, DatFolderId), IsLoadRynthCoreOffered(),
-		Emulator == EAcLobbyEmulator::Gdle, IsKnownClassicGdl(Host, Port));
+	Native->Session = FAcNativeSession::Start(Login->Host, Login->Port, Login->Account, Login->Password, DatDirectory,
+		Login->bOpenDecalEndpoint, AcResolveDatOverlaySourceKey(DatDirectory, Login->DatFolderId), IsLoadRynthCoreOffered(),
+		Login->Emulator == EAcLobbyEmulator::Gdle, IsKnownClassicGdl(Login->Host, Login->Port));
 	if (!Native->Session)
 	{
+		Native->ServerDataInUse.Reset();
+		Phase = EAcLobbyPhase::Idle;
 		SetStatus(NSLOCTEXT("MattekarLobby", "NativeStartup", "Mattekar couldn't start the native session."), EAcUiTone::Negative);
 		Broadcast();
 		return false;
 	}
 	Native->AccountScope = AccountScope;
-	Native->LocalContentStatus = {};
 	Native->LoggedServerEndText.Reset();
 	Native->CustomDatFolderName.Reset();
 	// By the folder the login resolved to, so a default that falls back to a custom (legacy) folder is named too.
@@ -279,13 +323,9 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 			break;
 		}
 	}
-	LoginAccountName = Account;
-	LoginServerHost = Host;
-	LoginServerPort = Port;
 	Native->Update = {};
 	Native->AdvanceSessionEpoch();
 	Native->bEnterRequested = false;
-	Native->bUnsavedDefaultAceLogin = false;
 	// -MattekarNativeDecal opens the endpoint for a plugin host the developer attaches by hand
 	// (re/wire/native-decal-actions.md); the endpoint takes one host, so the lobby starts none.
 	Native->bManualDecalHost = FParse::Param(FCommandLine::Get(), TEXT("MattekarNativeDecal"));
@@ -452,6 +492,7 @@ void UAcLobbyDomain::TickNative()
 		}
 		AcLobbyCredentials::Scrub(Request.Password);
 	}
+	TickServerData();
 	SyncNativeSession();
 }
 
@@ -599,6 +640,8 @@ bool UAcLobbyDomain::SyncNativeSession()
 			bFailed || !Native->LocalContentStatus.IsEmpty() || !Native->Update.ErrorText.IsEmpty()
 				? EAcUiTone::Negative : EAcUiTone::Muted);
 		Native->Session.Reset();
+		Native->ServerDataInUse.Reset();
+		Native->ServerDataNotice = FText::GetEmpty();
 		AcLocalSettingsScope::SetAccountScope(Native->PreviousAccountScope);
 		Phase = EAcLobbyPhase::Idle;
 		UE_LOG(LogAcUi, Log, TEXT("Native session teardown complete: transport released, account scope restored"));
@@ -619,6 +662,18 @@ bool UAcLobbyDomain::SyncNativeSession()
 
 bool UAcLobbyDomain::CloseNative(bool bForQuit)
 {
+	if (Native->PendingLogin && Phase != EAcLobbyPhase::ClientEnding)
+	{
+		// No session yet: TickServerData ends the login once the fetch has stopped.
+		if (Native->ServerDataFetch)
+		{
+			Native->ServerDataFetch->Cancel();
+		}
+		Phase = EAcLobbyPhase::ClientEnding;
+		SetStatus(NSLOCTEXT("MattekarLobby", "CancellingLogin", "Cancelling the login..."), EAcUiTone::Muted);
+		Broadcast();
+		return true;
+	}
 	if (!Native->Session)
 	{
 		return false;

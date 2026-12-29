@@ -259,7 +259,7 @@ void FAcHoldAssetPacer::Tick(bool bLoads, double BudgetScale, bool bInView)
 	if (!PacesUploads())
 	{
 		ReturnLoadingSlice();
-		LoadRestOfScaledSlice(BudgetScale);
+		LoadRestOfScaledSlice(bPaceUploads || bInView ? BudgetScale : FMath::Max(BudgetScale, UncookedLoadScale));
 		return;
 	}
 	TakeOverLoadingSlice();

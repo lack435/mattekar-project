@@ -31,7 +31,13 @@ static bool BlocksCamera(const FJsonObject& Piece)
 	return RecordFlag(Piece, TEXT("structure")) || RecordFlag(Piece, TEXT("architecture"));
 }
 
-FAcDungeonBlockSource::FBlock FAcDungeonBlockSource::Read(const AcEnvCellBlock::FSource& Source,
+FAcDungeonBlockSource::FServerChanges::FServerChanges(const UAcWorldStreamer& Streamer, uint32 Word)
+	: Rooms(Streamer.FindChangedRooms(Word))
+	, Environments(Streamer.FindChangedEnvironments())
+{
+}
+
+FAcDungeonBlockSource::FBlock FAcDungeonBlockSource::Read(const AcEnvCellBlock::FSource& Source, FServerChanges&& Changes,
 	const TSharedRef<AcDungeonGeneration::FFeatureCache, ESPMode::ThreadSafe>& Features)
 {
 	const TSharedRef<AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> Block =
@@ -41,6 +47,34 @@ FAcDungeonBlockSource::FBlock FAcDungeonBlockSource::Read(const AcEnvCellBlock::
 	if (!AcEnvCellBlock::Read(Source, Block->Cells))
 	{
 		return nullptr;
+	}
+	// Dressing made for the exported rooms would stand in the server's new ones, whatever version they report (#10013).
+	TMap<uint32, TOptional<FAcEnvCell>>& Changed = Changes.Rooms;
+	if (!Changed.IsEmpty())
+	{
+		Block->Cells.RemoveAll([&Changed](TPair<uint32, FAcEnvCell>& Cell)
+		{
+			TOptional<FAcEnvCell>* Room = Changed.Find(Cell.Key);
+			if (Room && Room->IsSet())
+			{
+				Cell.Value = MoveTemp(Room->GetValue());
+				Changed.Remove(Cell.Key);
+				return false;
+			}
+			return Room != nullptr;
+		});
+		for (TPair<uint32, TOptional<FAcEnvCell>>& Room : Changed)
+		{
+			if (Room.Value.IsSet())
+			{
+				Block->Cells.Emplace(Room.Key, MoveTemp(Room.Value.GetValue()));
+			}
+		}
+	}
+	if (!Changes.Environments.IsEmpty())
+	{
+		Block->Cells.RemoveAll([&Changes](const TPair<uint32, FAcEnvCell>& Cell)
+			{ return Changes.Environments.Contains(0x0D000000u | (Cell.Value.ShapeKey >> 16)); });
 	}
 	Block->Index();
 	return Block;
@@ -53,9 +87,10 @@ void FAcDungeonBlockSource::Prepare(const UAcWorldStreamer& Streamer, uint32 Wor
 	{
 		return;
 	}
-	Prepared.Add(Word, UE::Tasks::Launch(UE_SOURCE_LOCATION, [Source = MoveTemp(Source), Shapes = Features]()
+	Prepared.Add(Word, UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[Source = MoveTemp(Source), Changes = FServerChanges(Streamer, Word), Shapes = Features]() mutable
 	{
-		return Read(Source, Shapes);
+		return Read(Source, MoveTemp(Changes), Shapes);
 	}));
 }
 
@@ -73,7 +108,8 @@ TSharedPtr<const AcDungeonGeneration::FBlockSnapshot, ESPMode::ThreadSafe> FAcDu
 	}
 	// Not prepared, or it did not read then.
 	AcEnvCellBlock::FSource Source;
-	const FBlock Block = Streamer.FindEnvCellBlockSource(Word, Source) ? Read(Source, Features) : nullptr;
+	const FBlock Block = Streamer.FindEnvCellBlockSource(Word, Source) ?
+		Read(Source, FServerChanges(Streamer, Word), Features) : nullptr;
 	if (Block)
 	{
 		Prepared.Add(Word, UE::Tasks::MakeCompletedTask<FBlock>(Block));

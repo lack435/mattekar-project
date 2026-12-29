@@ -131,6 +131,11 @@ void UAcCharacterSceneDomain::OnBridgeLost()
 {
 	// Every domain lets go of its world on this same call.
 	Release();
+	if (State)
+	{
+		// None ticks until there is a session again.
+		State->OtherPipelines.Release();
+	}
 }
 
 void UAcCharacterSceneDomain::Show(uint32 Heritage)
@@ -391,7 +396,7 @@ void UAcCharacterSceneDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	}
 	const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
 	const bool bScreens = AcCharacterScreens::IsEnabled() && !IsRetailScreenUp();
-	State->OtherPipelines.Update(bScreens && !Ctx.bInWorld && !State->bPlaceWhole, bScreens && Gate && Gate->IsEntryAhead(),
+	State->OtherPipelines.Update(bScreens && !Ctx.bInWorld && IsPlaceAwaited(), bScreens && Gate && Gate->IsEntryAhead(),
 		FPlatformTime::Seconds());
 	if (Ctx.bInWorld)
 	{
@@ -406,7 +411,8 @@ void UAcCharacterSceneDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	}
 	const UAcPreWorldDomain* PreWorld = Subsystem ? Subsystem->GetDomain<UAcPreWorldDomain>() : nullptr;
 	const UAcPreWorldModel* Model = PreWorld ? PreWorld->GetModel() : nullptr;
-	const EAcPreWorldPresentationMode Mode = Model ? Model->GetMode() : EAcPreWorldPresentationMode::Disconnected;
+	const EAcPreWorldPresentationMode Mode = PreWorld && PreWorld->IsEntering() ? EAcPreWorldPresentationMode::Entering
+		: Model ? Model->GetMode() : EAcPreWorldPresentationMode::Disconnected;
 	if (Gate && Gate->HasLeftWorld() && Mode != EAcPreWorldPresentationMode::CharacterList)
 	{
 		// On the way back, whatever the session says until the list is here, the place of whoever was played builds
@@ -498,7 +504,7 @@ void UAcCharacterSceneDomain::FollowServerList()
 	if (bSelectionChanged)
 	{
 		State->ServerListSelectionKey = SelectionKey;
-		State->Grounds.CancelPendingLoad();
+		State->Grounds.CancelLoads();
 	}
 	if (bSelectionChanged || !State->LastPlayed.HasAnswer() || Now - State->LastPlayedSeconds >= FollowSeconds)
 	{
@@ -975,7 +981,8 @@ bool UAcCharacterSceneDomain::FindFigurePlace(FTransform& OutPlace) const
 	}
 	// A turn toward the camera's right is one toward smaller yaws, for a figure facing the camera.
 	const double Yaw = State->Spot->CameraYaw + 180.0 + FigureForwardYaw - GetFigureTurn();
-	OutPlace = FTransform(FRotator(0.0, Yaw, 0.0), State->Presentation->PlayerUeLocation);
+	const double Rise = Figure ? Figure->GetPavingRise() : 0.0;
+	OutPlace = FTransform(FRotator(0.0, Yaw, 0.0), State->Presentation->PlayerUeLocation + FVector(0.0, 0.0, Rise));
 	return true;
 }
 
@@ -1013,6 +1020,12 @@ void UAcCharacterSceneDomain::EndFrame(UWorld& World)
 		Figure->Update(World, *Subsystem, Place, Camera ? Camera->GetActorLocation() : Place.GetLocation(), State->Spot->FigureTurn,
 			State->Step != ESceneStep::Empty && bInPlace && !IsShowingLook() && !State->bLeaving,
 			bInPlace && (State->Step == ESceneStep::Empty || (IsShowingLook() && Figure->IsShown() && !State->bFigureLeaves)));
+		if (Streamer)
+		{
+			Figure->StandOnPaving(
+				*Subsystem, *Streamer, State->Spot->Landblock, State->Presentation->PlayerUeLocation, World.GetDeltaSeconds());
+			FindFigurePlace(Place);
+		}
 		if (State->Step == ESceneStep::Empty && Figure->IsWhole())
 		{
 			// Taken there and then, with no fade: whoever was to go has gone.
@@ -1232,19 +1245,6 @@ void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
 	}
 }
 
-void UAcCharacterSceneDomain::AdvanceClearing()
-{
-	FAcCharacterSceneState& Scene = *State;
-	if (Scene.bClearing && Streamer && !Streamer->IsRetiring() && FPlatformTime::Seconds() - Scene.PlaceSeconds > 0.1)
-	{
-		Scene.bClearing = false;
-		if (GEngine)
-		{
-			GEngine->ForceGarbageCollection(true);
-		}
-	}
-}
-
 void UAcCharacterSceneDomain::BeginChange(bool bSettled)
 {
 	FAcCharacterSceneState& Scene = *State;
@@ -1310,50 +1310,6 @@ bool UAcCharacterSceneDomain::WaitsForPlace(bool bSettled)
 		(FPlatformTime::Seconds() - Scene.AheadSeconds) * 1000.0);
 	Scene.Places.FinishAhead();
 	return false;
-}
-
-void UAcCharacterSceneDomain::CompileGroundsAhead()
-{
-	FAcCharacterSceneState& Scene = *State;
-	if (!Scene.bPlaceWhole || Scene.bLeaving || Scene.Wanted != Scene.Spot)
-	{
-		return;
-	}
-	const AActor* Terrain = Streamer ? Streamer->GetTerrainActorForBiome(Scene.Spot->Landblock) : nullptr;
-	const UStaticMeshComponent* Surface = Terrain ? Terrain->FindComponentByClass<UStaticMeshComponent>() : nullptr;
-	const UAcRegionalScenerySubsystem* Scenery = Subsystem->GetWorld()->GetSubsystem<UAcRegionalScenerySubsystem>();
-	if (!Surface || !Scenery)
-	{
-		return;
-	}
-	const UAcPreWorldDomain* PreWorld = Subsystem ? Subsystem->GetDomain<UAcPreWorldDomain>() : nullptr;
-	const UAcPreWorldModel* Model = PreWorld ? PreWorld->GetModel() : nullptr;
-	const EAcPreWorldPresentationMode Mode = Model ? Model->GetMode() : EAcPreWorldPresentationMode::Disconnected;
-	const bool bBeforeList = Mode != EAcPreWorldPresentationMode::CharacterList &&
-		Mode != EAcPreWorldPresentationMode::Creating && Mode != EAcPreWorldPresentationMode::Entering;
-	if (bBeforeList && !Scene.LastPlayed.IsCurrent())
-	{
-		Scene.Grounds.CancelPendingLoad();
-		return;
-	}
-	FAcCharacterSceneGrounds::FPlanInput Plan;
-	Plan.EntryLandblock = FollowedGid > 0 ? Scene.EntryLandblock : 0u;
-	Plan.EntryRadius = AcGroundWindow::GetPlayerRadius();
-	Plan.ShownHeritage = Scene.Spot->Heritage;
-	Plan.SceneRadius = AcGroundWindow::FindSceneRadius();
-	Plan.AspectRatio = AcCharacterSceneCamera::FindAspectRatio(*Subsystem->GetWorld());
-	Plan.WantedPlaces = Scene.Places.GetWanted();
-	Plan.bBeforeList = bBeforeList;
-	Plan.bUsesOtherDats = UsesOtherDats();
-	constexpr uint32 HoltburgLandblock = 0xA9B4u;
-	if (!Plan.bUsesOtherDats && (Plan.EntryLandblock == HoltburgLandblock || Scene.Spot->Landblock == HoltburgLandblock))
-	{
-		if (UAcAssetLibrary* Assets = Subsystem->GetDomain<UAcAssetLibrary>())
-		{
-			Assets->RequestTownInteriorPipelines();
-		}
-	}
-	Scene.Grounds.Update(*Streamer, *Scenery, *Surface, FAcCharacterSceneGrounds::PlanAreas(Plan));
 }
 
 void UAcCharacterSceneDomain::PrepareAhead(bool bSettled)
@@ -1435,7 +1391,8 @@ void UAcCharacterSceneDomain::PlaceCamera(UWorld& World)
 	}
 	if (Streamer)
 	{
-		AcCharacterSceneCamera::KeepOverGround(Frame, Spot, State->GroundCm, FigureFraction, World, *Streamer);
+		const float StandCm = State->GroundCm + (Figure ? static_cast<float>(Figure->GetPavingRise()) : 0.0f);
+		AcCharacterSceneCamera::KeepOverGround(Frame, Spot, StandCm, FigureFraction, World, *Streamer);
 	}
 	const FAcCharacterSceneView View = AcCharacterSceneFraming::FindView(Frame);
 	AcCharacterSceneCamera::Place(*Camera, Feet.GetLocation(), Spot.CameraYaw, View, FigureFraction,

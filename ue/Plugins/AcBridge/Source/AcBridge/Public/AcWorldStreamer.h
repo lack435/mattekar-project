@@ -129,6 +129,10 @@ public:
 	bool SnapshotEnvCellBlock(uint32 LandblockWord, TArray<TPair<uint32, FAcEnvCell>>& OutCells) const;
 	/** What AcEnvCellBlock::Read needs to read that block on another thread; false without a bin-backed export. */
 	bool FindEnvCellBlockSource(uint32 LandblockWord, AcEnvCellBlock::FSource& OutSource) const;
+	/** The block's rooms the server changed since the export, by full cell id; unset for one that is gone. */
+	TMap<uint32, TOptional<FAcEnvCell>> FindChangedRooms(uint32 LandblockWord) const;
+	/** The Environment records (0x0D......) the server changed or added since the export: its shape tables do not fit their rooms. */
+	TSet<uint32> FindChangedEnvironments() const;
 	/** Snapshot the live map's connected area. Pending DDD records defer the snapshot. */
 	bool SnapshotNativeDungeonMap(uint32 LandblockWord, uint16 StartCell, TArray<TPair<uint32, FAcEnvCell>>& OutCells, bool& bOutPending);
 	uint64 GetDatRoomGeometryRevision() const;
@@ -363,9 +367,10 @@ public:
 	 *  an outdoor landblock: the largest stone rise there, and the terrain's world Z under that stone.
 	 *  False where no realized, visible paving reaches the point. Remastered paving stands a few
 	 *  centimetres proud of the terrain, so an object resting on the road lifts onto it (#2753).
-	 *  Game thread. */
+	 *  A point within ReachCm of a stone counts as on it: with the usual reach one in a joint reads the
+	 *  stones either side. Game thread. */
 	bool FindRoadPavingRise(uint32 Landblock, const FVector& WorldPoint, double& OutRiseCm,
-		double& OutGroundZ) const;
+		double& OutGroundZ, double ReachCm = 10.0) const;
 	/** Water is the sole lifecycle sink. A false Unrealizing acknowledgement triggers the
 	 *  streamer's already-armed owner-bit revoke before actor destruction. */
 	void SetWaterLifecycleSink(
@@ -813,6 +818,8 @@ private:
 	// dungeon-only blocks flown over outdoors are never parsed); JSON mode consults the resident
 	// per-block index. Used by TickDomain to gate outdoor interior streaming.
 	bool BlockHasBuildingCells(uint32 LandblockWord) const;
+	/** The same for rooms a server added that the export does not have. */
+	bool HasServerBuildingCells(uint32 LandblockWord) const;
 	// Packed placement blobs (whole-world manifests; datpipe PlacementBin.cs). The offset table is
 	// loaded at Initialize; per-block payloads are parsed on stream-in into the SAME maps the JSON
 	// path fills (which then act as an in-window cache, evicted on stream-out).
@@ -828,6 +835,8 @@ private:
 	void InvalidateDatRooms();
 	void RestoreWorldDatEnvCells();
 	void ApplyWorldDatEnvCell(uint32 Id);
+	/** The room as the server has it now, unset when there is none; false when that is not known. */
+	bool ReadServerRoom(uint32 Id, TOptional<FAcEnvCell>& OutRoom) const;
 	/** Puts the server's cell records over the block's exported ones, without changing the resident set. */
 	void OverlayWorldDatEnvCells(uint32 LandblockWord, TMap<uint32, FAcEnvCell>& InOutCells) const;
 	void SetWorldDatEnvCell(uint32 Id, TOptional<FAcEnvCell> Cell);
@@ -858,6 +867,7 @@ private:
 	bool HaveScenesChanged() const;
 	const TArray<FAcScenePlacement>* ResolveScenery(uint32 Word);
 	class UStaticMesh* ResolveSceneryMesh(uint32 ModelId, bool* bOutPending = nullptr);
+	class UStaticMesh* ResolveSceneryMesh(uint32 ModelId, TOptional<uint32> PlacementVariant, bool* bOutPending = nullptr);
 	void ClearDatOutdoorCache();
 	void PrepareDatOutdoorBlock(uint32 Word);
 	/** The landblock's objects in the installed DATs, before the server's patches. */
@@ -875,6 +885,7 @@ private:
 	bool UsesPreparedOpenings(uint32 Word) const;
 	/** The mesh a landblock or room places: the prepared one, or a changed model's from the server's current DATs. */
 	class UStaticMesh* ResolvePlacedMesh(uint32 ModelId, bool* bOutPending = nullptr);
+	class UStaticMesh* ResolvePlacedMesh(uint32 ModelId, TOptional<uint32> PlacementVariant, bool* bOutPending = nullptr);
 	bool CanRenderOutdoorTerrain(uint32 Word);
 	void RetireDatOutdoorBlock(uint32 Word);
 	void RetireDatOutdoorPlacements(uint32 Word);

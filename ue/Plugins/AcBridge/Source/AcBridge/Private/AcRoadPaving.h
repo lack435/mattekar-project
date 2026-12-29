@@ -15,6 +15,16 @@ class UInstancedStaticMeshComponent;
 namespace AcRoadPaving
 {
 struct FLayout;
+
+// The walked face of a stone prototype, in the mesh's own frame: its height over the origin, and what
+// it gains for each centimetre along X and Y. The stones are worn, so few are level.
+struct FStoneTop
+{
+    double HeightCm = 0.0;
+    double SlopeX = 0.0;
+    double SlopeY = 0.0;
+};
+
 constexpr int32 PrototypeCount = 64;
 inline const TCHAR* const ComponentTag = TEXT("AcRoadPaving");
 
@@ -23,9 +33,9 @@ void PrototypePaths(TArray<FSoftObjectPath>& OutPaths);
 
 // Resolve the loaded prototypes and material. Call once the paths above are resident (an
 // asynchronous load has completed); on any missing or invalid asset the outputs are left empty
-// and the terrain keeps its textured road. OutTopsCm is each prototype's top above its origin.
+// and the terrain keeps its textured road. OutTops is each prototype's walked face.
 bool LoadPrototypes(TArray<TObjectPtr<UStaticMesh>>& OutMeshes, TArray<FVector>& OutSizes,
-    TArray<double>& OutTopsCm, TObjectPtr<UMaterialInterface>& OutMaterial);
+    TArray<FStoneTop>& OutTops, TObjectPtr<UMaterialInterface>& OutMaterial);
 
 // Create one prototype's instanced component for a layout on its terrain actor. Returns null when
 // that prototype placed no stones. Stones add no gameplay collision.

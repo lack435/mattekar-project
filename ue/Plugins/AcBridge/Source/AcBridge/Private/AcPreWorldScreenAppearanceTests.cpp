@@ -59,6 +59,7 @@ bool FAcPreWorldAppearancePickersTest::RunTest(const FString& Parameters)
 	(void)Parameters;
 	using namespace AcPreWorldScreenAppearanceTests;
 	using AcPreWorldCreationAppearance::ShadeStop;
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);

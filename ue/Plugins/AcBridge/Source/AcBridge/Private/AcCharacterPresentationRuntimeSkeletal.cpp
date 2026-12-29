@@ -298,20 +298,26 @@ UAnimSequence* UAcCharacterPresentationDomain::ResolveRuntimeDefaultAnimation(
 		: nullptr;
 }
 
-bool UAcCharacterPresentationDomain::SampleRuntimeClip(uint32 SetupId, uint32 AnimationId, float Fraction,
-	const USkeletalMesh& Mesh, TArray<FTransform>& OutPose)
+const UAcRuntimeAnimSequence* UAcCharacterPresentationDomain::FindRuntimeClip(uint32 SetupId, uint32 AnimationId)
 {
 	if (!RuntimeSkeletalCache || !RuntimeSkeletalCache->ContainsMotion(SetupId, AnimationId) ||
 		!ResolveRuntimeSkeletalMesh(SetupId, AnimationId))
 	{
-		return false;
+		return nullptr;
 	}
 	const UAcRuntimeAnimSequence* Sequence = RuntimeSkeletalCache->FindBoundSkeletalSequence(SetupId, AnimationId);
-	const USkeleton* Skeleton = Sequence ? Sequence->GetSkeleton() : nullptr;
-	if (!Skeleton)
+	return Sequence && Sequence->GetSkeleton() ? Sequence : nullptr;
+}
+
+bool UAcCharacterPresentationDomain::SampleRuntimeClip(uint32 SetupId, uint32 AnimationId, float Fraction,
+	const USkeletalMesh& Mesh, TArray<FTransform>& OutPose)
+{
+	const UAcRuntimeAnimSequence* Sequence = FindRuntimeClip(SetupId, AnimationId);
+	if (!Sequence)
 	{
 		return false;
 	}
+	const USkeleton* Skeleton = Sequence->GetSkeleton();
 	// The clip's skeleton is shared, so each rig bone is found in it by name.
 	const FReferenceSkeleton& ClipBones = Skeleton->GetReferenceSkeleton();
 	const FReferenceSkeleton& MeshBones = Mesh.GetRefSkeleton();

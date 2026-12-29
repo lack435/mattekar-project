@@ -19,6 +19,9 @@ static constexpr const TCHAR* CanyonKindNames[] = {
 	TEXT("gold"), TEXT("olive"), TEXT("sage"), TEXT("rust"), TEXT("rosette"), TEXT("wood"),
 	TEXT("lichen"), TEXT("gravel"), TEXT("grass"), TEXT("chips")
 };
+/** The two rocks the cliffs wear. */
+static constexpr TCHAR CanyonPlateRock[] = TEXT("3");
+static constexpr TCHAR CanyonCliffRock[] = TEXT("N4");
 static constexpr const TCHAR* CanyonFieldNames[] = {TEXT("CanyonPaint"), TEXT("CanyonBanks"), TEXT("CanyonWeight")};
 static constexpr const TCHAR* CanyonTerrainLevels[] = {TEXT("Off"), TEXT("Low"), TEXT("High"), TEXT("Ultra")};
 
@@ -60,6 +63,17 @@ bool FAcCanyonStream::Open()
 {
 	Tier = MakeShared<FAcCanyonTier>();
 	return Tier->Open(FPaths::ProjectContentDir() / TEXT("Mattekar/Rendition/BiomeCanyon/northern_direlands.accn"));
+}
+
+TArray<FSoftObjectPath> FAcCanyonStream::ListReliefMaterials()
+{
+	TArray<FSoftObjectPath> Materials;
+	for (const TCHAR* Suffix : {CanyonPlateRock, CanyonCliffRock})
+	{
+		const FString Package = CanyonRockPath(Suffix);
+		Materials.Emplace(Package + TEXT(".") + FPaths::GetBaseFilename(Package));
+	}
+	return Materials;
 }
 
 FSoftObjectPath FAcCanyonStream::FindGround(uint32 Word, const FSoftObjectPath& Native) const
@@ -124,7 +138,7 @@ bool FAcCanyonStream::IsKitLoaded(uint32 Word, const FPrepared& Prepared)
 			Add(CanyonTerrainPath(bVolcanic, Level));
 		}
 	}
-	for (const TCHAR* Suffix : {TEXT("4"), TEXT("3"), TEXT("N4")})
+	for (const TCHAR* Suffix : {TEXT("4"), CanyonPlateRock, CanyonCliffRock})
 	{
 		Add(CanyonRockPath(Suffix));
 	}
@@ -201,8 +215,8 @@ UAcRegionalSceneryData* FAcCanyonStream::Realize(UAcRegionalScenerySubsystem& Ow
 	UMaterialInstanceDynamic* Chips = Rock(TEXT("4"));
 	if (Prepared.Relief && !Prepared.Relief->IsEmpty())
 	{
-		Region->CanyonPlateMaterial = Rock(TEXT("3"));
-		Region->CanyonCliffMaterial = Rock(TEXT("N4"));
+		Region->CanyonPlateMaterial = Rock(CanyonPlateRock);
+		Region->CanyonCliffMaterial = Rock(CanyonCliffRock);
 		if (!Region->CanyonPlateMaterial || !Region->CanyonCliffMaterial)
 		{
 			return nullptr;
@@ -313,6 +327,11 @@ void FAcCanyonStream::Update(UAcRegionalScenerySubsystem& Owner, const UAcWorldS
 		return FMath::Square(int32(Word >> 8) - int32(PlayerWord >> 8))
 			+ FMath::Square(int32(Word & 255) - int32(PlayerWord & 255));
 	};
+	if (!Wanted.IsEmpty())
+	{
+		// Ground stands farther out than its cliffs do.
+		Owner.RequestReliefPipelines();
+	}
 	Wanted.Sort([&Distance](uint32 A, uint32 B) { return Distance(A) < Distance(B); });
 	for (uint32 Word : Wanted)
 	{

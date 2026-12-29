@@ -2,6 +2,7 @@
 
 #include "AcCharacterLookDomain.h"
 #include "AcCharacterSceneGestures.h"
+#include "Misc/Optional.h"
 #include "UObject/Object.h"
 #include "AcCharacterSceneFigure.generated.h"
 
@@ -9,6 +10,7 @@ class AActor;
 class UDecalComponent;
 class UMaterialInterface;
 class UAcBridgeSubsystem;
+class UAcWorldStreamer;
 class UWorld;
 
 /** How a figure is shown, beyond its look. */
@@ -18,8 +20,9 @@ struct FAcCharacterSceneStance
 	bool bShadowed = false;
 	/** Turned and lit the other way round, for a bow: carried in the left hand, it would hang across the view. */
 	bool bMirrored = false;
-	/** Its shield raised, which would hide the face: turned until the shield is beside the chest. */
-	bool bGuarded = false;
+	/** With its shield or crossbow raised, which would hide the face: how far it turns to look past, instead of the place's
+	 *  own turn. */
+	TOptional<double> Turn;
 	/** Retail's combat style it stands ready in, with its weapon in hand; 0 at ease. */
 	uint32 Style = 0;
 };
@@ -112,13 +115,19 @@ public:
 	 *  than stand, bTakeNow has the next look stand as soon as it is dressed. */
 	void Update(UWorld& World, UAcBridgeSubsystem& Subsystem, const FTransform& Place, const FVector& Eye, double SpotTurn,
 		bool bMayMove, bool bTakeNow);
+	/** Once a frame after Update, with the place's own Ground under the figure: lifts it so that no stone of Landblock's paving
+	 *  hides any of its soles. */
+	void StandOnPaving(const UAcBridgeSubsystem& Subsystem, const UAcWorldStreamer& Streamer, uint32 Landblock, const FVector& Ground,
+		float DeltaSeconds);
+	/** How far over the ground it stands, in centimetres. */
+	double GetPavingRise() const { return PavingRise; }
 	/** The figure was just chosen: it nods once it stands. */
 	void Greet() { Gestures.Greet(); }
 	void TryGesture(uint32 Command) { Gestures.Try(Command); }
 	/** The look set last is the one standing. */
 	bool IsWhole() const { return !bChanging; }
-	/** The look set last is dressed, whether it stands yet or not. */
-	bool IsNextWhole() const { return bChanging ? bNextWhole : !bRestoring; }
+	/** The look set last is dressed and could stand now, whether it stands yet or not. */
+	bool IsNextWhole() const { return bChanging ? bNextWhole && !WaitsForEase() : !bRestoring; }
 	/** The look set last takes the place of the one standing, if it is dressed. */
 	void TakeNext(UAcBridgeSubsystem& Subsystem);
 	/** The one standing leaves; whoever was asked for comes once dressed. */
@@ -140,6 +149,11 @@ private:
 	/** Brings Body, out of sight, closer to all of the look Of; true once it is. */
 	bool Dress(UWorld& World, UAcBridgeSubsystem& Subsystem, const FTransform& Place, const FAcComposedLook& Of,
 		FAcCharacterSceneBody& Body);
+	/** The one standing is to change its stance or what it holds: like retail's, it goes to standing at ease for that. */
+	bool ChangesStance() const;
+	bool WaitsForEase() const { return ChangesStance() && !Gestures.IsAtEase(); }
+	/** How far Of turns the figure from the camera, as far as it has been taken up. */
+	double FindStanceTurn(const FAcCharacterSceneStance& Of, double SpotTurn) const;
 	/** Shown is whole: it comes into view. */
 	void Reveal(UAcBridgeSubsystem& Subsystem);
 	/** Has every body dressed again once the world's answer for a character's body has changed (its setting, its content). */
@@ -154,6 +168,9 @@ private:
 	void AttachEffects(UAcBridgeSubsystem& Subsystem, FAcCharacterSceneBody& Body, uint32 SetupId);
 	void LookTowards(FAcCharacterSceneBody& Body, const FVector& Eye, float DeltaSeconds) const;
 	void GroundShadows(FAcCharacterSceneBody& Body);
+	/** Points on the undersides of the feet of the one standing, seen from its place and turned as it is; false while its body
+	 *  cannot say. */
+	bool FindSoles(const UAcBridgeSubsystem& Subsystem, TArray<FVector>& OutSoles) const;
 	static void Destroy(FAcCharacterSceneBody& Body);
 	/** Everything Body is made of is lit and seen as the figure. */
 	void Present(const FAcCharacterSceneBody& Body) const;
@@ -186,6 +203,16 @@ private:
 	TOptional<FAcComposedLook> ShownLook;
 	FAcCharacterSceneGestures Gestures;
 	float YawDegrees = 0.0f;
+	/** FindSoles' as SolesOf last stood without a gesture. */
+	TArray<FVector> Soles;
+	TWeakObjectPtr<const AActor> SolesOf;
+	/** How far the stones lift it over PavingGround. */
+	double PavingRise = 0.0;
+	double PavingRiseRate = 0.0;
+	/** Where PavingRise is going, and the way the figure faced when that was found. */
+	double PavingRiseWanted = 0.0;
+	double PavingYaw = 0.0;
+	FVector PavingGround{FVector::ZeroVector};
 	/** What is left of the turn from the last stance to this one, in degrees. */
 	float TurnLeft = 0.0f;
 	float TurnLeftRate = 0.0f;

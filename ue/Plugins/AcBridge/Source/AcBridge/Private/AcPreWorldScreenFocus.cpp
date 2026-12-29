@@ -15,6 +15,7 @@
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldPresentationPolicy.h"
+#include "AcPreWorldTownMap.h"
 #include "AcProjectLinks.h"
 #include "AcTextStyle.h"
 #include "Kit/AcUiButton.h"
@@ -626,8 +627,9 @@ void UAcPreWorldScreen::UpdateResponsiveLayout(bool bFrameChanged)
 		MapFrame->SetHeightOverride(MapEdge);
 		// Marker offsets are absolute in presented map space, so they are
 		// replaced whenever that space changes.
-		if (!LastMapPresentedSize.Equals(
-				FVector2D(MapEdge, MapEdge), 0.5f) &&
+		if ((!LastMapPresentedSize.Equals(FVector2D(MapEdge, MapEdge), 0.5f) ||
+				(TownMap && MapBlock && MapBlock->GetVisibility() != ESlateVisibility::Collapsed &&
+					TownMap->HasLand() != bMarkersOnLand)) &&
 			MapBlock && MapBlock->GetVisibility() != ESlateVisibility::Collapsed)
 		{
 			RebuildTownMarkers();

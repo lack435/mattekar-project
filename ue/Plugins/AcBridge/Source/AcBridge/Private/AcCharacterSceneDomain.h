@@ -175,6 +175,8 @@ private:
 	bool GoesDark() const;
 	/** Holds the frame shown and starts the change to the figure and the place asked for, once the figure is dressed. */
 	void BeginChange(bool bSettled);
+	/** The player waits for a place: none stands yet, or the one asked for is still to be built. */
+	bool IsPlaceAwaited() const;
 	/** While the place shown stands: has the graphics driver compile the grounds the player may go to next. */
 	void CompileGroundsAhead();
 	/** Standing with nowhere to go: makes the places wanted ready, or lets one go when memory is short. */

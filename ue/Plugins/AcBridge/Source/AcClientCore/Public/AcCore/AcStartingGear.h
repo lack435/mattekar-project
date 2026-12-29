@@ -23,9 +23,11 @@ namespace AcCore
 		/** 0: empty hands. */
 		uint32_t WeaponClassId = 0;
 		bool bShield = false;
-		/** The combat style retail stands ready in with these in hand (0x8000003C...); for a bow or a crossbow the one
-		 *  without ammunition, which holds it down instead of drawn. */
+		/** The combat style retail stands ready in with these in hand (0x8000003C...). */
 		uint32_t Style = 0;
+		/** What is ready to shoot with a bow, a crossbow or an atlatl; else 0. Without it the server lets nobody stand
+		 *  in Style, and in peace it is in the pack. */
+		uint32_t AmmunitionClassId = 0;
 	};
 
 	inline constexpr uint32_t StartingShieldClassId = 93;

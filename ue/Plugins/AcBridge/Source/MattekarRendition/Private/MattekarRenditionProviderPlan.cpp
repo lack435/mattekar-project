@@ -752,3 +752,33 @@ bool FMattekarRenditionProviderPlan::ResolveAcPortalSetupMesh(
 	OutResolution.Family = Selected->Family;
 	return true;
 }
+
+uint32 FMattekarRenditionProviderPlan::CountAcPortalSetupMeshVariants(
+	const TMap<FMattekarRenditionSetupMeshIndexKey,
+		FMattekarRenditionProviderRecord>& ProviderIndex,
+	uint32 SetupDid,
+	EMattekarRenditionChoiceV1 Requested)
+{
+	if (SetupDid == 0 || Requested != EMattekarRenditionChoiceV1::Remastered)
+	{
+		return 1u;
+	}
+	const FMattekarRenditionProviderRecord* Canonical = ProviderIndex.Find(
+		AcPortalSetupMeshIndexKey(SetupDid, {}, EMattekarRenditionChoiceV1::Remastered));
+	if (!Canonical)
+	{
+		return 1u;
+	}
+	constexpr uint32 MaxAuthoredPlacementVariants = 16u;
+	uint32 VariantCount = 1u;
+	for (uint32 Variant = 1u; Variant < MaxAuthoredPlacementVariants; ++Variant)
+	{
+		if (!ProviderIndex.Contains(AcPortalSetupMeshIndexKey(
+			SetupDid, TOptional<uint32>(Variant), EMattekarRenditionChoiceV1::Remastered)))
+		{
+			break;
+		}
+		++VariantCount;
+	}
+	return VariantCount;
+}

@@ -1,10 +1,12 @@
 #include "AcAuthoredPropComponent.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcAuthoredPropCatalog.h"
 #include "AcAuthoredPropPolicy.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureLightProfile.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
@@ -37,6 +39,11 @@ bool FAcGharundimHangingLanternTest::RunTest(const FString& Parameters)
 	UAcAuthoredPropComponent::Attach(*Source, 0x0200032E);
 	UAcAuthoredPropComponent* Overlay = Actor->FindComponentByClass<UAcAuthoredPropComponent>();
 	if (!TestNotNull(TEXT("Fixture overlay exists"), Overlay)) { return false; }
+	for (const AcAuthoredProp::ERole Lamp : {AcAuthoredProp::ERole::GharundimHangingLantern, AcAuthoredProp::ERole::GharundimLamp})
+	{
+		TestNotNull(TEXT("Saved light profile resolves"),
+			LoadObject<UTextureLightProfile>(nullptr, *AcAuthoredPropCatalog::LightProfilePath(Lamp)));
+	}
 	Overlay->UpdateHangingLantern(true);
 	Overlay->UpdateHangingLantern(true);
 	if (!TestEqual(TEXT("Repeated updates own one light"), Overlay->Lights.Num(), 1)) { return false; }

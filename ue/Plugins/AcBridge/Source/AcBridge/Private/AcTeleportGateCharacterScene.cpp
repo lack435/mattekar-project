@@ -15,7 +15,7 @@
 #include "AcNativeSessionTypes.h"
 #include "AcNotificationsDomain.h"
 #include "AcPortalRig.h"
-#include "AcPreWorldModel.h"
+#include "AcPreWorldDomain.h"
 #include "AcTeleportGatePortalVisualMath.h"
 #include "AcUiModel.h"
 #include "Components/StaticMeshComponent.h"
@@ -222,8 +222,8 @@ void UAcTeleportGate::TickHudShare(bool bInWorld, float DeltaSeconds)
 		return;
 	}
 	const float Step = FMath::Min(DeltaSeconds, LongestHandOverStepSeconds) / HudFadeSeconds;
-	const UAcPreWorldModel* PreWorld = Subsystem && !bInWorld ? Subsystem->GetPreWorldModel() : nullptr;
-	bEntryAhead = PreWorld && PreWorld->GetMode() == EAcPreWorldPresentationMode::Entering;
+	const UAcPreWorldDomain* PreWorld = Subsystem && !bInWorld ? Subsystem->GetPreWorldDomain() : nullptr;
+	bEntryAhead = PreWorld && PreWorld->IsEntering();
 	if (bHudLeaves)
 	{
 		// One called off gives it back.

@@ -37,6 +37,10 @@ void FAcNativeSessionWorker::PumpCharacterEntry(double Now)
 		return Character.Id == CharacterId && !Character.bDeleted && Character.GreyedSeconds == 0;
 	}))
 	{
+		{
+			FScopeLock Lock(&UpdateMutex);
+			Update.EntryRefusedCharacterId = 0;
+		}
 		SelectedId = CharacterId;
 		bLogoffConfirmed = false;
 		bLoggedBadPlayerPose = false;
@@ -47,6 +51,10 @@ void FAcNativeSessionWorker::PumpCharacterEntry(double Now)
 	}
 	else
 	{
+		{
+			FScopeLock Lock(&UpdateMutex);
+			Update.EntryRefusedCharacterId = CharacterId;
+		}
 		Publish(EAcNativeSessionPhase::CharacterList);
 	}
 	RequestedCharacter.store(0);

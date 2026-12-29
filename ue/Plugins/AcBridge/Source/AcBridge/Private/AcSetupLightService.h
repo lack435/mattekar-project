@@ -55,6 +55,10 @@ public:
 	 *  with its setup, place, colour, current intensity and reach, and what claims it. */
 	void DescribeCellLights(const TSet<uint32>& Cells, TMap<uint32, TArray<FString>>& OutLines) const;
 
+	/** Hold the shadows of a flying object's just-attached lights to ac.MissileLightShadows: a volley or ring of
+	 *  projectiles would otherwise redraw every light's shadows, in all directions, every frame (#10199). */
+	void LimitMissileShadows(const TArray<TWeakObjectPtr<ULightComponent>>& Lights);
+
 	/** Re-apply the ac.Light* CVars to already-spawned lights; prune despawned. */
 	void UpdateSpawnedLights();
 
@@ -112,6 +116,7 @@ private:
 	friend class FAcTorchLightLifecycleTest;
 	friend class FAcBareFixtureLightTest;
 	friend class FAcRetiredMarkerLightTest;
+	friend class FAcMissileLightShadowTest;
 	/** Whether World Art is Remastered in Owner's world (a test can pin it: a test world has no rendition subsystem). */
 	bool IsWorldArtRemastered(const AActor& Owner) const;
 	TOptional<bool> WorldArtRemasteredForTesting;
@@ -224,6 +229,18 @@ private:
 	TWeakObjectPtr<const class UAcWorldStreamer> Streamer;
 
 	TArray<FSpawnedLight> SpawnedLights;
+	/** A flying object's light that would cast shadows, and whether it has been told if it may. */
+	struct FMissileLight
+	{
+		TWeakObjectPtr<ULightComponent> Light;
+		bool bDecided = false;
+	};
+	TArray<FMissileLight> MissileLights;
+	/** Give the free shadows to the nearest lights that just lit. A lit light keeps the decision, so its shadow does not
+	 *  pop in mid-flight; one that went dark, or whose shadow policy changed, is decided anew. */
+	void DecideMissileShadows();
+	/** Apply the shadow policy to a light again, after the marker setting or its day schedule changed. */
+	void ReapplyLightShadowing(const FSpawnedLight& Entry, ULightComponent& Light);
 	float LastLightIntensityScale = -1.0f;
 	float LastLightIntensityScaleOutdoor = -2.0f; // -1 is a valid value (follow), so seed below it
 	float LastLightRadiusScale = -1.0f;

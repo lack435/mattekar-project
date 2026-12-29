@@ -42,6 +42,7 @@
 #include "AcBrightnessCalibrationLayer.h"
 #include "AcInputActionCatalog.h"
 #include "AcCharacterCreateStage.h"
+#include "AcPreWorldTownMarker.h"
 #include "AcCharacterLeaveQuestion.h"
 #include "AcCharacterScreens.h"
 #include "AcShellGamepad.h"
@@ -80,6 +81,15 @@ void UAcPreWorldTownMarkerButton::Configure(
 		this, &UAcPreWorldTownMarkerButton::HandleClicked);
 	// Markers are rebuilt after the screen is constructed; each binds its own cue (#2424).
 	UAcAudioDomain::BindInterfaceControlInWorld(*this);
+}
+
+void UAcPreWorldTownMarkerButton::SetMarker(UAcPreWorldTownMarker& InMarker)
+{
+	Marker = &InMarker;
+	UButtonSlot* const Place = CastChecked<UButtonSlot>(SetContent(&InMarker));
+	Place->SetPadding(FMargin(0.0f));
+	Place->SetHorizontalAlignment(HAlign_Fill);
+	Place->SetVerticalAlignment(VAlign_Fill);
 }
 
 void UAcPreWorldTownMarkerButton::HandleClicked()
@@ -729,17 +739,15 @@ FString UAcPreWorldScreen::DescribeThemePicker() const
 
 void UAcPreWorldScreen::UpdateFocusStyles()
 {
-	auto Apply = [](UButton* Button)
-	{
-		if (IsValid(Button))
-		{
-			AcTextStyle::ApplyFocus(Button, Button->HasKeyboardFocus());
-		}
-	};
 	// The other controls draw the shell focus edge on their own plates (the kit's shell-focusable
-	// buttons, arrows and page tabs; AcTextStyle::BindShellFocus for the roster rows); a town marker is textured art with no plate edge, so it keeps
-	// the scale-and-tint cue.
-	for (UAcPreWorldTownMarkerButton* Button : TownMarkerButtons) { Apply(Button); }
+	// buttons, arrows and page tabs; AcTextStyle::BindShellFocus for the roster rows); a town marker draws it as a ring.
+	for (const UAcPreWorldTownMarkerButton* Button : TownMarkerButtons)
+	{
+		if (IsValid(Button) && Button->GetMarker())
+		{
+			Button->GetMarker()->SetPointerLeads(bPointerLeads);
+		}
+	}
 }
 
 void UAcPreWorldScreen::RestoreTownMarkerFocus()

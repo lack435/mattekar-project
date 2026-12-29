@@ -252,6 +252,8 @@ public:
 	 */
 	bool SampleRuntimeClip(uint32 SetupId, uint32 AnimationId, float Fraction, const USkeletalMesh& Mesh,
 		TArray<FTransform>& OutPose);
+	/** Asks for such a clip, or keeps it loaded, without a pose; false while it loads. */
+	bool LoadRuntimeClip(uint32 SetupId, uint32 AnimationId) { return FindRuntimeClip(SetupId, AnimationId) != nullptr; }
 	/** Pin and bind resident default-animation scenery, including before component registration. */
 	bool BindRuntimeDefaultAnimation(USkeletalMeshComponent& Component, uint32 SetupId);
 	/** Unbind every rig on a streamed actor being retired, releasing its pins before the time-sliced
@@ -280,6 +282,8 @@ public:
 	bool IsAlwaysFullyPosed(uint32 ObjectId) const;
 
 private:
+	/** A raw retail clip bound to the rig of SetupId, asked for if it is not loaded; null until then. */
+	const UAcRuntimeAnimSequence* FindRuntimeClip(uint32 SetupId, uint32 AnimationId);
 	friend class FAcSkeletalRenditionParticipant;
 	friend class FAcRuntimeSkeletalActivePinsTest;
 	friend class FAcDefaultAnimatedPlacementTest;

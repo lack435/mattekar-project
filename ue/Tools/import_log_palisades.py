@@ -10,7 +10,7 @@ import authored_roof_weather as weather
 import material_weather_intent
 import rigid_world_art
 import winter_cap_graph
-from material_graph_edit import batch, clear_expressions, quiet, require_no_play_session, surface_node
+from material_graph_edit import batch, clear_expressions, mesh_position, quiet, require_no_play_session, surface_node
 
 FOLDER = 'LogPalisades'
 ROOT = '/Game/Mattekar/Rendition/WorldArt/'+FOLDER
@@ -23,6 +23,9 @@ MAPS = dict(
     PlateMap=('T_BarkNormal', 'TC_NORMALMAP', 'SAMPLERTYPE_NORMAL'),
     MarksMap=('T_LogMarks', 'TC_MASKS', 'SAMPLERTYPE_MASKS'),
     CollarMap=('T_CollarHide', 'TC_DEFAULT', 'SAMPLERTYPE_COLOR'),
+    CollarNormMap=('T_CollarNormal', 'TC_NORMALMAP', 'SAMPLERTYPE_NORMAL'),
+    CordMap=('T_CordColor', 'TC_BC7', 'SAMPLERTYPE_COLOR'),
+    CordNormMap=('T_CordNormal', 'TC_NORMALMAP', 'SAMPLERTYPE_NORMAL'),
     IronMap=('T_RivetIron', 'TC_DEFAULT', 'SAMPLERTYPE_COLOR'),
     WalkMap=('T_Walkway', 'TC_BC7', 'SAMPLERTYPE_COLOR'))
 CARVING = dict(
@@ -75,9 +78,11 @@ def material(kind):
         for pin, output in (('A', ''), ('B', 'A')):
             if not editing.connect_material_expressions(finish, output, both, pin):
                 raise RuntimeError('Cannot read the palisade finish')
+        world_pos = node(unreal.MaterialExpressionWorldPosition)
         bindings = dict(UV=node(unreal.MaterialExpressionTextureCoordinate), Marks=marks, Finish=both,
-                        P=node(unreal.MaterialExpressionWorldPosition),
-                        NormalWS=node(unreal.MaterialExpressionVertexNormalWS))
+                        P=world_pos, NormalWS=node(unreal.MaterialExpressionVertexNormalWS))
+        if kind == 'palisade':
+            bindings['Model'] = mesh_position(result, world_pos)
         for key, (texture, _, sampler) in maps.items():
             sample = node(unreal.MaterialExpressionTextureObject)
             quiet(sample, 'texture', unreal.load_asset(ROOT+'/'+texture))
@@ -99,14 +104,19 @@ def material(kind):
     return result
 
 
-def build():
+def build(palisades_only=False):
     require_no_play_session('Importing '+FOLDER)
-    import_maps()
-    for kind in SURFACES:
+    if palisades_only:
+        for key in ('CollarNormMap', 'CordMap', 'CordNormMap'):
+            import_map(*MAPS[key])
+    else:
+        import_maps()
+    kinds = ('palisade',) if palisades_only else SURFACES
+    for kind in kinds:
         finish = material(kind)
         for mesh in sorted(SOURCE.glob(kind+'-????????.glb')):
             rigid_world_art.install(mesh.stem, finish, ROOT, SOURCE)
 
 
 if __name__ == '__main__':
-    build()
+    build('--palisades-only' in sys.argv)

@@ -135,8 +135,18 @@ def build(dither_path):
 
         quiet(material, 'blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
         quiet(material, 'translucency_lighting_mode', unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+        # Forward-lit translucency takes local lights unshadowed by default, so a lamp upstairs or behind a wall
+        # lit a character faded by the close camera (#10174). The high-quality trace biases along the normal;
+        # the single sample would let the body, which still casts its shadow, blotch itself.
+        quiet(material, 'allow_translucent_local_light_shadow', True)
+        quiet(material, 'translucent_local_light_shadow_quality', 1.0)
         quiet(material, 'output_translucent_velocity', True)
         quiet(material, 'allow_translucent_custom_depth_writes', True)
+        # Custom depth skips pixels below the mask's clip value. At the default third, a strongly faded body wrote
+        # none, so the front test hid nothing and a sleeve showed the arm inside it (#10174).
+        # The velocity pass reads the same value: the body also keeps its own motion vectors that far down,
+        # which is wanted, and leaves no smear behind it in motion.
+        quiet(material, 'opacity_mask_clip_value', 0.02)
         quiet(material, 'cast_dynamic_shadow_as_masked', True)
         quiet(material, 'used_with_skeletal_mesh', True)
         quiet(material, 'used_with_static_mesh', True)

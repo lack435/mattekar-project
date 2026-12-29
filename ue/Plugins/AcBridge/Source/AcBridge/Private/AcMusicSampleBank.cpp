@@ -398,13 +398,12 @@ static FString GetShippedMusicBankDirectory()
 #endif
 }
 
+// The world and character select each make their own music component and both play from the bank, so
+// a game keeps the one it has instead of unmapping, remapping and relocking it at every change
+// between them (#10168). It costs no more than either already holds.
 static bool ShouldRetainShippedMusicBankCache()
 {
-#if WITH_EDITOR
-	return GIsEditor && !IsRunningCommandlet();
-#else
-	return false;
-#endif
+	return !IsRunningCommandlet();
 }
 
 static FShippedMusicBankStamp CaptureShippedMusicBankStamp(const FString& Directory)
@@ -424,7 +423,7 @@ static FShippedMusicBankStamp CaptureShippedMusicBankStamp(const FString& Direct
 
 static FAutoConsoleCommand GAcMusicClearSampleCacheCommand(
 	TEXT("ac.Music.ClearSampleCache"),
-	TEXT("Release the editor-session cached adaptive music sample bank (unmaps WAV handles and returns pinned quota)."),
+	TEXT("Release the cached adaptive music sample bank (unmaps WAV handles and returns pinned quota)."),
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
 		const bool bUnmapped = FAcMusicSampleBank::ClearShippedCache();

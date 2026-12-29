@@ -509,9 +509,8 @@ void FAcNativeSessionWorker::PumpCombatAutoTargetLocked(double Now, bool bInPort
 	}
 	const bool bPreferReach = Mode == ECombatMode::Melee && bNearestMeleeTarget.load();
 	const bool bClosest = bPreferReach || (Mode != ECombatMode::Melee && bClosestMissileTarget.load());
-	constexpr double RecentAttackerSeconds = 15.0;
 	const bool bPreferAttacker = !bClosest && LastDefendedAttackTime.IsSet() &&
-		Now - LastDefendedAttackTime.GetValue() < RecentAttackerSeconds;
+		Now - LastDefendedAttackTime.GetValue() < AcNativeRecentAttackerSeconds;
 	std::function<bool(uint32)> IsExcluded;
 	if ((bEarly || bClosest) && !ConfirmedCombatDeaths.IsEmpty())
 	{

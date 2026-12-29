@@ -188,3 +188,17 @@ FString UMattekarMapSubsystem::FindTownName(double EastWest, double NorthSouth) 
 	}
 	return Name;
 }
+
+bool UMattekarMapSubsystem::FindTownPlace(const FString& Name, FVector2D& OutNormalized) const
+{
+	for (const FAcMapPoiRecord& Record : PoiStore.GetEffectiveRecords())
+	{
+		if (Record.Origin == EAcMapPoiOrigin::Canonical && Record.Name.Equals(Name, ESearchCase::IgnoreCase) &&
+			(Record.Category == TEXT("city") || Record.Category == TEXT("outpost")))
+		{
+			OutNormalized = Record.Normalized;
+			return true;
+		}
+	}
+	return false;
+}

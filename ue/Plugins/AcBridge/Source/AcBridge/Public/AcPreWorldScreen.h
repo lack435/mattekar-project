@@ -24,6 +24,7 @@ class UAcBrightnessCalibrationLayer;
 class UAcKeybindPresetLayer;
 class UAcUiThemePickerLayer;
 class UAcPreWorldSnowfall;
+class UAcPreWorldTownMap;
 struct FAcCharacterLook;
 struct FAcPreWorldIdentityValue;
 class UAcCharacterSceneDomain;
@@ -486,6 +487,8 @@ private:
 	void TickScene(float DeltaSeconds);
 	/** The scene's domain, while there is one. */
 	UAcCharacterSceneDomain* FindScene() const;
+	/** What an entry says once it has taken long; empty before. */
+	FText FindLongEntryStatus() const;
 	const FAcCharacterLook* FindLook(const FAcPreWorldIdentityValue& Identity, bool& bOutLoading) const;
 	/** The roster's controls are out of sight (a wait), so none may hold the keyboard. */
 	bool AreRosterControlsHidden() const;
@@ -526,6 +529,12 @@ private:
 	void FrameCreationField(EAcPreWorldCreationField Field);
 	/** The arrow keys over the scene, by where things are: Direction is (-1, 0) for Left, (0, 1) for Down. */
 	bool MoveCreateFocus(const FIntPoint& Direction);
+	/**
+	 * What a step in Direction from a skill's button (Side) goes to in the list, among Controls: up and down the next skill's
+	 * button on the same side, else what it has; across the skill's own other button. Null past the end. Up from no skill
+	 * (INDEX_NONE) is the last one.
+	 */
+	UWidget* FindSkillBeside(const TArray<UWidget*>& Controls, int32 Skill, int32 Side, const FIntPoint& Direction) const;
 	/** Tab and Shift+Tab over the scene: through the step's controls as they read, round from the last to the first. */
 	bool CycleCreateFocus(int32 Direction);
 	/** A key in the creator over its scene, before the creator's own keys. */
@@ -635,6 +644,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<USizeBox> MapFrame;
 	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> MapCanvas;
 	UPROPERTY(Transient) TObjectPtr<UImage> MapImage;
+	/** Over the picture: the in-game Map's own drawing, once its tiles are there (#10180). */
+	UPROPERTY(Transient) TObjectPtr<UAcPreWorldTownMap> TownMap;
 	UPROPERTY(Transient) TObjectPtr<UBorder> LorePanel;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LoreTitleText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LoreText;
@@ -749,6 +760,8 @@ private:
 	 */
 	int32 FocusedStartArea = INDEX_NONE;
 	FVector2D LastMapPresentedSize = FVector2D::ZeroVector;
+	/** The markers were last placed on the Map's drawing, not on the picture. */
+	bool bMarkersOnLand = false;
 	/** The creator's pictures were asked to load for this visit to the creator (cleared on leaving it). */
 	bool bCreatorArtPreloaded = false;
 	/** The Skills page shows its detail box (ShowCreationSkillDetail). */

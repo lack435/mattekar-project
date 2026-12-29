@@ -415,7 +415,8 @@ void UAcPreWorldScreen::PresentCreateStage()
 	if (Model->IsStale() || bFailed ||
 		(View.Step == ECreateStep::Summary && Operation == EAcPreWorldOperationStatus::Pending))
 	{
-		View.Status = FText::FromString(Model->GetStatusMessage());
+		const FText Long = FindLongEntryStatus();
+		View.Status = Long.IsEmpty() ? FText::FromString(Model->GetStatusMessage()) : Long;
 		View.bStatusIsError = bFailed;
 	}
 	else if (!bHasDraft)
@@ -664,9 +665,12 @@ TArray<UWidget*> UAcPreWorldScreen::GatherCreateControls() const
 	Controls.Append(TownMarkerButtons);
 	Controls.Add(&CreateStage->GetUnspent().GetPointsButton());
 	Controls.Add(&CreateStage->GetUnspent().GetCreditsButton());
-	Controls.RemoveAll([](const UWidget* Widget)
+	// A page left behind is taken off the screen, not hidden, and its controls still say where they were drawn last.
+	const TSharedPtr<SWidget> Root = GetCachedWidget();
+	Controls.RemoveAll([&Root](const UWidget* Widget)
 	{
-		return !Widget || !Widget->GetIsEnabled() || !IsShownInTree(*Widget);
+		return !Widget || !Widget->GetIsEnabled() || !IsShownInTree(*Widget) || !Root ||
+			!AcShellGamepad::IsUnder(Widget->GetCachedWidget(), *Root);
 	});
 	return Controls;
 }
@@ -741,6 +745,40 @@ bool UAcPreWorldScreen::CycleCreateFocus(int32 Direction)
 	return true;
 }
 
+UWidget* UAcPreWorldScreen::FindSkillBeside(const TArray<UWidget*>& Controls, int32 Skill, int32 Side,
+	const FIntPoint& Direction) const
+{
+	if (Direction.X != 0)
+	{
+		UWidget* const Other = (Direction.X < 0 ? CreationSkillLowerButtons : CreationSkillRaiseButtons).FindRef(Skill);
+		return Other && !Other->HasKeyboardFocus() && Controls.Contains(Other) ? Other : nullptr;
+	}
+	const int32 From = Skill == INDEX_NONE ? CreationSkillLaidOut.Num() : CreationSkillLaidOut.IndexOfByPredicate(
+		[Skill](const TPair<int32, int32>& Entry) { return Entry.Key == Skill; });
+	for (int32 Index = From + Direction.Y; From != INDEX_NONE && CreationSkillLaidOut.IsValidIndex(Index); Index += Direction.Y)
+	{
+		const int32 Next = CreationSkillLaidOut[Index].Key;
+		UWidget* const Lower = CreationSkillLowerButtons.FindRef(Next);
+		UWidget* const Raise = CreationSkillRaiseButtons.FindRef(Next);
+		for (UWidget* Each : {Side < 0 ? Lower : Raise, Side < 0 ? Raise : Lower,
+			static_cast<UWidget*>(CreationSkillRows.FindRef(Next))})
+		{
+			if (Each && Controls.Contains(Each))
+			{
+				return Each;
+			}
+		}
+	}
+	return nullptr;
+}
+
+/** Two controls of one row of a list: a choice's two arrows, or colors side by side. */
+static bool IsInRow(const UWidget& First, const UWidget& Second)
+{
+	const UAcUiStepper* const Stepper = First.GetTypedOuter<UAcUiStepper>();
+	return Stepper ? Stepper == Second.GetTypedOuter<UAcUiStepper>() : First.GetParent() == Second.GetParent();
+}
+
 bool UAcPreWorldScreen::MoveCreateFocus(const FIntPoint& Direction)
 {
 	if (const int32 Tab = FindFocusedCreationTab(); Tab != INDEX_NONE)
@@ -794,6 +832,18 @@ bool UAcPreWorldScreen::MoveCreateFocus(const FIntPoint& Direction)
 		HeldScroll->ScrollWidgetIntoView(*Held, true, EDescendantScrollDestination::Center);
 		return true;
 	}
+	// The skills go by their order: a row out of sight was drawn last somewhere else, or never.
+	int32 Side = 0;
+	const int32 Skill = FindFocusedCreationSkill(Side);
+	if (UWidget* const Beside = Skill != INDEX_NONE ? FindSkillBeside(Controls, Skill, Side, Direction) : nullptr)
+	{
+		FocusCreateControl(*Beside);
+		return true;
+	}
+	if (Skill != INDEX_NONE && Direction.X != 0)
+	{
+		return true;
+	}
 	const bool bAcross = Direction.X != 0;
 	const double Sign = bAcross ? Direction.X : Direction.Y;
 	const UWidget* const StepTab = CreationNav->GetTabButton(CreationPage);
@@ -816,7 +866,9 @@ bool UAcPreWorldScreen::MoveCreateFocus(const FIntPoint& Direction)
 		const UScrollBox* const Scroll = FindCreateScroll(*Candidate);
 		// A row scrolled out of sight is only reached from its own list, and the step line only from under it.
 		// Once the words under a list are read on to, its rows are out of sight and no longer where they were drawn last.
-		if (Candidate == *Held || !To.bIsValid || (bAcross && Candidate == StepTab) || (bReading && Scroll == HeldScroll) ||
+		// One never drawn has no size and says it is at the top left; across, a list is only gone through along the row.
+		if (Candidate == *Held || !To.bIsValid || To.GetArea() <= 0.0 || (bAcross && Candidate == StepTab) ||
+			((bReading || Skill != INDEX_NONE || (bAcross && !IsInRow(*Candidate, **Held))) && Scroll && Scroll == HeldScroll) ||
 			(Scroll && Scroll != HeldScroll && !FindRect(*Scroll).ExpandBy(1.0).IsInside(To.GetCenter())))
 		{
 			continue;
@@ -865,6 +917,14 @@ bool UAcPreWorldScreen::MoveCreateFocus(const FIntPoint& Direction)
 		// A list is come to from below at its last row, wherever its rows were drawn last.
 		Best = Controls[Controls.FindLastByPredicate([](const UWidget* Widget) { return Widget->IsA<UAcCharacterCreateChoiceButton>(); })];
 	}
+	if (Direction.Y < 0 && CreationPage == 2 && Skill == INDEX_NONE && FindCreateScroll(*Best))
+	{
+		// So are the skills.
+		if (UWidget* const Last = FindSkillBeside(Controls, INDEX_NONE, Side, Direction))
+		{
+			Best = Last;
+		}
+	}
 	for (UAcAppearanceEditor* Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
 	{
 		// A row of swatches is entered at the chosen one; one of two lines is gone through line by line.
@@ -883,6 +943,11 @@ void UAcPreWorldScreen::FocusCreateControl(UWidget& Widget)
 {
 	CreateReadPast.Reset();
 	FocusControl(&Widget);
+	// A move off the map gives up the marker it was on, or the next rebuild would call the keyboard back to it.
+	if (!Widget.IsA<UAcPreWorldTownMarkerButton>())
+	{
+		FocusedStartArea = INDEX_NONE;
+	}
 	if (UScrollBox* Scroll = FindCreateScroll(Widget))
 	{
 		// The keyboard's move scrolls on purpose: a skill step's scroll hold gives way to it.

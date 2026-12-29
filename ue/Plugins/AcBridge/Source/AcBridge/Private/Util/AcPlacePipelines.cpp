@@ -48,7 +48,7 @@ uint32 AcUtil::BoostWorldPipelines(const UWorld& World)
 	UAcRegionalScenerySubsystem* Scenery = World.GetSubsystem<UAcRegionalScenerySubsystem>();
 	return BoostComponents<UPrimitiveComponent>(World) + BoostComponents<ULightComponent>(World) +
 		BoostComponents<UDecalComponent>(World) + AcBodyPipelines::CountCompiling() +
-		(Scenery ? Scenery->CountFirstViewPipelines() : 0);
+		(Scenery ? Scenery->CountFirstViewPipelines() + Scenery->CountReliefPipelines() : 0);
 }
 
 uint32 AcUtil::BoostScenePipelines(const UWorld& World)
@@ -76,11 +76,10 @@ bool FAcOtherPipelinesHold::IsHeld()
 	return bOthersHeld;
 }
 
-void FAcOtherPipelinesHold::Update(bool bPlaceBuilds, bool bEnters, double NowSeconds)
+void FAcOtherPipelinesHold::Update(bool bPlaceAwaited, bool bEnters, double NowSeconds)
 {
 	check(IsInGameThread());
-	PlaceSeconds = bPlaceBuilds && PlaceSeconds == 0.0 ? NowSeconds : PlaceSeconds;
-	bPlaceDone |= PlaceSeconds > 0.0 && (!bPlaceBuilds || NowSeconds - PlaceSeconds > LongestPlaceHoldSeconds);
+	PlaceSeconds = !bPlaceAwaited ? 0.0 : PlaceSeconds == 0.0 ? NowSeconds : PlaceSeconds;
 	if (bEnters)
 	{
 		EnterSeconds = EnterSeconds == 0.0 ? NowSeconds : EnterSeconds;
@@ -91,7 +90,8 @@ void FAcOtherPipelinesHold::Update(bool bPlaceBuilds, bool bEnters, double NowSe
 		EnterSeconds = 0.0;
 	}
 	const bool bEntry = EnterSeconds > 0.0 && NowSeconds - EnterSeconds < LongestEntryHoldSeconds;
-	if (!bEntry && (!bPlaceBuilds || bPlaceDone))
+	const bool bPlace = bPlaceAwaited && NowSeconds - PlaceSeconds < LongestPlaceHoldSeconds;
+	if (!bEntry && !bPlace)
 	{
 		Release();
 	}

@@ -67,6 +67,7 @@ bool FAcPreWorldSceneLayoutRosterTest::RunTest(const FString&)
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	{
+		const FOldScreens Old;
 		UAcPreWorldScreen* Current = MakeScreen(*this, Viewport);
 		TestFalse(TEXT("switched off: the current layout"), !Current || Current->UsesSceneLayout());
 		TestNull(TEXT("with none of the stage built"), Find<UWidget>(*Current, TEXT("PreWorldSelectStage")));

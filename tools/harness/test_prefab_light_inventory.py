@@ -192,6 +192,8 @@ class PrefabLightInventoryTest(unittest.TestCase):
             {"slots": [{"id": "a", "kind": "fixture", "setup": "0x02000081", "location": [0, 0, 0], "chain": "very-long"}]},
             {"slots": [{"id": "a", "kind": "wall_torch", "location": [0, 0, 0], "chain": "long"}]},
             {"slots": [{"id": "a", "kind": "fixture", "setup": "0x020001BC", "location": [0, 0, 0], "chain": "long"}]},
+            {"slots": [{"id": "a", "kind": "fixture", "setup": "0x020001BC", "location": [0, 0, 0], "fixing": "rope"}]},
+            {"slots": [{"id": "a", "kind": "fixture", "setup": "0x02000081", "location": [0, 0, 0], "fixing": "chain"}]},
             {"gloomy_minimum": "1", "slots": []},
             {"gloomy_minimum": -1, "slots": []},
             {"gloomy_minimum": 1.5, "slots": []},
@@ -309,6 +311,9 @@ class PrefabLightInventoryTest(unittest.TestCase):
         entries = re.findall(r"\{(0x[0-9A-Fa-f]{8}), ERole::(\w+)\}", header[header.index("RoleEntries[] ="):])
         ids = {int(h, 16) for h, role in entries if role == "Chandelier"}
         self.assertEqual(slots.CHANDELIER_SETUPS, {i for i in ids if i >> 24 == 0x02})
+        # And the setups a slot's fixing may hold (#10175) are the WallLantern role's.
+        ids = {int(h, 16) for h, role in entries if role == "WallLantern"}
+        self.assertEqual(slots.WALL_LANTERN_SETUPS, {i for i in ids if i >> 24 == 0x02})
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ class UMattekarGameUserSettings;
 enum class EAcInputPreset : uint8;
 enum class EAcUiStyle : uint8;
 enum class EAcUiGround : uint8;
+enum class EMattekarSettingsRecoveryOutcome : uint8;
 
 UENUM(BlueprintType)
 enum class EAcWeatherQuality : uint8
@@ -314,6 +315,8 @@ public:
 	static UMattekarPlayerSettings* Get();
 	/** Load the custom branch, migrate legacy owners once, and validate all values. */
 	static bool LoadAndMigrate(FString& OutError, FString& OutWarning);
+	/** What the Settings window tells the player after startup had to reconcile the settings files (#10121). */
+	static FString GetRecoveryNotice(EMattekarSettingsRecoveryOutcome Outcome);
 	/** Generated per-user MattekarUser.ini path, or empty if the branch cannot load. */
 	static const FString& GetUserConfigFilename();
 	/** Flush shared sections while restoring the last persisted schema-v5 profile fields. */

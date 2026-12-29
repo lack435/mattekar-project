@@ -297,6 +297,9 @@ struct FAcNativeUseHint
 /** How far off a gamepad can be locked on to a target, along the ground. */
 inline constexpr float AcNativeLockOnReachMeters = 40.0f;
 
+/** How long after its attack a monster counts as attacking the player. */
+inline constexpr double AcNativeRecentAttackerSeconds = 15.0;
+
 enum class EAcNativeCombatInputKind : uint8
 {
 	Toggle,
@@ -397,6 +400,8 @@ struct FAcNativeSessionUpdate
 	uint32 AllowedCharacters = 0;
 	uint32 ActiveCharacterId = 0;
 	uint32 LastPlayedCharacterId = 0;
+	// Asked to enter the world, but not in the list or on its way out of it; the session stays at the list.
+	uint32 EntryRefusedCharacterId = 0;
 	// Advances for each completed entry, even if the game thread misses the intermediate roster.
 	uint64 WorldEntrySequence = 0;
 	uint64 Revision = 0;

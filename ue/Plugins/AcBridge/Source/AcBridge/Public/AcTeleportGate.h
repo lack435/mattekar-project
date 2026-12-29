@@ -20,6 +20,7 @@ class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
 class UGameViewportClient;
 class AAcPortalRig;
+class FAcCharacterSceneGrounds;
 class FAcHoldAssetPacer;
 struct FAcCachedTickTeleport;
 struct AcBridgeFrame;
@@ -179,6 +180,13 @@ public:
 
 private:
 	bool AreDestinationAssetsReady();
+	/**
+	 * Asks for every ground around the arrival at once, as soon as the destination is known. A region's own is otherwise
+	 * asked for when its page is in, and each takes the graphics driver up to 15 s the first time (#9989).
+	 */
+	void CompileArrivalGrounds();
+	/** While a hold lasts. */
+	TSharedPtr<FAcCharacterSceneGrounds> ArrivalGrounds;
 	/**
 	 * The ground cover alone holds an otherwise ready destination for at most a grace period, so
 	 * a tier that never builds cannot keep the player in portal space.

@@ -58,6 +58,10 @@ void UAcGamepadTypingDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 		bTyping = false;
 		if (Field && Field == TypedField.Pin())
 		{
+			if (UAcChatWidget* ChatWindow = Chat ? Chat->FindFocusedEntryWindow() : nullptr)
+			{
+				ChatWindow->DropUntouchedTell();
+			}
 			ReturnFocus(Field.ToSharedRef());
 			LastField.Reset();
 		}

@@ -600,7 +600,24 @@ bool AcPrefabLightSlots::ReadSlot(const FJsonObject& Object, FAcLightSlot& OutSl
 			return false;
 		}
 	}
+	if (const TSharedPtr<FJsonValue> Fixing = Object.TryGetField(TEXT("fixing")))
+	{
+		if (!ReadFixing(*Fixing, OutSlot.FixtureSetup, OutSlot.Fixing))
+		{
+			OutError = FString::Printf(TEXT("slot %s: fixing is bracket or chain, on a wall lantern fixture"), *OutSlot.Id);
+			return false;
+		}
+	}
 	return true;
+}
+
+bool AcPrefabLightSlots::ReadFixing(const FJsonValue& Value, uint32 SetupId, EAcLanternFixing& OutFixing)
+{
+	if (Value.Type != EJson::String || AcAuthoredProp::Role(SetupId) != AcAuthoredProp::ERole::WallLantern) { return false; }
+	const FString Name = Value.AsString();
+	OutFixing = Name == TEXT("bracket") ? EAcLanternFixing::Bracket : Name == TEXT("chain") ? EAcLanternFixing::Chain
+		: EAcLanternFixing::None;
+	return OutFixing != EAcLanternFixing::None;
 }
 
 static bool ReadAcSurfaceSet(const FJsonObject& Object, const TCHAR* Field, bool bRequired, TArray<uint32>& OutSet)

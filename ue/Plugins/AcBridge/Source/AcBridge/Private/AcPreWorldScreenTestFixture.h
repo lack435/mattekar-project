@@ -29,6 +29,7 @@
 
 #include "AcHudLayoutTestViewport.h"
 #include "AcUiModelTestAccess.h"
+#include "Util/AcConsoleVariableOverride.h"
 #include "Kit/AcUiKitChrome.h"
 
 // ADR 0046 P3-28: the pre-world screen's builders, driven offscreen. The screen is presented on a
@@ -47,6 +48,9 @@ struct FAcPreWorldScreenTestAccess
 	static void Tick(UAcPreWorldScreen& Screen) { Screen.NativeTick(Screen.GetCachedGeometry(), 1.0f / 60.0f); }
 	/** What a model change runs. */
 	static void Refresh(UAcPreWorldScreen& Screen) { Screen.Refresh(); }
+	/** The town whose marker held the keyboard, which a rebuild of the map gives it back to. */
+	static void RememberTownMarker(UAcPreWorldScreen& Screen, int32 StartArea) { Screen.FocusedStartArea = StartArea; }
+	static int32 GetRememberedTownMarker(const UAcPreWorldScreen& Screen) { return Screen.FocusedStartArea; }
 	static bool MayTurnFigureFrom(const UAcPreWorldScreen& Screen, const FVector2D& Position)
 	{
 		return Screen.MayTurnFigureFrom(Position);
@@ -116,6 +120,14 @@ struct FAcPreWorldScreenTestAccess
 
 namespace AcPreWorldScreenTests
 {
+	/** The old character screens while it lives, for a test of their layout. */
+	struct FOldScreens
+	{
+		FOldScreens() { Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("0")); }
+		~FOldScreens() { Switch.Restore(); }
+		FAcConsoleVariableOverride Switch;
+	};
+
 	constexpr uint32 AldricGid = 0x50000001u;
 	constexpr uint32 BrennaGid = 0x50000002u;
 

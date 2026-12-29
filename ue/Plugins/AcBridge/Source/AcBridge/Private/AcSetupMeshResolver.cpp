@@ -470,7 +470,7 @@ UStaticMesh* UAcSetupMeshResolver::ResolveMirroredSetupMesh(
 					? Owner->RuntimeContentCache->FindBoundStaticMesh(
 						Pending->RuntimeSourceId, Pending->RuntimeVariant) : nullptr;
 				if (!RuntimeLoaded && (!Owner->RuntimeContentCache ||
-					!Owner->RuntimeContentCache->GetRequestFailure(
+					Owner->RuntimeContentCache->AwaitBoundStaticMesh(
 						Pending->RuntimeSourceId, Pending->RuntimeVariant, RuntimeFailure, RuntimeError)))
 				{
 					if (bOutPending) { *bOutPending = true; }
@@ -690,9 +690,46 @@ UStaticMesh* UAcSetupMeshResolver::ResolveStreamedMesh(
 	FString* OutCandidateIdentity,
 	FMattekarRenditionAssetResolution* OutRepresentationResolution)
 {
-	TouchedStreamedSetupMeshResidentKeys.Add(AcAssetLibraryPrivate::SetupMeshResidentKey(SetupId, {}));
-	return ResolveMirroredSetupMesh(
+	return ResolveStreamedMesh(
 		SetupId, {}, bOutPending, OutCandidateIdentity, OutRepresentationResolution);
+}
+
+UStaticMesh* UAcSetupMeshResolver::ResolveStreamedMesh(
+	uint32 SetupId,
+	TOptional<uint32> PlacementVariant,
+	bool* bOutPending,
+	FString* OutCandidateIdentity,
+	FMattekarRenditionAssetResolution* OutRepresentationResolution)
+{
+	TouchedStreamedSetupMeshResidentKeys.Add(
+		AcAssetLibraryPrivate::SetupMeshResidentKey(SetupId, PlacementVariant));
+	return ResolveMirroredSetupMesh(
+		SetupId, PlacementVariant, bOutPending, OutCandidateIdentity, OutRepresentationResolution);
+}
+
+uint32 UAcSetupMeshResolver::GetStreamedSetupMeshVariantCount(uint32 SetupId) const
+{
+	if (!Owner || !Owner->RenditionSubsystem || SetupId == 0)
+	{
+		return 1u;
+	}
+	const uint8 Requested = Owner->GetEffectiveWorldArtRendition();
+	if (Requested != static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered))
+	{
+		return 1u;
+	}
+	const EMattekarRenditionChoiceV1 Choice = EMattekarRenditionChoiceV1::Remastered;
+	const uint32 RetailSetupId = AcDarkDestinyScenery::FindRetailSetupForWorld(SetupId);
+	if (RetailSetupId != 0)
+	{
+		const uint32 RetailCount =
+			Owner->RenditionSubsystem->GetAcPortalSetupMeshVariantCount(RetailSetupId, Choice);
+		if (RetailCount > 1u)
+		{
+			return RetailCount;
+		}
+	}
+	return Owner->RenditionSubsystem->GetAcPortalSetupMeshVariantCount(SetupId, Choice);
 }
 
 void UAcSetupMeshResolver::BeginMirroredSetupMeshResidencyFrame()
@@ -743,6 +780,12 @@ void UAcSetupMeshResolver::BeginStreamedSetupMeshResidencyFrame()
 void UAcSetupMeshResolver::TouchStreamedSetupMeshResidency(uint32 SetupId)
 {
 	TouchedStreamedSetupMeshResidentKeys.Add(AcAssetLibraryPrivate::SetupMeshResidentKey(SetupId, {}));
+	const uint32 VariantCount = GetStreamedSetupMeshVariantCount(SetupId);
+	for (uint32 Variant = 1u; Variant < VariantCount; ++Variant)
+	{
+		TouchedStreamedSetupMeshResidentKeys.Add(
+			AcAssetLibraryPrivate::SetupMeshResidentKey(SetupId, TOptional<uint32>(Variant)));
+	}
 }
 
 void UAcSetupMeshResolver::EndStreamedSetupMeshResidencyFrame(bool bRetainPrevious)

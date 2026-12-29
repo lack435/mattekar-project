@@ -70,6 +70,12 @@ namespace AcMapAtlas
 	 */
 	void GradeTile(TArray<FColor>& Pixels, int32 Level);
 
+	/**
+	 * A graded tile browned like an old chart: the land in brown inks by its light and shade with a trace of its colours,
+	 * the sea the bare parchment. Any thread.
+	 */
+	void GradeParchment(TArray<FColor>& Pixels);
+
 	/** The coastline's ink. */
 	FColor CoastInk();
 

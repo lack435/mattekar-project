@@ -147,7 +147,9 @@ bool FAcPreparedOverlayTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the slot still serves"), Prepared.IsUsableWithLaterRecords(Root));
 	const TSet<uint32> Changed = Prepared.FindChangedPortalRecords(Root);
 	TestTrue(TEXT("without that model"), Changed.Num() == 1 && Changed.Contains(Model));
-	const std::map<uint32_t, std::vector<uint8_t>> Installed{{Model, {Mesh.GetData(), Mesh.GetData() + Mesh.Num()}}};
+	constexpr uint32 Environment = 0x0D000001;
+	const std::vector<uint8_t> InstalledBytes(Mesh.GetData(), Mesh.GetData() + Mesh.Num());
+	const std::map<uint32_t, std::vector<uint8_t>> Installed{{Model, InstalledBytes}, {Environment, InstalledBytes}};
 	TestTrue(TEXT("write the installed DAT"), AcCoreTest::WriteMovementDat(
 		std::filesystem::path(*(Root / TEXT("client_portal.dat"))), Installed));
 	const FAcPreparedOverlay Retail;
@@ -163,8 +165,56 @@ bool FAcPreparedOverlayTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and changes it again"), StoreRecord(EDatOverlayFile::Portal, Model, Land));
 	Streamer->RefreshDatRoomPortalOverlay();
 	TestTrue(TEXT("which is noticed without a new session"), Streamer->IsChangedModel(Model));
+	TestTrue(TEXT("the server sends an Environment as installed, and one of its own"),
+		StoreRecord(EDatOverlayFile::Portal, Environment, Mesh) && StoreRecord(EDatOverlayFile::Portal, Environment + 1, Mesh));
+	Streamer->RefreshDatRoomPortalOverlay();
+	TestTrue(TEXT("only its own has no exported shape"), Streamer->FindChangedEnvironments().Num() == 1 &&
+		Streamer->FindChangedEnvironments().Contains(Environment + 1));
+	Streamer->LoadPreparedOverlay(Root, Root);
+	TestTrue(TEXT("nor in the next session"), Streamer->FindChangedEnvironments().Contains(Environment + 1));
+	TestTrue(TEXT("until it changes the installed one too"), StoreRecord(EDatOverlayFile::Portal, Environment, Land));
+	Streamer->RefreshDatRoomPortalOverlay();
+	TestEqual(TEXT("then neither has"), Streamer->FindChangedEnvironments().Num(), 2);
 	TestTrue(TEXT("the Region changes"), StoreRecord(EDatOverlayFile::Portal, 0x13000000, Land));
 	TestFalse(TEXT("all prepared ground was built with it, so the slot no longer serves"), Prepared.IsUsableWithLaterRecords(Root));
+
+	// The server published a world without the room: the overlay has no word of it, and neither has the installed DAT.
+	AcCore::DeactivateDatOverlay();
+	TestTrue(TEXT("a later world without the room"), AcCore::ActivateDatOverlay(std::filesystem::path(*(Root / TEXT("Later"))),
+		"prepared-fixture", std::filesystem::path(*Root)) && StoreRecord(EDatOverlayFile::Cell, TownLand, Land) &&
+		AcCore::PurgeDatOverlayRecord(EDatOverlayFile::Cell, EmptiedInfo, 1) && StoreRecord(EDatOverlayFile::Portal, Model, Mesh));
+	TestTrue(TEXT("the slot serves the rest"), Prepared.IsUsableWithLaterRecords(Root));
+	TestTrue(TEXT("such as the other block"), Prepared.IsLandblockPrepared(Emptied));
+	TestFalse(TEXT("the room's block draws from the DATs"), Prepared.IsLandblockPrepared(Town));
+	UAcWorldStreamer* Later = NewObject<UAcWorldStreamer>();
+	Later->LoadPreparedOverlay(Root, Root);
+	Later->State().EnvCellsByCell.Add(TownRoom); // the slot's placement
+	Later->State().WorldDatOverlayGeneration = AcCore::GetDatOverlayGeneration(EDatOverlayFile::Cell);
+	const TMap<uint32, TOptional<FAcEnvCell>> ChangedRooms = Later->FindChangedRooms(Town);
+	TestTrue(TEXT("its generated dressing learns that the room is gone"),
+		ChangedRooms.Num() == 1 && ChangedRooms.Contains(TownRoom) && !ChangedRooms.FindChecked(TownRoom).IsSet());
+	Later->ApplyWorldDatEnvCell(TownRoom);
+	TestFalse(TEXT("and it is not placed"), Later->State().EnvCellsByCell.Contains(TownRoom));
+
+	// A house in a block the export has no rooms for: its rooms show through its door before anyone steps in.
+	constexpr uint32 House = 0xB26A0100;
+	TArray<uint8> HouseRoom = Room;
+	FMemory::Memcpy(HouseRoom.GetData(), &House, sizeof(House));
+	FMemory::Memcpy(HouseRoom.GetData() + 8, &House, sizeof(House));
+	AcCore::EnableWorldDatRequests(true);
+	Later->RefreshWorldDatOverlay();
+	TestFalse(TEXT("a block without rooms"), Later->BlockHasBuildingCells(House >> 16));
+	TestTrue(TEXT("the server adds a cellar"), StoreRecord(EDatOverlayFile::Cell, House, HouseRoom));
+	Later->RefreshWorldDatOverlay();
+	TestFalse(TEXT("which nobody sees from outside"), Later->BlockHasBuildingCells(House >> 16));
+	HouseRoom[4] = 1; // seen from outside
+	TestTrue(TEXT("and a house"), StoreRecord(EDatOverlayFile::Cell, House, HouseRoom));
+	Later->RefreshWorldDatOverlay();
+	TestTrue(TEXT("whose rooms are streamed from outside"), Later->BlockHasBuildingCells(House >> 16));
+	AcCore::EnableWorldDatRequests(false);
+	TestTrue(TEXT("two more records leave"), AcCore::ActivateDatOverlay(std::filesystem::path(*(Root / TEXT("Last"))),
+		"prepared-fixture", std::filesystem::path(*Root)) && StoreRecord(EDatOverlayFile::Portal, Model, Mesh));
+	TestFalse(TEXT("with most of its records gone it does not serve"), Prepared.IsUsableWithLaterRecords(Root));
 
 	AcCore::DeactivateDatOverlay();
 	TestFalse(TEXT("nor does it once the server's records are gone"), Prepared.IsUsableWithLaterRecords(Root));
@@ -313,6 +363,10 @@ bool FAcPreparedOverlayWorldSetTest::RunTest(const FString& Parameters)
 	const FString Exact = InstallPatched(Current, TEXT('a'), Retail, {{Same, Land}, {Objects, Land}, {Changed, LaterLand}});
 	TestEqual(TEXT("the server's own set"), Find(Current, Retail), Exact);
 	TestEqual(TEXT("covers every patched landblock"), Records ? Records->CountUnpreparedLandblocks() : INDEX_NONE, 0);
+	TestTrue(TEXT("the server changes land and keeps its numbers"), StoreRecord(EDatOverlayFile::Cell, Changed, Land));
+	TestEqual(TEXT("the same set is found"), Find(Current, Retail), Exact);
+	TestFalse(TEXT("but not for that land"), Records && Records->IsLandPrepared(Changed >> 16));
+	TestTrue(TEXT("still for the rest"), Records && Records->IsLandblockPrepared(Same >> 16));
 	TestTrue(TEXT("a custom world without a set has none"), Find(TEXT("6000-5000-994"), TEXT("6000-5000-994")).IsEmpty());
 	return true;
 }

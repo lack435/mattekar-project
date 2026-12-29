@@ -3,6 +3,7 @@
 #include "Hash/xxhash.h"
 #include "Math/RandomStream.h"
 #include "Templates/SharedPointer.h"
+#include "AcRoadPaving.h"
 #include "AcTerrainGroundCoverage.h"
 #include "Util/AcSurfaceMath.h"
 #include "Util/AcTerrainMath.h"
@@ -297,10 +298,10 @@ inline void BuildBuckets(FLayout& Layout)
 // How far the paving stands above the terrain at a plan point (layout frame: X east, -Y north, Z up):
 // the largest rise of a stone top over the terrain among stones within ReachCm of the point, and the
 // terrain height under that stone at the point. A stone's top and the terrain under it are parallel
-// planes through its top point and its centre's ground, tilted with the terrain-fitted stone. TopsCm
-// holds each prototype's mesh top above its origin. False when no stone lies that close, which
+// planes through its top point and its centre's ground, tilted with the terrain-fitted stone, the top
+// also by the prototype's own slope. False when no stone lies that close, which
 // includes every point off the paved road.
-inline bool StoneRise(const FLayout& Layout, const TArray<FVector>& Sizes, const TArray<double>& TopsCm,
+inline bool StoneRise(const FLayout& Layout, const TArray<FVector>& Sizes, const TArray<FStoneTop>& Tops,
     double X, double Y, double ReachCm, double& OutRiseCm, double& OutGroundZ)
 {
     if (Layout.BucketStart.IsEmpty()) { return false; }
@@ -315,7 +316,7 @@ inline bool StoneRise(const FLayout& Layout, const TArray<FVector>& Sizes, const
             for (int32 Slot = Layout.BucketStart[Bucket]; Slot < Layout.BucketStart[Bucket + 1]; ++Slot)
             {
                 const FIntPoint Stone = Layout.BucketStones[Slot];
-                if (!Sizes.IsValidIndex(Stone.X) || !TopsCm.IsValidIndex(Stone.X)) { continue; }
+                if (!Sizes.IsValidIndex(Stone.X) || !Tops.IsValidIndex(Stone.X)) { continue; }
                 const FTransform& Instance = Layout.Instances[Stone.X][Stone.Y];
                 const FVector Center = Instance.GetLocation();
                 const FVector Scale = Instance.GetScale3D();
@@ -331,7 +332,10 @@ inline bool StoneRise(const FLayout& Layout, const TArray<FVector>& Sizes, const
                 {
                     return Origin.Z - (Up.X * (PX - Origin.X) + Up.Y * (PY - Origin.Y)) / Up.Z;
                 };
-                const FVector Top = Instance.TransformPosition(FVector(0, 0, TopsCm[Stone.X]));
+                const FStoneTop& Face = Tops[Stone.X];
+                const FVector Local = Instance.InverseTransformPosition(FVector(QX, QY, PlaneZ(Center, QX, QY)));
+                const FVector Top = Instance.TransformPosition(
+                    FVector(Local.X, Local.Y, Face.HeightCm + Face.SlopeX * Local.X + Face.SlopeY * Local.Y));
                 const FVector Ground(Center.X, Center.Y, Layout.Grounds[Stone.X][Stone.Y]);
                 const double Rise = PlaneZ(Top, QX, QY) - PlaneZ(Ground, QX, QY);
                 if (!bFound || Rise > OutRiseCm)

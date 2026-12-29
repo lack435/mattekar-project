@@ -3,6 +3,7 @@
 #include "AcEnvCellBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcCore/AcDatOverlay.h"
 #include "AcDungeonGenerationService.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
@@ -80,6 +81,63 @@ bool FAcDungeonBlockSourceTest::RunTest(const FString&)
 	CheckBlock(TEXT("a landblock taken while a worker may still read it is whole"), Source.Take(*Streamer, BlockTestWord));
 	Release(true);
 	TestTrue(TEXT("once every family has started, nothing stays prepared"), Source.Prepared.IsEmpty() && Source.Taken.IsEmpty());
+
+	// A server's update moved a room, took one away and added one, under the numbers it had: dressing follows it (#10013).
+	{
+		const FString Overlay = Path + TEXT(".overlay");
+		ON_SCOPE_EXIT
+		{
+			AcCore::DeactivateDatOverlay();
+			Streamer->State().WorldDatOverlayGeneration = 0;
+			IFileManager::Get().DeleteDirectory(*Overlay, false, true);
+		};
+		constexpr uint32 Moved = (BlockTestWord << 16) | 0x105;
+		constexpr uint32 Gone = (BlockTestWord << 16) | 0x104;
+		constexpr uint32 Added = (BlockTestWord << 16) | 0x106;
+		const auto Store = [](uint32 Id)
+		{
+			const uint32 Room[] = {Id, 0, Id, 0, 0x0297, 0x40400000, 0, 0, 0x3F800000, 0, 0, 0};
+			return AcCore::StoreDatOverlayRecord(AcCore::EDatOverlayFile::Cell, Id, 1, false,
+				reinterpret_cast<const uint8*>(Room), sizeof(Room));
+		};
+		if (!TestTrue(TEXT("the server's rooms"), AcCore::ActivateDatOverlay(std::filesystem::path(*Overlay), "rooms-fixture",
+			std::filesystem::path(*Overlay)) && Store(Moved) && Store(Added) &&
+			AcCore::PurgeDatOverlayRecord(AcCore::EDatOverlayFile::Cell, Gone, 1)))
+		{
+			return false;
+		}
+		Streamer->State().WorldDatOverlayGeneration = AcCore::GetDatOverlayGeneration(AcCore::EDatOverlayFile::Cell);
+		for (const bool bPrepared : {false, true})
+		{
+			if (bPrepared) { Source.Prepare(*Streamer, BlockTestWord); }
+			const FAcDungeonBlockSource::FBlock Block = Source.Take(*Streamer, BlockTestWord);
+			if (TestTrue(TEXT("the landblock as the server has it now"), Block && Block->Cells.Num() == BlockTestRooms))
+			{
+				const FAcEnvCell* Room = Block->Find(Moved);
+				TestTrue(TEXT("the moved room"), Room && Room->AcPos == FVector(3.0, 0.0, 0.0) && Room->Surfaces.IsEmpty());
+				TestNull(TEXT("the one that is gone"), Block->Find(Gone));
+				TestNotNull(TEXT("the added one"), Block->Find(Added));
+				Room = Block->Find((BlockTestWord << 16) | 0x103);
+				TestTrue(TEXT("the one it left alone"), Room && Room->Surfaces == TArray<uint32>{0x08000003u});
+			}
+			Release(true);
+		}
+		// Only an Environment changed: its rooms draw their new shape from the DATs, which the exported one would not fit.
+		for (const uint32 Environment : {0x0D000001u, 0x0D000297u})
+		{
+			Streamer->State().ChangedPortalRecords = {Environment, 0x01000001u};
+			const bool bExported = Environment == 0x0D000001u;
+			if (const FAcDungeonBlockSource::FBlock Block = Source.Take(*Streamer, BlockTestWord); TestTrue(TEXT("the landblock reads"), Block.IsValid()))
+			{
+				TestEqual(TEXT("the exported room is dressed unless its shape changed"), Block->Find((BlockTestWord << 16) | 0x103) != nullptr, !bExported);
+				TestEqual(TEXT("so is the server's own"), Block->Find(Moved) != nullptr, bExported);
+			}
+			Release(true);
+		}
+		Streamer->State().ChangedPortalRecords.Reset();
+	}
+	CheckBlock(TEXT("without the server's rooms the export's are back"), Source.Take(*Streamer, BlockTestWord));
+	Release(true);
 
 	// Prepared, then the file goes: only the worker's read can answer, for the families that ask later too.
 	Source.Prepare(*Streamer, BlockTestWord);

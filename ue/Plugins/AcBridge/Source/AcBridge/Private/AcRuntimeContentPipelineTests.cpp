@@ -212,4 +212,61 @@ bool FAcRuntimeContentPipelineDropTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRuntimeContentInUseLimitTest,
+	"Mattekar.RuntimeContent.InUseLimit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRuntimeContentInUseLimitTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UAcRuntimeContentCacheDomain> Cache(NewObject<UAcRuntimeContentCacheDomain>());
+	Cache->InitializeStandalone();
+	FString Error;
+	if (!TestTrue(TEXT("fixture archive mounts"), Cache->ConfigureArchive(AcPipelineFixture(), 100, Error)))
+	{
+		Cache->Deinitialize();
+		return false;
+	}
+	const auto Add = [&Cache](uint32 Id, bool bUnclaimed)
+	{
+		FAcRuntimeContentResidentMesh Entry;
+		Entry.ChargeBytes = 40;
+		Entry.LastUse = ++Cache->UseSerial;
+		Entry.UnclaimedUntilSeconds = bUnclaimed ? FPlatformTime::Seconds() + 1000.0 : 0.0;
+		Cache->Resident.Add(Cache->MakeKey(Id, 0), MoveTemp(Entry));
+		Cache->ResidentBytes += 40;
+	};
+	const auto Has = [&Cache](uint32 Id) { return Cache->Resident.Contains(Cache->MakeKey(Id, 0)); };
+	Add(1, false);
+	Add(2, false);
+	Cache->AcquireBoundStaticMesh(1);
+	Cache->AcquireBoundStaticMesh(2);
+	TestFalse(TEXT("models in use refuse another past the budget"), Cache->MakeRoom(40));
+
+	Cache->SetInUseLimitBytes(200);
+	TestTrue(TEXT("with a limit above it they do not"), Cache->MakeRoom(40));
+	Add(3, true);
+	TestTrue(TEXT("nor does a mesh whose requester is on its way"), Cache->MakeRoom(40));
+	TestTrue(TEXT("which stays"), Has(3));
+	Add(4, false);
+	TestTrue(TEXT("a model no longer in use makes room"), Cache->MakeRoom(40));
+	TestTrue(TEXT("and only that one"), !Has(4) && Has(1) && Has(2) && Has(3));
+	TestTrue(TEXT("at the limit an unclaimed mesh goes too"), Cache->MakeRoom(100) && !Has(3));
+	TestFalse(TEXT("nothing is larger than the budget"), Cache->MakeRoom(101));
+	Cache->ReleaseBoundStaticMesh(1);
+	Cache->ReleaseBoundStaticMesh(2);
+	TestTrue(TEXT("what is not in use is evicted down to the budget"), Cache->MakeRoom(40) && Cache->ResidentBytes == 40);
+
+	// A refusal lifted before its requester looked must not leave the request lost.
+	constexpr uint32 SourceId = 0x01000001;
+	EAcRuntimeContentRequestFailure Failure = EAcRuntimeContentRequestFailure::None;
+	Cache->RecordFailure(Cache->MakeKey(SourceId, 0), TEXT("full"), false, true);
+	TestFalse(TEXT("a current refusal is final"), Cache->AwaitBoundStaticMesh(SourceId, 0, Failure, Error));
+	TestTrue(TEXT("and names the full cache"), Failure == EAcRuntimeContentRequestFailure::BudgetPressure);
+	++Cache->PinGeneration;
+	TestTrue(TEXT("a lifted one is asked for again"), Cache->AwaitBoundStaticMesh(SourceId, 0, Failure, Error));
+	TestTrue(TEXT("so the mesh is on its way"), Cache->IsRequestPending(SourceId));
+	Cache->Deinitialize();
+	return true;
+}
+
 #endif

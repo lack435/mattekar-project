@@ -552,7 +552,7 @@ namespace AcCore
 
 	void FBarberCatalog::ComposePalette(const FDatContainer& Portal, FBarberPreview& InOutPreview) const
 	{
-		InOutPreview.PaletteColors = ComposeObjectPalette(Portal, InOutPreview.Parts.PaletteId,
+		InOutPreview.PaletteColors = ComposeShownPalette(Portal, InOutPreview.Parts.PaletteId,
 			InOutPreview.Parts.Subpalettes);
 	}
 }

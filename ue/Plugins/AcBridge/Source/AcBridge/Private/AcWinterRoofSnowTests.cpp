@@ -4,7 +4,9 @@
 
 #include "AcGroundWindow.h"
 #include "AcWinterRoofSnow.h"
+#include "AcWorldStreamer.h"
 #include "Components/SceneComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"

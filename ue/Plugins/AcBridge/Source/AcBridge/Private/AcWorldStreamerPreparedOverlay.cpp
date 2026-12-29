@@ -45,6 +45,12 @@ bool UAcWorldStreamer::IsChangedModel(uint32 ModelId)
 
 UStaticMesh* UAcWorldStreamer::ResolvePlacedMesh(uint32 ModelId, bool* bOutPending)
 {
+	return ResolvePlacedMesh(ModelId, {}, bOutPending);
+}
+
+UStaticMesh* UAcWorldStreamer::ResolvePlacedMesh(
+	uint32 ModelId, TOptional<uint32> PlacementVariant, bool* bOutPending)
+{
 	if (IsChangedModel(ModelId))
 	{
 		// Without a usable current model there is nothing to draw, as in retail; never its earlier shape.
@@ -55,7 +61,7 @@ UStaticMesh* UAcWorldStreamer::ResolvePlacedMesh(uint32 ModelId, bool* bOutPendi
 		const FAcDatMesh* Mesh = ResolveDatOutdoorMesh(ModelId);
 		return Mesh ? Mesh->GetMesh() : nullptr;
 	}
-	return Assets->ResolveStreamedMesh(ModelId, bOutPending);
+	return Assets->ResolveStreamedMesh(ModelId, PlacementVariant, bOutPending);
 }
 
 void UAcWorldStreamer::RefreshChangedModels(const AcCore::FDatOverlayChanges& Changes)
@@ -88,6 +94,10 @@ void UAcWorldStreamer::RefreshChangedModels(const AcCore::FDatOverlayChanges& Ch
 	const auto IsScene = [](uint32 Id) { return (Id >> 24) == 0x12 || Id == 0x13000000u; };
 	const bool bScenesChanged = Changes.bReset || Algo::AnyOf(Changes.Ids, IsScene);
 	const auto IsRoomShape = [](uint32 Id) { return (Id >> 24) == 0x0D; };
+	if (!Changes.bReset && Algo::AnyOf(Changes.Ids, IsRoomShape))
+	{
+		State().NewEnvironments = State().PreparedOverlay.FindNewEnvironments(State().PreparedDatDirectory);
+	}
 	if (bScenesChanged || Algo::AnyOf(EarlierRecords, IsRoomShape) || Algo::AnyOf(State().ChangedPortalRecords, IsRoomShape))
 	{
 		ResetDatOutdoors(); // the ground's openings are the rooms' floors, and what grows on it is the scenes'

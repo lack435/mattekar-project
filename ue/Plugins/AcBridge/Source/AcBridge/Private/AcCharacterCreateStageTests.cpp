@@ -187,6 +187,9 @@ bool FAcCharacterCreateStageTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Up from the eyes' colours: their arrows"), Focused(), FString(TEXT("CreationEyes/Decrease")));
 		FAcUiSlateTestHost::PressKey(EKeys::Right, FModifierKeysState());
 		TestEqual(TEXT("and Right the one across"), Focused(), FString(TEXT("CreationEyes/Increase")));
+		FAcUiSlateTestHost::PressKey(EKeys::Left, FModifierKeysState());
+		FAcUiSlateTestHost::PressKey(EKeys::Left, FModifierKeysState());
+		TestEqual(TEXT("Left ends at the row's first"), Focused(), FString(TEXT("CreationEyes/Decrease")));
 	}
 
 	// The keyboard: down from the step line into its choices, down the list, and across to the way on.

@@ -1129,6 +1129,10 @@ void UMattekarMapSubsystem::RequestTile(const FMattekarMapTileKey& Key)
 		if (CurrentPack->RenderTile(Key, Pixels, Error, Cancellation.Get()))
 		{
 			AcMapAtlas::GradeTile(Pixels, Key.Level);
+			if (Key.bParchment)
+			{
+				AcMapAtlas::GradeParchment(Pixels);
+			}
 		}
 		FGraphEventRef Callback = FFunctionGraphTask::CreateAndDispatchWhenReady(
 			[WeakThis, Generation, Key, Pixels = MoveTemp(Pixels), Error = MoveTemp(Error)]() mutable
@@ -1162,7 +1166,7 @@ void UMattekarMapSubsystem::FinishTile(uint64 Generation, FMattekarMapTileKey Ke
 		return;
 	}
 	UTexture2D* Texture = UTexture2D::CreateTransient(Side, Side, PF_B8G8R8A8,
-		*FString::Printf(TEXT("MattekarMap_%d_%d_%d"), Key.Level, Key.X, Key.Y));
+		*FString::Printf(TEXT("MattekarMap_%d_%d_%d%s"), Key.Level, Key.X, Key.Y, Key.bParchment ? TEXT("_Parchment") : TEXT("")));
 	if (Texture == nullptr || Texture->GetPlatformData() == nullptr ||
 		Texture->GetPlatformData()->Mips.Num() == 0)
 	{

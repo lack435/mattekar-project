@@ -1,9 +1,12 @@
 #include "AcHoltburgPresentationComponent.h"
 
+#include "AcAuthoredPropCatalog.h"
+#include "AcAuthoredPropPolicy.h"
 #include "AcTownDecorationAssets.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureLightProfile.h"
 #include "GameFramework/Actor.h"
 #include "Util/AcMeshCollision.h"
 
@@ -48,5 +51,9 @@ void UAcHoltburgPresentationComponent::AddCottageLantern(UStaticMeshComponent& S
 	Component->LanternLight = Component->AddFixtureLight(SourceMesh,
 		Mount.TransformPosition(FVector(0, 0, -36)), FLinearColor(250.0f / 255.0f, 215.0f / 255.0f, 156.0f / 255.0f));
 	Component->LanternLight->ComponentTags.Add(TEXT("CottageInstanceLantern"));
+	// The shared lantern's housing shades it: the profile's zero is along the light, so the light looks straight down.
+	Component->LanternLight->SetRelativeRotation(Mount.GetRotation() * FRotator(-90.0, 0.0, 0.0).Quaternion());
+	Component->LanternLight->SetIESTexture(AcTownDecorationAssets::Resolve<UTextureLightProfile>(
+		AcAuthoredPropCatalog::LightProfilePath(AcAuthoredProp::ERole::WallLantern)));
 	SourceMesh.ComponentTags.Add(TEXT("CottageInstanceLanternAttached"));
 }

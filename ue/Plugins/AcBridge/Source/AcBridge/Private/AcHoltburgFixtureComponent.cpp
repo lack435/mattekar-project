@@ -1,5 +1,6 @@
 #include "AcHoltburgFixtureComponent.h"
 #include "AcDungeonAmbientChannels.h"
+#include "AcEffectsDomain.h"
 #include "AcFireComponent.h"
 #include "AcFireProfiles.h"
 #include "AcTownDecorationAssets.h"
@@ -8,6 +9,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureLightProfile.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -15,6 +17,7 @@
 
 // The remastered lamp head over the post's foot.
 static const FVector LampHeadCm(0, 0, 174);
+static const TCHAR* const LampProfilePath = TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/LP_StreetLamp.LP_StreetLamp");
 
 UAcHoltburgFixtureComponent::UAcHoltburgFixtureComponent()
 {
@@ -59,6 +62,7 @@ bool UAcHoltburgFixtureComponent::PrepareAssets()
 		{
 			Paths.Add(AcTownDecorationAssets::ObjectPath(Root + Name));
 		}
+		Paths.Add(FSoftObjectPath(LampProfilePath));
 		// The lamp's fire is optional: without it the lamp keeps its own flame.
 		Paths.Append(UAcFireComponent::AssetPaths());
 		PresentationLoad.Request(Paths);
@@ -78,6 +82,7 @@ bool UAcHoltburgFixtureComponent::LoadPresentation()
         if (!Shape) { return false; }
         Shapes.Add(Shape);
     }
+    LampProfile = AcTownDecorationAssets::Resolve<UTextureLightProfile>(LampProfilePath);
     AActor* Actor = GetOwner();
     for (int32 Index = 0; Index < Shapes.Num(); ++Index)
     {
@@ -117,7 +122,16 @@ void UAcHoltburgFixtureComponent::TickComponent(float DeltaTime, ELevelTick Tick
     const bool bWorld = Assets && Assets->GetRequestedWorldArtTerrainRendition() == 2;
     const bool bEffects = Assets && Assets->GetRequestedEffectsRendition() == 2;
     const bool bRequested = bWorld;
-    if (bRequested && !bLoaded && PrepareAssets()) { bReady = LoadPresentation(); }
+    if (bRequested && !bLoaded && PrepareAssets())
+    {
+        bReady = LoadPresentation();
+        // The housing rule ran when the light was attached, before this lamp's iron existed: without this the iron stays
+        // unlit and casts its shadow until the night's glow next moves.
+        if (UAcEffectsDomain* Effects = bReady ? UAcEffectsDomain::Find(*this) : nullptr)
+        {
+            Effects->RefreshFixtureHousing(*GetOwner());
+        }
+    }
     const bool bEnabled = bRequested && bReady;
     FVector Camera = FVector::ZeroVector;
     const bool bCamera = UAcParticleComponent::SampleViewCamera(GetWorld(), Camera);
@@ -160,12 +174,7 @@ void UAcHoltburgFixtureComponent::TickComponent(float DeltaTime, ELevelTick Tick
             UPointLightComponent* Point = Cast<UPointLightComponent>(Light);
             if (Point && (Brightest == nullptr || Point->Intensity > Brightest->Intensity)) { Brightest = Point; }
         }
-        if (Brightest)
-        {
-            LampLight = Brightest;
-            LampLightRelative = Brightest->GetRelativeLocation();
-            Brightest->SetWorldLocation(Source->GetComponentTransform().TransformPosition(LampHeadCm));
-        }
+        if (Brightest) { TakeLampLight(*Brightest); }
     }
     else if (!bReplaceLights && LampLight.IsValid())
     {
@@ -184,9 +193,25 @@ void UAcHoltburgFixtureComponent::TickComponent(float DeltaTime, ELevelTick Tick
     }
 }
 
+void UAcHoltburgFixtureComponent::TakeLampLight(ULightComponent& Light)
+{
+    LampLight = &Light;
+    LampLightRelative = Light.GetRelativeLocation();
+    LampLightRelativeRotation = Light.GetRelativeRotation();
+    // The profile's zero is along the light, so the light looks down its own post and turns with the lamp.
+    const FTransform& Lamp = Source->GetComponentTransform();
+    Light.SetWorldLocationAndRotation(Lamp.TransformPosition(LampHeadCm),
+        Lamp.GetRotation() * FRotator(-90, 0, 0).Quaternion());
+    Light.SetIESTexture(LampProfile);
+}
+
 void UAcHoltburgFixtureComponent::RestoreLampLight()
 {
-    if (ULightComponent* Light = LampLight.Get()) { Light->SetRelativeLocation(LampLightRelative); }
+    if (ULightComponent* Light = LampLight.Get())
+    {
+        Light->SetRelativeLocationAndRotation(LampLightRelative, LampLightRelativeRotation);
+        Light->SetIESTexture(nullptr);
+    }
     LampLight.Reset();
 }
 

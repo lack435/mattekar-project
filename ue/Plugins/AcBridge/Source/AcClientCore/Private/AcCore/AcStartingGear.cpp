@@ -11,16 +11,17 @@ namespace AcCore
 		{
 			FStartingItem Item;
 			uint32_t Style;
+			FStartingItem Ammunition = {};
 		};
 	}
 
 	constexpr uint32_t HandCombat = 0x8000003C;
 	constexpr uint32_t SwordCombat = 0x8000003E;
 	constexpr uint32_t SwordShieldCombat = 0x80000040;
+	constexpr uint32_t BowCombat = 0x8000003F;
+	constexpr uint32_t CrossbowCombat = 0x80000041;
 	constexpr uint32_t TwoHandedCombat = 0x80000044;
 	constexpr uint32_t MagicStyle = 0x80000049;
-	constexpr uint32_t BowNoAmmo = 0x800000E8;
-	constexpr uint32_t CrossbowNoAmmo = 0x800000E9;
 	constexpr uint32_t AtlatlCombat = 0x8000013B;
 
 	// The weapon skills before the 2012 ones, which servers with older or their own rules still have.
@@ -78,9 +79,11 @@ namespace AcCore
 	static const FArm Dabus{{45541, "Training Dabus", 0x060015CA}, SwordCombat};
 	static const FArm Budiaq{{45545, "Training Budiaq", 0x06001656}, SwordCombat};
 	static const FArm Tungi{{45533, "Training Tungi", 0x06001688}, SwordCombat};
-	static const FArm Shortbow{{12741, "Training Shortbow", 0x06001599}, BowNoAmmo};
-	static const FArm Atlatl{{12746, "Training Atlatl", 0x06002374}, AtlatlCombat};
-	static const FArm Crossbow{{12749, "Light Training Crossbow", 0x060015AD}, CrossbowNoAmmo};
+	static const FArm Shortbow{{12741, "Training Shortbow", 0x06001599}, BowCombat, {31717, "Arrows", 0x060010E6, 250}};
+	static const FArm Atlatl{{12746, "Training Atlatl", 0x06002374}, AtlatlCombat,
+		{31715, "Atlatl Darts", 0x06002375, 250}};
+	static const FArm Crossbow{{12749, "Light Training Crossbow", 0x060015AD}, CrossbowCombat,
+		{31716, "Quarrels", 0x060010C0, 250}};
 	static const FArm Spadone{{41512, "Training Spadone", 0x06006B80}, TwoHandedCombat};
 	static const FArm Wand{{12748, "Training Wand", 0x06002A3C}, MagicStyle};
 
@@ -138,15 +141,10 @@ namespace AcCore
 		}
 	}
 
-	static void AddOther(uint32_t Skill, const FArm* Arm, std::vector<FStartingItem>& Out)
+	static void AddOther(uint32_t Skill, std::vector<FStartingItem>& Out)
 	{
 		switch (Skill)
 		{
-		case MissileWeapons:
-			Out.push_back(Arm == &Shortbow ? FStartingItem{31717, "Arrows", 0x060010E6, 250}
-				: Arm == &Atlatl ? FStartingItem{31715, "Atlatl Darts", 0x06002375, 250}
-				: FStartingItem{31716, "Quarrels", 0x060010C0, 250});
-			break;
 		case Shield: Out.push_back({StartingShieldClassId, "Round Shield", 0x060013FF}); break;
 		case CreatureEnchantment: Out.push_back({15268, "Foci of Enchantment", 0x0600207C}); break;
 		case ItemEnchantment: Out.push_back({15269, "Foci of Artifice", 0x06001F97}); break;
@@ -176,9 +174,9 @@ namespace AcCore
 			if (const FArm* Arm = HasSkill(TrainedSkills, Skill) ? FindArm(Heritage, Skill) : nullptr)
 			{
 				Gear.push_back(Arm->Item);
-				if (Skill == MissileWeapons)
+				if (Arm->Ammunition.WeenieClassId != 0)
 				{
-					AddOther(Skill, Arm, Gear);
+					Gear.push_back(Arm->Ammunition);
 				}
 			}
 		}
@@ -192,7 +190,7 @@ namespace AcCore
 		{
 			if (HasSkill(TrainedSkills, Skill))
 			{
-				AddOther(Skill, nullptr, Gear);
+				AddOther(Skill, Gear);
 			}
 		}
 		return Gear;
@@ -260,6 +258,7 @@ namespace AcCore
 				// The other hand is free beside a one-handed weapon alone.
 				Arms.bShield = bShield && Arm->Style == SwordCombat;
 				Arms.Style = Arms.bShield ? SwordShieldCombat : Arm->Style;
+				Arms.AmmunitionClassId = Arm->Ammunition.WeenieClassId;
 				return Arms;
 			}
 		}

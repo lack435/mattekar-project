@@ -914,12 +914,59 @@ bool UAcRegionalScenerySubsystem::EnsureCellActor(FCellState& Cell, UWorld& Worl
 			Effect->Settings.WeightedBlendables.Array.Emplace(1.0f, Grade);
 			Effect->RegisterComponent();
 		}
-		if (Cell.Region->CanyonRelief)
-		{
-			Cell.Region->CanyonRelief->Attach(*Actor, *Cell.Region->CanyonPlateMaterial, *Cell.Region->CanyonCliffMaterial);
-		}
 	}
 	return true;
+}
+
+static FGraphEventArray RequestReliefMaterial(UMaterialInterface& Material)
+{
+	// As FAcCanyonRelief::Attach draws it. A procedural mesh has no Lumen cards.
+	FPSOPrecacheParams Params;
+	Params.bAffectDynamicIndirectLighting = false;
+	Params.SetMobility(EComponentMobility::Static);
+	return AcUtil::RequestMeshPipelines(Material, Params, EPSOPrecachePriority::High);
+}
+
+void UAcRegionalScenerySubsystem::RequestReliefPipelines()
+{
+	if (bReliefAsked || !FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled())
+	{
+		return;
+	}
+	bReliefAsked = true;
+	const TArray<FSoftObjectPath> Paths = FAcCanyonStream::ListReliefMaterials();
+	UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate::CreateWeakLambda(this, [this, Paths]()
+	{
+		for (const FSoftObjectPath& Path : Paths)
+		{
+			// A missing one is reported by the landblock that needs it. IsReliefReady waits for what this starts.
+			if (UMaterialInterface* Material = Cast<UMaterialInterface>(Path.ResolveObject()))
+			{
+				RequestReliefMaterial(*Material);
+				EarlySurfaces.Add(Material);
+			}
+		}
+	}));
+}
+
+bool UAcRegionalScenerySubsystem::IsReliefReady(const UAcRegionalSceneryData& Region)
+{
+	FGraphEventArray Compiling;
+	for (UMaterialInstanceDynamic* Material : {Region.CanyonPlateMaterial.Get(), Region.CanyonCliffMaterial.Get()})
+	{
+		Compiling.Append(RequestReliefMaterial(*Material));
+	}
+	// Asked for again every frame until they are ready.
+	for (const FGraphEventRef& Pipeline : Compiling)
+	{
+		ReliefPipelines.AddUnique(Pipeline);
+	}
+	return Compiling.IsEmpty();
+}
+
+uint32 UAcRegionalScenerySubsystem::CountReliefPipelines()
+{
+	return AcUtil::CountCompiling(ReliefPipelines);
 }
 
 // A page's pieces without those rooted under a building floor, whether it is level with the ground or stands
@@ -1209,6 +1256,7 @@ void UAcRegionalScenerySubsystem::Update(UAcWorldStreamer& Streamer, const TSet<
 				Actor->Destroy();
 			}
 			Cell.Actor.Reset();
+			Cell.bReliefAttached = false;
 			Cell.NextGroup = 0;
 			Cell.CoveredGroups.Reset();
 			continue;
@@ -1221,6 +1269,11 @@ void UAcRegionalScenerySubsystem::Update(UAcWorldStreamer& Streamer, const TSet<
 				continue;
 			}
 			--Budget;
+		}
+		if (Cell.Region->CanyonRelief && !Cell.bReliefAttached && Cell.Actor.IsValid() && IsReliefReady(*Cell.Region))
+		{
+			Cell.bReliefAttached = true;
+			Cell.Region->CanyonRelief->Attach(*Cell.Actor, *Cell.Region->CanyonPlateMaterial, *Cell.Region->CanyonCliffMaterial);
 		}
 		while (Budget > 0 && Cell.Actor.IsValid() && Cell.NextGroup < Cell.Source->Groups.Num())
 		{

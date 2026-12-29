@@ -443,11 +443,12 @@ void UAcLobbyScreen::PresentStageStatus()
 	}
 
 	const bool bShowPrimaryAction = Message.Action == EAcLobbyStatusAction::ChooseDataFolder
-		|| Message.Action == EAcLobbyStatusAction::ServerSettings;
+		|| Message.Action == EAcLobbyStatusAction::ServerSettings || Message.Action == EAcLobbyStatusAction::TryAgain;
 	if (bShowPrimaryAction)
 	{
 		StatusActionButton->SetLabel(Message.Action == EAcLobbyStatusAction::ChooseDataFolder
 			? LOCTEXT("StatusChooseDataFolder", "Choose Data Folder")
+			: Message.Action == EAcLobbyStatusAction::TryAgain ? LOCTEXT("StatusTryAgain", "Try Again")
 			: LOCTEXT("StatusServerSettings", "Server Settings"));
 	}
 	AcLobbySetShown(*StatusActionButton, bShowPrimaryAction);
@@ -484,6 +485,14 @@ void UAcLobbyScreen::HandleStatusAction()
 		return;
 	}
 	const EAcLobbyStatusAction Action = Domain->GetStatusMessage().Action;
+	if (Action == EAcLobbyStatusAction::TryAgain)
+	{
+		if (Domain->RequestPlay(Domain->FindStatusServerId(PlayServerId), GetPlayAccountId()))
+		{
+			RefreshPlay();
+		}
+		return;
+	}
 	if (Action != EAcLobbyStatusAction::ChooseDataFolder && Action != EAcLobbyStatusAction::ServerSettings)
 	{
 		return;

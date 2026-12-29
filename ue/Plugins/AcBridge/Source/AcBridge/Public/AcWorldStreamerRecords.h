@@ -200,6 +200,7 @@ struct FAcPendingSceneBuild
 struct FAcPendingSceneryBatch
 {
 	uint32 ModelId = 0;
+	TOptional<uint32> PlacementVariant;
 	bool bDefaultAnimated = false;
 	bool bLeafySplitBatch = false;
 	/** Its mesh was built from the DAT record alone, without what is fitted to a prepared one. */

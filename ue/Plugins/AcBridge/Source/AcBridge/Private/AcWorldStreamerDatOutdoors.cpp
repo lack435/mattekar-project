@@ -109,6 +109,7 @@ void UAcWorldStreamer::LoadPreparedOverlay(const FString& SlotRoot, const FStrin
 {
 	State().PreparedOverlay.Load(SlotRoot);
 	State().PreparedDatDirectory = DatDirectory;
+	State().ServerBuildingBlocks.Reset();
 	FindChangedModels();
 }
 
@@ -117,6 +118,8 @@ void UAcWorldStreamer::FindChangedModels()
 	State().ChangedModels.Reset();
 	State().ChangedPortalRecords = State().PreparedDatDirectory.IsEmpty() ? TSet<uint32>() :
 		State().PreparedOverlay.FindChangedPortalRecords(State().PreparedDatDirectory);
+	State().NewEnvironments = State().PreparedDatDirectory.IsEmpty() ? TSet<uint32>() :
+		State().PreparedOverlay.FindNewEnvironments(State().PreparedDatDirectory);
 	if (!State().ChangedPortalRecords.IsEmpty())
 	{
 		UE_LOG(LogAcWorldStream, Log, TEXT("[prepared overlay] %d model and texture records changed since; what is placed from them draws from the DATs"),

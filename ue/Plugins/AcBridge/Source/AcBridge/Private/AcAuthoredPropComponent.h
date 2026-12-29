@@ -166,6 +166,10 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FlameMaterials;
 	/** Fixture lights moved into an authored lantern's flame, with their retail relative location. */
 	TMap<TWeakObjectPtr<UPointLightComponent>, FVector> NativeLightLocations;
+	/** How the lamp's own housing shades its light (AcAuthoredPropCatalog::LightProfilePath), or null. */
+	UPROPERTY(Transient) TObjectPtr<class UTextureLightProfile> LightProfile = nullptr;
+	/** The lights wearing LightProfile, with their own relative rotation. */
+	TMap<TWeakObjectPtr<UPointLightComponent>, FRotator> ProfiledLights;
 	/** The parts SetHoldsFireLights took the shadow from, while another fixture's fire lights stand inside this kit. */
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> UnshadowedParts;
 	TArray<TWeakObjectPtr<UAcParticlePrimitive>> FlamePrimitives;
@@ -311,6 +315,8 @@ private:
 	/** The same on a streamed lantern's retry ticks, whose search every lantern shares for the frame. */
 	void RetryShoLantern();
 	void UpdateHangingLantern(bool bEnabled);
+	/** Give the lamp's lights its housing's light profile, or (false) hand them back round. */
+	void ApplyLightProfile(bool bEnabled);
 	void UpdateFortFixture(bool bEnabled);
 	void UpdateFlamePillar(bool bEnabled);
 	/** The cooking tripod's kettle, on its rope and sling, sways a little about the hang point. */

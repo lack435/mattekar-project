@@ -5,6 +5,10 @@
 
 namespace AcCore
 {
+	// For each of a Setup's lists; the wire names a part by one byte. The most in retail: 81 parts, 19 placements,
+	// 9 holding locations, 7 cylinders, 5 spheres.
+	static constexpr size_t MaximumSetupEntries = 256;
+
 	bool DecodeDatSetup(const uint8_t* Bytes, size_t Size, FDatSetup& OutRecord)
 	{
 		OutRecord = {};
@@ -18,7 +22,7 @@ namespace AcCore
 		Record.Flags = Reader.U32();
 		const size_t ParentBytes = (Record.Flags & 1) ? 4 : 0;
 		const size_t ScaleBytes = (Record.Flags & 2) ? 12 : 0;
-		const size_t PartCount = Reader.Count(4 + ParentBytes + ScaleBytes);
+		const size_t PartCount = Reader.LimitedCount(4 + ParentBytes + ScaleBytes, MaximumSetupEntries);
 		Record.Parts.resize(PartCount);
 		for (uint32_t& Part : Record.Parts)
 		{
@@ -33,7 +37,7 @@ namespace AcCore
 				Record.PartScales.push_back(Reader.Vector());
 			}
 		}
-		const size_t HoldingCount = Reader.Count(36);
+		const size_t HoldingCount = Reader.LimitedCount(36, MaximumSetupEntries);
 		for (size_t Index = 0; Index < HoldingCount; ++Index)
 		{
 			const uint32_t Key = Reader.U32();
@@ -43,6 +47,10 @@ namespace AcCore
 		Reader.Skip(Reader.Count(36) * 36); // Connection points.
 		// If a placement exists, its key and frames must fit, even in the x86 build.
 		const uint32_t PlacementCount = Reader.U32();
+		if (PlacementCount > MaximumSetupEntries)
+		{
+			return false;
+		}
 		if (PlacementCount)
 		{
 			const size_t FrameCount = Reader.Count(static_cast<uint32_t>(PartCount), 28);
@@ -68,12 +76,12 @@ namespace AcCore
 				Record.Placements.insert_or_assign(Key, std::move(Frames));
 			}
 		}
-		Record.Cylinders.resize(Reader.Count(20));
+		Record.Cylinders.resize(Reader.LimitedCount(20, MaximumSetupEntries));
 		for (FDatCylinder& Cylinder : Record.Cylinders)
 		{
 			Cylinder = {Reader.Vector(), Reader.Float(), Reader.Float()};
 		}
-		Record.Spheres.resize(Reader.Count(16));
+		Record.Spheres.resize(Reader.LimitedCount(16, MaximumSetupEntries));
 		for (FDatSphere& Sphere : Record.Spheres)
 		{
 			Sphere = Reader.Sphere();

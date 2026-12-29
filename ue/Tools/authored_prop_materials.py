@@ -13,6 +13,7 @@ import preview_inn_tableware as inn_tableware
 import preview_cellar_storage as cellar
 import preview_cooperage_finish as cooperage_finish
 import preview_wall_lantern as lantern
+import lamp_housing_glow
 import authored_roof_weather as weather
 import material_weather_intent as intent
 import prop_snow
@@ -211,8 +212,10 @@ def material(family, part, directory, textures):
     if not candidate.get_path_name().startswith('/Engine/Transient'):
         raise RuntimeError('Prop recipe returned a saved material for ' + family + '_' + part + ': ' +
                            candidate.get_path_name())
-    return unreal.AcHoltburgPreviewLibrary.promote_holtburg_material(
-        weather_intent(candidate, family, part), path)
+    candidate = weather_intent(candidate, family, part)
+    if family == 'lantern' and part in ('iron', 'edge'):
+        lamp_housing_glow.light(candidate, 'wall-lantern')
+    return unreal.AcHoltburgPreviewLibrary.promote_holtburg_material(candidate, path)
 
 
 def breathing(mat, period, depth):

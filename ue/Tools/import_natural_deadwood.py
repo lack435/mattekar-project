@@ -18,10 +18,48 @@ from tools.world_art import temperate_tree_catalog as trees
 
 SOURCE = trees.SOURCE.with_name('NaturalDeadwood')
 ROOT = '/Game/Mattekar/Rendition/WorldArt/NaturalDeadwood'
+STORM = {'deadwood-arch': 'HollowStump', 'deadwood-high-root': 'HighRoot'}
 
 
-def material(horizontal=False):
+def import_field(name, filename):
+    task = unreal.AssetImportTask()
+    for key, value in dict(filename=str(SOURCE/filename), destination_path=ROOT,
+                           destination_name=name, automated=True, replace_existing=True,
+                           save=False, factory=unreal.TextureFactory()).items():
+        task.set_editor_property(key, value)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    if not task.get_editor_property('imported_object_paths'):
+        raise RuntimeError('Cannot import '+name)
+    texture = unreal.load_asset(ROOT+'/'+name)
+    # Finish the factory's initial build before replacing compression. Otherwise
+    # the new material can sample the white fallback for the rest of this session.
+    unreal.AcAssetCompilationLibrary.finish_pending_compilation()
+    texture.set_editor_properties(dict(srgb=False, compression_no_alpha=False,
+                                       compression_settings=unreal.TextureCompressionSettings.TC_BC7,
+                                       mip_gen_settings=unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE,
+                                       never_stream=False))
+    unreal.AcAssetCompilationLibrary.finish_pending_compilation()
+    if not unreal.EditorAssetLibrary.save_loaded_asset(texture, only_if_is_dirty=False):
+        raise RuntimeError('Cannot save '+name)
+    return texture
+
+
+def material(horizontal=False, storm=None, detail=None, windfall=False):
     name = 'M_LengthwiseDeadwood' if horizontal else 'M_NaturalDeadwood'
+    fields = {}
+    if storm:
+        name = 'M_Deadwood'+STORM[storm]
+        record = json.loads((SOURCE/(storm+'.provenance.json')).read_bytes())
+        fields.update(detail)
+        for field in ('Paint','Relief'):
+            fields[field] = import_field('T_Deadwood'+STORM[storm]+'_'+field,
+                                         record['surface'][field.lower()])
+    if windfall:
+        name = 'M_DeadwoodWindfall'
+        fields.update(detail)
+        for field, key in [('Paint','paint'),('Relief','relief'),('Wood','wood'),
+                           ('WoodRelief','checks_relief')]:
+            fields[field] = import_field('T_DeadwoodWindfall_'+field,'windfall-'+key+'.png')
     path = ROOT+'/'+name
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         result = unreal.load_asset(path)
@@ -38,12 +76,26 @@ def material(horizontal=False):
         quiet(result, 'tangent_space_normal', False)
         quiet(result, 'used_with_instanced_static_meshes', True)
         quiet(result, 'dithered_lod_transition', True)
-        pigment = node(unreal.MaterialExpressionVertexColor)
         position = node(unreal.MaterialExpressionWorldPosition)
-        bindings = dict(UV=node(unreal.MaterialExpressionTextureCoordinate), Color=pigment,
-                        P=position, Model=interpolated(result, mesh_position(result, position)),
+        bindings = dict(UV=node(unreal.MaterialExpressionTextureCoordinate), P=position,
                         NormalWS=node(unreal.MaterialExpressionVertexNormalWS))
-        if horizontal:
+        if storm or windfall:
+            bindings['EyePosition'] = node(unreal.MaterialExpressionCameraPositionWS)
+            bindings['Wall'] = node(unreal.MaterialExpressionVertexColor)
+            if windfall:
+                bindings['Weathering'] = (bindings['Wall'], 'A')
+            if storm:
+                bindings['Root'] = node(unreal.MaterialExpressionConstant)
+                quiet(bindings['Root'], 'r', float(storm == 'deadwood-high-root'))
+            for field, texture in fields.items():
+                obj = node(unreal.MaterialExpressionTextureObject)
+                quiet(obj, 'texture', texture)
+                quiet(obj, 'sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+                bindings[field] = obj
+        else:
+            bindings['Color'] = node(unreal.MaterialExpressionVertexColor)
+            bindings['Model'] = interpolated(result, mesh_position(result, position))
+        if horizontal or windfall:
             # Resolve the half turn between bridge sections in the shader.
             along = node(unreal.MaterialExpressionConstant3Vector)
             quiet(along, 'constant', unreal.LinearColor(0., 1., 0., 1.))
@@ -55,6 +107,10 @@ def material(horizontal=False):
                 raise RuntimeError('Cannot transform the longitudinal axis')
             bindings['Axis'] = interpolated(result, axis)
         source = SOURCE/('lengthwise.hlsl' if horizontal else 'deadwood.hlsl')
+        if storm:
+            source = SOURCE/'storm.hlsl'
+        if windfall:
+            source = SOURCE/'windfall.hlsl'
         shader = source.read_text(encoding='ascii')
         surface = surface_node(result, shader, bindings,
                                (('Colour', 3), ('Normal', 3), ('Roughness', 1)))
@@ -97,15 +153,22 @@ def install(asset, finish):
     print('DEADWOOD_IMPORT', asset, counts)
 
 
-def build():
+def build(storm_only=False):
     require_no_play_session('Importing natural deadwood')
     trees.build_specs()
-    finish = material()
-    lengthwise = material(horizontal=True)
-    for model, asset in trees.NATURAL_DEADWOOD.items():
-        horizontal = 0x01004D9E <= model <= 0x01004DA3 or 0x01004DA9 <= model <= 0x01004DAE
-        install(asset, lengthwise if horizontal else finish)
+    detail = {key: import_field('T_Deadwood'+key, 'storm-'+key.lower()+'.png')
+              for key in ('Fibre','Checks')}
+    if not storm_only:
+        finishes = {'windfall.hlsl': material(windfall=True, detail=detail),
+                    'lengthwise.hlsl': material(horizontal=True),
+                    'deadwood.hlsl': material()}
+    for asset in trees.NATURAL_DEADWOOD.values():
+        if asset in STORM:
+            install(asset, material(storm=asset, detail=detail))
+        elif not storm_only:
+            record = json.loads((SOURCE/(asset+'.provenance.json')).read_bytes())
+            install(asset, finishes[record['surface']['shader']])
 
 
 if __name__ == '__main__':
-    build()
+    build(storm_only='--storm' in sys.argv)

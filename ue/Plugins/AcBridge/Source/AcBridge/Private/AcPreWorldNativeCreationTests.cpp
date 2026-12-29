@@ -365,6 +365,7 @@ bool FAcPreWorldTypedAttributeTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	using namespace AcPreWorldScreenTests;
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
@@ -600,6 +601,106 @@ bool FAcPreWorldNativeDeletionPresentationTest::RunTest(const FString& Parameter
 	TestEqual(TEXT("same-session character stays on the roster"), Domain->GetModel()->GetIdentities().Num(), 2);
 	TestTrue(TEXT("actions stay enabled after rejection"),
 		Domain->GetModel()->CanDelete() && Domain->GetModel()->CanCreate());
+	return true;
+}
+
+// #10181: a created character enters the world at once, and the creator stays up until the world covers it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldEnterCreatedTest,
+	"Mattekar.UI.PreWorld.EnterCreated",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldEnterCreatedTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using EResult = FAcNativeSessionUpdate::FCharacterMutationResult::EState;
+	constexpr uint32 Older = 0x50000001u;
+	constexpr uint32 Created = 0x50000002u;
+	constexpr uint32 Request = 7u;
+	UAcPreWorldDomain* Domain = nullptr;
+	int32 Entries = 0;
+	bool bTakesEntry = true;
+	FAcNativeSessionUpdate Update;
+	const auto Tick = [&]
+	{
+		++Update.Revision;
+		Domain->TickNative(&Update, 0.0f);
+	};
+	/** A creator whose character is with the server, which then answers. */
+	const auto Answer = [&](EResult Result)
+	{
+		Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+		FAcUiModelTestAccess::AttachPreWorldNativeLobby(*Domain, *NewObject<UAcLobbyDomain>());
+		FAcUiModelTestAccess::SetPreWorldOperationSender(*Domain, [&](uint32 Operation)
+		{
+			Entries += Operation == AC_PREWORLD_OPERATION_ENTER;
+			return bTakesEntry;
+		});
+		Entries = 0;
+		Update = FAcNativeSessionUpdate();
+		Update.Phase = EAcNativeSessionPhase::CharacterList;
+		Update.AllowedCharacters = 20;
+		Update.Characters.Add({Older, TEXT("Aldric"), 0, false});
+		Tick();
+		Domain->NativeCreation = MakeShared<FAcPreWorldNativeCreation>();
+		Domain->ApplyNativeRoster(Update, Older, true);
+		Domain->NativeCreationRequestId = Update.Creation.RequestId = Request;
+		Update.Creation.State = Result;
+		if (Result == EResult::Succeeded)
+		{
+			Update.Creation.CharacterId = Created;
+			Update.Characters.Add({Created, TEXT("Bea"), 0, false});
+		}
+		Tick();
+	};
+	const auto StandsInCreator = [&]
+	{
+		return Domain->GetModel()->GetMode() == EAcPreWorldPresentationMode::Creating && Domain->NativeCreation &&
+			Domain->GetModel()->GetOperationStatus() == EAcPreWorldOperationStatus::Pending && Domain->IsEntering();
+	};
+	const auto IsChosenInRoster = [&]
+	{
+		return Domain->GetModel()->GetMode() == EAcPreWorldPresentationMode::CharacterList && !Domain->NativeCreation &&
+			Domain->GetModel()->GetSelectedGid() == Created && !Domain->IsEntering() &&
+			Domain->GetModel()->GetOperationStatus() == EAcPreWorldOperationStatus::Rejected &&
+			!Domain->GetModel()->GetStatusMessage().IsEmpty();
+	};
+
+	Answer(EResult::Succeeded);
+	TestTrue(TEXT("a created character goes in, from the creator"), Entries == 1 && StandsInCreator());
+	TestFalse(TEXT("which cannot be left any more"), Domain->RequestCancelCreation(true));
+	Tick();
+	TestTrue(TEXT("the list sent again changes nothing"), Entries == 1 && StandsInCreator());
+	Update.Phase = EAcNativeSessionPhase::Entering;
+	Tick();
+	TestTrue(TEXT("nor does the wait"), StandsInCreator());
+	Update.Phase = EAcNativeSessionPhase::InWorld;
+	Tick();
+	TestTrue(TEXT("the world ends the creator"), !Domain->NativeCreation && !Domain->IsEntering() &&
+		Domain->GetModel()->GetMode() == EAcPreWorldPresentationMode::InWorld);
+
+	for (const EResult Refusal : {EResult::Rejected, EResult::Indeterminate})
+	{
+		Answer(Refusal);
+		TestTrue(TEXT("a character not made stays in the creator"), Entries == 0 && !Domain->IsEntering() &&
+			Domain->NativeCreation && Domain->GetModel()->GetMode() == EAcPreWorldPresentationMode::Creating);
+	}
+
+	Answer(EResult::Succeeded);
+	Update.EntryRefusedCharacterId = Created;
+	Tick();
+	TestTrue(TEXT("one that cannot go in is chosen on character select, with the reason"), IsChosenInRoster());
+	bTakesEntry = false;
+	Answer(EResult::Succeeded);
+	TestTrue(TEXT("as is one whose entry is not taken at all"), IsChosenInRoster());
+	bTakesEntry = true;
+
+	Answer(EResult::Succeeded);
+	Update.Phase = EAcNativeSessionPhase::Closing;
+	Tick();
+	TestTrue(TEXT("a session that ends takes the creator down"), !Domain->IsEntering() &&
+		Domain->GetModel()->GetMode() == EAcPreWorldPresentationMode::Disconnected);
+	Domain->TickNative(nullptr, 0.0f);
+	TestTrue(TEXT("and keeps no draft to create again"), !Domain->NativeCreation && !Domain->KeptNativeCreation.Creation);
 	return true;
 }
 

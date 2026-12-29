@@ -171,9 +171,10 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 			const bool bPicker = Pickers.Contains(static_cast<int32>(Row.Field));
 			UHorizontalBox* RowBox = Cast<UHorizontalBox>(StepperRows.FindRef(
 				AcAppearanceEditorRows::RowKey(Row.Field, Row.Index)));
-			if (bPicker && RowBox && !PickerRows.Contains(static_cast<int32>(Row.Field)))
+			// A picker may exist and stand in no row: every one given is painted, a row left out or not (#10192).
+			if (UPanelWidget* Added = bPicker && RowBox ? FindOrAddPicker(Row.Field) : nullptr; Added && Added->GetParent() != RowBox)
 			{
-				UHorizontalBoxSlot* PickerSlot = RowBox->AddChildToHorizontalBox(FindOrAddPicker(Row.Field));
+				UHorizontalBoxSlot* PickerSlot = RowBox->AddChildToHorizontalBox(Added);
 				PickerSlot->SetSize(AppearanceEditorFill(1.0f));
 				PickerSlot->SetVerticalAlignment(VAlign_Center);
 			}

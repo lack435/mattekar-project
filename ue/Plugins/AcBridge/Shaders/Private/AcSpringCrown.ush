@@ -18,7 +18,7 @@ float3 AcSpringCrown(float Spring, float3 RootCm, float Variation, float Species
 }
 
 float3 AcSpringLeaf(float3 Surface, float3 Growth, float3 LocalCm, float Leaf, float Transmission,
-	bool LimitMature = false)
+	bool LimitMature = false, bool LimitYoung = false)
 {
 	[branch] if (Growth.x <= 0.0 || Leaf <= 0.0)
 	{
@@ -57,12 +57,38 @@ float3 AcSpringLeaf(float3 Surface, float3 Growth, float3 LocalCm, float Leaf, f
 		Mature *= min(1.0, 2.5 * Light / max(1.0e-6, MatureLight));
 	}
 	float3 Young = Pale * float3(1.66, 2.32, 0.44);
+	// Tall pale wetland crowns clear Tips and Leader across most of the canopy,
+	// so cap Young too and softly roll off high luminance while scaling RGB
+	// uniformly to preserve hue and internal crown shading (#10169).
+	if (LimitYoung)
+	{
+		float YoungLight = dot(Young, float3(0.2126, 0.7152, 0.0722));
+		Young *= min(1.0, 2.8 * Light / max(1.0e-6, YoungLight));
+	}
 	float3 Colour = lerp(Mature, Young, Tips * Open);
+	if (LimitYoung)
+	{
+		float ColourLight = dot(Colour, float3(0.2126, 0.7152, 0.0722));
+		float SoftCeil = 0.50;
+		float TargetLight = ColourLight * SoftCeil / max(1.0e-6, ColourLight + SoftCeil);
+		Colour *= TargetLight / max(1.0e-6, ColourLight);
+	}
 	if (!LimitMature)
 	{
 		Colour *= lerp(1.0, 1.75, Transmission);
 	}
 	return lerp(Surface, saturate(Colour), Growth.x * 0.88);
+}
+
+// Derive spring backlight from the finished spring BaseColor times the
+// material's own default transmission ratio, without running sqrt or an
+// extra gain on an already scaled subsurface input (#10169).
+float3 AcSpringTransmission(float3 SpringBase, float3 DefaultTransmission, float3 DefaultBase)
+{
+	float BaseLight = dot(DefaultBase, float3(0.2126, 0.7152, 0.0722));
+	float TxLight = dot(DefaultTransmission, float3(0.2126, 0.7152, 0.0722));
+	float Ratio = saturate(TxLight / max(1.0e-6, BaseLight));
+	return SpringBase * Ratio;
 }
 
 // A species can also wear its spring colours year round. This is pigment

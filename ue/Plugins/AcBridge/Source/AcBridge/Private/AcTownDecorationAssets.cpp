@@ -1,5 +1,7 @@
 #include "AcTownDecorationAssets.h"
 #include "AcAssetLibrary.h"
+#include "AcAuthoredPropCatalog.h"
+#include "AcAuthoredPropPolicy.h"
 #include "AcCandethMarket.h"
 #include "AcCandethWaylights.h"
 #include "AcChimneyFlues.h"
@@ -179,7 +181,7 @@ TArray<AcTownDecorationAssets::ESet> AcTownDecorationAssets::RequiredSets(uint32
 		}
 	}
 	if (AcCottageInterior::IsRoom(ModelOrShape)) { Result.Add(ESet::CottageRoom); }
-	if (ModelOrShape == 0x03480000) { Result.Add(ESet::CottageLantern); }
+	if (ModelOrShape == 0x03480000) { Result.Append({ESet::CottageLantern, ESet::CottageLanternLight}); }
 	if (AcCottageInterior::IsTimber(ModelOrShape)) { Result.Add(ESet::CottageTimber); }
 	if (ModelOrShape == AcCottageInterior::ExteriorId) { Result.Add(ESet::CottageExterior); }
 	if (AcGeneralStore::IsStair(ModelOrShape)) { Result.Add(ESet::Stairs); }
@@ -323,6 +325,11 @@ TArray<FSoftObjectPath> AcTownDecorationAssets::Paths(ESet Set)
 		Set == ESet::Mage || Set == ESet::GeneralStore || Set == ESet::CottageExterior || Set == ESet::TowerHouse)
 	{
 		Result.Append(AcAluvianPlaster::AssetPaths());
+	}
+	if (Set == ESet::CottageLanternLight)
+	{
+		Result.Add(ObjectPath(AcAuthoredPropCatalog::LightProfilePath(AcAuthoredProp::ERole::WallLantern)));
+		return Result;
 	}
 	if (Set == ESet::CottageLantern)
 	{

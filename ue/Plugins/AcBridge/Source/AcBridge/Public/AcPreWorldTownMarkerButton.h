@@ -5,8 +5,9 @@
 #include "AcPreWorldTownMarkerButton.generated.h"
 
 class UAcPreWorldScreen;
+class UAcPreWorldTownMarker;
 
-/** One clickable start-town marker over the retail map of Dereth. */
+/** One clickable start-town marker over the map of Dereth. */
 UCLASS()
 class ACBRIDGE_API UAcPreWorldTownMarkerButton : public UButton
 {
@@ -15,11 +16,15 @@ class ACBRIDGE_API UAcPreWorldTownMarkerButton : public UButton
 public:
 	void Configure(UAcPreWorldScreen* InOwner, int32 InStartArea);
 	int32 GetStartArea() const { return StartArea; }
+	/** What it shows; its content, drawn from the button's own state. */
+	void SetMarker(UAcPreWorldTownMarker& InMarker);
+	UAcPreWorldTownMarker* GetMarker() const { return Marker; }
 
 private:
 	UFUNCTION()
 	void HandleClicked();
 
 	TWeakObjectPtr<UAcPreWorldScreen> OwnerScreen;
+	UPROPERTY(Transient) TObjectPtr<UAcPreWorldTownMarker> Marker = nullptr;
 	int32 StartArea = INDEX_NONE;
 };

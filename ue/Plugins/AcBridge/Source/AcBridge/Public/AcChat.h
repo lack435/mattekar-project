@@ -71,6 +71,8 @@ public:
 	void SubmitRetailEntry();
 	/** Prefill a tell in the main entry and focus it. A retail log link uses stock's @tell draft. */
 	bool BeginTellRecipient(const FString& Recipient, bool bFromRetailLog = false);
+	/** Empties the entry if it still holds just what BeginTellRecipient put there: the tell was called off. */
+	void DropUntouchedTell();
 	/**
 	 * ADR 0046 tooling (ac_ui focus id=Chat): move keyboard focus into the chat entry, where the
 	 * Focus Chat key moves it (text entry, cursor shown), but without the key's input mode change,
@@ -445,6 +447,8 @@ private:
 	float ReturnOpacity = ReturnFadedOpacity;
 	/** The entry's last draft whose command fit the chat channel (#2096); an over-long edit restores it. */
 	FText LastFittingEntry;
+	/** What BeginTellRecipient put in the entry last. */
+	FString TellPrefill;
 
 	// Original View's retail main chat (AcChatRetail.cpp).
 	friend struct FAcChatRetailTestAccess;

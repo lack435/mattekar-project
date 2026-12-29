@@ -65,6 +65,45 @@ void UAcPreWorldDomain::LeaveNativeCreation(const FAcNativeSessionUpdate& Update
 	Model->SetOperationState(EAcPreWorldOperationStatus::Idle, FString());
 }
 
+void UAcPreWorldDomain::EndNativeCreation()
+{
+	EnteringCreatedId = 0;
+	NativeCreation.Reset();
+	NativeCreationRequestId = 0;
+	CreationDraft.Reset();
+	bCreationDraftAppliedThisTick = false;
+	Model->ClearCreationDraft();
+}
+
+void UAcPreWorldDomain::EnterCreated(const FAcNativeSessionUpdate& Update)
+{
+	RememberCreatedLook(Update);
+	NativeCreationRequestId = 0;
+	const uint32 CharacterId = Update.Creation.CharacterId;
+	const bool bEnters = TestOperationSender ? TestOperationSender(AC_PREWORLD_OPERATION_ENTER)
+		: Lobby && Lobby->RequestNativeEnter(CharacterId);
+	if (!bEnters)
+	{
+		ShowCreatedInRoster(Update, CharacterId);
+		return;
+	}
+	EnteringCreatedId = CharacterId;
+	Model->SetOperationState(EAcPreWorldOperationStatus::Pending, TEXT("Entering the world..."));
+}
+
+void UAcPreWorldDomain::ShowCreatedInRoster(const FAcNativeSessionUpdate& Update, uint32 CharacterId)
+{
+	EndNativeCreation();
+	ApplyNativeRoster(Update, CharacterId);
+	Model->SetOperationState(EAcPreWorldOperationStatus::Rejected,
+		TEXT("Your character was created but could not enter the world. Choose Enter World to try again."));
+}
+
+bool UAcPreWorldDomain::IsEntering() const
+{
+	return EnteringCreatedId != 0 || (Model && Model->GetMode() == EAcPreWorldPresentationMode::Entering);
+}
+
 bool UAcPreWorldDomain::HasCreationChanged() const
 {
 	if (!NativeCreation || !Model->HasCreationState())
@@ -83,7 +122,8 @@ bool UAcPreWorldDomain::HasCreationChanged() const
 bool UAcPreWorldDomain::SubmitNativeCreationOperation(uint32 Operation, const AcPreWorldCreationProposal* Proposal)
 {
 	const FAcNativeSessionUpdate* Update = Lobby->GetNativeUpdate();
-	if (!Update || Update->Phase != EAcNativeSessionPhase::CharacterList || NativeCreationRequestId || NativeDeletionRequestId)
+	if (!Update || Update->Phase != EAcNativeSessionPhase::CharacterList || NativeCreationRequestId ||
+		EnteringCreatedId || NativeDeletionRequestId)
 	{
 		return false;
 	}

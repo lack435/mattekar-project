@@ -42,6 +42,13 @@ static TArray<TArray<FVector2f>> MakeViewIconStrokes(EViewIcon Icon)
 		AddArc(FVector2f(0.0f, -0.27f), FVector2f(0.2f, 0.2f), 0.0f, 360.0f);
 		AddArc(FVector2f(0.0f, 0.5f), FVector2f(0.38f, 0.38f), 180.0f, 360.0f);
 	}
+	else if (Icon == EViewIcon::Write)
+	{
+		// A pencil, its point at the lower left.
+		Strokes.Add({FVector2f(-0.85f, 0.85f), FVector2f(-0.7f, 0.3f), FVector2f(0.45f, -0.85f), FVector2f(0.85f, -0.45f),
+			FVector2f(-0.3f, 0.7f), FVector2f(-0.85f, 0.85f)});
+		Strokes.Add({FVector2f(0.15f, -0.55f), FVector2f(0.55f, -0.15f)});
+	}
 	else
 	{
 		// A lens.

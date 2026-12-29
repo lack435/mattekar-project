@@ -424,7 +424,7 @@ class GeneratedBaseTests(unittest.TestCase):
         expected.extend({
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/RedGiants/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",
-        } for asset in ("red-snag", "red-spire", "red-fir"))
+        } for asset in ("red-snag", "red-spire", "red-spire-v1", "red-spire-v2", "red-fir"))
         expected.extend({
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/GiantFlowers/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",

@@ -45,6 +45,8 @@
 
 #include "AcPreWorldScreenInternal.h"
 #include "AcCharacterCreateStage.h"
+#include "AcPreWorldTownMap.h"
+#include "AcPreWorldTownMarker.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcCharacterSelectStage.h"
 #include "AcBrightnessCalibrationLayer.h"
@@ -72,6 +74,9 @@ static UAcUiButton* MakeShellGlyphButton(UWidgetTree& Tree, FName Name, const TC
 	Button->SetAccessibleLabel(AccessibleLabel);
 	return Button;
 }
+
+/** The edge the map is mounted in. */
+static constexpr float MapMountPadding = 4.0f;
 
 void UAcPreWorldScreen::BuildLayout()
 {
@@ -1076,7 +1081,7 @@ void UAcPreWorldScreen::BuildCreationContext()
 	MapFrame->SetHeightOverride(420.0f);
 	UBorder* MapMount = AcTextStyle::MakePanel(
 		WidgetTree, TEXT("PreWorldMapMount"),
-		AcTextStyle::PanelRaised(), FMargin(4.0f));
+		AcTextStyle::PanelRaised(), FMargin(MapMountPadding));
 	MapFrame->SetContent(MapMount);
 	MapBlock->AddChildToVerticalBox(MapFrame)->
 		SetHorizontalAlignment(HAlign_Center);
@@ -1093,6 +1098,13 @@ void UAcPreWorldScreen::BuildCreationContext()
 	{
 		MapImageSlot->SetHorizontalAlignment(HAlign_Fill);
 		MapImageSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+	TownMap = WidgetTree->ConstructWidget<UAcPreWorldTownMap>(UAcPreWorldTownMap::StaticClass(), TEXT("PreWorldTownMap"));
+	TownMap->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UOverlaySlot* LandSlot = MapStack->AddChildToOverlay(TownMap))
+	{
+		LandSlot->SetHorizontalAlignment(HAlign_Fill);
+		LandSlot->SetVerticalAlignment(VAlign_Fill);
 	}
 	MapCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(
 		UCanvasPanel::StaticClass(), TEXT("PreWorldMapCanvas"));
@@ -1167,6 +1179,8 @@ void UAcPreWorldScreen::RebuildTownMarkers()
 		Model->HasCreationState();
 	const FVector2D Presented(
 		MapFrame->WidthOverride, MapFrame->HeightOverride);
+	const FVector2D Drawn = Presented - FVector2D(MapMountPadding * 2.0f);
+	bMarkersOnLand = TownMap && TownMap->HasLand();
 
 	// This rebuild destroys the focused marker, so note which town owned focus. The
 	// memory is only taken here, and only given up when the user deliberately goes
@@ -1197,33 +1211,19 @@ void UAcPreWorldScreen::RebuildTownMarkers()
 		UAcPreWorldTownMarkerButton* Marker =
 			WidgetTree->ConstructWidget<UAcPreWorldTownMarkerButton>(
 				UAcPreWorldTownMarkerButton::StaticClass());
-		// A marker whose retail texture has not resolved draws as an accent dot rather than
-		// a resource-less (white) brush.
-		auto MarkerBrush = [this](const FAcPreWorldArtAsset& Asset, float Alpha)
-		{
-			FSlateBrush Result;
-			if (UTexture2D* Texture = AcPreWorldScreenPrivate::LoadArtTexture(PreWorldArt, Asset))
-			{
-				Result.SetResourceObject(Texture);
-			}
-			else
-			{
-				Result.DrawAs = ESlateBrushDrawType::RoundedBox;
-				Result.OutlineSettings.RoundingType = ESlateBrushRoundingType::HalfHeightRadius;
-				Result.TintColor = FSlateColor(FLinearColor(
-					AcTextStyle::Accent().R, AcTextStyle::Accent().G, AcTextStyle::Accent().B, Alpha));
-			}
-			return Result;
-		};
+		// The button is only the place to click; the marker in it draws how it stands.
+		FSlateBrush Bare;
+		Bare.DrawAs = ESlateBrushDrawType::NoDrawType;
 		FButtonStyle Style;
-		const FSlateBrush Brush = bSelected
-			? MarkerBrush(Map.MarkerSelected, 1.0f) : MarkerBrush(Map.MarkerNormal, 0.6f);
-		const FSlateBrush Hovered = MarkerBrush(Map.MarkerSelected, 1.0f);
-		Style.SetNormal(Brush);
-		Style.SetHovered(Hovered);
-		Style.SetPressed(Hovered);
-		Style.SetDisabled(Brush);
+		Style.SetNormal(Bare).SetHovered(Bare).SetPressed(Bare).SetDisabled(Bare);
+		Style.SetNormalPadding(FMargin(0.0f)).SetPressedPadding(FMargin(0.0f));
 		Marker->SetStyle(Style);
+		UAcPreWorldTownMarker* const Look =
+			WidgetTree->ConstructWidget<UAcPreWorldTownMarker>(UAcPreWorldTownMarker::StaticClass());
+		Look->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Look->SetChosen(bSelected);
+		Look->SetPointerLeads(bPointerLeads);
+		Marker->SetMarker(*Look);
 		Marker->Configure(this, Town.StartArea);
 		Marker->SetIsEnabled(bEnabled);
 		UAcTooltipWidget::Apply(Marker, FText::FromString(Town.Name));
@@ -1233,12 +1233,15 @@ void UAcPreWorldScreen::RebuildTownMarkers()
 				bSelected ? TEXT(", selected") : TEXT(""))));
 		TownMarkerButtons.Add(Marker);
 
-		const FAcPreWorldMapPlacement Placement =
-			AcPreWorldMapMarkerPlacement(
-				Map.Size.X, Map.Size.Y, Town.Marker.X, Town.Marker.Y,
-				Map.MarkerSize,
-				static_cast<float>(Presented.X),
-				static_cast<float>(Presented.Y));
+		// On the Map's drawing a town stands where the Map has it; retail's own spots were set by eye on its picture.
+		FVector2D Spot(Town.Marker);
+		if (FVector2D Share = FVector2D::ZeroVector; bMarkersOnLand && TownMap->FindTown(Town.Name, Share))
+		{
+			Spot = Share * FVector2D(Map.Size);
+		}
+		const FAcPreWorldMapPlacement Placement = AcPreWorldMapMarkerPlacement(Map.Size.X, Map.Size.Y,
+			FMath::RoundToInt32(Spot.X), FMath::RoundToInt32(Spot.Y), Map.MarkerSize, static_cast<float>(Drawn.X),
+			static_cast<float>(Drawn.Y));
 		if (UCanvasPanelSlot* MarkerSlot =
 				Cast<UCanvasPanelSlot>(MapCanvas->AddChild(Marker)))
 		{

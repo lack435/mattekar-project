@@ -1099,6 +1099,18 @@ bool UMattekarRenditionSubsystem::ResolveAcPortalSetupMesh(
 	return bResolved;
 }
 
+uint32 UMattekarRenditionSubsystem::GetAcPortalSetupMeshVariantCount(
+	uint32 SetupDid,
+	EMattekarRenditionChoiceV1 Requested) const
+{
+	if (!Coordinator.IsValid() || !DiscoverySnapshot.IsValid())
+	{
+		return 1u;
+	}
+	return FMattekarRenditionProviderPlan::CountAcPortalSetupMeshVariants(
+		DiscoverySnapshot->AcPortalSetupMeshProviders, SetupDid, Requested);
+}
+
 bool UMattekarRenditionSubsystem::ResolveContextualMesh(
 	EMattekarRenditionContextualMeshKind Kind,
 	uint32 Source,

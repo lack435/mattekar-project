@@ -74,21 +74,29 @@ def finish(material, texture, relief_map, asset, description, shader, bark):
                             and node.get_editor_property('description') == 'Only leaves transmit light')
         bind(material, transmission, 'Blade', detail, 'RGB')
         gain = '.46' if asset == 'jungle-canopy' else '.74'
-        quiet(transmission, 'code',
-              f'return Color*({gain}-.22*Blade.b+.09*length(Blade.rg-.5))*(1-step(1.5,UV.x));')
+        if asset in ('red-spire', 'red-fir', 'red-snag'):
+            bind(material, transmission, 'Sky', visibility, '')
+            quiet(transmission, 'code',
+                  f'return Color*({gain}-.22*Blade.b+.09*length(Blade.rg-.5))'
+                  '*lerp(.42,1.,smoothstep(.08,.78,Sky.y))*(1-step(1.5,UV.x));')
+        else:
+            quiet(transmission, 'code',
+                  f'return Color*({gain}-.22*Blade.b+.09*length(Blade.rg-.5))*(1-step(1.5,UV.x));')
         # Leaf vein relief is finer than the fissures on the bole.
         relief = next(node for node in expressions if isinstance(node, unreal.MaterialExpressionCustom)
                       and node.get_editor_property('description').startswith('Fine bark relief'))
         bind(material, relief, 'Blade', detail, 'RGB')
         bind(material, relief, 'Height', pigment, 'BarkHeight')
         grain = '-G*min(1.0,.45/max(length(G),.0001))'
+        wood_tex = None
         if bark is not None:
             wood = editing.create_material_expression(material, unreal.MaterialExpressionTextureSample)
             quiet(wood, 'texture', bark)
             quiet(wood, 'sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+            wood_tex = wood
             bind(material, pigment, 'BarkMap', wood, 'RGB')
             bind(material, relief, 'BarkMap', wood, 'RGB')
-            grain = '(A*(BarkMap.r-.5)+B*(BarkMap.g-.5)*2.0)*sign(D)*inv*3.18'
+            grain = '(A*(BarkMap.r-.5)*4.2+B*(BarkMap.g-.5)*8.0)*sign(D)*inv'
             roughness = custom(material, 'Roughness along wood fibres',
                                'return UV.x < 1.5 ? .84 : Grain;',
                                [('UV', uv, ''), ('Grain', wood, 'A')], unreal.CustomMaterialOutputType.CMOT_FLOAT1)
@@ -96,7 +104,7 @@ def finish(material, texture, relief_map, asset, description, shader, bark):
             film = next(node for node in expressions if isinstance(node, unreal.MaterialExpressionCustom)
                         and node.get_editor_property('description') == 'Vegetation moving water film')
             specular = custom(material, 'Dull winter needle wax',
-                              'return UV.x < 1.5 ? lerp(.2,.043,saturate(Winter)*saturate(Cover)) : .2;',
+                              'return UV.x < 1.5 ? lerp(.2,.043,saturate(Winter)*saturate(Cover)) : .06;',
                               [('UV', uv, ''), ('Winter', winter, ''), ('Cover', cover, '')],
                               unreal.CustomMaterialOutputType.CMOT_FLOAT1)
             assert editing.connect_material_expressions(roughness, '', film, 'DryRoughness')
@@ -119,6 +127,26 @@ return normalize(N+(UV.x<1.5 ? Fold : GRAIN));
                                'return UV.x<1.5 ? lerp(.15,.48,smoothstep(.06,.72,Sky.x)) : .32;',
                                [('Sky', visibility, ''), ('UV', uv, '')],
                                unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+            assert editing.connect_material_property(occlusion, '', prop.MP_AMBIENT_OCCLUSION)
+        elif asset in ('red-spire', 'red-fir', 'red-snag'):
+            # UV3.y carries baked 2-BVH hemisphere shelter; wood also folds in mip-filtered BarkMap.b
+            # crevice occlusion so fibrous fissures read clearly in open shade without shimmering.
+            occ_inputs = [('Sky', visibility, ''), ('UV', uv, '')]
+            if wood_tex is not None:
+                occ_inputs.append(('BarkMap', wood_tex, 'RGB'))
+                occ_code = (
+                    'float N=lerp(.32,1.,smoothstep(.06,.78,Sky.y));'
+                    'float W=lerp(.38,1.,smoothstep(.15,.85,Sky.y))*lerp(.36,1.,smoothstep(.06,.74,BarkMap.b));'
+                    'return UV.x<1.5 ? N : W;'
+                )
+            else:
+                occ_code = (
+                    'float N=lerp(.32,1.,smoothstep(.06,.78,Sky.y));'
+                    'float W=lerp(.38,1.,smoothstep(.15,.85,Sky.y));'
+                    'return UV.x<1.5 ? N : W;'
+                )
+            occlusion = custom(material, 'Shelter in redwood crown and trunk flutes',
+                               occ_code, occ_inputs, unreal.CustomMaterialOutputType.CMOT_FLOAT1)
             assert editing.connect_material_property(occlusion, '', prop.MP_AMBIENT_OCCLUSION)
         # Recompose after replacing dry inputs, so SurfaceTierEnabled's
         # Off branch reads the same values as the High tier on a dry day.

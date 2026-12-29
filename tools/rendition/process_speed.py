@@ -111,7 +111,7 @@ def run_at_full_speed(pid: int | None = None, *, raise_priority: bool = True) ->
             process.ctypes.sizeof(state)))
 
 
-def _process_table() -> dict[int, tuple[int, str]]:
+def process_table() -> dict[int, tuple[int, str]]:
     """Every running process: pid -> (parent pid, image name), from a Toolhelp snapshot."""
     import ctypes
     from ctypes import wintypes
@@ -191,7 +191,7 @@ class FullSpeedTree:
         only while its creation time is unchanged, so a reused pid adopts nothing."""
         if self.root_created is None or _created(self.root) != self.root_created:
             return 0
-        table = _process_table()
+        table = process_table()
         self.tracked = {pid: created for pid, created in self.tracked.items()
                         if pid in table and _created(pid) == created}
         children: dict[int, list[int]] = {}

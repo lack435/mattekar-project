@@ -70,6 +70,8 @@ def _slot_line(slot: dict) -> str:
         fields.append('"broad_chandelier": true')
     if slot.get("chain"):
         fields.append(f'"chain": {_json_string(slot["chain"])}')
+    if slot.get("fixing"):
+        fields.append(f'"fixing": {_json_string(slot["fixing"])}')
     return "{" + ", ".join(fields) + "}"
 
 

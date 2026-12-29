@@ -496,6 +496,7 @@ UStaticMesh* UAcRuntimeContentCacheDomain::AcquireBoundStaticMesh(
 		return nullptr;
 	}
 	++Entry->PinCount;
+	Entry->UnclaimedUntilSeconds = 0.0;
 	Entry->LastUse = ++UseSerial;
 	return Entry->Mesh;
 }
@@ -601,6 +602,7 @@ UTexture2D* UAcRuntimeContentCacheDomain::AcquireRuntimeTexture(uint32 SourceId,
 		return nullptr;
 	}
 	++Entry->PinCount;
+	Entry->UnclaimedUntilSeconds = 0.0;
 	Entry->LastUse = ++UseSerial;
 	return Entry->Textures[0];
 }
@@ -644,6 +646,14 @@ bool UAcRuntimeContentCacheDomain::SetBudgetBytes(uint64 InBudgetBytes)
 	checkf(ResidentBytes <= BudgetBytes,
 		TEXT("runtime content cache accounting drifted below pinned charge"));
 	return true;
+}
+
+void UAcRuntimeContentCacheDomain::SetInUseLimitBytes(uint64 InInUseLimitBytes)
+{
+	check(IsInGameThread());
+	InUseLimitBytes = InInUseLimitBytes;
+	++BudgetGeneration;
+	++ResidentRevision;   // refused requests are retriable
 }
 
 int32 UAcRuntimeContentCacheDomain::FlushForHibernation()
@@ -1388,10 +1398,24 @@ void UAcRuntimeContentCacheDomain::DrainCompletions()
 		}
 		checkf(!Resident.Contains(Prepared->Key),
 			TEXT("runtime content cache attempted to overwrite a resident key"));
+		constexpr double ClaimSeconds = 10.0;
 		Entry.LastUse = ++UseSerial;
+		Entry.UnclaimedUntilSeconds = FPlatformTime::Seconds() + ClaimSeconds;
 		ResidentBytes += Entry.ChargeBytes;
-		MaximumResidentBytes = FMath::Max(MaximumResidentBytes, ResidentBytes);
 		Resident.Add(Prepared->Key, MoveTemp(Entry));
+		constexpr uint64 PeakLogStepBytes = 32ull * 1024ull * 1024ull;
+		if (ResidentBytes / PeakLogStepBytes > MaximumResidentBytes / PeakLogStepBytes)
+		{
+			// Names the need of a dense place: only the pinned part cannot be evicted.
+			uint64 PinnedBytes = 0;
+			for (const TPair<uint64, FAcRuntimeContentResidentMesh>& Pair : Resident)
+			{
+				PinnedBytes += Pair.Value.PinCount > 0 ? Pair.Value.ChargeBytes : 0;
+			}
+			UE_LOG(LogAcRuntimeContent, Log, TEXT("%s peak: %llu MB resident, %llu MB in use, budget %llu MB, limit %llu MB"),
+				*GetName(), ResidentBytes >> 20, PinnedBytes >> 20, BudgetBytes >> 20, GetLimitBytes() >> 20);
+		}
+		MaximumResidentBytes = FMath::Max(MaximumResidentBytes, ResidentBytes);
 		++ResidentRevision;
 		++CommitCount;
 		MaximumCommitMilliseconds = FMath::Max(MaximumCommitMilliseconds,
@@ -1407,7 +1431,7 @@ bool UAcRuntimeContentCacheDomain::CanMakeRoom(uint64 RequiredBytes) const
 	{
 		return false;
 	}
-	const uint64 TargetResidentBytes = BudgetBytes - RequiredBytes;
+	const uint64 TargetResidentBytes = GetLimitBytes() - RequiredBytes;
 	if (ResidentBytes <= TargetResidentBytes)
 	{
 		return true;
@@ -1429,7 +1453,11 @@ bool UAcRuntimeContentCacheDomain::MakeRoom(uint64 RequiredBytes)
 	{
 		return false;
 	}
-	while (ResidentBytes > BudgetBytes - RequiredBytes)
+	const bool bMayPassBudget = GetLimitBytes() > BudgetBytes;
+	while (ResidentBytes > BudgetBytes - RequiredBytes && EvictLeastRecentlyUsed(bMayPassBudget))
+	{
+	}
+	while (ResidentBytes > GetLimitBytes() - RequiredBytes)
 	{
 		if (!EvictLeastRecentlyUsed())
 		{
@@ -1439,13 +1467,15 @@ bool UAcRuntimeContentCacheDomain::MakeRoom(uint64 RequiredBytes)
 	return true;
 }
 
-bool UAcRuntimeContentCacheDomain::EvictLeastRecentlyUsed()
+bool UAcRuntimeContentCacheDomain::EvictLeastRecentlyUsed(bool bSpareUnclaimed)
 {
+	const double Now = FPlatformTime::Seconds();
 	uint64 OldestKey = 0;
 	uint64 OldestUse = MAX_uint64;
 	for (const TPair<uint64, FAcRuntimeContentResidentMesh>& Pair : Resident)
 	{
-		if (Pair.Value.PinCount == 0 && Pair.Value.LastUse < OldestUse)
+		if (Pair.Value.PinCount == 0 && Pair.Value.LastUse < OldestUse &&
+			(!bSpareUnclaimed || Pair.Value.UnclaimedUntilSeconds <= Now))
 		{
 			OldestKey = Pair.Key;
 			OldestUse = Pair.Value.LastUse;

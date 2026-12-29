@@ -293,8 +293,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     the selected level is lit (a toggled Compact button: the accent plate in a horn edge), the others are Ghost
     buttons (no plate until the pointer is over one), and the marked level (where the player stands) has a red
     `color.negative` dot at its leading edge and says "Level 3 of 8, where you are" in its accessible label. A click raises
-    `OnLevelChosen` with the level's index; the window decides what to show. It never takes the keyboard. Name it
-    `<Window><Control>` (`MapDungeonLevels`).
+    `OnLevelChosen` with the level's index; the window decides what to show. With more levels than its room it scrolls,
+    and a newly shown level is brought into view. It never takes the keyboard. Name it `<Window><Control>` (`MapDungeonLevels`).
   - `UAcUiButtonPrompt` ([Kit/AcUiButtonPrompt.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiButtonPrompt.h)),
     C++ only (#9506): the picture of the button to press. `SetKeys` takes the pad's button and the keyboard's short key
     name, and the control shows the one for the device in use, changing as the player does; with nothing for that device

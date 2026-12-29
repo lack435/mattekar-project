@@ -287,10 +287,24 @@ void FAcMusicRenderer::ReleaseVoices(ELayer Layer, ETimbre Timbre, float Seconds
 	{
 		if (Voice.bPlaying && Voice.Layer == Layer && Voice.Timbre == Timbre)
 		{
-			Voice.Remaining = FMath::Min(Voice.Remaining, ReleaseFrames);
-			Voice.ReleaseFrames = FMath::Min(Voice.ReleaseFrames, Voice.Remaining);
+			EndAcMusicNoteWithin(Voice.Remaining, Voice.ReleaseFrames, ReleaseFrames);
 		}
 	}
+}
+
+void EndAcMusicNoteWithin(int32& Remaining, int32& ReleaseFrames, int32 Frames, bool bFadeThroughout)
+{
+	const int32 End = FMath::Min(Remaining, Frames);
+	if (End > 0 && Remaining < ReleaseFrames)
+	{
+		// The level is Remaining over ReleaseFrames: shorten both alike, or the note jumps back up to full level.
+		ReleaseFrames = static_cast<int32>(FMath::DivideAndRoundUp<int64>(static_cast<int64>(End) * ReleaseFrames, Remaining));
+	}
+	else
+	{
+		ReleaseFrames = bFadeThroughout ? End : FMath::Min(ReleaseFrames, End);
+	}
+	Remaining = End;
 }
 
 uint32 FAcMusicRenderer::Variation(uint64 Bar) const
@@ -732,8 +746,7 @@ void FAcMusicRenderer::BeginRegionTransition(int32 EighthsRemaining)
 	{
 		if (Voice.Layer == ELayer::Ambient || Voice.Layer == ELayer::Instrument)
 		{
-			Voice.Remaining = FMath::Min(Voice.Remaining, FMath::RoundToInt(SampleRate * 0.18f));
-			Voice.ReleaseFrames = FMath::Min(Voice.ReleaseFrames, Voice.Remaining);
+			EndAcMusicNoteWithin(Voice.Remaining, Voice.ReleaseFrames, FMath::RoundToInt(SampleRate * 0.18f));
 		}
 	}
 	// A common recorded cello tonic bridges the last two eighths and the new downbeat.
@@ -834,8 +847,7 @@ void FAcMusicRenderer::AdvanceScore()
 				if (bModalClash || (bSamplesOnlyChanged && !Voice.Recording))
 				{
 					const bool bFinishNote = bModalClash && !bKeyChanged && !(bSamplesOnlyChanged && !Voice.Recording);
-					Voice.Remaining = FMath::Min(Voice.Remaining, bFinishNote ? FinishFrames : SampleRate / 25);
-					Voice.ReleaseFrames = bFinishNote ? Voice.Remaining : FMath::Min(Voice.ReleaseFrames, Voice.Remaining);
+					EndAcMusicNoteWithin(Voice.Remaining, Voice.ReleaseFrames, bFinishNote ? FinishFrames : SampleRate / 25, bFinishNote);
 				}
 			}
 		}
@@ -969,8 +981,7 @@ void FAcMusicRenderer::AdvanceScore()
 			if (Voice.bPlaying && Voice.bResident)
 			{
 				Voice.bPlaying = Voice.DelayFrames == 0;
-				Voice.Remaining = FMath::Min(Voice.Remaining, SampleRate / 25);
-				Voice.ReleaseFrames = FMath::Min(Voice.ReleaseFrames, Voice.Remaining);
+				EndAcMusicNoteWithin(Voice.Remaining, Voice.ReleaseFrames, SampleRate / 25);
 			}
 		}
 	}

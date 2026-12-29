@@ -36,8 +36,11 @@ static constexpr uint32 IdleGestures[] = {ShiftWeight, 0x13000088u, 0x1300008Bu,
 /** Seen this close, retail's pace is brisk. */
 static constexpr double GesturePlayRate = 0.8;
 static constexpr double BlendSeconds = 0.35;
-/** Taking up a stance, or leaving it, is a larger move. */
-static constexpr double StanceBlendSeconds = 0.5;
+/** Stances change at retail's own pace, 0.45 to 0.7 s each way for most weapons; but back out of a change the player broke
+ *  off by asking for another, faster. */
+static constexpr double StanceHurryRate = 2.2;
+/** From the idle to where the way into a stance begins, and from its end to the stand: nearly the same poses. */
+static constexpr double StanceJoinSeconds = 0.15;
 /** Between one idle gesture and the next. */
 static constexpr float ShortestIdleSeconds = 14.0f;
 static constexpr float LongestIdleSeconds = 26.0f;
@@ -80,9 +83,43 @@ uint32 FAcCharacterSceneGestures::FindMotionTable(const AcCore::FDatContainer& P
 	return 0;
 }
 
-FAcCharacterSceneGestures::FClips FAcCharacterSceneGestures::Read(const FString& DatDirectory, uint32 SetupId)
+void FAcStanceWay::Ask(uint32 Wanted, uint32 Goal, double Length)
 {
-	FClips Found;
+	if (Wanted != LastWanted || Goal != LastGoal)
+	{
+		bHurries = Style != 0 && Seconds < Length;
+		LastWanted = Wanted;
+		LastGoal = Goal;
+	}
+}
+
+void FAcStanceWay::Go(uint32 Wanted, double Length, double DeltaSeconds)
+{
+	if (Style == 0)
+	{
+		Style = Wanted;
+		Seconds = 0.0;
+	}
+	Seconds = FMath::Clamp(Seconds + (Style == Wanted ? DeltaSeconds : -DeltaSeconds), 0.0, Length);
+	if (Style != Wanted && Seconds <= 0.0)
+	{
+		Style = 0;
+	}
+}
+
+double FAcCharacterSceneGestures::FindLength(const FGesture& Gesture)
+{
+	double Length = 0.0;
+	for (const FClip& Clip : Gesture)
+	{
+		Length += Clip.Seconds;
+	}
+	return Length;
+}
+
+FAcCharacterSceneGestures::FMotions FAcCharacterSceneGestures::Read(const FString& DatDirectory, uint32 SetupId)
+{
+	FMotions Found;
 	AcCore::FDatContainer Portal;
 	std::vector<uint8_t> Bytes;
 	AcCore::FDatMotionTable Table;
@@ -108,9 +145,8 @@ FAcCharacterSceneGestures::FClips FAcCharacterSceneGestures::Read(const FString&
 		}
 		return nullptr;
 	};
-	for (uint32 Command = FirstEmote; Command <= LastEmote; ++Command)
+	const auto ReadGesture = [&Portal, &Bytes](const AcCore::FDatMotion* Motion)
 	{
-		const AcCore::FDatMotion* Motion = FindMotion(Command);
 		FGesture Gesture;
 		for (const AcCore::FDatMotionClip& Clip : Motion ? Motion->Clips : std::vector<AcCore::FDatMotionClip>())
 		{
@@ -118,8 +154,7 @@ FAcCharacterSceneGestures::FClips FAcCharacterSceneGestures::Read(const FString&
 			if (!Portal.ReadBytes(Clip.AnimationId, Bytes) ||
 				!AcCore::DecodeDatAnimation(Bytes.data(), Bytes.size(), Animation))
 			{
-				Gesture.Reset();
-				break;
+				return FGesture();
 			}
 			const int32 Last = static_cast<int32>(Animation.Frames.size()) - 1;
 			const int32 High = Clip.HighFrame < 0 ? Last : FMath::Min(Clip.HighFrame, Last);
@@ -134,6 +169,11 @@ FAcCharacterSceneGestures::FClips FAcCharacterSceneGestures::Read(const FString&
 				Gesture.Add(Part);
 			}
 		}
+		return Gesture;
+	};
+	for (uint32 Command = FirstEmote; Command <= LastEmote; ++Command)
+	{
+		FGesture Gesture = ReadGesture(FindMotion(Command));
 		// Into a stance, the stance, and out again: here it is held a while.
 		if (Gesture.Num() == 3)
 		{
@@ -143,7 +183,7 @@ FAcCharacterSceneGestures::FClips FAcCharacterSceneGestures::Read(const FString&
 		}
 		if (!Gesture.IsEmpty())
 		{
-			Found.Add(Command, MoveTemp(Gesture));
+			Found.Gestures.Add(Command, MoveTemp(Gesture));
 		}
 	}
 	for (const auto& [Key, Motion] : Table.Cycles)
@@ -158,7 +198,12 @@ FAcCharacterSceneGestures::FClips FAcCharacterSceneGestures::Read(const FString&
 		if (Portal.ReadBytes(Clip.AnimationId, Bytes) && AcCore::DecodeDatAnimation(Bytes.data(), Bytes.size(), Animation) &&
 			!Animation.Frames.empty() && Clip.FrameRate > 0.0f)
 		{
-			Found.Add(Style, {FClip{Clip.AnimationId, 0.0f, 1.0f, Animation.Frames.size() / static_cast<double>(Clip.FrameRate)}});
+			// A stance without a way into it is not taken up.
+			if (FGesture Way = ReadGesture(FindMotion(Style)); !Way.IsEmpty())
+			{
+				Found.Stands.Add(Style, {MoveTemp(Way),
+					FClip{Clip.AnimationId, 0.0f, 1.0f, Animation.Frames.size() / static_cast<double>(Clip.FrameRate)}});
+			}
 		}
 	}
 	return Found;
@@ -177,9 +222,9 @@ void FAcCharacterSceneGestures::SetBody(const FString& DatDirectory, uint32 InSe
 	{
 		Directory = DatDirectory;
 		SetupId = InSetupId;
-		Clips.Reset();
-		ShownStance = 0u;
-		StanceShare = 0.0;
+		Motions = FMotions();
+		Way = FAcStanceWay();
+		StanceShare = StandShare = 0.0;
 		Reading = Async(EAsyncExecution::ThreadPool, [DatDirectory, InSetupId] { return Read(DatDirectory, InSetupId); });
 	}
 }
@@ -190,55 +235,78 @@ void FAcCharacterSceneGestures::Reset()
 	NextIdleSeconds = 0.0;
 }
 
+bool FAcCharacterSceneGestures::Sample(UAcCharacterPresentationDomain& Presentation, const USkeletalMesh& Mesh,
+	const FGesture& Gesture, double Seconds, TArray<FTransform>& OutPose) const
+{
+	int32 Part = 0;
+	while (Part + 1 < Gesture.Num() && Seconds > Gesture[Part].Seconds)
+	{
+		Seconds -= Gesture[Part++].Seconds;
+	}
+	const FClip& Clip = Gesture[Part];
+	const float Fraction = FMath::Lerp(Clip.From, Clip.To, static_cast<float>(FMath::Min(Seconds / Clip.Seconds, 1.0)));
+	return Presentation.SampleRuntimeClip(SetupId, Clip.AnimationId, Fraction, Mesh, OutPose);
+}
+
+bool FAcCharacterSceneGestures::Load(UAcCharacterPresentationDomain& Presentation, const FStand& Stand) const
+{
+	bool bLoaded = Presentation.LoadRuntimeClip(SetupId, Stand.Clip.AnimationId);
+	for (const FClip& Clip : Stand.Way)
+	{
+		bLoaded &= Presentation.LoadRuntimeClip(SetupId, Clip.AnimationId);
+	}
+	return bLoaded;
+}
+
 bool FAcCharacterSceneGestures::UpdateStance(UAcCharacterPresentationDomain& Presentation,
 	UAcRetainedPartAnimInstance& Instance, const USkeletalMesh& Mesh, double Now)
 {
 	const double Delta = FMath::Clamp(Now - LastSeconds, 0.0, 0.1);
 	LastSeconds = Now;
-	const uint32 Wanted = Clips.Contains(Stance) ? Stance : 0u;
-	if (Wanted != 0u && Wanted != ShownStance)
+	if (const FStand* Next = Motions.Stands.Find(NextStance))
 	{
-		// Asked for until it is loaded; the body stays as it is meanwhile.
-		TArray<FTransform> First;
-		if (Presentation.SampleRuntimeClip(SetupId, Clips[Wanted][0].AnimationId, 0.0f, Mesh, First))
-		{
-			BeforeStance = StanceShare > 0.0 ? StancePose : TArray<FTransform>();
-			StanceChange = BeforeStance.IsEmpty() ? 1.0 : 0.0;
-			ShownStance = Wanted;
-			StanceSeconds = 0.0;
-		}
+		Load(Presentation, *Next);
 	}
-	if (ShownStance == 0u)
+	const uint32 Wanted = Motions.Stands.Contains(Stance) ? Stance : 0u;
+	const FStand* Stand = Motions.Stands.Find(Way.Style != 0u ? Way.Style : Wanted);
+	// Asked for until it is loaded, the body at ease meanwhile, and kept while it stands: the way out is the way in.
+	if (!Stand || (!Load(Presentation, *Stand) && Way.Style == 0u))
 	{
 		return false;
 	}
-	StanceShare = FMath::Clamp(StanceShare + (Wanted != 0u ? Delta : -Delta) / StanceBlendSeconds, 0.0, 1.0);
-	StanceChange = FMath::Min(1.0, StanceChange + Delta / StanceBlendSeconds);
-	StanceSeconds += Delta;
-	if (StanceShare <= 0.0)
+	const double Length = FindLength(Stand->Way);
+	Way.Ask(Wanted, NextStance != 0u ? NextStance : Stance, Length);
+	const bool bGoesBack = Way.Style != 0u && Way.Style != Wanted;
+	Way.Go(Wanted, Length, bGoesBack && Way.bHurries ? Delta * StanceHurryRate : Delta);
+	StanceShare = Way.Style != 0u ? Way.Seconds / Length : 0.0;
+	if (Way.Style == 0u)
 	{
-		ShownStance = 0u;
+		StandShare = 0.0;
 		Instance.SetClipBlend({}, 0.0f);
 		return false;
 	}
-	const FClip& Clip = Clips[ShownStance][0];
-	const double Share = FMath::Frac(StanceSeconds * GesturePlayRate / Clip.Seconds);
-	if (Presentation.SampleRuntimeClip(SetupId, Clip.AnimationId, static_cast<float>(Share), Mesh, StancePose) &&
-		StanceChange < 1.0 && BeforeStance.Num() == StancePose.Num())
+	const bool bStands = Way.Style == Wanted && Way.Seconds >= Length;
+	StandSeconds = StandShare > 0.0 ? StandSeconds + Delta : 0.0;
+	StandShare = FMath::Clamp(StandShare + (bStands ? Delta : -Delta) / StanceJoinSeconds, 0.0, 1.0);
+	Sample(Presentation, Mesh, Stand->Way, Way.Seconds, StancePose);
+	const double Share = FMath::Frac(StandSeconds * GesturePlayRate / Stand->Clip.Seconds);
+	if (StandShare > 0.0 && Presentation.SampleRuntimeClip(
+		SetupId, Stand->Clip.AnimationId, static_cast<float>(Share), Mesh, StandPose) && StandPose.Num() == StancePose.Num())
 	{
-		const float Alpha = static_cast<float>(FMath::SmoothStep(0.0, 1.0, StanceChange));
+		const float Alpha = static_cast<float>(FMath::SmoothStep(0.0, 1.0, StandShare));
 		for (int32 Index = 0; Index < StancePose.Num(); ++Index)
 		{
-			StancePose[Index].Blend(BeforeStance[Index], FTransform(StancePose[Index]), Alpha);
+			StancePose[Index].BlendWith(StandPose[Index], Alpha);
 		}
 	}
-	Instance.SetClipBlend(StancePose, static_cast<float>(FMath::SmoothStep(0.0, 1.0, StanceShare)));
+	Instance.SetClipBlend(StancePose,
+		static_cast<float>(FMath::SmoothStep(0.0, 1.0, Way.Seconds / FMath::Min(StanceJoinSeconds, Length))));
 	return true;
 }
 
 void FAcCharacterSceneGestures::Begin(uint32 Command, double Now)
 {
-	if (const FGesture* Gesture = Clips.Find(Command))
+	if (const FGesture* Gesture = Motions.Gestures.Find(Command))
 	{
 		Playing = *Gesture;
 		StartSeconds = 0.0;
@@ -252,7 +320,7 @@ void FAcCharacterSceneGestures::Update(UAcCharacterPresentationDomain& Presentat
 	const USkeletalMesh* Mesh = Rig.GetSkeletalMeshAsset();
 	if (Reading.IsValid() && Reading.IsReady())
 	{
-		Clips = Reading.Consume();
+		Motions = Reading.Consume();
 	}
 	if (!Instance || !Mesh || Reading.IsValid())
 	{
@@ -287,7 +355,7 @@ void FAcCharacterSceneGestures::Update(UAcCharacterPresentationDomain& Presentat
 			TArray<uint32> Others(MakeArrayView(IdleGestures));
 			Others.RemoveAll([this](uint32 Command)
 			{
-				return !Clips.Contains(Command) || (bArmed ? Command != ShiftWeight : Command == LastIdle);
+				return !Motions.Gestures.Contains(Command) || (bArmed ? Command != ShiftWeight : Command == LastIdle);
 			});
 			if (!Others.IsEmpty())
 			{
@@ -300,33 +368,20 @@ void FAcCharacterSceneGestures::Update(UAcCharacterPresentationDomain& Presentat
 	{
 		return;
 	}
-	double Length = 0.0;
-	for (const FClip& Clip : Playing)
-	{
-		Length += Clip.Seconds / GesturePlayRate;
-	}
+	const double Length = FindLength(Playing) / GesturePlayRate;
 	if (!bMayMove && StartSeconds != 0.0)
 	{
 		// Out over the usual blend, from wherever it is.
 		StartSeconds = FMath::Min(StartSeconds, Now - (Length - FMath::Min(BlendSeconds, Length - (Now - StartSeconds))));
 	}
 	const double Seconds = StartSeconds == 0.0 ? 0.0 : Now - StartSeconds;
-	double Within = FMath::Clamp(Seconds, 0.0, Length) * GesturePlayRate;
-	int32 Part = 0;
-	while (Part + 1 < Playing.Num() && Within > Playing[Part].Seconds)
-	{
-		Within -= Playing[Part++].Seconds;
-	}
-	const FClip& Clip = Playing[Part];
-	const float Fraction = FMath::Lerp(Clip.From, Clip.To, static_cast<float>(FMath::Min(Within / Clip.Seconds, 1.0)));
-	const bool bPosed = Presentation.SampleRuntimeClip(SetupId, Clip.AnimationId, Fraction, *Mesh, Pose);
+	const bool bPosed = Sample(Presentation, *Mesh, Playing, FMath::Clamp(Seconds, 0.0, Length) * GesturePlayRate, Pose);
 	if (StartSeconds == 0.0)
 	{
 		// The later ones are asked for now, so none is missing when its turn comes.
 		for (int32 Later = 1; Later < Playing.Num(); ++Later)
 		{
-			TArray<FTransform> Unused;
-			Presentation.SampleRuntimeClip(SetupId, Playing[Later].AnimationId, 0.0f, *Mesh, Unused);
+			Presentation.LoadRuntimeClip(SetupId, Playing[Later].AnimationId);
 		}
 	}
 	if (bPosed && StartSeconds == 0.0)

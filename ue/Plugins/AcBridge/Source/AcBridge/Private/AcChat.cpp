@@ -155,6 +155,7 @@ bool UAcChatWidget::BeginTellRecipient(const FString& Recipient, bool bFromRetai
 	UpdateChrome();
 	const TCHAR* Verb = bFromRetailLog ? TEXT("@tell") : TEXT("/tell");
 	LastFittingEntry = FText::FromString(FString::Printf(TEXT("%s %s, "), Verb, *Trimmed));
+	TellPrefill = LastFittingEntry.ToString();
 	ChatEntry->SetText(LastFittingEntry);
 	if (bFromRetailLog)
 	{
@@ -171,6 +172,16 @@ bool UAcChatWidget::BeginTellRecipient(const FString& Recipient, bool bFromRetai
 		FocusEntryUnchecked();
 	}
 	return true;
+}
+
+void UAcChatWidget::DropUntouchedTell()
+{
+	if (ChatEntry && !TellPrefill.IsEmpty() && ChatEntry->GetText().ToString() == TellPrefill)
+	{
+		LastFittingEntry = FText::GetEmpty();
+		ChatEntry->SetText(LastFittingEntry);
+	}
+	TellPrefill.Reset();
 }
 
 bool UAcChatWidget::FocusEntry()
@@ -777,6 +788,7 @@ bool UAcChatWidget::SubmitChatEntry(UEditableTextBox& Entry, const FText& Text)
 		if (bMainEntry)
 		{
 			LastFittingEntry = FText::GetEmpty();
+			TellPrefill.Reset();
 		}
 		Entry.SetText(FText::GetEmpty());
 	}

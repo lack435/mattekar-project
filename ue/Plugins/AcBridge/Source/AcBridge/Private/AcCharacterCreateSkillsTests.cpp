@@ -11,6 +11,7 @@
 #include "Util/AcConsoleVariableOverride.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Framework/Application/SlateApplication.h"
@@ -58,9 +59,15 @@ bool FAcCharacterCreateSkillsTest::RunTest(const FString& Parameters)
 	Screen->SetPreWorldDomain(Domain);
 	PublishSkillDefinitions(*Domain);
 	OpenCreation(*Domain->GetModel());
+	// By way of the professions, which leave the screen again.
+	Click(*Screen, PageButtons[1]);
+	FAcPreWorldScreenTestAccess::Tick(*Screen);
+	Host.Prepass();
+	Host.Paint(FVector2D(1920.0, 1080.0));
 	Click(*Screen, PageButtons[2]);
 	FAcPreWorldScreenTestAccess::Tick(*Screen);
 	Host.Prepass();
+	Host.Paint(FVector2D(1920.0, 1080.0));
 
 	// The fixture's skills are numbered 0 to 3, whatever they are called: 1 to 3 are weapon skills by number.
 	const TCHAR* const Rows = TEXT("CreationSkillGroup0Rows");
@@ -102,6 +109,22 @@ bool FAcCharacterCreateSkillsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("the keyboard is on the way back"), Screen->GetFocusedControlName(), FString(TEXT("CreationSkill2Lower")));
 	}
 
+	// The arrow keys go through the skills in their order. Bow (1), with no way down
+	// and no credits for the way up, is stopped at itself; Left there stays.
+	const auto Press = [Screen](const FKey& Key)
+	{
+		FAcUiSlateTestHost::PressKey(Key, FModifierKeysState());
+		return Screen->GetFocusedControlName();
+	};
+	TestEqual(TEXT("Down: the next skill"), Press(EKeys::Down), FString(TEXT("CreationSkill1")));
+	TestEqual(TEXT("Left stays"), Press(EKeys::Left), FString(TEXT("CreationSkill1")));
+	TestEqual(TEXT("Down again: a way down is all it has"), Press(EKeys::Down), FString(TEXT("CreationSkill3Lower")));
+	TestEqual(TEXT("Up"), Press(EKeys::Up), FString(TEXT("CreationSkill1")));
+	TestEqual(TEXT("Up to where it began"), Press(EKeys::Up), FString(TEXT("CreationSkill2Lower")));
+	TestEqual(TEXT("Left on a way down stays, whatever lies there"), Press(EKeys::Left), FString(TEXT("CreationSkill2Lower")));
+	TestEqual(TEXT("the pad's up and down go the same way"), Press(EKeys::Gamepad_DPad_Down), FString(TEXT("CreationSkill1")));
+	TestEqual(TEXT("and back"), Press(EKeys::Gamepad_DPad_Up), FString(TEXT("CreationSkill2Lower")));
+
 	// The list opens anew with what the draft has by then in front.
 	Click(*Screen, PageButtons[1]);
 	Click(*Screen, PageButtons[2]);
@@ -120,6 +143,134 @@ bool FAcCharacterCreateSkillsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("beside the marks"), IsUp(*Row->StateBox) && !IsUp(*Row->StateUnder));
 	Page->Fit(330.0f);
 	TestTrue(TEXT("under the name"), !IsUp(*Row->StateBox) && IsUp(*Row->StateUnder));
+	return true;
+}
+
+// #10156: more skills than the list shows. The arrow keys chose by where rows were drawn last, so Left on a way up went to
+// one out of sight.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterCreateSkillsScrollTest, "Mattekar.UI.PreWorld.SkillsByArrowKeysOutOfSight",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterCreateSkillsScrollTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcPreWorldScreenTests;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddWarning(TEXT("No Slate application: the page is skipped"));
+		return true;
+	}
+	FAcConsoleVariableOverride Switch;
+	ON_SCOPE_EXIT { Switch.Restore(); };
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	ExpectNoPlayerFocus(*this);
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = CreateWidget<UAcPreWorldScreen>(Viewport.World, UAcPreWorldScreen::StaticClass());
+	if (!TestNotNull(TEXT("the screen is created"), Screen))
+	{
+		return false;
+	}
+	FAcPreWorldScreenTestAccess::Initialize(*Screen);
+	const FVector2D Size(1920.0, 1080.0);
+	FAcUiSlateTestHost Host(Screen->TakeWidget(), Size);
+	ON_SCOPE_EXIT { static_cast<UWidget*>(Screen)->ReleaseSlateResources(true); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	UAcPreWorldModel& Model = *Domain->GetModel();
+	PublishRoster(Model);
+	Screen->SetPreWorldDomain(Domain);
+	OpenCreation(Model);
+
+	// Forty skills, none trained, each with a way up only.
+	constexpr int32 SkillCount = 40;
+	FAcPreWorldCreationCatalogState Catalog = Model.GetCreationCatalog();
+	FAcPreWorldCreationStateState State = Model.GetCreationState();
+	Catalog.Options.RemoveAll([](const FAcPreWorldCreationOptionState& Option)
+	{
+		return Option.Kind == AC_PREWORLD_CREATION_OPTION_SKILL;
+	});
+	for (int32 Skill = 0; Skill < SkillCount; ++Skill)
+	{
+		FAcPreWorldCreationOptionState& Option = Catalog.Options.Add_GetRef(MakeOption(AC_PREWORLD_CREATION_OPTION_SKILL,
+			static_cast<uint32>(Skill), 0u, 0u, *FString::Printf(TEXT("Skill %02d"), Skill)));
+		Option.Flags |= AC_PREWORLD_CREATION_OPTION_FLAG_VALUE0_VALID | AC_PREWORLD_CREATION_OPTION_FLAG_VALUE1_VALID;
+		Option.Value0 = 2;
+		Option.Value1 = 4;
+		State.Echo.skill_levels[Skill] = 1u;
+	}
+	State.Echo.skill_count = SkillCount;
+	FAcUiModelTestAccess::SetPreWorldCreation(Model, MoveTemp(Catalog), MoveTemp(State));
+	const auto Draw = [Screen, &Host, &Size]()
+	{
+		FAcPreWorldScreenTestAccess::Tick(*Screen);
+		// The list scrolls to it over time.
+		for (int32 Pass = 0; Pass < 3; ++Pass)
+		{
+			Host.Prepass();
+			Host.Paint(Size, 1.0f);
+		}
+	};
+	Click(*Screen, PageButtons[2]);
+	Draw();
+
+	TArray<FString> Order;
+	for (int32 Group = 0; Group < 5; ++Group)
+	{
+		TArray<FString> Names;
+		ChildNames(*Screen, *FString::Printf(TEXT("CreationSkillGroup%dRows"), Group)).ParseIntoArray(Names, TEXT(","));
+		for (const FString& Name : Names)
+		{
+			Order.Add(Name.LeftChop(3) + TEXT("Raise"));
+		}
+	}
+	UAcUiButton* First = Order.Num() == SkillCount ? Find<UAcUiButton>(*Screen, *Order[0]) : nullptr;
+	if (!TestNotNull(TEXT("every skill is in the list"), First))
+	{
+		return false;
+	}
+	const UScrollBox* Scroll = nullptr;
+	for (const UPanelWidget* Parent = First->GetParent(); Parent && !Scroll; Parent = Parent->GetParent())
+	{
+		Scroll = Cast<UScrollBox>(Parent);
+	}
+	if (!TestTrue(TEXT("which does not show them all"), Scroll && Scroll->GetScrollOffsetOfEnd() > 100.0f))
+	{
+		return false;
+	}
+	const auto IsInView = [Screen, Scroll](const FString& Name)
+	{
+		const FSlateRect View = Scroll->GetCachedGeometry().GetLayoutBoundingRect();
+		const FSlateRect Row = Find<UAcUiButton>(*Screen, *Name)->GetCachedGeometry().GetLayoutBoundingRect();
+		return Row.GetArea() > 0.0f && Row.Top >= View.Top - 0.5f && Row.Bottom <= View.Bottom + 0.5f;
+	};
+	const auto Press = [Screen, &Draw](const FKey& Key)
+	{
+		FAcUiSlateTestHost::PressKey(Key, FModifierKeysState());
+		Draw();
+		return Screen->GetFocusedControlName();
+	};
+	TestFalse(TEXT("the last one is out of sight"), IsInView(Order.Last()));
+	First->SetKeyboardFocus();
+	const auto Check = [this, &Press, &IsInView](const TCHAR* Way, const FString& Name, const FString& Focused)
+	{
+		return TestEqual(FString::Printf(TEXT("%s goes to the next skill"), Way), Focused, Name) &&
+			TestTrue(FString::Printf(TEXT("%s shows %s"), Way, *Name), IsInView(Name)) &&
+			TestEqual(TEXT("Left stays on it"), Press(EKeys::Left), Name) &&
+			TestEqual(TEXT("so does Right"), Press(EKeys::Right), Name);
+	};
+	for (int32 Index = 1; Index < SkillCount; ++Index)
+	{
+		if (!Check(TEXT("Down"), Order[Index], Press(EKeys::Down)))
+		{
+			return false;
+		}
+	}
+	for (int32 Index = SkillCount - 2; Index >= 0; --Index)
+	{
+		if (!Check(TEXT("Up"), Order[Index], Press(EKeys::Up)))
+		{
+			return false;
+		}
+	}
 	return true;
 }
 

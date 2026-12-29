@@ -8,6 +8,11 @@
 
 namespace AcCore
 {
+	// The objects of one block or one room. The most in retail: 616 and 231.
+	inline constexpr size_t MaximumStaticObjects = 8192;
+	// What a 16-bit id can tell apart.
+	inline constexpr size_t MaximumShortIds = 65536;
+
 	class FDatReader final
 	{
 	public:
@@ -53,6 +58,16 @@ namespace AcCore
 			return Value;
 		}
 		size_t Count(size_t MinimumSize) { return Count(U32(), MinimumSize); }
+		/**
+		 * Count for lists that cost the game more than their bytes: objects, collision parts, map entries. Records can
+		 * come from a server, and one the size of a texture would hold millions of them.
+		 */
+		size_t LimitedCount(size_t MinimumSize, size_t Maximum)
+		{
+			const size_t Value = Count(MinimumSize);
+			bInvalid |= Value > Maximum;
+			return Value > Maximum ? 0 : Value;
+		}
 
 		void Skip(size_t Size)
 		{

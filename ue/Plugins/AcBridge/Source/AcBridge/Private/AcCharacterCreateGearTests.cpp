@@ -15,7 +15,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
-// #9476: every weapon and shield a new character can be given has a look to hold it in.
+// #9476: every weapon, shield and piece of ammunition a new character can be given has a look to hold it in.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterStartingArmsTest, "Mattekar.UI.PreWorld.StartingArmsInHand",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -30,7 +30,7 @@ bool FAcCharacterStartingArmsTest::RunTest(const FString& Parameters)
 		{
 			const AcCore::FStartingArms Arms = AcCore::ChooseStartingArms(Heritage, {ShieldSkill}, {Skill});
 			const TArray<FAcNativeHeldLook> Held = AcCharacterStartingArms::MakeHeld(Arms);
-			const int32 Wanted = (Arms.WeaponClassId != 0u ? 1 : 0) + (Arms.bShield ? 1 : 0);
+			const int32 Wanted = (Arms.WeaponClassId != 0u ? 1 : 0) + (Arms.bShield ? 1 : 0) + (Arms.AmmunitionClassId != 0u ? 1 : 0);
 			if (Held.Num() != Wanted || (Wanted > 0 && Held[0].Object.WeenieClassId != Arms.WeaponClassId))
 			{
 				AddError(FString::Printf(TEXT("heritage %u, skill %u: %d of %d in hand"), Heritage, Skill, Held.Num(), Wanted));

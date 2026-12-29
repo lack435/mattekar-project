@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "StaticMeshResources.h"
 #include "Util/AcMeshCollision.h"
 #include "Util/AcMeshGeometry.h"
 
@@ -31,12 +32,53 @@ void AcRoadPaving::PrototypePaths(TArray<FSoftObjectPath>& OutPaths)
     }
 }
 
+// The plane through the vertices of the prototype's upper face, inside its worn rim. Level at Highest for a
+// mesh that keeps no vertices for the CPU.
+static AcRoadPaving::FStoneTop FindTop(const UStaticMesh& Mesh, double Highest)
+{
+    AcRoadPaving::FStoneTop Top;
+    Top.HeightCm = Highest;
+    const FStaticMeshRenderData* Data = Mesh.GetRenderData();
+    if (!Mesh.bAllowCPUAccess || !Data || Data->LODResources.IsEmpty()) { return Top; }
+    const FStaticMeshVertexBuffers& Buffers = Data->LODResources[0].VertexBuffers;
+    if (!Buffers.PositionVertexBuffer.GetVertexData() || !Buffers.StaticMeshVertexBuffer.GetTangentData()) { return Top; }
+    constexpr float LeastUp = 0.95f;
+    TArray<FVector, TInlineAllocator<32>> Points;
+    FVector Middle(FVector::ZeroVector);
+    for (uint32 Index = 0; Index < Buffers.PositionVertexBuffer.GetNumVertices(); ++Index)
+    {
+        if (Buffers.StaticMeshVertexBuffer.VertexTangentZ(Index).Z > LeastUp)
+        {
+            Middle += Points.Add_GetRef(FVector(Buffers.PositionVertexBuffer.VertexPosition(Index)));
+        }
+    }
+    if (Points.IsEmpty()) { return Top; }
+    Middle /= Points.Num();
+    // Least squares about the middle.
+    double XX = 0.0, XY = 0.0, YY = 0.0, XZ = 0.0, YZ = 0.0;
+    for (const FVector& Point : Points)
+    {
+        const FVector Offset = Point - Middle;
+        XX += Offset.X * Offset.X;
+        XY += Offset.X * Offset.Y;
+        YY += Offset.Y * Offset.Y;
+        XZ += Offset.X * Offset.Z;
+        YZ += Offset.Y * Offset.Z;
+    }
+    const double Determinant = XX * YY - XY * XY;
+    if (Determinant <= UE_KINDA_SMALL_NUMBER) { return Top; }
+    Top.SlopeX = (XZ * YY - YZ * XY) / Determinant;
+    Top.SlopeY = (YZ * XX - XZ * XY) / Determinant;
+    Top.HeightCm = Middle.Z - Top.SlopeX * Middle.X - Top.SlopeY * Middle.Y;
+    return Top;
+}
+
 bool AcRoadPaving::LoadPrototypes(TArray<TObjectPtr<UStaticMesh>>& OutMeshes, TArray<FVector>& OutSizes,
-    TArray<double>& OutTopsCm, TObjectPtr<UMaterialInterface>& OutMaterial)
+    TArray<FStoneTop>& OutTops, TObjectPtr<UMaterialInterface>& OutMaterial)
 {
     OutMeshes.Reset();
     OutSizes.Reset();
-    OutTopsCm.Reset();
+    OutTops.Reset();
     OutMaterial = LoadObject<UMaterialInterface>(nullptr, PavingMaterialPath);
     if (!OutMaterial)
     {
@@ -52,14 +94,14 @@ bool AcRoadPaving::LoadPrototypes(TArray<TObjectPtr<UStaticMesh>>& OutMeshes, TA
             UE_LOG(LogAcWorldStream, Warning, TEXT("road paving mesh missing/invalid: %s; terrain keeps its textured road"), *Path);
             OutMeshes.Reset();
             OutSizes.Reset();
-            OutTopsCm.Reset();
+            OutTops.Reset();
             OutMaterial = nullptr;
             return false;
         }
         OutMeshes.Add(Mesh);
         const FBox Geometry = AcUtil::Lod0GeometryBox(*Mesh);
         OutSizes.Add(Geometry.GetSize());
-        OutTopsCm.Add(Geometry.Max.Z);
+        OutTops.Add(FindTop(*Mesh, Geometry.Max.Z));
     }
     return true;
 }

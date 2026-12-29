@@ -470,7 +470,8 @@ def validate_shrub_stone_surface(source):
     return surface
 
 
-def _tree_specs(source, asset, mesh_path, setup_did, recipe, revision, bundle_slug=None):
+def _tree_specs(source, asset, mesh_path, setup_did, recipe, revision, bundle_slug=None,
+                placement_variant=None):
     provenance = json.loads((source / (asset + '.provenance.json')).read_bytes())
     if provenance['provenance'] != 'ProjectAuthored' or provenance['spdx_license'] != 'MIT':
         raise ValueError('Temperate tree must have original MIT provenance')
@@ -509,6 +510,12 @@ def _tree_specs(source, asset, mesh_path, setup_did, recipe, revision, bundle_sl
         surface = provenance['surface']
         if 'paint' in surface and _content_sha256(source / surface['paint']) != surface['paint_sha256']:
             raise ValueError(asset + ' paint atlas does not match provenance')
+        if asset in NATURAL_DEADWOOD.values() and surface.get('shader') in ('storm.hlsl', 'windfall.hlsl'):
+            fields = ('relief', 'fibre', 'checks')
+            if surface['shader'] == 'windfall.hlsl':
+                fields += ('wood', 'checks_relief')
+            if any(_content_sha256(source / surface[tile]) != surface[tile+'_sha256'] for tile in fields):
+                raise ValueError(asset + ' baked wood relief does not match provenance')
         if setup_did in MURAL_SLABS and any(
                 _content_sha256(source / surface[part]) != surface[part + '_sha256'] for part in ('relief', 'stone')):
             raise ValueError(asset + ' relief or frame stone does not match provenance')
@@ -536,11 +543,16 @@ def _tree_specs(source, asset, mesh_path, setup_did, recipe, revision, bundle_sl
         return catalog.AssetKey(catalog.Namespace.MATTEKAR, catalog.AssetKind.SETUP,
                                 catalog.AssetIdentity.project_slug(slug))
     bundle_key = project(bundle_slug or asset)
+    qualifiers = (
+        (catalog.AssetQualifier(catalog.QualifierTag.PLACEMENT_VARIANT, placement_variant),)
+        if placement_variant is not None else ()
+    )
     record = catalog.RecordSpec(
         payload_key=project((moss_mesh_name(setup_did) if setup_did in MOSS_BLOCKS else asset) + '-payload'),
         target_key=catalog.AssetKey(catalog.Namespace.AC_PORTAL,
                                    catalog.AssetKind.GFX_OBJ if setup_did >> 24 == 1 else catalog.AssetKind.SETUP,
-                                   catalog.AssetIdentity.did32(setup_did)),
+                                   catalog.AssetIdentity.did32(setup_did),
+                                   qualifiers=qualifiers),
         family=catalog.PresentationFamily.WORLD_ART,
         rendition=catalog.Rendition.REMASTERED,
         expected_class='/Script/Engine.StaticMesh', paths=(mesh_path,),
@@ -703,10 +715,15 @@ def build_specs():
                       0x02000C65, 'mattekar-darkmoss-fir-v1', 1)
     records += fir[0]
     bundles += fir[1]
-    for asset, setup in (('red-snag', 0x020012FE), ('red-spire', 0x0200129A), ('red-fir', 0x0200129B)):
+    for asset, setup, variant in (
+            ('red-snag', 0x020012FE, None),
+            ('red-spire', 0x0200129A, None),
+            ('red-spire-v1', 0x0200129A, 1),
+            ('red-spire-v2', 0x0200129A, 2),
+            ('red-fir', 0x0200129B, None)):
         mesh = f'/Game/Mattekar/Rendition/WorldArt/RedGiants/{asset}/StaticMeshes/{asset}.{asset}'
         giant = _tree_specs(SOURCE.with_name('RedGiants'), asset, mesh, setup,
-                            'mattekar-red-forest-giants-v1', 1)
+                            'mattekar-red-forest-giants-v1', 1, placement_variant=variant)
         records += giant[0]
         bundles += giant[1]
     for setup, asset in RIBBED_PODS.items():

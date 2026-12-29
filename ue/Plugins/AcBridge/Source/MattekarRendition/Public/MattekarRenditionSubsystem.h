@@ -738,6 +738,13 @@ public:
 		EMattekarRenditionChoiceV1 Requested,
 		FMattekarRenditionAssetResolution& OutResolution,
 		const TSet<FString>* ExcludedCandidateIds = nullptr);
+	/** Number of consecutive authored placement variants available for SetupDid in the requested rendition
+	 *  (1 = canonical only; N > 1 = canonical plus consecutive Remastered PlacementVariant 1..N-1). */
+	static uint32 CountAcPortalSetupMeshVariants(
+		const TMap<FMattekarRenditionSetupMeshIndexKey,
+			FMattekarRenditionProviderRecord>& ProviderIndex,
+		uint32 SetupDid,
+		EMattekarRenditionChoiceV1 Requested);
 	/** Restored Characters skins (issue #2718): CHARACTERS SkeletalMesh providers on a canonical AC
 	 *  Setup key, one entry per (Setup, rendition); ambiguous buckets quarantine. */
 	static void BuildAcPortalCharacterSkinIndex(
@@ -902,6 +909,10 @@ public:
 		const TSet<FString>* UnavailableRuntimeRouteIds = nullptr,
 		EMattekarRepresentationFallbackReason RuntimeUnavailableReason =
 			EMattekarRepresentationFallbackReason::TransactionUnavailable) const;
+	/** Number of consecutive authored placement variants for SetupDid in the requested rendition (at least 1). */
+	uint32 GetAcPortalSetupMeshVariantCount(
+		uint32 SetupDid,
+		EMattekarRenditionChoiceV1 Requested) const;
 	/** Resolve a context-selected landblock or EnvCell shape StaticMesh. */
 	bool ResolveContextualMesh(
 		EMattekarRenditionContextualMeshKind Kind,

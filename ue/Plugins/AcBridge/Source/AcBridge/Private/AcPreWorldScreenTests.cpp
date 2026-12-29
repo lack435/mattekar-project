@@ -161,6 +161,7 @@ bool FAcPreWorldBuildsRosterAndCreationTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	using namespace AcPreWorldScreenTests;
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);

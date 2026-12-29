@@ -58,6 +58,7 @@ bool FAcPreWorldSkillsPageTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	using namespace AcPreWorldSkillsTests;
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
@@ -189,6 +190,7 @@ bool FAcPreWorldSkillsKeyboardTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("No Slate application: the key checks are skipped"));
 		return true;
 	}
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FHudLayoutTestViewport Viewport;
 	UAcPreWorldScreen* Screen = CreateWidget<UAcPreWorldScreen>(Viewport.World, UAcPreWorldScreen::StaticClass());

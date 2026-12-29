@@ -115,6 +115,9 @@ namespace AcCore
 		return true;
 	}
 
+	// Each is tried on every cell the scene covers. The most in retail: 40.
+	static constexpr size_t MaximumSceneObjects = 1024;
+
 	bool DecodeDatSceneryScene(const uint8_t* Bytes, size_t Size, FDatSceneryScene& OutScene)
 	{
 		OutScene.clear();
@@ -123,7 +126,7 @@ namespace AcCore
 		{
 			return false;
 		}
-		FDatSceneryScene Scene(Reader.Count(76));
+		FDatSceneryScene Scene(Reader.LimitedCount(76, MaximumSceneObjects));
 		for (FDatSceneryObject& Object : Scene)
 		{
 			Object.Base = {Reader.U32(), Reader.Frame()};

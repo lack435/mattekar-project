@@ -179,6 +179,33 @@ void AcMapAtlas::GradeTile(TArray<FColor>& Pixels, int32 Level)
 	}
 }
 
+void AcMapAtlas::GradeParchment(TArray<FColor>& Pixels)
+{
+	const FVector3f Ink(52.0f, 32.0f, 14.0f);
+	const FVector3f Brown(134.0f, 94.0f, 46.0f);
+	const FVector3f Pale(232.0f, 204.0f, 150.0f);
+	const FVector3f Sea(196.0f, 160.0f, 104.0f);
+	const FVector3f Paper(0.90f, 0.80f, 0.59f);
+	/** The land's own colours left in it. */
+	static constexpr float Trace = 0.22f;
+	for (FColor& Pixel : Pixels)
+	{
+		const FVector3f Colour(Pixel.R, Pixel.G, Pixel.B);
+		const float Luminance = (0.2126f * Colour.X + 0.7152f * Colour.Y + 0.0722f * Colour.Z) / 255.0f;
+		const float Light = FMath::Clamp((Luminance - 0.12f) / 0.68f, 0.0f, 1.0f);
+		const FVector3f Shade = Light < 0.5f ? FMath::Lerp(Ink, Brown, Light * 2.0f)
+			: FMath::Lerp(Brown, Pale, Light * 2.0f - 1.0f);
+		// Water is what is bluer than it is red, and no greener than blue.
+		const float Water = FMath::SmoothStep(4.0f, 26.0f, Colour.Z - Colour.X)
+			* FMath::SmoothStep(-14.0f, 2.0f, Colour.Z - Colour.Y);
+		const FVector3f Out = FMath::Lerp(FMath::Lerp(Shade, Colour * Paper, Trace),
+			Sea * (0.8f + 0.45f * Luminance), Water);
+		Pixel = FColor(static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Out.X), 0, 255)),
+			static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Out.Y), 0, 255)),
+			static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Out.Z), 0, 255)), 255);
+	}
+}
+
 /**
  * One layer of the fibre, tiled with a period of Period pixels on screen and pinned to the map: its tiles start at
  * world pixel 0, so they move with the land. Slate tiles a box by its texture's own size, so the layer is drawn

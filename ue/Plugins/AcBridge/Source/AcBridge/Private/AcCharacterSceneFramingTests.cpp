@@ -150,6 +150,14 @@ bool FAcCreationZoomTest::RunTest(const FString&)
 	TestEqual(TEXT("no farther than the whole figure"), Zoom.GetCloseness(), FullFigure);
 	Zoom.Reset();
 	TestEqual(TEXT("reset is the step's own frame"), Zoom.GetCloseness(), Usual);
+
+	Zoom.MakeRoomForBow(true);
+	TestEqual(TEXT("a drawn bow is seen whole"), Show(Profession), WithBow);
+	Zoom.Move(0.1f);
+	TestEqual(TEXT("the player's zoom goes on from there"), Zoom.GetCloseness(), WithBow + 0.1f);
+	Zoom.Reset();
+	Zoom.MakeRoomForBow(false);
+	TestEqual(TEXT("another weapon has the usual frame"), Zoom.GetCloseness(), Usual);
 	return true;
 }
 

@@ -38,6 +38,9 @@ namespace AcCharacterSceneFraming
 	 *  behind it, as a scene opens; its face. */
 	inline constexpr float FullFigure = 0.0f;
 	inline constexpr float Usual = 0.4f;
+	/** Far enough for all of a drawn bow, which stands higher than the head, or an aimed crossbow, which reaches far to
+	 *  the side. */
+	inline constexpr float WithBow = 0.1f;
 	inline constexpr float Face = 1.0f;
 	/** How much nearer one press of a zoom button or one notch of the wheel is. */
 	inline constexpr float ZoomNotch = 0.2f;
@@ -78,17 +81,20 @@ class FAcCreationZoom final
 public:
 	/** The step shown now; the same one again changes nothing the player chose. */
 	void ShowStep(int32 Page, bool bClothing);
+	/** Whether a drawn bow or an aimed crossbow has to be in the picture: a step's own frame is no nearer then. */
+	void MakeRoomForBow(bool bInHasBow) { bHasBow = bInHasBow; }
 	/** Nearer, or farther below 0. */
 	void Move(float Nearer);
 	/** Back to the step's own frame. */
 	void Reset();
 	/** The creator closed: it opens as new. */
 	void Close() { *this = FAcCreationZoom(); }
-	float GetCloseness() const { return Closeness; }
+	float GetCloseness() const;
 
 private:
 	int32 StepPage = INDEX_NONE;
 	float StepCloseness = AcCharacterSceneFraming::Usual;
 	float Closeness = AcCharacterSceneFraming::Usual;
 	bool bByHand = false;
+	bool bHasBow = false;
 };

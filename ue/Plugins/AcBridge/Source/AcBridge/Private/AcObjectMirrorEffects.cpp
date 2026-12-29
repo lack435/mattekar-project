@@ -866,6 +866,10 @@ void UAcEffectsDomain::SynchronizeMirroredEffects(const FAcFrameContextV2& Ctx)
 			State.bFixtureHousing = bFixtureHousing;
 			AttachSetupLights(Actor, Object.setup_id, bLightsActive, &State.SetupLights,
 				bOutdoorCell, bFixtureHousing, bCreature);
+			if (SetupLightService && (Object.flags & AC_OBJ_IS_MISSILE) != 0)
+			{
+				SetupLightService->LimitMissileShadows(State.SetupLights);
+			}
 			// A carried lantern keeps the exterior night schedule a placed one has; only its glow treatment differs.
 			State.bExteriorSchedule = !bCreature && AcExteriorLightSchedule::OwnsScheduledLight(*Actor);
 			State.DuskFraction = State.bExteriorSchedule ? AcExteriorLightSchedule::DuskFraction(*Actor) : 0.0f;

@@ -68,6 +68,8 @@ namespace AcCore
 		std::function<bool(uint32_t)> IsInSight;
 		/** The step follows another one closely: it goes on from a selection out of sight. */
 		bool bStepsOn = false;
+		/** FindStanceTarget: who has just attacked the player, which Nearest takes first in peace if it is a monster. 0: nobody. */
+		uint32_t Attacker = 0;
 		/** Meters the walk looks out to when that is less than the radar's. */
 		std::optional<float> Reach;
 	};
@@ -91,6 +93,7 @@ namespace AcCore
 	 *  With IsInSight, those in sight come before all others, and in peace the monsters in sight are among them, a few
 	 *  meters farther than they are so that someone to talk to just as near comes first. A step from a selection out of
 	 *  sight starts at the nearest in sight, unless bStepsOn. A lock (Reach) and a spell that helps others don't ask.
+	 *  Attacker comes before everything else for Nearest in peace, in sight or not.
 	 *  bHelpsOthers: the spell to be cast helps others, so in the magic stance the fellows come first, in the roster's
 	 *  order (#10029), then the other players near to far, and the monsters after them; bTakesCaster: it goes on the player as well, who is before them all. Without it no player who can't be attacked is a target in a combat stance. */
 	AC_CORE_API std::optional<uint32_t> FindStanceTarget(const FShadowState& World, ETargetStep Step,
@@ -130,6 +133,9 @@ namespace AcCore
 	/** Whether the target buttons could still come to an object selected before: placed, shown and within the radar's
 	 *  range, or near enough to walk to with an item (bForItem). */
 	AC_CORE_API bool CanReturnTo(const FShadowState& World, const FSelectionKeyContext& Context, uint32_t Id, bool bForItem);
+
+	/** Who the server says attacks the player, however long ago; 0 for nobody. */
+	AC_CORE_API uint32_t GetCurrentAttacker(const FShadowState& World);
 
 	/** A recent, still-present attacker takes precedence over the Closest Monster search. Both skip excluded ids. */
 	AC_CORE_API std::optional<uint32_t> FindCombatAutoTarget(const FShadowState& World,

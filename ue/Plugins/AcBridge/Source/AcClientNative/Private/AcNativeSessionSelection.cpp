@@ -303,6 +303,11 @@ void FAcNativeSessionWorker::ApplyFocusAction(const FAcNativeFocusCommand& Comma
 				TargetsSeen.Append(*Command.InSight);
 				Context.IsInSight = [this](uint32 ObjectId) { return TargetsSeen.Contains(ObjectId); };
 			}
+			if (LastDefendedAttackTime && Now - *LastDefendedAttackTime < AcNativeRecentAttackerSeconds)
+			{
+				const uint32 Attacker = AcCore::GetCurrentAttacker(WorldState);
+				Context.Attacker = ConfirmedCombatDeaths.Contains(Attacker) ? 0u : Attacker;
+			}
 			const AcCore::ETargetStep Step = Action == EAcNativeFocusAction::NearestTarget
 				? AcCore::ETargetStep::Nearest : bNext ? AcCore::ETargetStep::Next : AcCore::ETargetStep::Previous;
 			if (Action == EAcNativeFocusAction::PreviousTarget && !Command.AimSourceId)

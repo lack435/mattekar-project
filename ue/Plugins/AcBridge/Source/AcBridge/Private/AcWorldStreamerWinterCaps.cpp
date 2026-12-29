@@ -8,6 +8,7 @@
 #include "AcWorldStreamerState.h"
 #include "AcAheadAllowance.h"
 #include "AcBakedTerrainReader.h"
+#include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcDefaultAnimatedSceneryComponent.h"
 #include "AcDungeonDressing.h"

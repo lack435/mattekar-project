@@ -52,6 +52,8 @@ struct FAcRuntimeContentResidentMesh
 	uint64 ChargeBytes = 0;
 	uint64 LastUse = 0;
 	uint32 PinCount = 0;
+	/** Until then a mesh nobody has pinned yet is not evicted for the budget's sake; its requester is on its way. */
+	double UnclaimedUntilSeconds = 0.0;
 };
 
 struct FAcRuntimeContentCacheStats
@@ -281,6 +283,13 @@ public:
 	bool GetRequestFailure(
 		uint32 SourceId, uint32 Variant,
 		EAcRuntimeContentRequestFailure& OutFailure, FString& OutError) const;
+	/**
+	 * True while a mesh asked for earlier may still arrive; false once its failure is final for now. Asks again
+	 * when the request is gone without either: a refusal was lifted, or the mesh was evicted before it was pinned.
+	 */
+	bool AwaitBoundStaticMesh(
+		uint32 SourceId, uint32 Variant,
+		EAcRuntimeContentRequestFailure& OutFailure, FString& OutError);
 	/** True while an archive is mounted and the cache is not shutting down. Ignores transient
 	 *  queue capacity; callers use this only to distinguish a retryable refusal from route loss. */
 	bool IsRequestRouteAvailable() const;
@@ -289,6 +298,11 @@ public:
 	 * otherwise evicts unpinned entries as needed and succeeds.
 	 */
 	bool SetBudgetBytes(uint64 InBudgetBytes);
+	/**
+	 * Let what is in use (pinned) pass the budget up to this many bytes, for a place that needs more models
+	 * than the budget holds. What is not in use is still evicted down to the budget. 0: the budget is the limit.
+	 */
+	void SetInUseLimitBytes(uint64 InInUseLimitBytes);
 	/**
 	 * Status-only hibernation (#8437): cancel in-flight work, evict every unpinned resident entry
 	 * and clear surface/palette caches while keeping the mounted archive, budget, and building
@@ -335,7 +349,8 @@ private:
 	bool IsFailureCurrent(const FAcRuntimeContentFailureRecord& Failure) const;
 	bool CanMakeRoom(uint64 RequiredBytes) const;
 	bool MakeRoom(uint64 RequiredBytes);
-	bool EvictLeastRecentlyUsed();
+	bool EvictLeastRecentlyUsed(bool bSpareUnclaimed = false);
+	uint64 GetLimitBytes() const { return FMath::Max(BudgetBytes, InUseLimitBytes); }
 	static uint64 MakeKey(uint32 SourceId, uint32 Variant);
 
 	UPROPERTY(Transient)
@@ -379,6 +394,7 @@ private:
 	uint64 BudgetGeneration = 0;
 	uint64 PinGeneration = 0;
 	uint64 BudgetBytes = 256ull * 1024ull * 1024ull;
+	uint64 InUseLimitBytes = 0;
 	uint64 ResidentBytes = 0;
 	uint64 MaximumResidentBytes = 0;
 	uint64 MaximumPreparedBytes = 0;
@@ -431,6 +447,7 @@ private:
 	/** The lifecycle fixture exercises real decoding and commit without scheduling unrelated mesh reps. */
 	bool bPrepareInlineForTesting = false;
 	friend class FAcRuntimeContentPipelineDropTest;
+	friend class FAcRuntimeContentInUseLimitTest;
 	/** Runs on the worker while it holds an item's prepared uploads, with the cache's cancellation flag. */
 	TFunction<void(const TAtomic<bool>&)> HoldUploadsForTesting;
 #endif

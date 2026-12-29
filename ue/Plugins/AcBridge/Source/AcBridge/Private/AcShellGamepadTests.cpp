@@ -405,6 +405,7 @@ bool FAcShellPadPreWorldTest::RunTest(const FString&)
 	using namespace AcShellGamepadTests;
 	using namespace AcPreWorldScreenTests;
 	const FScopedPad Pad(true);
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FSlateApplication& Slate = FSlateApplication::Get();
 	FHudLayoutTestViewport Viewport;
@@ -489,6 +490,7 @@ bool FAcShellPadOffTest::RunTest(const FString&)
 	using namespace AcShellGamepadTests;
 	using namespace AcPreWorldScreenTests;
 	const FScopedPad Pad(false);
+	const FOldScreens Old;
 	ExpectNoPlayerFocus(*this);
 	FSlateApplication& Slate = FSlateApplication::Get();
 	FHudLayoutTestViewport Viewport;

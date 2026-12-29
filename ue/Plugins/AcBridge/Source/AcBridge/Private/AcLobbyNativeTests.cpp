@@ -458,6 +458,10 @@ bool FAcNativeLogoutWorldSourceSyncTest::RunTest(const FString&)
 	TestEqual(TEXT("TryReadFrame syncs lobby out of NativeInWorld before out-of-world dispatch"),
 		Lobby->GetPhase(), EAcLobbyPhase::Idle);
 
+	// The old screens: the new ones wait for the character's scene before the hold ends (AcTeleportGateWorldExitTests).
+	FAcConsoleVariableOverride Screens;
+	ON_SCOPE_EXIT { Screens.Restore(); };
+	Screens.Apply(TEXT("ac.CharacterScreens"), TEXT("0"));
 	// Once Lobby has synced to ReturningToCharacterList after the native world source cleared,
 	// UAcTeleportGate::OnBridgeLost preserves the world-exit hold instead of taking bridge-lost teardown.
 	FString EmptyPasswordAgain;
@@ -486,9 +490,6 @@ bool FAcNativeLogoutWorldSourceSyncTest::RunTest(const FString&)
 
 	// The world left goes a slice at a time while the list that fills the screen, or the next character's entry, is over it,
 	// and at once as soon as nothing is (#9567).
-	FAcConsoleVariableOverride Screens;
-	ON_SCOPE_EXIT { Screens.Restore(); };
-	Screens.Apply(TEXT("ac.CharacterScreens"), TEXT("0"));
 	UAcWorldStreamer* Streamer = Subsystem->GetDomain<UAcWorldStreamer>();
 	if (!TestNotNull(TEXT("test world owns the world streamer"), Streamer))
 	{

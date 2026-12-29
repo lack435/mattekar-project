@@ -20,6 +20,7 @@
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerRecords.h"
 #include "AcWorldStreamerTurfDials.h"
+#include "AcWorldTeardownHelpers.h"
 #include "Async/Async.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -954,7 +955,8 @@ void UAcWinterRoofSnow::Finish(uint32 Key, FAcWinterRoofSnowResult& Result)
 	--InFlight;
 	FPlacement* Placement = Placements.Find(Key);
 	AActor* Actor = Placement ? Placement->Actor.Get() : nullptr;
-	if (!Actor)
+	// The worker can also end after the world closed: its actors stand until the next garbage collection (#10197).
+	if (!Actor || AcWorldTeardown::IsWorldTearingDown(Actor->GetWorld()))
 	{
 		Placements.Remove(Key);
 		return;
@@ -1477,6 +1479,13 @@ bool FAcWinterRoofOnLampTest::RunTest(const FString&)
 	TestEqual(TEXT("and leaves the cap as it was"), Slab->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::RoofSnowWeight], 1.0f);
 	Lights->ApplyFixtureHousingTreatment(Lamp, false);
 	TestTrue(TEXT("dark, only its glow is gone"), Housing->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::FixtureGlow] == 0.0f && Slab->GetCustomPrimitiveData().Data[AcPrimitiveDataSlots::RoofSnowWeight] == 1.0f);
+
+	// A second build ends while the world closes (#10197).
+	Built.RenderData = AcHoltburgDetailMesh::BuildRenderData(Description, 1);
+	World->BeginTearingDown();
+	const int32 Parts = Lamp->GetComponents().Num();
+	RoofSnow->Finish(1, Built);
+	TestTrue(TEXT("a closing world takes no slab"), Lamp->GetComponents().Num() == Parts && RoofSnow->Placements.IsEmpty());
 	return true;
 }
 #endif

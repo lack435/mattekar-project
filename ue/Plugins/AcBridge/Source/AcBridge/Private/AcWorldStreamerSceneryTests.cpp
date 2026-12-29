@@ -354,4 +354,92 @@ bool FAcSceneryWinterBroadleafSplitTest::RunTest(const FString&)
 	TestEqual(TEXT("The conifer keeps its placement"), Groups[3].Placements.Num(), 1);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSceneryPlacementVariantBatchingTest,
+	"Mattekar.WorldStreamer.SceneryPlacementVariantBatching",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcSceneryPlacementVariantBatchingTest::RunTest(const FString&)
+{
+	const auto MakePlacement = [](uint32 ModelId, uint32 PlacementId, double X, double Y, double Z = 10.0)
+	{
+		FAcScenePlacement Placement;
+		Placement.ModelId = ModelId;
+		Placement.PlacementId = PlacementId;
+		Placement.AcPos = FVector(X, Y, Z);
+		return Placement;
+	};
+
+	constexpr uint32 LandblockWord = 0x33DBu;
+	constexpr uint32 MultiModel = 0x0200129Au;
+	constexpr uint32 SingleModel = 0x0200129Bu;
+
+	// 1. ChooseSceneryPlacementVariant is unset for VariantCount <= 1, deterministic across calls,
+	//    and spreads a 6x6 stand of neighbouring placements evenly across 3 variants.
+	TestFalse(TEXT("Single-variant choice is unset"),
+		AcWorldStreamerPrivate::ChooseSceneryPlacementVariant(LandblockWord, MultiModel, FVector(12.0, 24.0, 5.0), 1u).IsSet());
+	TArray<int32> Counts = {0, 0, 0};
+	TArray<FAcScenePlacement> Placements;
+	uint32 NextId = 1u;
+	for (int32 Ix = 0; Ix < 6; ++Ix)
+	{
+		for (int32 Iy = 0; Iy < 6; ++Iy)
+		{
+			const FVector Pos(12.0 + Ix * 24.0, 18.0 + Iy * 24.0, 42.0);
+			const TOptional<uint32> First =
+				AcWorldStreamerPrivate::ChooseSceneryPlacementVariant(LandblockWord, MultiModel, Pos, 3u);
+			const TOptional<uint32> Second =
+				AcWorldStreamerPrivate::ChooseSceneryPlacementVariant(LandblockWord, MultiModel, Pos, 3u);
+			TestEqual(TEXT("Placement hash is deterministic"), First.Get(0u), Second.Get(0u));
+			TestTrue(TEXT("Variant index is in range"), First.Get(0u) < 3u);
+			++Counts[static_cast<int32>(First.Get(0u))];
+			Placements.Add(MakePlacement(MultiModel, NextId++, Pos.X, Pos.Y, Pos.Z));
+		}
+	}
+	for (int32 Idx = 0; Idx < 3; ++Idx)
+	{
+		TestTrue(FString::Printf(TEXT("Variant %d receives a balanced share of 36 trees"), Idx),
+			Counts[Idx] >= 5 && Counts[Idx] <= 22);
+	}
+	Placements.Add(MakePlacement(SingleModel, NextId++, 40.0, 40.0, 42.0));
+	Placements.Add(MakePlacement(SingleModel, NextId++, 80.0, 80.0, 42.0));
+
+	// 2. Single-variant models produce exactly today's batches (1 group, unset PlacementVariant).
+	TArray<AcWorldStreamerPrivate::FSceneryBatchGroup> SingleGroups;
+	AcWorldStreamerPrivate::BuildSceneryBatchGroups(LandblockWord, Placements, {},
+		[](uint32) { return 1u; },
+		[](uint32, TOptional<uint32>) { return false; },
+		[](uint32, const FVector&) { return 0.0f; },
+		[](uint32, const FVector&) { return false; }, SingleGroups);
+	if (!TestEqual(TEXT("All 1-variant models stay 1 batch per model"), SingleGroups.Num(), 2))
+	{
+		return false;
+	}
+	TestEqual(TEXT("First 1-variant group holds all 36 placements"), SingleGroups[0].Placements.Num(), 36);
+	TestFalse(TEXT("First 1-variant group has unset variant"), SingleGroups[0].PlacementVariant.IsSet());
+	TestEqual(TEXT("Second 1-variant group holds both placements"), SingleGroups[1].Placements.Num(), 2);
+	TestFalse(TEXT("Second 1-variant group has unset variant"), SingleGroups[1].PlacementVariant.IsSet());
+
+	// 3. Multi-variant model splits strictly into 3 instanced variant groups while single-variant stays 1.
+	TArray<AcWorldStreamerPrivate::FSceneryBatchGroup> MultiGroups;
+	AcWorldStreamerPrivate::BuildSceneryBatchGroups(LandblockWord, Placements, {},
+		[](uint32 ModelId) { return ModelId == MultiModel ? 3u : 1u; },
+		[](uint32, TOptional<uint32>) { return false; },
+		[](uint32, const FVector&) { return 0.0f; },
+		[](uint32, const FVector&) { return false; }, MultiGroups);
+	if (!TestEqual(TEXT("3 variant batches + 1 single-variant batch"), MultiGroups.Num(), 4))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Variant 0 uses canonical unset PlacementVariant"), MultiGroups[0].PlacementVariant.IsSet());
+	TestEqual(TEXT("Variant 0 count matches hash bucket"), MultiGroups[0].Placements.Num(), Counts[0]);
+	TestEqual(TEXT("Variant 1 carries PlacementVariant 1"), MultiGroups[1].PlacementVariant.Get(0u), 1u);
+	TestEqual(TEXT("Variant 1 count matches hash bucket"), MultiGroups[1].Placements.Num(), Counts[1]);
+	TestEqual(TEXT("Variant 2 carries PlacementVariant 2"), MultiGroups[2].PlacementVariant.Get(0u), 2u);
+	TestEqual(TEXT("Variant 2 count matches hash bucket"), MultiGroups[2].Placements.Num(), Counts[2]);
+	TestEqual(TEXT("Single-variant model stays untouched"), MultiGroups[3].ModelId, SingleModel);
+	TestFalse(TEXT("Single-variant model keeps unset variant"), MultiGroups[3].PlacementVariant.IsSet());
+	TestEqual(TEXT("Single-variant model retains both placements"), MultiGroups[3].Placements.Num(), 2);
+	return true;
+}
 #endif

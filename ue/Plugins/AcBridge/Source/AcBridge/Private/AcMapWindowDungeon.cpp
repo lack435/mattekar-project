@@ -45,7 +45,7 @@ UWidget* UAcMapWindow::BuildDungeonView()
 	DungeonLevels = Tree.ConstructWidget<UAcUiLevelColumn>(UAcUiLevelColumn::StaticClass(), TEXT("MapDungeonLevels"));
 	if (UHorizontalBoxSlot* LevelsSlot = View->AddChildToHorizontalBox(DungeonLevels))
 	{
-		LevelsSlot->SetVerticalAlignment(VAlign_Top);
+		LevelsSlot->SetVerticalAlignment(VAlign_Fill); // the page's height, within which the column scrolls
 		LevelsSlot->SetPadding(FMargin(8.0f, 8.0f, 0.0f, 0.0f));
 	}
 	MapDungeonView = View;

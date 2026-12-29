@@ -1,30 +1,44 @@
 #include "Kit/AcUiLevelColumn.h"
 
 #include "AcTextStyle.h"
+#include "AcUiPresentation.h"
 #include "Components/Border.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiKitMetrics.h"
+#include "Kit/AcUiKitStyle.h"
 #include "Styling/SlateBrush.h"
 
 static constexpr float LevelButtonWidth = 40.0f;
 static constexpr float LevelButtonHeight = 28.0f;
+static constexpr float LevelButtonGap = 4.0f;
+/** One size for every number, the lit one too: two digits of it stay clear of ACUI's round gem. */
+static constexpr int32 LevelNumberSize = 14;
 /** The "you are here" dot beside the player's level. */
 static constexpr float LevelMarkSize = 7.0f;
 
 UAcUiLevelColumn::UAcUiLevelColumn(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	// This widget and its scroll box are one Slate widget, and this one's clipping is the one that is set on it.
+	SetClipping(EWidgetClipping::ClipToBounds);
 }
 
 void UAcUiLevelColumn::EnsureList()
 {
 	if (List == nullptr)
 	{
+		// A deep dungeon has more levels than the window has room for (#10148).
+		Scroll = NewObject<UScrollBox>(this, TEXT("LevelScroll"));
+		Scroll->SetIsFocusable(false);
+		Scroll->SetConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible);
 		List = NewObject<UVerticalBox>(this, TEXT("LevelList"));
+		Scroll->AddChild(List);
 	}
 }
 
@@ -37,10 +51,25 @@ void UAcUiLevelColumn::SetLevels(int32 Count, int32 Selected, int32 Marked)
 	{
 		return; // called every refresh: an unchanged column costs nothing
 	}
+	const bool bShowsAnother = NewCount != LevelCount || NewSelected != SelectedLevel;
 	LevelCount = NewCount;
 	SelectedLevel = NewSelected;
 	MarkedLevel = NewMarked;
 	Refresh();
+	if (bShowsAnother)
+	{
+		BringSelectedIntoView(); // not on every change: the player may have scrolled to look at the others
+	}
+}
+
+void UAcUiLevelColumn::BringSelectedIntoView()
+{
+	if (Rows.IsValidIndex(SelectedLevel))
+	{
+		// With the level beside it, where there is one.
+		Scroll->ScrollWidgetIntoView(Rows[SelectedLevel], false, EDescendantScrollDestination::IntoView,
+			LevelButtonHeight + LevelButtonGap);
+	}
 }
 
 void UAcUiLevelColumn::SetMarkerLevels(const TSet<int32>& Levels)
@@ -73,6 +102,7 @@ void UAcUiLevelColumn::Refresh()
 			Mark->SetBrush(Dot);
 			MarkSize->SetContent(Mark);
 			UAcUiButton* Button = NewObject<UAcUiButton>(this, *FString::Printf(TEXT("Level%d"), Index));
+			Button->SetLabelSize(LevelNumberSize);
 			Button->OnPayloadClicked().AddUObject(this, &UAcUiLevelColumn::HandleLevelClicked);
 			if (UHorizontalBoxSlot* MarkSlot = Row->AddChildToHorizontalBox(MarkSize))
 			{
@@ -109,6 +139,9 @@ void UAcUiLevelColumn::Refresh()
 		const bool bSelected = Index == SelectedLevel;
 		Button->SetRole(bSelected ? EAcUiButtonRole::Compact : EAcUiButtonRole::Ghost);
 		Button->SetToggled(bSelected);
+		// A quiet number gets the lit one's room, or a word button's wider padding would shrink it.
+		Button->SetLabelRoom(bSelected ? FMargin(0.0f)
+			: FMargin(AcUiKitMetrics::CompactPaddingX - AcUiKitMetrics::ButtonPaddingX, -AcUiKitMetrics::ButtonPaddingY));
 		FAcUiPayload Payload;
 		Payload.Aux = Index;
 		Button->SetPayload(Payload);
@@ -124,7 +157,7 @@ void UAcUiLevelColumn::Refresh()
 		Button->SetAccessibleLabel(Accessible);
 		if (UVerticalBoxSlot* RowSlot = List->AddChildToVerticalBox(Rows[Index]))
 		{
-			RowSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+			RowSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, LevelButtonGap));
 		}
 	}
 	ApplyTheme();
@@ -132,6 +165,7 @@ void UAcUiLevelColumn::Refresh()
 
 void UAcUiLevelColumn::ApplyTheme()
 {
+	AcUiKitStyle::ApplyScrollBar(*Scroll, AcUiPresentation::IsHighContrast());
 	for (int32 Index = 0; Index < Marks.Num(); ++Index)
 	{
 		if (UBorder* Mark = Marks[Index])
@@ -185,15 +219,18 @@ TSharedRef<SWidget> UAcUiLevelColumn::RebuildWidget()
 		// High Contrast and a theme reload repaint the marks (the buttons repaint themselves).
 		PresentationRefreshHandle = AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { ApplyTheme(); });
 	}
-	return List->TakeWidget();
+	ApplyTheme();
+	const TSharedRef<SWidget> Built = Scroll->TakeWidget();
+	BringSelectedIntoView();
+	return Built;
 }
 
 void UAcUiLevelColumn::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
-	if (UWidget* ListWidget = List.Get())
+	if (UWidget* ScrollWidget = Scroll.Get())
 	{
-		ListWidget->ReleaseSlateResources(bReleaseChildren); // public on UWidget, protected on panels
+		ScrollWidget->ReleaseSlateResources(bReleaseChildren); // public on UWidget, protected on panels
 	}
 	if (PresentationRefreshHandle.IsValid())
 	{

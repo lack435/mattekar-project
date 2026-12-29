@@ -194,6 +194,8 @@ bool FAcGharundimSmithStepsTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(TEXT("Placement and rotation retained"), Owner->Parts[0]->GetComponentTransform().Equals(Pose));
 			TestEqual(TEXT("No authored walking collision"), Owner->Parts[0]->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+			TestFalse(TEXT("Steps over open air use ungrounded mesh"),
+				Owner->Parts[0]->GetStaticMesh() && Owner->Parts[0]->GetStaticMesh()->GetName().Contains(TEXT("Grounded")));
 		}
 		Owner->bApplied = true;
 		Source->SetVisibility(false);
@@ -201,6 +203,35 @@ bool FAcGharundimSmithStepsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Classic restores native steps"), Source->IsVisible() && Source->GetStaticMesh() == Native);
 		TestEqual(TEXT("Walking collision remains native"), Source->GetCollisionEnabled(), ECollisionEnabled::QueryOnly);
 		Owner->DestroyComponent();
+	}
+
+	// Grounded placement: a floor directly below the rear deck corners selects the grounded mesh with posts.
+	AActor* FloorActor = World->SpawnActor<AActor>();
+	UStaticMeshComponent* Floor = NewObject<UStaticMeshComponent>(FloorActor);
+	FloorActor->SetRootComponent(Floor);
+	Floor->SetStaticMesh(Native);
+	Floor->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Floor->SetCollisionResponseToAllChannels(ECR_Block);
+	Floor->SetWorldTransform(FTransform(FRotator::ZeroRotator,
+		Pose.TransformPosition(FVector(82.0, 0.0, -50.0)), FVector(4.0, 4.0, 1.0)));
+	Floor->RegisterComponent();
+
+	UAcAuthoredPropComponent::Attach(*Source, 0x0200033D);
+	TInlineComponentArray<UAcAuthoredPropComponent*> GroundedOwners(Actor);
+	TestEqual(TEXT("Single grounded steps owner"), GroundedOwners.Num(), 1);
+	if (!GroundedOwners.IsEmpty())
+	{
+		UAcAuthoredPropComponent* GroundedOwner = GroundedOwners[0];
+		GroundedOwner->PrepareAssets();
+		FlushAsyncLoading();
+		TestTrue(TEXT("Saved grounded steps resolve"), GroundedOwner->PrepareAssets() && GroundedOwner->LoadParts());
+		TestEqual(TEXT("One grounded steps mesh"), GroundedOwner->Parts.Num(), 1);
+		if (!GroundedOwner->Parts.IsEmpty() && GroundedOwner->Parts[0]->GetStaticMesh())
+		{
+			TestTrue(TEXT("Steps over floor use grounded mesh"),
+				GroundedOwner->Parts[0]->GetStaticMesh()->GetName().Contains(TEXT("Grounded")));
+		}
+		GroundedOwner->DestroyComponent();
 	}
 	World->DestroyWorld(false);
 	return true;

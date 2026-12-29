@@ -4,7 +4,7 @@
 
 #include "AcCharacterCreateViewIcon.generated.h"
 
-/** What a button of the figure's view does. */
+/** What a button of the figure's view does, or that a line is there to write on. */
 enum class EAcCharacterCreateViewIcon : uint8
 {
 	TurnLeft,
@@ -12,6 +12,7 @@ enum class EAcCharacterCreateViewIcon : uint8
 	ZoomIn,
 	ZoomOut,
 	Reset,
+	Write,
 };
 
 /**

@@ -11,6 +11,41 @@ from material_graph_edit import clear_expressions, pivot_position
 from glow_gain_graph import connect_emission
 
 
+# The lamp's own light on its housing (#10201): iron this close to a flame is lit far past what the setup light, an
+# emitter as wide as the lamp, gives it. FixtureGlow is UAcSetupLightService's: 0 while the lamp is dark. The flame's middle
+# stands 174 cm over the foot; Head keeps the glow off the post.
+HOUSING_GLOW = """
+float3 ToFlame = float3(0, 0, 174) - Position;
+float Distance2 = dot(ToFlame, ToFlame);
+float Facing = saturate(dot(normalize(Normal), ToFlame * rsqrt(max(Distance2, 1))));
+float Head = smoothstep(149, 157, Position.z);
+float3 Lit = (Iron + float3(.022, .016, .010)) * float3(1, .50, .17);
+return Lit * (Facing + .1) * 576 / (Distance2 + 60) * Head * FixtureGlow;"""
+
+
+def connect_housing_glow(m, iron, position):
+    mel = unreal.MaterialEditingLibrary
+    glow = mel.create_material_expression(m, unreal.MaterialExpressionScalarParameter)
+    glow.set_editor_property('parameter_name', 'FixtureGlow')
+    glow.set_editor_property('default_value', 0)
+    glow.set_editor_property('use_custom_primitive_data', True)
+    glow.set_editor_property('primitive_data_index', 0)
+    lit = mel.create_material_expression(m, unreal.MaterialExpressionCustom)
+    lit.set_editor_property('code', HOUSING_GLOW)
+    lit.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    sources = {'Position': position, 'Iron': iron, 'FixtureGlow': glow,
+               'Normal': mel.create_material_expression(m, unreal.MaterialExpressionPixelNormalWS)}
+    inputs = []
+    for name in sources:
+        pin = unreal.CustomInput()
+        pin.set_editor_property('input_name', name)
+        inputs.append(pin)
+    lit.set_editor_property('inputs', inputs)
+    for name, source in sources.items():
+        mel.connect_material_expressions(source, '', lit, name)
+    mel.connect_material_property(lit, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+
 def material(code,kind,asset_path=None):
     m=((unreal.load_asset(asset_path) or unreal.AssetToolsHelpers.get_asset_tools().create_asset(
         asset_path.rsplit('/',1)[1],asset_path.rsplit('/',1)[0],unreal.Material,unreal.MaterialFactoryNew())
@@ -42,7 +77,9 @@ def material(code,kind,asset_path=None):
     e.set_editor_property('additional_outputs',outputs)
     for name,cls in bindings.items():
         n=mel.create_material_expression(m,cls)
-        if name=='Position' and kind=='iron': n=pivot_position(m,n)  # the rust stays put between visits (#9416)
+        if name=='Position' and kind=='iron':
+            n=pivot_position(m,n)  # the rust stays put between visits (#9416)
+            connect_housing_glow(m,e,n)
         mel.connect_material_expressions(n,'',e,name)
     if kind=='flame': connect_emission(m,e)  # follows the night glow gain (#2998)
     else: mel.connect_material_property(e,'',unreal.MaterialProperty.MP_BASE_COLOR)

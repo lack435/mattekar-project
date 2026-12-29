@@ -33,7 +33,9 @@
 #include "Util/AcFrameMath.h"
 #include "HAL/IConsoleManager.h"
 
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 #include "UObject/ObjectKey.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/MeshComponent.h"
@@ -326,6 +328,14 @@ static void AcApplyLightShadowing(ULightComponent* Light, bool bUnboundedLocal, 
 		Light->MarkRenderStateDirty();
 	}
 }
+static void AcHoldShadows(ULightComponent& Light)
+{
+	Light.SetCastShadows(false);
+	Light.SetCastVolumetricShadow(false);
+}
+static TAutoConsoleVariable<int32> CVarMissileLightShadows(TEXT("ac.MissileLightShadows"), 1,
+	TEXT("How many lights of flying objects (spell projectiles) cast shadows at once, the nearest to the camera first\n")
+	TEXT("(1 default; 0 = none; -1 = all). Read as each object appears."));
 static bool AcUsesVirtualShadows()
 {
 	static const IConsoleVariable* VirtualShadows =
@@ -861,8 +871,96 @@ bool UAcSetupLightService::FSpawnedLight::FollowGlow(float ExposureComp, float G
 	return true;
 }
 
+void UAcSetupLightService::LimitMissileShadows(const TArray<TWeakObjectPtr<ULightComponent>>& Lights)
+{
+	if (CVarMissileLightShadows.GetValueOnGameThread() < 0)
+	{
+		return;
+	}
+	for (const TWeakObjectPtr<ULightComponent>& Weak : Lights)
+	{
+		if (ULightComponent* Light = Weak.Get())
+		{
+			// One whose policy forbids shadows is decided already, until the policy changes.
+			MissileLights.Add({ Light, !Light->CastShadows });
+			AcHoldShadows(*Light);
+		}
+	}
+}
+
+void UAcSetupLightService::ReapplyLightShadowing(const FSpawnedLight& Entry, ULightComponent& Light)
+{
+	AcApplyLightShadowing(&Light, Entry.bLocal && Entry.BaseRangeM >= AcUnboundedLocalLightRangeM,
+		Entry.bMarker, Entry.ScheduleLit > 0.0f);
+	// A projectile's light that may now cast shadows waits for DecideMissileShadows, like a new one.
+	FMissileLight* Missile = Light.CastShadows ? MissileLights.FindByPredicate(
+		[&Light](const FMissileLight& Candidate) { return Candidate.Light == &Light; }) : nullptr;
+	if (Missile)
+	{
+		AcHoldShadows(Light);
+		Missile->bDecided = false;
+	}
+}
+
+void UAcSetupLightService::DecideMissileShadows()
+{
+	int32 Free = CVarMissileLightShadows.GetValueOnGameThread();
+	TArray<FMissileLight*, TInlineAllocator<16>> Waiting;
+	for (int32 Index = MissileLights.Num() - 1; Index >= 0; --Index)
+	{
+		if (!MissileLights[Index].Light.IsValid())
+		{
+			MissileLights.RemoveAtSwap(Index);
+		}
+	}
+	for (FMissileLight& Missile : MissileLights)
+	{
+		ULightComponent* Light = Missile.Light.Get();
+		// A light that a remastered look or the day keeps dark takes no shadow and is not decided until it shows.
+		// One that goes dark gives its shadow back, and is decided anew if it ever returns.
+		if (!Light->IsVisible() || !Light->bAffectsWorld)
+		{
+			if (Light->CastShadows)
+			{
+				AcHoldShadows(*Light);
+			}
+			Missile.bDecided = false;
+			continue;
+		}
+		if (!Missile.bDecided)
+		{
+			Waiting.Add(&Missile);
+		}
+		else if (Light->CastShadows)
+		{
+			--Free;
+		}
+	}
+	if (Waiting.IsEmpty())
+	{
+		return;
+	}
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(Waiting[0]->Light.Get(), 0);
+	const FVector Eye = Camera ? Camera->GetCameraLocation() : FVector::ZeroVector;
+	Waiting.Sort([&Eye](const FMissileLight& A, const FMissileLight& B)
+	{
+		return FVector::DistSquared(A.Light->GetComponentLocation(), Eye) <
+			FVector::DistSquared(B.Light->GetComponentLocation(), Eye);
+	});
+	for (FMissileLight* Missile : Waiting)
+	{
+		Missile->bDecided = true;
+		if (Free-- > 0)
+		{
+			Missile->Light->SetCastShadows(true);
+			Missile->Light->SetCastVolumetricShadow(true);
+		}
+	}
+}
+
 void UAcSetupLightService::UpdateSpawnedLights()
 {
+	DecideMissileShadows();
 	// Re-apply the intensity/radius scale to already-spawned lights when the CVars change (they read the
 	// scale only at spawn). Cheap no-op when unchanged; prunes lights whose actor has despawned.
 	const float IScale = FMath::Max(0.0f, CVarLightIntensityScale.GetValueOnGameThread());
@@ -1032,9 +1130,7 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		}
 		if ((bMarkersChanged && Entry.bMarker) || bScheduleToggled)
 		{
-			AcApplyLightShadowing(Light,
-				Entry.bLocal && Entry.BaseRangeM >= AcUnboundedLocalLightRangeM,
-				Entry.bMarker, ScheduleLit > 0.0f);
+			ReapplyLightShadowing(Entry, *Light);
 		}
 		// A mirrored object that walks out of (or into) a building moves its owner's outdoor tag without
 		// reattaching its lights, so the placement tag, not the spawn-time flag, says which scale it takes.
@@ -1069,7 +1165,8 @@ void UAcSetupLightService::UpdateSpawnedLights()
 		const bool bPoint = Light->IsA<UPointLightComponent>();
 		const AcFixtureLight::FProfile* LampLight = bPoint ? AcFixtureLight::FindLamp(Entry.SetupId, bInDungeon,
 			Owner && Owner->ActorHasTag(AcFixtureLight::WarmChandelierTag),
-			Owner && Owner->ActorHasTag(AcFixtureLight::BroadChandelierTag)) : nullptr;
+			Owner && Owner->ActorHasTag(AcFixtureLight::BroadChandelierTag),
+			Owner && Owner->ActorHasTag(AcFixtureLight::FixedLanternTag)) : nullptr;
 		const bool bLampTreatment = LampLight && bReplacementShown;
 		const bool bLampChanged = bLampTreatment != Entry.bLampTreatment;
 		Entry.bLampTreatment = bLampTreatment;
@@ -1363,6 +1460,7 @@ void UAcSetupLightService::Reset()
 	// spawned-light registry and re-seed only these three CVar latches (the rest keep their last
 	// value so a bridge blip does not force a redundant full reapply on the next tick).
 	SpawnedLights.Reset();
+	MissileLights.Reset();
 	LastLightIntensityScale = -1.0f;
 	LastLightRadiusScale = -1.0f;
 	LastLightFalloffExp = -1.0f;

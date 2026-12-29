@@ -10,8 +10,10 @@
 #include "AcShoSmith.h"
 #include "AcShoTower.h"
 #include "AcShoTrader.h"
+#include "CollisionQueryParams.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 
 static const TCHAR* TimberBridgeModule(AcAuthoredProp::ERole Role)
@@ -435,6 +437,49 @@ static FString PropName(AcAuthoredProp::ERole Role)
 	}
 }
 
+static bool HasFloorUnderStepsDeck(const UMeshComponent& Source)
+{
+	const UWorld* World = Source.GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	// Trace straight down beneath both rear deck corners (+82 cm X, +/-78 cm Y) from mid-height (+45 cm)
+	// to 22 cm below the stair base (0 cm). Grounded indoor/smithy platforms (e.g. Yaraq) have a floor near
+	// Z = 0 under both corners; bridge spans over a drop (e.g. 0x934B) have open air below.
+	static const FVector2D Corners[] = {FVector2D(82.0, -78.0), FVector2D(82.0, 78.0)};
+	const FTransform& Transform = Source.GetComponentTransform();
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(AuthoredPropStepsGround), true);
+	Query.AddIgnoredComponent(&Source);
+	for (const FVector2D& Corner : Corners)
+	{
+		const FVector Start = Transform.TransformPosition(FVector(Corner.X, Corner.Y, 45.0));
+		const FVector End = Transform.TransformPosition(FVector(Corner.X, Corner.Y, -22.0));
+		FHitResult Hit;
+		const bool bHit =
+			(World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Query) &&
+				!Hit.bStartPenetrating && Hit.ImpactNormal.Z >= 0.65f) ||
+			(World->LineTraceSingleByChannel(Hit, Start, End, ECC_Camera, Query) &&
+				!Hit.bStartPenetrating && Hit.ImpactNormal.Z >= 0.65f);
+		if (!bHit)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static FString GharundimSmithStepsPart(const UMeshComponent& Source)
+{
+	const bool bGrounded = HasFloorUnderStepsDeck(Source);
+	const bool bVariant1 = (AcAuthoredPropCatalog::FarmedPineVariation(Source) & 1u) != 0u;
+	if (bGrounded)
+	{
+		return bVariant1 ? TEXT("body_grounded_v1") : TEXT("body_grounded");
+	}
+	return bVariant1 ? TEXT("body_v1") : TEXT("body");
+}
+
 namespace AcAuthoredPropCatalog
 {
 bool IsTimberBridge(AcAuthoredProp::ERole Role)
@@ -549,7 +594,8 @@ TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, cons
 	case ERole::ShoForge: case ERole::ShoChimney: case ERole::ShoShortStair:
 	case ERole::ShoLongStair: case ERole::ShoLantern: case ERole::ShoLanternVariant:
 	case ERole::GharundimLamp: case ERole::GharundimSmithFurnace:
-	case ERole::GharundimSmithSteps: case ERole::GharundimSmithTreads: return {TEXT("body")};
+	case ERole::GharundimSmithTreads: return {TEXT("body")};
+	case ERole::GharundimSmithSteps: return {GharundimSmithStepsPart(Source)};
 	// Tableware from the Meshy batch (art-lab remastered-props batch-01-tableware): one baked part each, the same
 	// model the matching portable item draws when held (AcItemReplacementComponent).
 	case ERole::Bottle: return {TEXT("bottle")};
@@ -1019,7 +1065,17 @@ FString PropAsset(AcAuthoredProp::ERole Role, const FString& Part)
 	}
 	if (Role == AcAuthoredProp::ERole::GharundimSmithSteps)
 	{
-		return TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/Smith/SM_VendorSteps");
+		if (Part == TEXT("body_grounded_v1"))
+		{
+			return TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/Smith/SM_VendorSteps_Grounded_V1");
+		}
+		if (Part == TEXT("body_grounded"))
+		{
+			return TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/Smith/SM_VendorSteps_Grounded");
+		}
+		return Part == TEXT("body_v1")
+			? TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/Smith/SM_VendorSteps_V1")
+			: TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/Smith/SM_VendorSteps");
 	}
 	// The vendor steps' two-tread cut (no deck), from the same recipe: its parts share the steps' Setup frame.
 	if (Role == AcAuthoredProp::ERole::GharundimSmithTreads)
@@ -1053,6 +1109,21 @@ FString PropAsset(AcAuthoredProp::ERole Role, const FString& Part)
 	}
 	return FString(TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SM_")) +
 		PropName(Role) + TEXT("_") + Part.Replace(TEXT("-"), TEXT("_"));
+}
+
+FString LightProfilePath(AcAuthoredProp::ERole Role)
+{
+	switch (Role)
+	{
+	case AcAuthoredProp::ERole::WallLantern:
+		return TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/LP_WallLantern");
+	case AcAuthoredProp::ERole::GharundimLamp:
+		return TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/BazaarInterior/LP_LampPost");
+	case AcAuthoredProp::ERole::GharundimHangingLantern:
+		return TEXT("/Game/Mattekar/Rendition/WorldArt/Gharundim/HangingLantern/LP_HangingLantern");
+	default:
+		return FString();
+	}
 }
 
 FString RoleMaterialOverridePath(AcAuthoredProp::ERole Role)

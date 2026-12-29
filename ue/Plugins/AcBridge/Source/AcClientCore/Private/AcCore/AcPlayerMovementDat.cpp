@@ -497,7 +497,7 @@ namespace AcCore
 		}
 		FDatReader Reader(Bytes.data(), Bytes.size());
 		Reader.Skip(8); // Record id and EnvCell count.
-		const size_t StabCount = Reader.Count(32);
+		const size_t StabCount = Reader.LimitedCount(32, MaximumStaticObjects);
 		for (size_t Index = 0; Index < StabCount; ++Index)
 		{
 			const FDatStaticObject Object{Reader.U32(), Reader.Frame()};
@@ -517,7 +517,7 @@ namespace AcCore
 		{
 			const FDatStaticObject Building{Reader.U32(), Reader.Frame()};
 			Reader.Skip(4); // Leaf count.
-			const size_t PortalCount = Reader.Count(8);
+			const size_t PortalCount = Reader.LimitedCount(8, MaximumShortIds);
 			std::vector<uint16_t> Entrances;
 			for (size_t PortalIndex = 0; PortalIndex < PortalCount && Reader.IsValid(); ++PortalIndex)
 			{

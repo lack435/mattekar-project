@@ -556,6 +556,7 @@ bool FAcUiKitSkinRemainingScrollBoxesTest::RunTest(const FString& Parameters)
 	{
 		Forced->Set(-1, ECVF_SetByConsole);
 	}
+	const AcPreWorldScreenTests::FOldScreens Old;
 	FHudLayoutTestViewport Viewport;
 	ON_SCOPE_EXIT
 	{

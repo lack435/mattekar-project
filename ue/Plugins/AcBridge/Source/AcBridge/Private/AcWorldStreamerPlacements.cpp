@@ -418,7 +418,7 @@ void UAcWorldStreamer::EnsureEnvCellBlockLoaded(uint32 LandblockWord)
 	}
 	if (State().WorldDatOverlayGeneration)
 	{
-		for (uint32 Id : AcCore::GetWorldDatOverlayIds(LandblockWord << 16))
+		for (const uint32 Id : State().PreparedOverlay.FindCellRecords(LandblockWord))
 		{
 			ApplyWorldDatEnvCell(Id);
 		}
@@ -657,8 +657,18 @@ bool UAcWorldStreamer::SceneryAssetsReady(
 				continue;
 			}
 		}
-		ResolveSceneryMesh(Placement.ModelId, &bPending);
+		ResolveSceneryMesh(Placement.ModelId, {}, &bPending);
 		bAnyPending |= bPending;
+		if (Assets && !IsChangedModel(Placement.ModelId))
+		{
+			const uint32 VariantCount = Assets->GetStreamedSetupMeshVariantCount(Placement.ModelId);
+			for (uint32 Variant = 1u; Variant < VariantCount; ++Variant)
+			{
+				bool bVariantPending = false;
+				ResolveSceneryMesh(Placement.ModelId, TOptional<uint32>(Variant), &bVariantPending);
+				bAnyPending |= bVariantPending;
+			}
+		}
 	}
 	return !bAnyPending;
 }
@@ -1185,10 +1195,16 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 				[&Clearings](const FAcScenePlacement& Placement) { return IsSceneryKept(Clearings, Placement); });
 		}
 		TArray<AcWorldStreamerPrivate::FSceneryBatchGroup> Groups;
-		AcWorldStreamerPrivate::BuildSceneryBatchGroups(Clearings.IsEmpty() ? *Placements : Cleared, AnimatedModels,
+		AcWorldStreamerPrivate::BuildSceneryBatchGroups(LandblockWord, Clearings.IsEmpty() ? *Placements : Cleared,
+			AnimatedModels,
 			[this](uint32 ModelId)
 			{
-				const UStaticMesh* MeshAsset = Assets ? ResolveSceneryMesh(ModelId) : nullptr;
+				return (Assets && !IsChangedModel(ModelId))
+					? Assets->GetStreamedSetupMeshVariantCount(ModelId) : 1u;
+			},
+			[this](uint32 ModelId, TOptional<uint32> PlacementVariant)
+			{
+				const UStaticMesh* MeshAsset = Assets ? ResolveSceneryMesh(ModelId, PlacementVariant) : nullptr;
 				return MeshAsset && AcSeasonAssets::BareTrees().Contains(MeshAsset->GetFName());
 			},
 			[this, LandblockWord](uint32 Model, const FVector& AcPos) { return AcSeasonVegetation::OasisWinterCover(
@@ -1200,6 +1216,7 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 		{
 			FAcPendingSceneryBatch& Batch = Pending->Batches.AddDefaulted_GetRef();
 			Batch.ModelId = Group.ModelId;
+			Batch.PlacementVariant = Group.PlacementVariant;
 			Batch.bDefaultAnimated = Group.bDefaultAnimated;
 			Batch.bLeafySplitBatch = Group.bLeafySplitBatch;
 			Batch.StablePlacementCount = Group.StablePlacementCount;
@@ -1266,7 +1283,7 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 			// static scenery representation. The route can flip after the readiness pass (for example after
 			// a renderer-capability change), so warm the fallback mesh before leaving the animated branch.
 			bool bStaticMeshPending = false;
-			Assets->ResolveStreamedMesh(Batch.ModelId, &bStaticMeshPending);
+			Assets->ResolveStreamedMesh(Batch.ModelId, Batch.PlacementVariant, &bStaticMeshPending);
 			if (bStaticMeshPending) { return false; }
 			Batch.bDefaultAnimated = false;
 		}
@@ -1275,13 +1292,14 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 		// #8578: a sheltered oasis batch holds only oasis trees, so its first placement names it (BuildSceneryBatchGroups).
 		const bool bOasisBatch = !Batch.Placements.IsEmpty() && IsWinterClimateProtected(LandblockWord) &&
 			AcSeasonVegetation::IsOasisDeciduous(*this, LandblockWord, PresentationModelId, Batch.Placements[0].AcPos);
+		const uint64 VariantKeyBits = static_cast<uint64>(Batch.PlacementVariant.Get(0u) & 0x1FFFu) << 48;
 		const uint64 StableGroupKey = (1ull << 63) |
 			(Batch.bLeafySplitBatch ? (1ull << 62) : 0ull) | (bOasisBatch ? (1ull << 61) : 0ull) |
-			(static_cast<uint64>(LandblockWord) << 32) | Batch.ModelId;
+			VariantKeyBits | (static_cast<uint64>(LandblockWord) << 32) | Batch.ModelId;
 		UInstancedStaticMeshComponent* Hism = Batch.Component.Get();
 		if (Hism == nullptr)
 		{
-			UStaticMesh* MeshAsset = ResolveSceneryMesh(Batch.ModelId); // cached (incl. null)
+			UStaticMesh* MeshAsset = ResolveSceneryMesh(Batch.ModelId, Batch.PlacementVariant); // cached (incl. null)
 			if (MeshAsset == nullptr)
 			{
 				++Pending->NextModelIndex;

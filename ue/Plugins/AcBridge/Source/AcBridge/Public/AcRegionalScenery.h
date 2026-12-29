@@ -57,6 +57,10 @@ public:
 	void BindObsidianSurface(UMaterialInstanceDynamic& Material);
 	/** How many of the first view's early requests (RequestFirstViewPipelines) still load or compile. */
 	uint32 CountFirstViewPipelines();
+	/** How many of the pipelines still compile that canyon cliffs in range wait for before they are attached. */
+	uint32 CountReliefPipelines();
+	/** Compiles the pipelines canyon cliffs draw with, in the background, long before a canyon is near. Asks once. */
+	void RequestReliefPipelines();
 
 	// Install a transient editor study in place of the streamed region.
 	UFUNCTION(BlueprintCallable, Category="Biome")
@@ -91,6 +95,7 @@ private:
 		const FAcRegionalSceneryCell* Source = nullptr;
 		UAcRegionalSceneryData* Region = nullptr;
 		TWeakObjectPtr<AActor> Actor;
+		bool bReliefAttached = false;
 		int32 NextGroup = 0;
 		/** The built groups that stand nowhere: a building floor covers every instance. */
 		TArray<int32> CoveredGroups;
@@ -129,6 +134,11 @@ private:
 	void RequestFirstViewPipelines();
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> EarlySurfaces;
 	FGraphEventArray FirstViewPipelines;
+	/** Whether Region's canyon relief can be drawn at once. A procedural mesh does not ask for its own pipelines either:
+	 *  the frame that first drew the cliffs by the Mana Siphon waited 1.7 s (#9989). Asks for them until it can. */
+	bool IsReliefReady(const UAcRegionalSceneryData& Region);
+	FGraphEventArray ReliefPipelines;
+	bool bReliefAsked = false;
 	uint32 FirstViewLoads = 0;
 #if WITH_EDITOR
 	/** Compile the ground pipelines of every region in the background, so they are usually ready before the player arrives. */

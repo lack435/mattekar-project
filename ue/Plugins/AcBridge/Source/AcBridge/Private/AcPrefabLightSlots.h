@@ -11,6 +11,7 @@
 #include "Templates/Function.h"
 
 class FJsonObject;
+class FJsonValue;
 #include "Math/Box.h"
 #include "Math/Color.h"
 #include "Math/Transform.h"
@@ -47,6 +48,16 @@ inline bool IsMineLantern(EAcLightSlotKind Kind)
 
 /** Only Full counts toward room coverage. Low casts a local pool. Out leaves a dark cage. */
 enum class EAcLanternWick : uint8 { Full, Low, Out };
+/** What holds a house's wall lantern up; None hangs it by its ring in the air, as retail does. */
+enum class EAcLanternFixing : uint8
+{
+	None,
+	/** A forged arm on the wall behind the lantern. */
+	Bracket,
+	/** Two chain links, the upper one driven into the beam above. */
+	Chain,
+};
+
 inline const FVector AcMineWickOffset(0., 0., -36.);
 
 /** The flame light of the wall torch kit, in the torch's own frame (cm). */
@@ -90,6 +101,8 @@ struct FAcLightSlot
 	bool bBroadChandelier = false;
 	/** Fixture only: how far a chandelier hangs from its ceiling plate (#4281); short is retail's. */
 	EAcChandelierChain Chain = EAcChandelierChain::Short;
+	/** Wall lantern fixture only: the ironwork that holds it (#10175). */
+	EAcLanternFixing Fixing = EAcLanternFixing::None;
 
 	/** The slot's light position, prefab-local. */
 	FVector LightLocation() const;
@@ -180,6 +193,8 @@ struct FAcLightSlotResolution
 
 namespace AcPrefabLightSlots
 {
+	/** Reads a slot's "fixing" ("bracket" or "chain") for the fixture SetupId; false when it is not a wall lantern's. */
+	bool ReadFixing(const FJsonValue& Value, uint32 SetupId, EAcLanternFixing& OutFixing);
 	/** Keep the fitted spread and the rendered mineral on the same colour choice. */
 	uint32 MineralSeed(uint32 CellId, const FString& SlotId);
 

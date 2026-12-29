@@ -107,13 +107,20 @@ const TArray<FAcScenePlacement>* UAcWorldStreamer::ResolveScenery(uint32 Word)
 
 UStaticMesh* UAcWorldStreamer::ResolveSceneryMesh(uint32 ModelId, bool* bOutPending)
 {
+	return ResolveSceneryMesh(ModelId, {}, bOutPending);
+}
+
+UStaticMesh* UAcWorldStreamer::ResolveSceneryMesh(
+	uint32 ModelId, TOptional<uint32> PlacementVariant, bool* bOutPending)
+{
 	bool bPending = false;
-	UStaticMesh* Mesh = ResolvePlacedMesh(ModelId, &bPending);
+	UStaticMesh* Mesh = ResolvePlacedMesh(ModelId, PlacementVariant, &bPending);
 	if (bOutPending)
 	{
 		*bOutPending = bPending;
 	}
-	if (Mesh || bPending || !State().WorldDatOverlayGeneration || Assets->IsSetupMeshEmptyByDesign(ModelId))
+	if (Mesh || bPending || !State().WorldDatOverlayGeneration ||
+		Assets->IsSetupMeshEmptyByDesign(ModelId, PlacementVariant))
 	{
 		return Mesh;
 	}

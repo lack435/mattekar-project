@@ -51,13 +51,13 @@ struct FAcUiSlateTestHost
 		Window->SlatePrepass(1.0f);
 	}
 
-	/** Paint once without a renderer, which places every widget. */
-	void Paint(const FVector2D& Size) const
+	/** Paint once without a renderer, which places every widget; Seconds pass for what moves, such as an animated scroll. */
+	void Paint(const FVector2D& Size, float Seconds = 0.0f) const
 	{
 		FHittestGrid Grid;
 		Grid.SetHittestArea(FVector2f::ZeroVector, FVector2f(Size));
 		FSlateWindowElementList Elements(Window);
-		Window->Paint(FPaintArgs(nullptr, Grid, FVector2D::ZeroVector, 0.0, 0.0f),
+		Window->Paint(FPaintArgs(nullptr, Grid, FVector2D::ZeroVector, 0.0, Seconds),
 			FGeometry::MakeRoot(Size, FSlateLayoutTransform()), FSlateRect(FVector2D::ZeroVector, Size), Elements, 0,
 			FWidgetStyle(), true);
 	}

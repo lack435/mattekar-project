@@ -1,5 +1,6 @@
 #include "AcAuthoredPropComponent.h"
 
+#include "AcAuthoredPropCatalog.h"
 #include "AcAuthoredPropPolicy.h"
 #include "AcEffectsDomain.h"
 #include "AcFireComponent.h"
@@ -11,11 +12,14 @@
 #include "AcTownDecorationAssets.h"
 #include "AcParticlePresentation.h"
 #include "AcPrimitiveDataSlots.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureLightProfile.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Util/AcMeshGeometry.h"
@@ -194,6 +198,138 @@ void UAcAuthoredPropComponent::UpdateFlames(bool bEnabled)
 		FlamePrimitives.AddUnique(Particle);
 	}
 	FlamePrimitives.RemoveAll([](const TWeakObjectPtr<UAcParticlePrimitive>& Particle) { return !Particle.IsValid(); });
+}
+
+void UAcAuthoredPropComponent::UpdateHeat(bool bEnabled)
+{
+	if (AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::GharundimSmithFurnace ||
+		AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::ShoForge)
+	{
+		UpdateSmithHeat(bEnabled);
+		return;
+	}
+	const bool bForge = AcAuthoredProp::HasForgeHeat(AcAuthoredProp::Role(Identity));
+	const bool bSalvaging = AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::SalvagingForge;
+	const bool bAlchemy = AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::AlchemyForge;
+	const bool bSwamp = AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::SwampFireplace;
+	if (!bForge && !AcAuthoredProp::IsHearth(AcAuthoredProp::Role(Identity))) { return; }
+	for (UMaterialInstanceDynamic* Material : HeatMaterials)
+	{
+		if (Material) { Material->SetScalarParameterValue(TEXT("HeatEnabled"), bEnabled ? (bSwamp ? .20f : 1.f) : 0.f); }
+	}
+	const auto* Controller = GetWorld()->GetFirstPlayerController();
+	const auto* Camera = Controller ? Controller->PlayerCameraManager.Get() : nullptr;
+	bEnabled &= Camera != nullptr && !GetOwner()->IsHidden();
+	TArray<FTransform, TInlineAllocator<8>> Nearby;
+	if (bEnabled)
+	{
+		const auto* Instances = Cast<UInstancedStaticMeshComponent>(Source);
+		const int32 Count = Instances ? Instances->GetInstanceCount() : 1;
+		for (int32 I = 0; I < Count && Nearby.Num() < 8; ++I)
+		{
+			FTransform Transform = Source->GetComponentTransform();
+			if (Instances) { Instances->GetInstanceTransform(I, Transform, true); }
+			if (FVector::DistSquared(Camera->GetCameraLocation(), Transform.GetLocation()) < 2500 * 2500)
+			{ Nearby.Add(Transform); }
+		}
+	}
+	// A hearth's own fire burns where its lights do, only near the camera: the swamp hearth's
+	// while the game lights its own fire (whose drawing it replaces), a fireplace's smoulder
+	// while the game lights none in it.
+	// A fireplace burning its own program (0x02000BC8) burns its full fire while that program is lit, as the swamp hearth.
+	const bool bOwnProgram = bSwamp || AcAuthoredProp::BurnsOwnHearthFire(Identity);
+	bool bOwnFireLit = false;
+	if (bOwnProgram)
+	{
+		TInlineComponentArray<UAcParticleComponent*> Emitters(GetOwner());
+		for (const UAcParticleComponent* Emitter : Emitters)
+		{
+			bOwnFireLit |= Emitter->IsAttachedTo(Source) && Emitter->IsLit();
+		}
+	}
+	if (HearthFire)
+	{
+		const bool bShown = !Nearby.IsEmpty() && (bOwnProgram ? bOwnFireLit : !IsFireplaceBurning());
+		HearthFire->SetVisibility(bShown);
+		if (AcAuthoredProp::BurnsOwnHearthFire(Identity)) { ReplaceRetailFlames(bShown); }
+	}
+	// The twin has no light of its own: the hearth's pair lights it only while its fire burns (#4589), the kit's fire
+	// drawn or not.
+	if (AcAuthoredProp::BurnsOwnHearthFire(Identity) && !bOwnFireLit) { Nearby.Reset(); }
+	// The lights stand in the kit's frame, as its parts and fire do: a twin's part frame (RestingMount).
+	const FTransform Mount = PartMount();
+	while (Lights.Num() > Nearby.Num() * 2)
+	{
+		Lights.Last()->DestroyComponent();
+		Lights.Pop();
+	}
+	for (int32 I = 0; I < Nearby.Num() * 2; ++I)
+	{
+		const bool bSpill = (I % 2) != 0;
+		if (!Lights.IsValidIndex(I))
+		{
+			auto* Light = NewObject<UPointLightComponent>(GetOwner());
+			GetOwner()->AddInstanceComponent(Light);
+			Light->SetupAttachment(Source);
+			Light->SetMobility(EComponentMobility::Movable);
+			Light->SetLightColor(bSwamp ? FLinearColor(1.f, .12f, .008f) : bAlchemy ? FLinearColor(.12f, 1.f, .28f) :
+				bForge ? FLinearColor(1.f, .22f, .045f) : FLinearColor(1.f, .24f, .055f));
+			Light->SetIntensityUnits(ELightUnits::Lumens);
+			Light->SetAttenuationRadius(bSwamp ? (bSpill ? 480.f : 290.f) : bForge ? (bSpill ? 300.f : 190.f) : (bSpill ? 900.f : 400.f));
+			Light->SetSourceRadius(bForge ? (bSpill ? 30.f : 18.f) : (bSpill ? 85.f : 24.f));
+			Light->SetCastShadows(true);
+			Light->bAffectTranslucentLighting = false;
+			Light->ComponentTags.Add(bForge ? TEXT("MattekarForgeLight") : TEXT("MattekarHearthLight"));
+			Light->RegisterComponent();
+			Lights.Add(Light);
+		}
+		const double Time = GetWorld()->GetTimeSeconds() + Phase + I / 2 * 17.3;
+		const double Flicker = AcAuthoredProp::Flicker(Time);
+		const double Shimmer = 1 + .035 * FMath::Sin(Time * 1.7) + .025 * FMath::Sin(Time * 2.8);
+		// An open salvaging crucible throws more heat over its lip than the enclosed oven.
+		Lights[I]->SetIntensity(static_cast<float>(bSwamp ? (bSpill ? 1700 : 1300) * Flicker : bAlchemy ? (bSpill ? 400 : 240) * Shimmer :
+			bSalvaging ? (bSpill ? 900 : 480) * Shimmer :
+			bForge ? (bSpill ? 360 : 160) * Shimmer :
+			(bSpill ? 2200 * (.5 + .5 * Flicker) : 1600 * Flicker)));
+		const FVector Local = bSwamp ? (bSpill ? FVector(1, 12, -88) : FVector(1, -35, -103)) :
+			(bSalvaging || bAlchemy) ? (bSpill ? FVector(0, -63, 190) : FVector(0, 0, 177)) :
+			bForge ? (bSpill ? FVector(0, -158, 135) : FVector(0, -115, 143)) :
+			(bSpill ? FVector(-130, 0, -65) : FVector(-43, 0, -98));
+		Lights[I]->SetWorldLocation(Nearby[I / 2].TransformPosition(Mount.TransformPosition(Local)));
+	}
+}
+
+void UAcAuthoredPropComponent::ApplyLightProfile(bool bEnabled)
+{
+	if (!bEnabled)
+	{
+		for (const TPair<TWeakObjectPtr<UPointLightComponent>, FRotator>& Profiled : ProfiledLights)
+		{
+			if (UPointLightComponent* Light = Profiled.Key.Get())
+			{
+				Light->SetIESTexture(nullptr);
+				Light->SetRelativeRotation(Profiled.Value);
+			}
+		}
+		ProfiledLights.Reset();
+		return;
+	}
+	if (Parts.IsEmpty()) { return; }
+	if (!LightProfile)
+	{
+		const FString ProfilePath = AcAuthoredPropCatalog::LightProfilePath(AcAuthoredProp::Role(Identity));
+		LightProfile = ProfilePath.IsEmpty() ? nullptr : AcTownDecorationAssets::Resolve<UTextureLightProfile>(ProfilePath);
+		if (!LightProfile) { return; }
+	}
+	TInlineComponentArray<UPointLightComponent*> OwnerLights(GetOwner());
+	for (UPointLightComponent* Light : OwnerLights)
+	{
+		if (ProfiledLights.Contains(Light)) { continue; }
+		ProfiledLights.Add(Light, Light->GetRelativeRotation());
+		// The profile's zero is along the light, so the light looks straight down its lamp and turns with it.
+		Light->SetWorldRotation(Parts[0]->GetComponentQuat() * FRotator(-90.0, 0.0, 0.0).Quaternion());
+		Light->SetIESTexture(LightProfile);
+	}
 }
 
 void UAcAuthoredPropComponent::UpdateHangingLantern(bool bEnabled)

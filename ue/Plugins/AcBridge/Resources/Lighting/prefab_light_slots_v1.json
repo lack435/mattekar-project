@@ -721,7 +721,6 @@
     },
     {
       "name": "family-033D",
-      "generated": true,
       "rooms": [
         {
           "name": "room-0000",
@@ -730,11 +729,12 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "legacy-torch-0004", "kind": "wall_torch", "priority": 0, "location": [-922, -760.1, 155], "yaw": 0, "required": true, "gloomy": true},
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-233.5, -46.2, 275], "yaw": 0},
             {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-1130, -720, 230], "yaw": -90},
             {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [568, 410, 230], "yaw": 90},
             {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [508, -440, 160], "yaw": 0, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-1160, -120, 160], "yaw": -90, "gloomy": true}
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-1160, -120, 160], "yaw": -90, "gloomy": true},
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-430, 115, 237], "yaw": 0, "required": true, "fixing": "chain"},
+            {"id": "lantern-2", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-55, -392, 205], "yaw": 0, "clearance": {"min": [-25, -25, -40], "max": [19, 25, 40]}, "required": true, "fixing": "bracket"}
           ]
         },
         {

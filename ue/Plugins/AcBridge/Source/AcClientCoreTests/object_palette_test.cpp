@@ -44,6 +44,19 @@ int main()
 	{
 		AppendWords(Records[Other + 1], {0xFF040000u | Index});
 	}
+	// A player's Olthoi (#10177): a red whose two darkest shades are gray, and a silver.
+	constexpr uint32_t Olthoi = 0x04001FAD;
+	constexpr uint32_t Red = 0x04000010;
+	constexpr uint32_t Silver = 0x04000011;
+	for (uint32_t Id : {Olthoi, Red, Silver})
+	{
+		AppendWords(Records[Id], {Id, 2048});
+		for (uint32_t Index = 0; Index < 2048; ++Index)
+		{
+			const uint32_t Gray = Index % 64;
+			AppendWords(Records[Id], {0xFF000000u | (Id == Red && Gray > 2 ? (Gray * 2 + 16) << 16 : Gray * 0x010101u + 0x070707u)});
+		}
+	}
 	const std::filesystem::path Directory = std::filesystem::temp_directory_path() /
 		("mattekar-palette-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 	std::filesystem::create_directories(Directory);
@@ -65,6 +78,15 @@ int main()
 		const std::vector<uint32_t> Expanded = ComposeObjectPalette(Portal, Other + 1, {{Dye, 8, 8}});
 		assert(Expanded.size() == 2048);
 		assert(Expanded[7] == 0xFF040000u && Expanded[8] == 0xFF020008u && Expanded[16] == 0xFF040002u);
+		const std::vector<uint32_t> Tinted = ComposeShownPalette(Portal, Olthoi, {{Red, 192, 64}});
+		assert(Tinted[193] == 0xFF080000u && Tinted[194] == 0xFF090000u && Tinted[195] == 0xFF160000u);
+		assert(Tinted[192] == 0xFF070707u && Tinted[191] == 0xFF464646u);
+		// Another creature, another range and a colour that is gray itself stay as they are.
+		for (const FSubpalette& Range : {FSubpalette{Red, 0, 192}, FSubpalette{Silver, 192, 64}})
+		{
+			assert(ComposeShownPalette(Portal, Olthoi, {Range}) == ComposeObjectPalette(Portal, Olthoi, {Range}));
+		}
+		assert(ComposeShownPalette(Portal, Silver, {{Red, 192, 64}}) == ComposeObjectPalette(Portal, Silver, {{Red, 192, 64}}));
 		assert(FindDatPartPalette(Portal, Gfx) == Base);
 		assert(FindDatPartPalette(Portal, Gfx + 1) == 0);
 		assert(FindDatPartPalette(Portal, Gfx + 2) == Base); // Default indexed-image palette.
