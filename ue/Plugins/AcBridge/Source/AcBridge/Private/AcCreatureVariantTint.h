@@ -85,7 +85,7 @@ struct FAcCreaturePilotTintRegion
  * Optional payload palette.json: one tint region per channel of the region mask (skin, cloth, metal,
  * leather). mattekar-authored-creature-palette-3 adds Marks, the retail palette ranges that paint a
  * variant's markings (tattoos, limb wraps) on its skin (issue #3240); palette-2 has none. Palette-4 adds
- * MarkShifts. Without the file the creature draws its authored colours.
+ * MarkShifts and palette-5 Eyes. Without the file the creature draws its authored colours.
  */
 struct FAcCreaturePilotPalette
 {
@@ -97,6 +97,9 @@ struct FAcCreaturePilotPalette
 	 *  retail mark, above it when positive and below it when negative. A face whose eyes sit lower on the head than retail's takes the band under retail's eyes under
 	 *  its own with the difference here. */
 	TMap<int32, float> MarkShifts;
+	/** Palette-5: the tint of the eye texels, the ones the region mask paints white (every channel full), which no
+	 *  region then tints. Retail gives a look's eyes their own colours (the Silver Tusker's red). */
+	FAcCreaturePilotTintRegion Eyes;
 };
 /** The region names, in mask channel order. */
 const TCHAR* AcCreaturePilotTintRegionName(int32 Region);
@@ -104,3 +107,6 @@ bool AcReadCreaturePilotPalette(const FString& Json, FAcCreaturePilotPalette& Ou
 FString AcWriteCreaturePilotPalette(const FAcCreaturePilotPalette& Palette);
 /** An absent file is valid and leaves OutPalette unset; a malformed one is an error. */
 bool AcLoadCreaturePilotPalette(const FString& Directory, TOptional<FAcCreaturePilotPalette>& OutPalette, FString& OutError);
+/** The material's eye tint: the live eye colour's multiplier as far as the eyes' reach, white without a live colour.
+ *  Alpha 1 keeps every region's tint off the eyes; 0, for a palette without eyes, leaves white mask texels to the regions. */
+FLinearColor AcCreatureEyeTint(const FAcCreaturePilotPalette& Palette, const TOptional<FLinearColor>& Live);

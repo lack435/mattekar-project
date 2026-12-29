@@ -11,8 +11,10 @@
 #include "AcFireProfiles.h"
 #include "AcFixtureLight.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "AcGroundItemSettle.h"
 #include "AcHoltburgTradeProps.h"
 #include "AcHoltburgPresentationComponent.h"
+#include "AcPrefabLightSlots.h"
 #include "AcSetupLightService.h"
 #include "AcTownDecorationAssets.h"
 #include "AcWorldSet.h"
@@ -411,7 +413,13 @@ bool FAcAuthoredStoreSupportTest::RunTest(const FString& Parameters)
 	Book->SettleOnTable();
 	TestTrue(TEXT("Book binding rests on the authored desk"),
 		FMath::IsNearlyEqual(Book->Parts[0]->GetRelativeLocation().Z, -3.275, .001));
-	TestEqual(TEXT("Support never moves the source"), Book->Source->GetComponentLocation().Z, 53.);	// A bare GfxObj book's origin sits its setup's Resting lift (2.5) above the setup origin.
+	TestEqual(TEXT("Support never moves the source"), Book->Source->GetComponentLocation().Z, 53.);
+	UAcAuthoredPropComponent* LoweredBook = MakeSource(0x02000153, FVector(0, 0, 53));
+	LoweredBook->GetOwner()->Tags.Add(AcGroundItemSettle::LoweredItemTag);
+	LoweredBook->SettleOnTable();
+	TestEqual(TEXT("A dropped book the mirror already lowered is not moved twice"),
+		LoweredBook->Parts[0]->GetRelativeLocation().Z, 0.);
+	// A bare GfxObj book's origin sits its setup's Resting lift (2.5) above the setup origin.
 	UAcAuthoredPropComponent* BareBook = MakeSource(0x01000620, FVector(0, 0, 55.5));
 	BareBook->SettleOnTable();
 	TestTrue(TEXT("A bare GfxObj book rests where its setup does"),
@@ -913,6 +921,31 @@ bool FAcWallLanternLightTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Retail lantern lights from its own light point again"),
 		Light->GetRelativeLocation().Equals(NativeLightLocation, 0.01));
 	Overlay->DestroyComponent();
+	// Held on ironwork (#10209), the lantern draws at its hold with its light in its flame; retail's keeps its place.
+	const FTransform Native = Source->GetComponentTransform();
+	const FTransform Held(FRotator(0., 180., 0.), Native.GetLocation() + FVector(0., 30., -35.));
+	UAcAuthoredPropComponent::Attach(*Source, 0x020001BD);
+	UAcAuthoredPropComponent::HoldLantern(*Source, EAcLanternFixing::Bracket, Held);
+	auto* HeldLantern = Actor->FindComponentByClass<UAcAuthoredPropComponent>();
+	Light->SetVisibility(true);
+	HeldLantern->PrepareAssets();
+	FlushAsyncLoading();
+	HeldLantern->Present(0.f, true, true);
+	if (TestEqual(TEXT("A held lantern draws its bracket"), HeldLantern->LanternIronwork.Num(), 1) && HeldLantern->Parts.Num() == 5)
+	{
+		TestTrue(TEXT("The lantern stands at its hold"), HeldLantern->Parts[0]->GetComponentTransform().Equals(Held, 0.1));
+		TestTrue(TEXT("Its bracket too"), HeldLantern->LanternIronwork[0]->GetComponentTransform().Equals(Held, 0.1) &&
+			HeldLantern->LanternIronwork[0]->IsVisible());
+		TestTrue(TEXT("Its light burns in its flame"),
+			Light->GetComponentLocation().Equals(AcUtil::DrawnGeometryBox(*HeldLantern->Parts[4]).GetCenter(), 0.1));
+		HeldLantern->Restore();
+		TestTrue(TEXT("Retail's lantern has not moved"), Source->GetComponentTransform().Equals(Native) &&
+			Light->GetRelativeLocation().Equals(NativeLightLocation, 0.01));
+		TestFalse(TEXT("Retail's lantern has no bracket"), HeldLantern->LanternIronwork[0]->IsVisible());
+	}
+	UAcAuthoredPropComponent::Attach(*Source, 0x02000355);
+	TestFalse(TEXT("Dressed as another prop, it is no longer held"), HeldLantern->LanternHeld.IsSet());
+	HeldLantern->DestroyComponent();
 	World->DestroyWorld(false);
 	return true;
 }

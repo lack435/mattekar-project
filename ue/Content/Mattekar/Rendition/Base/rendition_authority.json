@@ -4159,6 +4159,24 @@
       "rendition": 2,
       "target_key": {
         "identity": {
+          "did32": 33555014
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
           "did32": 33559194
         },
         "kind": 0,
@@ -4185,6 +4203,78 @@
           {
             "tag": 0,
             "uint32": 2
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "did32": 33556441
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "did32": 33555435
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "did32": 33555438
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "did32": 33559292
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
           }
         ]
       }
@@ -7478,7 +7568,7 @@
       }
     }
   ],
-  "policy_checksum": "68c7f48ba78e489de42e814bc0e8e12980b0981c3a9cdda3012a18efa8e865c1",
+  "policy_checksum": "187a62943c06a7a438e13ca153bb3d7e696d46cf14ba752224ad77d462e2c4c2",
   "schema": "mattekar.rendition-authority.v1",
   "scope_defaults": [
     {

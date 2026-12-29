@@ -703,7 +703,7 @@ private:
 	friend class FAcActorSnowShelterTest;
 	friend class FAcTranslucentActorWeatherTest;
 	friend class FAcTerrainTierRefreshTest;
-	friend class FAcQuietGroundOwnerTest;
+	friend class FAcGroundTestBlock;
 	friend class FAcWorldMaterialWeatherSweepTest;
 	friend class FAcPresentationSurfaceTierTest;
 	friend class UAcSetupMeshResolver;

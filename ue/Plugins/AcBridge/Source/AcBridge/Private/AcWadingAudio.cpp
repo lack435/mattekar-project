@@ -13,6 +13,12 @@
 static TAutoConsoleVariable<float> CVarWadingVolume(TEXT("ac.audio.WadingVolume"), 1.0f,
 	TEXT("Player wading on the World bus. Zero silences the strokes."));
 
+// Each foot sounds its own splash. The next foot down fades the one before it this fast (#9831).
+static constexpr float SplashFadeSeconds = 0.08f;
+// A walk or a normal run splashes at full level. Feet landing closer together than this each splash more softly,
+// so the fastest run does not run together into a roar.
+static constexpr float SplashFullPaceSeconds = 0.26f;
+
 bool FAcWadingStride::Advance(const FAcWaterWadingWakeV1& Wake, float DeltaSeconds, const FAcFootfall& Footfall)
 {
 	if (DeltaSeconds <= 0.0f)
@@ -60,6 +66,10 @@ bool FAcWadingStride::Advance(const FAcWaterWadingWakeV1& Wake, float DeltaSecon
 	if (Footfall.bClocked)
 	{
 		Phase = 0.0f;
+		if (Footfall.StepSeconds > 0.0f)
+		{
+			Splash *= FMath::Sqrt(FMath::Min(Footfall.StepSeconds / SplashFullPaceSeconds, 1.0f));
+		}
 		return Footfall.bPlant && Splash > 0.01f;
 	}
 	const float StepsPerSecond = FMath::Min(Speed / 100.0f, FMath::Lerp(0.9f, 1.5f, Effort));
@@ -173,11 +183,18 @@ void UAcWadingAudio::Update(const FAcWaterWadingWakeV1& Wake, const FVector& Loc
 			Push->AdjustVolume(0.035f, Volume * Stride.GetPushGain());
 		}
 	}
-	// An extra footfall can be skipped. Never truncate an audible tail.
-	const UAudioComponent* Step = StepVoice.Get();
-	if (bSplash && (!Step || !Step->IsPlaying()))
+	if (bSplash)
 	{
+		if (UAudioComponent* Step = StepVoice.Get())
+		{
+			Step->FadeOut(SplashFadeSeconds, 0.0f);
+		}
 		StepVoice = PlayWadingTake(Steps, LastStep, Volume * Stride.GetSplashGain(), Spawn);
+		if (AcFootstepDebugLevel() > 0)
+		{
+			UE_LOG(LogAcAudio, Log, TEXT("AC_FOOTSTEP audio splash take=%d started=%d step=%.3f gain=%.3f"),
+				LastStep + 1, StepVoice.IsValid() ? 1 : 0, Footfall.StepSeconds, Stride.GetSplashGain());
+		}
 	}
 }
 
@@ -271,6 +288,22 @@ bool FAcWadingAudioTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("Sprinting increases the cadence"), Walk > 0 && Run > Walk);
+
+	// Feet on the animation's clock: every one splashes, and quicker feet splash more softly.
+	FAcFootfall Plant;
+	Plant.bClocked = true;
+	Plant.bPlant = true;
+	const auto Land = [&](float StepSeconds)
+	{
+		Plant.StepSeconds = StepSeconds;
+		TestTrue(TEXT("Every foot splashes"), Stride.Advance(Wake, Sample.Dt, Plant));
+		return Stride.GetSplashGain();
+	};
+	const float Walking = Land(0.267f);
+	const float Running = Land(0.32f);
+	const float Fastest = Land(0.108f);
+	TestEqual(TEXT("A walk and a run splash alike"), Walking, Running);
+	TestTrue(TEXT("The quickest feet splash more softly"), Fastest > 0.0f && Fastest < Running);
 
 	// Use the real wake filter for a fast stop, including the decaying
 	// velocity that outlasts the body motion.

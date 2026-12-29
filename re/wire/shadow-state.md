@@ -72,6 +72,11 @@ UpdateObjectInventory (`0x564440`), seeding top-level contents and equipped
 ids before all corresponding CreateObject messages need have arrived.
 PutInContainer replaces an item's parent and Wield replaces it with the
 local player and the new slot mask. Removal and drop remove ownership.
+CreateObject and UpdateObject place the item by their description's container
+(`SetWeenieDesc`, `0x558660`), with no check for an earlier removal: one handled
+after InventoryRemoveObject (0x0024) brings the item back, so the
+[order of the two queues](physics-shadow-observations.md#native-session-frames)
+matters.
 ViewContents populates a container's child ids. Container residency, slot
 availability, derived burden and pending requests are local retail state.
 

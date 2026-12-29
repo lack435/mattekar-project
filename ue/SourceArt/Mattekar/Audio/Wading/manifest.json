@@ -41,6 +41,14 @@
       "role": "step"
     },
     {
+      "file": "step_11.wav",
+      "role": "step"
+    },
+    {
+      "file": "step_12.wav",
+      "role": "step"
+    },
+    {
       "file": "push_01.wav",
       "role": "push"
     },

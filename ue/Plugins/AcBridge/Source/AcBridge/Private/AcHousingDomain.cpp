@@ -536,9 +536,11 @@ bool UAcHousingDomain::CanSubmitManagement(uint32 Action, bool bValue,
 		OutReason = TEXT("You don't own a property.");
 		return false;
 	}
-	// A boot needs only the house: anyone on the property can be booted, guest or not.
+	// A boot needs only the house: anyone on the property can be booted, guest or not. So does the recall, and Classic
+	// GDL never sends the access list.
 	const bool bBoot = IsBootAction(Action);
 	const bool bAccessBound = Action != AC_HOUSING_ACTION_RECALL_MANSION &&
+		Action != AC_HOUSING_ACTION_RECALL_HOUSE &&
 		Action != AC_HOUSING_ACTION_ABANDON &&
 		Action != AC_HOUSING_ACTION_SET_HOOKS_VISIBLE && !bBoot;
 	if (bAccessBound &&

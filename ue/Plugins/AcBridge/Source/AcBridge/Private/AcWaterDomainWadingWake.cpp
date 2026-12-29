@@ -97,7 +97,8 @@ void UAcWaterDomain::GatherCreatureWakes(const FAcEnvironmentPresentationState& 
 		}
 		FAcEnvironmentSpatialSampleV1 Spatial;
 		if (!SurfaceResponse->QueryEnvironmentSpatialSample(Owner, Environment.EnvironmentStateGeneration, Body, Spatial)
-			|| !Spatial.bWaterSurfaceValid || Spatial.SkyExposure < WadeShelteredSkyExposure)
+			|| !Spatial.bWaterSurfaceValid || Spatial.SkyExposure < WadeShelteredSkyExposure ||
+			(!Spatial.bWaterPaintedOnTerrain && !IsSheetDrawnAt(FVector2D(Body))))
 		{
 			continue;
 		}
@@ -203,7 +204,9 @@ void UAcWaterDomain::UpdatePlayerWadingWake(const FAcEnvironmentPresentationStat
 		{
 			// The authored (flat) surface the client sinks the walker by. The wake is shaded on
 			// the displaced surface's own pixels, so it needs no swell height here.
-			Sample.bWaterlineValid = Spatial.bWaterSurfaceValid;
+			// Only where water shows: its cell has a surface under the dry bank too (#10251).
+			Sample.bWaterlineValid = Spatial.bWaterSurfaceValid &&
+				(Spatial.bWaterPaintedOnTerrain || IsSheetDrawnAt(FVector2D(Sample.BodyAbsoluteCm)));
 			Sample.WaterlineAbsoluteCm = Spatial.WaterSurfaceAbsoluteCm;
 		}
 		const float ForcedDepthCm = CVarWadeForceDepthCm.GetValueOnGameThread();

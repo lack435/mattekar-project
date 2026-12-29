@@ -468,17 +468,28 @@ void UAcRegionalScenerySubsystem::RestoreGround(uint32 Landblock, const FGroundB
 	{
 		const UTexture* SlatePaint = Applied->K2_GetTextureParameterValue(TEXT("SlatePaintMask"));
 		const float OriginalBedrock = Original->K2_GetScalarParameterValue(TEXT("TundraBedrockStrength"));
-		// Keep live water, road and rendition changes. Drop the region's textures
-		// from the retiring MID before copying: setting a null texture is a no-op.
+		// Keep live water, road and rendition changes, but none of the region's textures. The retiring MID stays
+		// whole: rock outcrops still draw with it (AcVolcanicWall::BindTerrain), and while they do, only its own
+		// parameters keep those textures from being collected under its render proxy (#10248).
 		static const TSet<FName> RegionTextures{
 			TEXT("CanyonPaint"), TEXT("CanyonBanks"), TEXT("CanyonWeight"), TEXT("TundraContactMask"),
 			TEXT("SlatePaintMask"), TEXT("BankField"), TEXT("WoodedField"), TEXT("FloodField"),
 			TEXT("CoastField"), TEXT("BluffSite"), TEXT("UpperBeach"), TEXT("DuneContact"), TEXT("RidgeBank"), TEXT("RidgeContext")};
-		Applied->TextureParameterValues.RemoveAll([](const FTextureParameterValue& Parameter)
+		for (const FScalarParameterValue& Parameter : Applied->ScalarParameterValues)
 		{
-			return RegionTextures.Contains(Parameter.ParameterInfo.Name);
-		});
-		Original->CopyParameterOverrides(Applied);
+			Original->SetScalarParameterValueByInfo(Parameter.ParameterInfo, Parameter.ParameterValue);
+		}
+		for (const FVectorParameterValue& Parameter : Applied->VectorParameterValues)
+		{
+			Original->SetVectorParameterValueByInfo(Parameter.ParameterInfo, Parameter.ParameterValue);
+		}
+		for (const FTextureParameterValue& Parameter : Applied->TextureParameterValues)
+		{
+			if (!RegionTextures.Contains(Parameter.ParameterInfo.Name))
+			{
+				Original->SetTextureParameterValueByInfo(Parameter.ParameterInfo, Parameter.ParameterValue);
+			}
+		}
 		if (SlatePaint)
 		{
 			Original->SetScalarParameterValue(TEXT("TundraBedrockStrength"), OriginalBedrock);

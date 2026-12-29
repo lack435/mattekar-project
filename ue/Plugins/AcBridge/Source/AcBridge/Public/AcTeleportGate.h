@@ -261,7 +261,7 @@ private:
 	/** Has those pipelines made ahead, while a character is chosen. */
 	void ReadyEntryPipelines();
 	void TickHudShare(bool bInWorld, float DeltaSeconds);
-	/** Once a hold, into the world or within it: a long one says that it still loads. */
+	/** Once a hold, into the world or within it: a long one says that it still loads, until portal space opens. */
 	void SayStillLoading(double NowSeconds);
 	/** The way in opens onto the world: past the cut from portal space, or over. */
 	bool ShowsArrival(double NowSeconds) const;
@@ -285,6 +285,8 @@ private:
 	/** The player's health when last read while the HUD waits; negative before that. */
 	int32 HudWaitHealth = -1;
 	bool bSaidStillLoading = false;
+	/** That line may still be on the screen. */
+	bool bShowsStillLoading = false;
 	/** How far the logout tunnel has faded; 0 before it begins to. */
 	float RosterFade = 0.0f;
 	/** When the server let the character go. */

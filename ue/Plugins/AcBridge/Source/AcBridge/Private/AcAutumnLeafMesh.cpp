@@ -139,6 +139,7 @@ namespace AcAutumnLeafMesh
 		static constexpr FCrownSeason Wetland{-0.23f, 0.08f};
 		static const TMap<FName, FCrownSeason> Seasons = {
 			{TEXT("temperate-wind-broadleaf"), {0.04f, 0.84f}},
+			{TEXT("temperate-wind-broadleaf-west"), {0.04f, 0.84f}},
 			{TEXT("temperate-round-broadleaf-tree"), {0.08f, 0.96f}},
 			{TEXT("temperate-open-broadleaf-tree"), {0.05f, 0.28f}},
 			{TEXT("temperate-twin-trunk-broadleaf"), {0.00f, 0.67f}},
@@ -149,9 +150,11 @@ namespace AcAutumnLeafMesh
 			{TEXT("temperate-forked-weeping-tree"), {-0.18f, 0.12f}},
 			{TEXT("yaraq-apple-tree"), {-0.04f, 0.08f}},
 			{TEXT("temperate-swamp-large-green-tree"), Wetland},
+			{TEXT("temperate-swamp-large-green-tree-v1"), Wetland},
 			{TEXT("temperate-swamp-yellow-tree"), Wetland},
 			{TEXT("temperate-short-green-wetland"), Wetland},
 			{TEXT("temperate-compact-yellow-wetland"), Wetland},
+			{TEXT("temperate-compact-yellow-wetland-v1"), Wetland},
 			{TEXT("temperate-low-green-wetland"), Wetland},
 			{TEXT("forked-water-tree"), Wetland},
 			{TEXT("high-fan-water-tree"), Wetland},

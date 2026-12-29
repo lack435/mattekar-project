@@ -727,6 +727,52 @@ bool AcWaterBuild::BuildPaddedPlanes(const FTerrainView& Terrain,
 	return true;
 }
 
+float AcWaterTerrainGrid::PaintedWaterShare(const uint8 (&Types)[4][2], const float (&OverlayShares)[4],
+	float U, float V)
+{
+	// The material's gather (TERRAIN_BLEND_GATHER_HLSL): a weight per type, of which the two strongest are drawn.
+	uint8 Found[8] = {};
+	float Weights[8] = {};
+	int32 Count = 0;
+	for (int32 Slot = 0; Slot < 8; ++Slot)
+	{
+		const int32 Texel = Slot / 2;
+		const float Bilinear = ((Texel & 1) ? U : 1.0f - U) * ((Texel >> 1) ? V : 1.0f - V);
+		int32 Entry = 0;
+		while (Entry < Count && Found[Entry] != Types[Texel][Slot & 1])
+		{
+			++Entry;
+		}
+		Count = FMath::Max(Count, Entry + 1);
+		Found[Entry] = Types[Texel][Slot & 1];
+		Weights[Entry] += Bilinear * ((Slot & 1) ? OverlayShares[Texel] : 1.0f - OverlayShares[Texel]);
+	}
+	int32 First = 0;
+	int32 Second = INDEX_NONE;
+	for (int32 Entry = 1; Entry < Count; ++Entry)
+	{
+		if (Weights[Entry] > Weights[First])
+		{
+			Second = First;
+			First = Entry;
+		}
+		else if (Second == INDEX_NONE || Weights[Entry] > Weights[Second])
+		{
+			Second = Entry;
+		}
+	}
+	const float SecondWeight = Second == INDEX_NONE ? 0.0f : Weights[Second];
+	const float Water = (IsWaterTerrainType(Found[First]) ? Weights[First] : 0.0f) +
+		(Second != INDEX_NONE && IsWaterTerrainType(Found[Second]) ? SecondWeight : 0.0f);
+	return Water / (Weights[First] + SecondWeight); // the strongest of eight shares of one is never zero
+}
+
+bool AcWaterTerrainGrid::IsPaintedWaterVisible(float WaterShare, float RoadWeight)
+{
+	constexpr float WaterlineShare = 0.26f; // the middle of the material's 0.18 to 0.34 ramp
+	return WaterShare * (1.0f - FMath::SmoothStep(0.02f, 0.25f, RoadWeight)) >= WaterlineShare;
+}
+
 void AcWaterTerrainGrid::BuildWaterLandProximityPlane(
 	int32 PaddedSide, const TArray<FVector2f>& ShorelineTexels, TArray<uint8>& OutPlane)
 {

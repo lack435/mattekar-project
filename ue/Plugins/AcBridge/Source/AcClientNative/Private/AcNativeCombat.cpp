@@ -19,6 +19,9 @@ static constexpr double StanceRefusalWatchSeconds = 5.0;
 static const TCHAR* const IncompatibleStanceNotice =
 	TEXT("You cannot enter that combat mode with the items you are holding.");
 static constexpr double AttackWaitSeconds = 15.0;
+// AttackDone's status for a request the server is too busy to take (the retail error "You're too busy!").
+static constexpr uint32 ActionsLockedError = 0x1Du;
+static constexpr int32 MaximumRefusedAttacks = 5;
 static constexpr uint64 AutoRepeatAttackOptionMask = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
 static constexpr uint64 AdvancedCombatOptionMask = uint64{1} << AcCore::AdvancedCombatInterfaceOptionId;
 static const TCHAR* const NoTargetNotice = TEXT("You must select a valid combat target before attacking");
@@ -236,6 +239,7 @@ void FAcNativeCombat::ClearAttackInput()
 	WaitingAttack.reset();
 	Charge.Reset();
 	SliderFollowUp.reset();
+	PausedAttack.reset();
 	bInputHeld = false;
 }
 
@@ -246,6 +250,7 @@ void FAcNativeCombat::ClearRepeatAttack()
 	bMeleeSwingInProgress = false;
 	bRepeatCompletionPending = false;
 	bRepeatPowerPending = false;
+	bResendRefusedAttack = false;
 	RepeatCharge.Reset();
 	HeldRepeatCharge = 0.0f;
 }
@@ -261,6 +266,8 @@ void FAcNativeCombat::QueueCancel(const TCHAR* Reason)
 
 void FAcNativeCombat::AbortAutomaticAttack(const TCHAR* Reason)
 {
+	// Kept back for the server's pause, this attack counts as sent.
+	PausedAttack.reset();
 	// Retail cancels only an attack the server has or repeats; a build still on the client is left to UseTime, which
 	// restarts it once the stance is ready again.
 	if (!bAttackResponsePending && !bAttackReplyPending && !bAttackInProgress && RepeatMode == ECombatMode::Unknown &&
@@ -334,9 +341,81 @@ FAcNativeCombatStep FAcNativeCombat::ExpireTimedOutAttack(uint32 Sequence, doubl
 	return {};
 }
 
-FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
-	const AcCore::FCombatMotionState& Motion, uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now)
+void FAcNativeCombat::AdvanceAttackPause(double Now, double ServerAttackPause)
 {
+	AttackPause = ServerAttackPause;
+	if (bAttackPauseStarts)
+	{
+		bAttackPauseStarts = false;
+		// The server's own rule: a completion during a pause does not extend it.
+		if (Now >= AttackPauseUntil)
+		{
+			AttackPauseUntil = Now + AttackPause;
+		}
+	}
+}
+
+bool FAcNativeCombat::RetryRefusedAttack()
+{
+	if (AttackPause <= 0.0 || bAdvancedCombat || RepeatMode == ECombatMode::Unknown ||
+		++RefusedAttacks > MaximumRefusedAttacks)
+	{
+		return false;
+	}
+	UE_LOG(LogAcNativeCombat, Display, TEXT("Attack refused as busy, sent again after the pause refusals=%d"),
+		RefusedAttacks);
+	ClearSentAttack();
+	bRepeatPowerPending = true;
+	bResendRefusedAttack = true;
+	return true;
+}
+
+FAcNativeCombatStep FAcNativeCombat::SendAttack(const AcCore::FTargetedAttack& Attack, ECombatMode Mode,
+	bool bAutoRepeat, uint32 Sequence, double Now)
+{
+	AttackDeadline = Now + AttackWaitSeconds;
+	UnansweredAttackTarget = Attack.TargetId;
+	bAttackReplyPending = true;
+	bAttackResponsePending = true;
+	ResponseDeadline = Now + AttackWaitSeconds;
+	const bool bServerQueues = AttackPause > 0.0;
+	const bool bPreviousSwingInProgress = bAttackInProgress || bMeleeSwingInProgress ||
+		(bServerQueues && RepeatMode != ECombatMode::Unknown);
+	ClearRepeatAttack();
+	RefusedAttacks = 0;
+	RepeatMode = bAutoRepeat ? Mode : ECombatMode::Unknown;
+	LastAttack = Attack;
+	const bool bMissile = Mode == ECombatMode::Missile;
+	// A server that queues attacks keeps a queued one when its fight ends early and would swing at that old target in
+	// the next fight. A follow-up with every attack replaces it.
+	const bool bFollowUp = bServerQueues ? bAutoRepeat : ((bAutoRepeat || bMissile) && Attack.Power > AttackPower);
+	if (bFollowUp && !bAdvancedCombat)
+	{
+		ESliderFollowUpStage Stage = ESliderFollowUpStage::WaitForChargedSwing;
+		if (bServerQueues)
+		{
+			// Behind a swing under way this attack is itself the queued one, so the follow-up must not replace it yet.
+			Stage = bPreviousSwingInProgress ? ESliderFollowUpStage::WaitForPreviousSwing : ESliderFollowUpStage::Ready;
+		}
+		else if (bMissile)
+		{
+			Stage = ESliderFollowUpStage::Ready;
+		}
+		else if (bPreviousSwingInProgress)
+		{
+			Stage = ESliderFollowUpStage::WaitForPreviousSwing;
+		}
+		SliderFollowUp = FSliderFollowUp{{Attack.TargetId, Attack.AttackHeight, AttackPower}, Mode, Stage};
+	}
+	return MakeAttackStep(Attack, Mode, Sequence, Now);
+}
+
+FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
+	const AcCore::FCombatMotionState& Motion, uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now,
+	double ServerAttackPause)
+{
+	AdvanceAttackPause(Now, ServerAttackPause);
+	const bool bAttackPaused = Now < AttackPauseUntil;
 	using AcCore::IsCombatMotionReady;
 	const ECombatMode Mode = AcCore::GetPlayerCombatMode(World);
 	ObserveCombatMode(Mode, PlayerOptionBits);
@@ -435,7 +514,8 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 		ClearRepeatAttack();
 		return {{}, TEXT("The server did not finish the attack.")};
 	}
-	if (SliderFollowUp && (SliderFollowUp->Stage == ESliderFollowUpStage::Ready || SliderFollowUp->Mode != Mode))
+	if (SliderFollowUp && ((SliderFollowUp->Stage == ESliderFollowUpStage::Ready && !bAttackPaused) ||
+		SliderFollowUp->Mode != Mode))
 	{
 		// A second melee order before the charged swing can stall it on GDLE (#7591). When we get AttackDone,
 		// the repeat refresh below can restore the slider after completion.
@@ -466,10 +546,14 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 			{
 				RepeatCharge.Begin(LastAttack.TargetId, LastAttack.AttackHeight, Motion.Style, Now);
 			}
-			bRepeatPowerPending = LastAttack.Power != AttackPower;
-			if (bRepeatPowerPending && !bAttackInProgress && IsCombatMotionReady(Mode, Motion, true))
+			bRepeatPowerPending = bResendRefusedAttack || LastAttack.Power != AttackPower;
+			// A server with a pause takes the new power during its next swing, and refuses it before.
+			const bool bServerTakesPower = AttackPause > 0.0 ? !bAttackPaused :
+				(!bAttackInProgress && IsCombatMotionReady(Mode, Motion, true));
+			if (bRepeatPowerPending && bServerTakesPower)
 			{
 				bRepeatPowerPending = false;
+				bResendRefusedAttack = false;
 				LastAttack.Power = AttackPower;
 				return MakeAttackStep(LastAttack, Mode, Sequence, Now);
 			}
@@ -478,6 +562,33 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 		{
 			bRepeatPowerPending = false;
 		}
+	}
+	if (PausedAttack)
+	{
+		if (Mode == ECombatMode::Unknown || RequestedMode != ECombatMode::Unknown || !IsPhysicalCombat(Mode) ||
+			Motion.bInPortal || !AcCore::IsCombatModeCompatible(World, Mode) ||
+			(!bAdvancedCombat && AcCore::ResolveCombatTarget(World, Selection) != PausedAttack->TargetId))
+		{
+			ClearAttackInput();
+			return {{}, TEXT("The attack could not be completed with the current target or stance.")};
+		}
+		if (bAttackPaused)
+		{
+			return {};
+		}
+		AcCore::FTargetedAttack Attack = *PausedAttack;
+		PausedAttack.reset();
+		if (bAdvancedCombat)
+		{
+			// The advanced interface attacks what is selected when the attack goes, and it goes only now.
+			Attack.TargetId = AcCore::ResolveCombatTarget(World, bPausedAttackKeepsTarget ? Attack.TargetId : Selection);
+			if (!Attack.TargetId)
+			{
+				bInputHeld = false;
+				return {{}, NoTargetNotice};
+			}
+		}
+		return SendAttack(Attack, Mode, bAutoRepeat, Sequence, Now);
 	}
 	if (!IsAttackPending())
 	{
@@ -510,7 +621,9 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	{
 		return {};
 	}
-	if (!IsCombatMotionReady(Mode, Motion, true))
+	// A server with a pause queues an attack sent during its repeat's swing, so a build goes on through the swing there.
+	const bool bBuildsThroughSwing = AttackPause > 0.0 && Charge.IsBuilding() && RepeatMode != ECombatMode::Unknown;
+	if (!bBuildsThroughSwing && !IsCombatMotionReady(Mode, Motion, true))
 	{
 		// Retail's UseTime: a build that loses the ready position starts over once ready again, and with auto-repeat on
 		// it cancels the server's repeat, so the held key holds the shots until it comes up (#7147). The rebuild waits
@@ -577,30 +690,13 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 		bInputHeld = false;
 		return {{}, NoTargetNotice};
 	}
-	AttackDeadline = Now + AttackWaitSeconds;
-	UnansweredAttackTarget = Attack->TargetId;
-	bAttackReplyPending = true;
-	bAttackResponsePending = true;
-	ResponseDeadline = Now + AttackWaitSeconds;
-	const bool bPreviousSwingInProgress = bAttackInProgress || bMeleeSwingInProgress;
-	ClearRepeatAttack();
-	RepeatMode = bAutoRepeat ? Mode : ECombatMode::Unknown;
-	LastAttack = *Attack;
-	const bool bMissile = Mode == ECombatMode::Missile;
-	if ((bAutoRepeat || bMissile) && !bAdvancedCombat && Attack->Power > AttackPower)
+	if (bAttackPaused)
 	{
-		ESliderFollowUpStage Stage = ESliderFollowUpStage::WaitForChargedSwing;
-		if (bMissile)
-		{
-			Stage = ESliderFollowUpStage::Ready;
-		}
-		else if (bPreviousSwingInProgress)
-		{
-			Stage = ESliderFollowUpStage::WaitForPreviousSwing;
-		}
-		SliderFollowUp = FSliderFollowUp{{Attack->TargetId, Attack->AttackHeight, AttackPower}, Mode, Stage};
+		PausedAttack = *Attack;
+		bPausedAttackKeepsTarget = bKeepsTarget;
+		return {};
 	}
-	return MakeAttackStep(*Attack, Mode, Sequence, Now);
+	return SendAttack(*Attack, Mode, bAutoRepeat, Sequence, Now);
 }
 
 void FAcNativeCombat::ObserveMoveToObject(uint32 TargetId)
@@ -677,6 +773,11 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 		const auto* Done = std::get_if<AcCore::FAttackDone>(&Event->Payload);
 		UE_LOG(LogAcNativeCombat, Verbose, TEXT("Attack done status=%u repeat=%d held=%d"),
 			Done ? Done->WireStatus : 0u, RepeatMode != ECombatMode::Unknown, bInputHeld);
+		bAttackPauseStarts = true;
+		if (Done && Done->WireStatus == ActionsLockedError && RetryRefusedAttack())
+		{
+			break;
+		}
 		if (SliderFollowUp && SliderFollowUp->Stage == ESliderFollowUpStage::WaitForPreviousSwing &&
 			Done && Done->WireStatus == 0)
 		{
@@ -685,7 +786,9 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 			bAttackInProgress = false;
 			AttackStartedAt.reset();
 			bMeleeSwingInProgress = false;
-			SliderFollowUp->Stage = ESliderFollowUpStage::WaitForChargedSwing;
+			// A server that queues has now taken this attack up, so the follow-up can go as soon as its pause ends.
+			SliderFollowUp->Stage = AttackPause > 0.0 ? ESliderFollowUpStage::Ready :
+				ESliderFollowUpStage::WaitForChargedSwing;
 			break;
 		}
 		ClearSentAttack();
@@ -701,6 +804,7 @@ void FAcNativeCombat::Observe(const AcCore::FInboundMessage& Message, uint32 Pla
 		else
 		{
 			bRepeatCompletionPending = RepeatMode != ECombatMode::Unknown;
+			RefusedAttacks = 0;
 		}
 		break;
 	}

@@ -286,6 +286,12 @@ public:
 
 	/** The room a cell shape belongs to, or null when no slot table owns that shape. */
 	const FAcLightRoom* FindRoom(uint32 ShapeKey) const;
+	/**
+	 * The slot whose ironwork takes over a lantern retail itself places in a cell of this shape, at Location in the
+	 * building's frame (cm), or null. Only the tavern's: its slots were fitted beside retail's lanterns, which hang
+	 * loose in the air (#10209).
+	 */
+	const FAcLightSlot* FindLanternHold(uint32 ShapeKey, const FVector& Location) const;
 	/** The finish room a dungeon cell anchors (it matches the room's first finish cell), or null. */
 	const FAcLightRoom* FindFinishAnchor(uint32 ShapeKey, TConstArrayView<uint32> Surfaces) const;
 	int32 IndexOf(const FAcLightRoom& Room) const;

@@ -934,6 +934,17 @@ const FAcLightRoom* FAcPrefabLightTable::FindRoom(uint32 ShapeKey) const
 	return Index ? &Rooms[*Index] : nullptr;
 }
 
+const FAcLightSlot* FAcPrefabLightTable::FindLanternHold(uint32 ShapeKey, const FVector& Location) const
+{
+	// The furthest of the tavern's retail lanterns stands 47 cm from its slot, in any copy.
+	constexpr double ReachCm = 60.0;
+	const FAcLightRoom* Room = ShapeKey >> 16 == 0x034E ? FindRoom(ShapeKey) : nullptr;
+	return Room ? Room->Slots.FindByPredicate([&Location](const FAcLightSlot& Slot)
+	{
+		return Slot.Fixing != EAcLanternFixing::None && FVector::Distance(Slot.Mount.GetLocation(), Location) <= ReachCm;
+	}) : nullptr;
+}
+
 const FAcLightRoom* FAcPrefabLightTable::FindFinishAnchor(uint32 ShapeKey, TConstArrayView<uint32> Surfaces) const
 {
 	for (const int32 Index : FinishRoomIndices)

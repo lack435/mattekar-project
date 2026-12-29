@@ -1,5 +1,5 @@
 // The quiet cells of a volcanic block (#9777) draw as a section of their own, and everything that changes the ground's
-// material while the block stands reaches both sections.
+// material while the block stands reaches both sections. And what a region's ground leaves behind when it goes (#10248).
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcAssetLibrary.h"
@@ -140,23 +140,61 @@ bool FAcQuietGroundCellsTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcQuietGroundOwnerTest, "Mattekar.World.VolcanicTerrain.QuietGroundFollows",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FAcQuietGroundOwnerTest::RunTest(const FString&)
+/** A streamed volcanic block at the Ultra tier, whose ground takes a region's material without waiting for its pipelines. */
+class FAcGroundTestBlock final
 {
-	constexpr uint32 Word = 0xA9B4;
-	// An editor that draws keeps a block's ground until the region's pipelines are ready, which can take minutes; the game does not.
-	IConsoleVariable* const Waits = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.ProxyCreationStrategy"));
-	if (!TestNotNull(TEXT("the wait for pipelines can be turned off"), Waits))
+public:
+	static constexpr uint32 Word = 0xA9B4;
+
+	explicit FAcGroundTestBlock(FAutomationTestBase& Test)
 	{
-		return false;
+		// An editor that draws keeps a block's ground until the region's pipelines are ready, which can take minutes; the game does not.
+		Waits = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.ProxyCreationStrategy"));
+		Ultra = LoadQuietTestVariant(TEXT("MI_AcSurfaceTerrain_Ultra"));
+		if (!Test.TestNotNull(TEXT("the wait for pipelines can be turned off"), Waits) ||
+			!Test.TestNotNull(TEXT("full ground"), Ultra))
+		{
+			return;
+		}
+		WaitsBefore = Waits->GetInt();
+		bWaitsByConsole = (Waits->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole;
+		Waits->Set(static_cast<int32>(EPSOPrecacheProxyCreationStrategy::AlwaysCreate), ECVF_SetByConsole);
+		UWorld::InitializationValues Initialization;
+		Initialization.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(false)
+			.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false)
+			.SetTransactional(false).CreateFXSystem(false);
+		World = UWorld::CreateWorld(EWorldType::EditorPreview, false, NAME_None, nullptr,
+			true, ERHIFeatureLevel::Num, &Initialization);
+		GEngine->CreateNewWorldContext(EWorldType::EditorPreview).SetCurrentWorld(World);
+		Assets.Reset(NewObject<UAcAssetLibrary>());
+		Assets->SplatMaterial = Ultra->GetMaterial();
+		Assets->LoadSurfaceShaderVariants();
+		Assets->SetSurfaceShaderTier(3);
+		Streamer.Reset(NewObject<UAcWorldStreamer>());
+		Streamer->Assets = Assets.Get();
+		Streamer->State().VolcanicGroundEnvelopes.Add(Word);
+
+		FString Error;
+		AStaticMeshActor* Block = World->SpawnActor<AStaticMeshActor>(FVector::ZeroVector, FRotator::ZeroRotator);
+		Surface = Block->GetStaticMeshComponent();
+		Surface->SetStaticMesh(BuildQuietTestBlock(*World, 1ull, Error));
+		Surface->ComponentTags.Add(AcWorldStreamerPrivate::TerrainSplatSurfaceTag);
+		Streamer->State().TerrainActors.Add(Word, Block);
+		UMaterialInstanceDynamic* Full = UMaterialInstanceDynamic::Create(Ultra, Block);
+		Full->SetVectorParameterValue(TEXT("ControlOffset"), FLinearColor(3.0f, 4.0f, 0.0f, 0.0f));
+		AcQuietVolcanicGround::SetMaterial(*Surface, *Full);
+		Scenery.Reset(NewObject<UAcRegionalScenerySubsystem>(World));
 	}
-	const int32 WaitsBefore = Waits->GetInt();
-	const bool bWaitsByConsole = (Waits->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole;
-	Waits->Set(static_cast<int32>(EPSOPrecacheProxyCreationStrategy::AlwaysCreate), ECVF_SetByConsole);
-	ON_SCOPE_EXIT
+
+	~FAcGroundTestBlock()
 	{
+		if (!World)
+		{
+			return;
+		}
+		Scenery.Reset();
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
 		if (bWaitsByConsole)
 		{
 			Waits->Set(WaitsBefore, ECVF_SetByConsole);
@@ -165,41 +203,127 @@ bool FAcQuietGroundOwnerTest::RunTest(const FString&)
 		{
 			Waits->Unset(ECVF_SetByConsole);
 		}
-	};
-	UWorld::InitializationValues Initialization;
-	Initialization.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(false)
-		.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false)
-		.SetTransactional(false).CreateFXSystem(false);
-	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false, NAME_None, nullptr,
-		true, ERHIFeatureLevel::Num, &Initialization);
-	GEngine->CreateNewWorldContext(EWorldType::EditorPreview).SetCurrentWorld(World);
-	ON_SCOPE_EXIT
+	}
+
+	bool IsReady() const { return World != nullptr; }
+
+	/** A region over the block that gives it Ground. */
+	UAcRegionalSceneryData* MakeRegion(UMaterialInterface* Ground) const
 	{
-		GEngine->DestroyWorldContext(World);
-		World->DestroyWorld(false);
-	};
-	TStrongObjectPtr<UAcAssetLibrary> Assets(NewObject<UAcAssetLibrary>());
-	UMaterialInterface* Ultra = LoadQuietTestVariant(TEXT("MI_AcSurfaceTerrain_Ultra"));
-	if (!TestNotNull(TEXT("full ground"), Ultra))
+		UAcRegionalSceneryData* Region = NewObject<UAcRegionalSceneryData>();
+		Region->TerrainVariants.Add(Ultra, Ground);
+		Region->Cells.AddDefaulted_GetRef().Landblocks.Add(Word);
+		return Region;
+	}
+
+	/** Brings the installed regions onto the block's ground. */
+	void Enter()
+	{
+		Scenery->Update(*Streamer, {Word}, Word, 2);
+		FlushAsyncLoading();
+		Scenery->Update(*Streamer, {Word}, Word, 2);
+	}
+
+	/** Takes them off it, as when the block leaves the streamed area. */
+	void Leave() { Scenery->Update(*Streamer, {}, Word, 2); }
+
+	void ChangeTier(int32 Tier)
+	{
+		Assets->SetSurfaceShaderTier(Tier);
+		Streamer->RefreshResidentSurfaceShaderMaterials();
+	}
+
+	UWorld* World = nullptr;
+	UMaterialInterface* Ultra = nullptr;
+	UStaticMeshComponent* Surface = nullptr;
+	TStrongObjectPtr<UAcAssetLibrary> Assets;
+	TStrongObjectPtr<UAcWorldStreamer> Streamer;
+	TStrongObjectPtr<UAcRegionalScenerySubsystem> Scenery;
+
+private:
+	IConsoleVariable* Waits = nullptr;
+	int32 WaitsBefore = 0;
+	bool bWaitsByConsole = false;
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRetiredGroundTexturesTest, "Mattekar.World.RegionalGround.RetiredGroundKeepsItsTextures",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRetiredGroundTexturesTest::RunTest(const FString&)
+{
+	// #10248: rock outcrops wear their block's ground and stand a little longer than the region's ground does. A collection in
+	// between freed the region's textures under the material they still drew with.
+	FAcGroundTestBlock Block(*this);
+	UMaterialInterface* Marsh = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/Mattekar/Rendition/WorldArt/Wetland/Shared/MI_WetlandMarsh_Volcanic_Ultra.MI_WetlandMarsh_Volcanic_Ultra"));
+	if (!Block.IsReady() || !TestNotNull(TEXT("the region's ground"), Marsh))
 	{
 		return false;
 	}
-	Assets->SplatMaterial = Ultra->GetMaterial();
-	Assets->LoadSurfaceShaderVariants();
-	Assets->SetSurfaceShaderTier(3);
-	TStrongObjectPtr<UAcWorldStreamer> Streamer(NewObject<UAcWorldStreamer>());
-	Streamer->Assets = Assets.Get();
-	Streamer->State().VolcanicGroundEnvelopes.Add(Word);
+	UAcRegionalSceneryData* Region = Block.MakeRegion(Marsh);
+	const auto MakeField = []() { return UTexture2D::CreateTransient(1, 1); };
+	Region->WetlandBank = MakeField();
+	Region->WetlandFloor = MakeField();
+	Region->WetlandFlood = MakeField();
+	Region->TundraContactMask = MakeField();
+	Region->MountainContext = MakeField();
+	Region->MountainSurface = MakeField();
+	Block.Scenery->SetRegions({Region});
+	Block.Enter();
+	UMaterialInstanceDynamic* Worn = Cast<UMaterialInstanceDynamic>(Block.Surface->GetMaterial(FullSlot));
+	if (!TestNotNull(TEXT("the ground"), Worn) || !TestEqual(TEXT("the region's ground"), Worn->Parent.Get(), Marsh))
+	{
+		return false;
+	}
+	// What the rest of the world writes to the live ground, and an outcrop that wears it.
+	Worn->SetScalarParameterValue(TEXT("WaterDedicatedOwner"), 1.0f);
+	UTexture2D* const Plate = MakeField();
+	Worn->SetTextureParameterValue(TEXT("WaterOwnership"), Plate);
+	AStaticMeshActor* Outcrop = Block.World->SpawnActor<AStaticMeshActor>(FVector::ZeroVector, FRotator::ZeroRotator);
+	Outcrop->GetStaticMeshComponent()->SetMaterial(0, Worn);
 
+	Block.Leave();
+	Block.Scenery->SetRegions({});
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+	TestTrue(TEXT("the outcrop still wears the retired ground"), Outcrop->GetStaticMeshComponent()->GetMaterial(0) == Worn);
+	UMaterialInstanceDynamic* Restored = Cast<UMaterialInstanceDynamic>(Block.Surface->GetMaterial(FullSlot));
+	if (!TestNotNull(TEXT("the block's own ground"), Restored))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the block has its own ground back"), Restored->Parent.Get(), Block.Ultra);
+	TestEqual(TEXT("with what was written meanwhile"), Restored->K2_GetScalarParameterValue(TEXT("WaterDedicatedOwner")), 1.0f);
+	const auto FindOwn = [](const UMaterialInstanceDynamic& Material, FName Name) -> UTexture*
+	{
+		const FTextureParameterValue* Found = Material.TextureParameterValues.FindByPredicate(
+			[Name](const FTextureParameterValue& Value) { return Value.ParameterInfo.Name == Name; });
+		return Found ? Found->ParameterValue.Get() : nullptr;
+	};
+	TestTrue(TEXT("and the textures written meanwhile"), FindOwn(*Restored, TEXT("WaterOwnership")) == Plate);
+	for (const TCHAR* const Name : {TEXT("BankField"), TEXT("WoodedField"), TEXT("FloodField"), TEXT("TundraContactMask"),
+		TEXT("RidgeContext"), TEXT("RidgeBank")})
+	{
+		TestTrue(*FString::Printf(TEXT("the retired ground keeps %s"), Name), IsValid(FindOwn(*Worn, Name)));
+		TestNull(*FString::Printf(TEXT("the block's own ground has no %s"), Name), FindOwn(*Restored, Name));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcQuietGroundOwnerTest, "Mattekar.World.VolcanicTerrain.QuietGroundFollows",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcQuietGroundOwnerTest::RunTest(const FString&)
+{
+	constexpr uint32 Word = FAcGroundTestBlock::Word;
+	FAcGroundTestBlock Block(*this);
+	if (!Block.IsReady())
+	{
+		return false;
+	}
+	UMaterialInterface* const Ultra = Block.Ultra;
+	UStaticMeshComponent* const Surface = Block.Surface;
 	FString Error;
-	AStaticMeshActor* Block = World->SpawnActor<AStaticMeshActor>(FVector::ZeroVector, FRotator::ZeroRotator);
-	UStaticMeshComponent* Surface = Block->GetStaticMeshComponent();
-	Surface->SetStaticMesh(BuildQuietTestBlock(*World, 1ull, Error));
-	Surface->ComponentTags.Add(AcWorldStreamerPrivate::TerrainSplatSurfaceTag);
-	Streamer->State().TerrainActors.Add(Word, Block);
-	UMaterialInstanceDynamic* Full = UMaterialInstanceDynamic::Create(Ultra, Block);
-	Full->SetVectorParameterValue(TEXT("ControlOffset"), FLinearColor(3.0f, 4.0f, 0.0f, 0.0f));
-	AcQuietVolcanicGround::SetMaterial(*Surface, *Full);
 
 	const auto Wears = [this, Surface](const TCHAR* When, const FString& FullName, const FString& QuietName)
 	{
@@ -230,7 +354,7 @@ bool FAcQuietGroundOwnerTest::RunTest(const FString&)
 	Binding.GridSide = 1;
 	Binding.MaximumXcm = 19200;
 	Binding.MaximumYcm = 19200;
-	TStrongObjectPtr<UAcWaterOwnershipService> Water(NewObject<UAcWaterOwnershipService>(Streamer.Get()));
+	TStrongObjectPtr<UAcWaterOwnershipService> Water(NewObject<UAcWaterOwnershipService>(Block.Streamer.Get()));
 	TStrongObjectPtr<UTexture2D> Plate(UTexture2D::CreateTransient(1, 1));
 	TestTrue(TEXT("the water's textures install"), Water->InstallResources(Binding, *Plate, *Plate, *Plate, Error));
 	TestTrue(TEXT("the water takes over"), Water->CommitDedicated(Binding, Error));
@@ -238,34 +362,27 @@ bool FAcQuietGroundOwnerTest::RunTest(const FString&)
 	Reads(TEXT("under water"), Dedicated, 1.0f);
 
 	// A region comes in, and the origin moves under it.
-	TStrongObjectPtr<UAcRegionalScenerySubsystem> Scenery(NewObject<UAcRegionalScenerySubsystem>(World));
-	TStrongObjectPtr<UAcRegionalSceneryData> Region(NewObject<UAcRegionalSceneryData>());
 	const TCHAR* const RegionPath =
 		TEXT("/Game/Mattekar/Rendition/WorldArt/BarrenMountains/Shared/MI_BarrenMountains_Volcanic_Ultra.MI_BarrenMountains_Volcanic_Ultra");
-	Region->TerrainVariants.Add(Ultra, LoadObject<UMaterialInterface>(nullptr, RegionPath));
-	FAcRegionalSceneryCell& Cell = Region->Cells.AddDefaulted_GetRef();
-	Cell.Landblocks.Add(Word);
-	Scenery->SetRegions({Region.Get()});
-	const TSet<uint32> Resident{Word};
-	Scenery->Update(*Streamer, Resident, Word, 2);
-	FlushAsyncLoading();
-	Scenery->Update(*Streamer, Resident, Word, 2);
+	TStrongObjectPtr<UAcRegionalSceneryData> Region(Block.MakeRegion(LoadObject<UMaterialInterface>(nullptr, RegionPath)));
+	Block.Scenery->SetRegions({Region.Get()});
+	Block.Enter();
 	Wears(TEXT("in a region"), TEXT("MI_BarrenMountains_Volcanic_Ultra"), TEXT("MI_BarrenMountains_Quiet_Ultra"));
 	Reads(TEXT("in a region"), Dedicated, 1.0f);
-	World->OriginLocation = FIntVector(19200, 0, 0);
-	Scenery->Update(*Streamer, Resident, Word, 2);
+	Block.World->OriginLocation = FIntVector(19200, 0, 0);
+	Block.Enter();
 	for (const int32 Slot : {FullSlot, QuietSlot})
 	{
 		FLinearColor Offset = FLinearColor::Black;
 		Surface->GetMaterial(Slot)->GetVectorParameterValue(TEXT("FrameOffset"), Offset);
 		TestEqual(TEXT("the region's frame follows the origin in both sections"), Offset.R, 19200.0f);
 	}
-	World->OriginLocation = FIntVector::ZeroValue;
+	Block.World->OriginLocation = FIntVector::ZeroValue;
 	Water->RemoveResources(Word);
 	Reads(TEXT("when the water leaves"), Dedicated, 0.0f);
 
 	// A quality change with the region gone.
-	Scenery->Update(*Streamer, {}, Word, 2);
+	Block.Leave();
 	Wears(TEXT("when the region leaves"), TEXT("MI_AcSurfaceTerrain_Ultra"), TEXT("MI_AcSurfaceTerrain_Quiet_Ultra"));
 
 	// The quiet variants leave the tundra layers out, so a region that gives the block tundra ground gives it to both.
@@ -278,17 +395,14 @@ bool FAcQuietGroundOwnerTest::RunTest(const FString&)
 			return false;
 		}
 		Region->TerrainVariants.Add(Ultra, Tundra);
-		Scenery->Update(*Streamer, Resident, Word, 2);
-		FlushAsyncLoading();
-		Scenery->Update(*Streamer, Resident, Word, 2);
+		Block.Enter();
 		Wears(TEXT("in a tundra region"), Tundra->GetName(), Tundra->GetName());
 		TestTrue(TEXT("both sections share the region's tundra material"),
 			Surface->GetMaterial(FullSlot) == Surface->GetMaterial(QuietSlot));
-		Scenery->Update(*Streamer, {}, Word, 2);
+		Block.Leave();
 		Wears(TEXT("when the tundra leaves"), TEXT("MI_AcSurfaceTerrain_Ultra"), TEXT("MI_AcSurfaceTerrain_Quiet_Ultra"));
 	}
-	Assets->SetSurfaceShaderTier(1);
-	Streamer->RefreshResidentSurfaceShaderMaterials();
+	Block.ChangeTier(1);
 	Wears(TEXT("at Low"), TEXT("MI_AcSurfaceTerrain_Low"), TEXT("MI_AcSurfaceTerrain_Quiet_Low"));
 	Reads(TEXT("at Low"), Dedicated, 0.0f);
 	return true;

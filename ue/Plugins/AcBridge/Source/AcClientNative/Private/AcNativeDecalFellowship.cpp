@@ -81,6 +81,7 @@ AcDecal::EResult FAcNativeSessionWorker::SendDecalFellowship(const AcDecal::FReq
 	// These raw SDK sends do not run the UI's eligibility or leader-handoff planner.
 	// Only inbound social events change the roster, leader and openness.
 	const uint32 Sequence = LastActionSequence.load() + 1u;
+	LastSocialRequestAt = FPlatformTime::Seconds();
 	return SendGameAction(Sequence, AcCore::EncodeSocialAction(Sequence, Action))
 		? EResult::Succeeded : EResult::Unavailable;
 }

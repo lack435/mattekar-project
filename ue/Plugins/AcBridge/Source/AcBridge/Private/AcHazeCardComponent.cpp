@@ -36,6 +36,27 @@ static constexpr int32 LensCount = 10;
 static constexpr float SpreadShare = .8f;
 static constexpr float VerticalShare = .25f;
 static constexpr double ScatterLiftCm = 60.;
+// A layer that fills its room (retail's red and magenta sheets in a dungeon, which the builders laid so
+// close that they fill the air, #8609). How many lenses hold it (few and strong, as large ones overlap
+// over the whole view), how thin one gets, how far it swells and how far it wanders (little, as each
+// counts for more), and how much brighter, taller and wider it stands than the usual low, faint layer.
+static constexpr int32 RoomLensCount = 4;
+static constexpr float RoomThinnestShare = .7f;
+static constexpr float RoomSwell = .15f;
+static constexpr float RoomWanderPerRadius = .15f;
+static constexpr float RoomBrightness = 3.8f;
+static constexpr float RoomHeight = 1.8f;
+static constexpr float RoomSize = 1.6f;
+// Its noise drifts slower too: with so few lenses the patches no longer even out where the camera stands
+// inside one, and the haze round it would pulse.
+static constexpr float RoomDriftScale = .35f;
+// Hung up in a tall chamber it is seen edge on, where so tall a haze is a flat wall and retail's level
+// sheets are streaks with dark rock between them: from this far over the floor (cm) it starts to lie
+// flat, wholly so from the second, and stands that tall and that much brighter then.
+static constexpr double HangStartCm = 200.;
+static constexpr double HangWhollyCm = 300.;
+static constexpr float HangHeight = .4f;
+static constexpr float HangBrightness = 1.2f;
 // A lens's radius per unit of retail's final quad scale (its two-metre quad, faded toward the edge,
 // about half grown when it reads best): the five-metre template's lenses are about 3.4 m across.
 static constexpr float RadiusPerFinalScaleCm = 56.f;
@@ -175,11 +196,17 @@ bool UAcHazeCardComponent::ReadCard()
 		SpreadCm = Spec->MaxOffset * 100.f * AcHazeCardPrivate::SpreadShare;
 		RadiusCm = FinalScale * AcHazeCardPrivate::RadiusPerFinalScaleCm;
 	}
+	bFillsRoom = FillsRoom(Kind, Source->SetupId, Source->ParentCellId);
 	// The hook's offset in AC metres, into UE: (x, -y, z) x 100.
 	OriginCm = FVector(Operation->Offset.X, -Operation->Offset.Y, Operation->Offset.Z) * 100.;
 	const FVector Here = Source->GetComponentLocation();
 	Seed = FMath::Frac(Here.X * .00137 + Here.Y * .00211 + Here.Z * .00073) * 100.;
 	return true;
+}
+
+bool UAcHazeCardComponent::FillsRoom(EAcHazeKind HazeKind, uint32 SetupId, uint32 CellId)
+{
+	return HazeKind == EAcHazeKind::Layer && (CellId & 0xFFFF) >= 0x100 && (SetupId == 0x02000696 || SetupId == 0x02000695);
 }
 
 void UAcHazeCardComponent::Present(bool bShown)
@@ -225,7 +252,15 @@ void UAcHazeCardComponent::Present(bool bShown)
 			}
 		}
 		const int32 Count = bWhirl ? AcHazeCardPrivate::WhirlLensCount :
-			(bColumn ? AcHazeCardPrivate::ColumnLensCount : AcHazeCardPrivate::LensCount);
+			(bColumn ? AcHazeCardPrivate::ColumnLensCount : (bFillsRoom ? AcHazeCardPrivate::RoomLensCount : AcHazeCardPrivate::LensCount));
+		if (bFillsRoom)
+		{
+			FHitResult Floor;
+			const FVector Depth(0., 0., LiftCm + AcHazeCardPrivate::HangWhollyCm);
+			const double HangCm = GetWorld()->LineTraceSingleByChannel(Floor, Origin, Origin - Depth, ECC_Camera, Query) ?
+				Floor.Distance - LiftCm : AcHazeCardPrivate::HangWhollyCm;
+			Hang = static_cast<float>(FMath::SmoothStep(AcHazeCardPrivate::HangStartCm, AcHazeCardPrivate::HangWhollyCm, HangCm));
+		}
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			if (bWhirl)
@@ -236,6 +271,12 @@ void UAcHazeCardComponent::Present(bool bShown)
 					static_cast<float>(Index) / Count));
 			}
 			FVector Direction = Random.VRand();
+			if (bFillsRoom)
+			{
+				// So few would often all fall to one side: each keeps to its own slice of the round.
+				const double Angle = UE_TWO_PI * (Index + Random.FRand()) / Count;
+				Direction = FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Direction.Size2D() + FVector(0., 0., Direction.Z);
+			}
 			Direction.Z *= bColumn ? 0. : AcHazeCardPrivate::VerticalShare;
 			FVector Home = Origin + Direction * SpreadCm * FMath::Sqrt(Random.FRand());
 			FHitResult Hit;
@@ -275,15 +316,15 @@ void UAcHazeCardComponent::Animate(double Seconds, float Fade)
 	{
 		return;
 	}
-	// In 0022 the red sheets overlap up the banks and across the crossings. The usual
-	// low layer leaves isolated pools at the markers. Keep this look local to the dungeon.
-	const bool bOutdoor = (Source->ParentCellId & 0xFFFF) < 0x100;
-	const bool bRedHaze = !bOutdoor && (Source->ParentCellId >> 16) == 0x0022 &&
-		Source->SetupId == 0x02000696 && Kind == EAcHazeKind::Layer;
-	const float Flatness = AcHazeCard::TuneStandInMaterial(*Material, Kind, bOutdoor,
-		bRedHaze ? 2.f : Brightness, bRedHaze ? 1.8f : 1.f);
+	const float Flatness = AcHazeCard::TuneStandInMaterial(*Material, Kind, (Source->ParentCellId & 0xFFFF) < 0x100,
+		bFillsRoom ? AcHazeCardPrivate::RoomBrightness * FMath::Lerp(1.f, AcHazeCardPrivate::HangBrightness, Hang) : Brightness,
+		bFillsRoom ? FMath::Lerp(AcHazeCardPrivate::RoomHeight, AcHazeCardPrivate::HangHeight, Hang) : 1.f,
+		bFillsRoom ? AcHazeCardPrivate::RoomDriftScale : 1.f);
+	const float SwellShare = bFillsRoom ? AcHazeCardPrivate::RoomSwell : AcHazeCardPrivate::Swell;
+	const float WanderShare = bFillsRoom ? AcHazeCardPrivate::RoomWanderPerRadius : AcHazeCardPrivate::WanderPerRadius;
+	const float Thinnest = bFillsRoom ? AcHazeCardPrivate::RoomThinnestShare : AcHazeCardPrivate::ThinnestShare;
 	const double Clock = (Seconds + Seed) * AcHazeCardPrivate::BreathRate * AcHazeCardPrivate::Tuned(CVarHazeBreath);
-	const float Radius = RadiusCm * AcHazeCardPrivate::Tuned(CVarHazeSize) * (bRedHaze ? 1.6f : 1.f);
+	const float Radius = RadiusCm * AcHazeCardPrivate::Tuned(CVarHazeSize) * (bFillsRoom ? AcHazeCardPrivate::RoomSize : 1.f);
 	for (int32 Index = 0; Index < Lenses.Num(); ++Index)
 	{
 		UStaticMeshComponent* Lens = Lenses[Index];
@@ -291,11 +332,11 @@ void UAcHazeCardComponent::Animate(double Seconds, float Fade)
 		// Each lens runs its clocks at its own pace and phase, so the haze never swells all at once.
 		const double Own = Clock * (.8 + .45 * FMath::Frac(Index * .618)) + Index * 7.31;
 		const double Key = Seed + Index * 13.;
-		const float Wander = Radius * AcHazeCardPrivate::WanderPerRadius;
+		const float Wander = Radius * WanderShare;
 		const FVector Drift(AcHazeCardPrivate::Wave(Own, Key) * Wander, AcHazeCardPrivate::Wave(Own, Key + 3.) * Wander,
 			AcHazeCardPrivate::Wave(Own * .7, Key + 5.) * Wander * AcHazeCardPrivate::VerticalShare);
-		float Size = Radius * (1.f + AcHazeCardPrivate::Swell * static_cast<float>(AcHazeCardPrivate::Wave(Own * 1.3, Key + 11.)));
-		float Thickness = FMath::Lerp(AcHazeCardPrivate::ThinnestShare, 1.f,
+		float Size = Radius * (1.f + SwellShare * static_cast<float>(AcHazeCardPrivate::Wave(Own * 1.3, Key + 11.)));
+		float Thickness = FMath::Lerp(Thinnest, 1.f,
 			static_cast<float>(AcAuthoredProp::Noise(Own * 1.7, Key + 17.)));
 		FVector Climb{FVector::ZeroVector};
 		if (Kind == EAcHazeKind::Column && ClimbCm > 0.f)

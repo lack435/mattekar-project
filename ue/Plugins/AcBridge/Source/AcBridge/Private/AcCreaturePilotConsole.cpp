@@ -125,20 +125,23 @@ static void RunCreaturePilotPalette(const TArray<FString>& Args, UWorld& World, 
 		Owned.GfxByPart.GetKeys(OwnedParts);
 	}
 	FString References;
-	for (int32 Region = 0; Region < FAcCreaturePilotPalette::RegionCount; ++Region)
+	for (int32 Region = 0; Region <= FAcCreaturePilotPalette::RegionCount; ++Region)
 	{
-		FAcCreaturePilotTintRegion& Target = Palette.Regions[Region];
+		// The eyes' tint comes after the mask's regions.
+		const bool bEyes = Region == FAcCreaturePilotPalette::RegionCount;
+		const TCHAR* Name = bEyes ? TEXT("eyes") : AcCreaturePilotTintRegionName(Region);
+		FAcCreaturePilotTintRegion& Target = bEyes ? Palette.Eyes : Palette.Regions[Region];
 		if (Target.Ranges.IsEmpty()) { continue; }
 		const TOptional<FLinearColor> Live = Characters ? Characters->FindRuntimeColorMean(ObjectId,Target.Ranges,OwnedParts) : TOptional<FLinearColor>();
 		if (!Live.IsSet())
 		{
 			Output.Log(ELogVerbosity::Error, FString::Printf(TEXT("AC_CREATURE_PILOT palette: 0x%08X has no measured Local colour in the %s ranges"),
-				ObjectId,AcCreaturePilotTintRegionName(Region)));
+				ObjectId,Name));
 			return;
 		}
 		Target.Reference = FLinearColor(FMath::Clamp(Live->R,0.0001f,1.0f),FMath::Clamp(Live->G,0.0001f,1.0f),FMath::Clamp(Live->B,0.0001f,1.0f));
 		References += FString::Printf(TEXT(" %s=(%.4f, %.4f, %.4f)"),
-			AcCreaturePilotTintRegionName(Region),Target.Reference.R,Target.Reference.G,Target.Reference.B);
+			Name,Target.Reference.R,Target.Reference.G,Target.Reference.B);
 	}
 	const FString Path = FPaths::Combine(Args[2],TEXT("palette.json"));
 	if (!FFileHelper::SaveStringToFile(AcWriteCreaturePilotPalette(Palette),*Path))

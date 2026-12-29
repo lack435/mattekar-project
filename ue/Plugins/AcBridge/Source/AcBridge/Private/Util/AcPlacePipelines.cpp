@@ -6,6 +6,7 @@
 #include "Components/LightComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "PipelineStateCache.h"
 #include "UObject/UObjectIterator.h"
 
@@ -19,7 +20,7 @@ static bool bOthersHeld = false;
 
 /** Meshes, lights and decals each keep their requests the same way, but share no class that has it. */
 template <typename ComponentType>
-static uint32 BoostComponents(const UWorld& World)
+static uint32 BoostComponents(const UWorld& World, const USceneComponent** OutCompiling)
 {
 	uint32 Compiling = 0;
 	for (TObjectIterator<ComponentType> It; It; ++It)
@@ -29,6 +30,10 @@ static uint32 BoostComponents(const UWorld& World)
 		if (Pipelines.IsPSOPrecaching() && Component.IsRegistered() && Component.GetWorld() == &World)
 		{
 			++Compiling;
+			if (OutCompiling)
+			{
+				*OutCompiling = &Component;
+			}
 			if (Pipelines.IsPSOPrecacheCalled())
 			{
 				Pipelines.CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest);
@@ -38,7 +43,7 @@ static uint32 BoostComponents(const UWorld& World)
 	return Compiling;
 }
 
-uint32 AcUtil::BoostWorldPipelines(const UWorld& World)
+uint32 AcUtil::BoostWorldPipelines(const UWorld& World, const USceneComponent** OutCompiling)
 {
 	// The engine leaves out of its count what is held back, and some of that may be World's, asked for a moment ago.
 	if (!bOthersHeld && PipelineStateCache::NumActivePrecacheRequests() == 0)
@@ -46,15 +51,26 @@ uint32 AcUtil::BoostWorldPipelines(const UWorld& World)
 		return 0;
 	}
 	UAcRegionalScenerySubsystem* Scenery = World.GetSubsystem<UAcRegionalScenerySubsystem>();
-	return BoostComponents<UPrimitiveComponent>(World) + BoostComponents<ULightComponent>(World) +
-		BoostComponents<UDecalComponent>(World) + AcBodyPipelines::CountCompiling() +
+	return BoostComponents<UPrimitiveComponent>(World, OutCompiling) + BoostComponents<ULightComponent>(World, OutCompiling) +
+		BoostComponents<UDecalComponent>(World, OutCompiling) + AcBodyPipelines::CountCompiling() +
 		(Scenery ? Scenery->CountFirstViewPipelines() + Scenery->CountReliefPipelines() : 0);
 }
 
-uint32 AcUtil::BoostScenePipelines(const UWorld& World)
+uint32 AcUtil::BoostScenePipelines(const UWorld& World, const USceneComponent** OutCompiling)
 {
 	UAcRegionalScenerySubsystem* Scenery = World.GetSubsystem<UAcRegionalScenerySubsystem>();
-	return FMath::Max(BoostWorldPipelines(World), Scenery ? static_cast<uint32>(Scenery->CountFirstViewPipelines()) : 0u);
+	return FMath::Max(BoostWorldPipelines(World, OutCompiling), Scenery ? static_cast<uint32>(Scenery->CountFirstViewPipelines()) : 0u);
+}
+
+FString AcUtil::DescribeCompiling(const USceneComponent* Component)
+{
+	const UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component);
+	const UMaterialInterface* Material = Primitive && Primitive->GetNumMaterials() > 0 ? Primitive->GetMaterial(0) : nullptr;
+	if (const UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Material))
+	{
+		Material = Dynamic->Parent;
+	}
+	return Material ? Material->GetName() : Component ? Component->GetClass()->GetName() : TEXT("no component");
 }
 
 void AcUtil::KeepWorldFromHold(const UWorld& World)

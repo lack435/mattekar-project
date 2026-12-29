@@ -110,7 +110,16 @@ assigned to the next physics service pass. That pass samples the monotonic
 clock, advances the existing motion, then dispatches its admitted messages
 in FIFO order with the same clock. A message admitted after that pass belongs
 to the following one. A later wake runs a single pass at the sampled clock.
-World entry and other queues still dispatch when transport delivers them.
+World entry and other queues still dispatch when transport delivers them, except
+a UI message (queue 9) that arrives while queue 10 messages wait: it joins them
+and is handled in arrival order after the same pass. In retail
+`UIQueueManager::UseTime` (VA 0x55E050) also runs once a frame, called by
+`gmClient::UseTime` (VA 0x4017C0) before `Client::UseTime` reads the network. An
+item's queue 10 update and its queue 9 removal that arrive together are
+therefore handled update first; the other way round the update puts the removed
+item back in its container ([shadow state](shadow-state.md)). A session that
+stops its physics passes (a confirmed logoff, a close, an ended connection)
+hands over what waits at once.
 The native socket cutoff and the retail observer's recorded admission clocks
 both apply the same queue and frame rule.
 

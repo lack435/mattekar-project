@@ -829,7 +829,9 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 						AcGharundimCave::Attach(*Mesh, C->ShapeKey);
 						if (CanDressSharedRoom(C->ShapeKey)) { AcGeneralStore::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces); AcCottageInterior::AttachRoom(*Mesh, C->ShapeKey, *Slots, C->Surfaces); }
 						// A cottage room retail leaves without its lamp hangs the lantern from its beam (#7845).
-						if (bSharedRoom && UAcHoltburgPresentationComponent::NeedsCottageLantern(*C, FindNeighbor))
+						// One nobody lives in lights its slots' torches instead (#10209).
+						if (bSharedRoom && UAcHoltburgPresentationComponent::NeedsCottageLantern(*C, FindNeighbor) &&
+							!UAcPrefabLightService::IsGloomyCell(*this, FullCellId))
 						{
 							UAcHoltburgPresentationComponent::AddCottageLantern(*Mesh);
 						}
@@ -946,6 +948,15 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 				}
 				DressCellProp(Presented, S.ModelId, FullCellId, Pending->NextStaticIndex - 1, *C, Pending->Actors, State().ShellSpawnTransforms, [this, FullCellId](uint16 Cell)
 					{ return static_cast<const FAcEnvCell*>(State().EnvCellsByCell.Find((FullCellId & 0xFFFF0000u) | Cell)); });
+				if (bSurfaceBuildingCell && AcAuthoredProp::Role(S.ModelId) == AcAuthoredProp::ERole::WallLantern)
+				{
+					const FTransform Building = PlacementTransform(C->AcPos, C->AcRot);
+					if (const FAcLightSlot* Hold = FAcPrefabLightTable::Shipped().FindLanternHold(C->ShapeKey,
+						Building.InverseTransformPosition(Presented.GetComponentLocation())))
+					{
+						UAcAuthoredPropComponent::HoldLantern(Presented, Hold->Fixing, Hold->Mount * Building);
+					}
+				}
 				UAcGiantMushroomLightComponent::Attach(*Mesh, *C, S, PlacementTransform);
 				// Only the surveyed warm rooms. The Sanctuary flights change with
 				// their surrounding masonry, including the ancient room (#9978).

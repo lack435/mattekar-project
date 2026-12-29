@@ -7,6 +7,7 @@ import unreal
 # Each atlas file keeps its own texture asset; the broadleaf leaf atlas must not
 # overwrite the conifer needle atlas the conifer materials already sample.
 ATLAS_NAMES = {'fine-fir-needles.png': 'T_FineFirNeedles',
+               'T_Oak.png': 'T_Oak',
                'T_UmbrellaSpray.png': 'T_UmbrellaSpray',
                'T_UmbrellaRelief.png': 'T_UmbrellaRelief',
                'T_RedGiantNeedles.png': 'T_RedGiantNeedles',

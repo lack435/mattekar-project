@@ -4,6 +4,7 @@
 #include "AcCore/AcShadowState.h"
 #include "AcCoreHousingProjection.h"
 #include "AcDomainSources.h"
+#include "AcInventoryHelpers.h"
 #include "AcLobbyNativeHousing.h"
 #include "AcNativeHousingState.h"
 #include "Containers/StringConv.h"
@@ -64,6 +65,11 @@ void AcProjectNativeHousePayments(const std::vector<AcCore::FHousePayment>& Wire
 		FAcHousingPaymentState& Row = Out.Add_GetRef(ProjectHousePayment(Payment));
 		Row.Required = static_cast<uint32>(std::max(Payment.Required, 0));
 		Row.Paid = static_cast<uint32>(std::max(Payment.Paid, 0));
+		// Classic GDL leaves the plural name empty.
+		if (Row.Plural.IsEmpty())
+		{
+			Row.Plural = Row.Wcid == AcInventoryHelpers::PyrealWcid ? FString(TEXT("Pyreals")) : Row.Singular;
+		}
 	}
 }
 

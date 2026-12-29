@@ -3,6 +3,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Util/AcConsoleVariableOverride.h"
 
+class USceneComponent;
 class UWorld;
 
 namespace AcUtil
@@ -14,12 +15,16 @@ namespace AcUtil
 	 *
 	 * Takes in World's components, and what we ask for ourselves because no component does: bodies (AcBodyPipelines), water,
 	 * far terrain, horizon and canyon cliffs. Not the engine's own passes. Looks only while anything compiles at all. Game thread only.
+	 * OutCompiling: one of those components, for the log; left as it is when none of them waits.
 	 */
-	uint32 BoostWorldPipelines(const UWorld& World);
+	uint32 BoostWorldPipelines(const UWorld& World, const USceneComponent** OutCompiling = nullptr);
+
+	/** The material a component draws with, or what it is, for the log. */
+	FString DescribeCompiling(const USceneComponent* Component);
 
 	/** The same for a character scene, which also waits for what the first view has still to ask for, once its materials
 	 *  have loaded: the engine knows nothing of those. Portal space does not wait for them. */
-	uint32 BoostScenePipelines(const UWorld& World);
+	uint32 BoostScenePipelines(const UWorld& World, const USceneComponent** OutCompiling = nullptr);
 
 	/** While FAcOtherPipelinesHold holds the rest back on the way into World, what World itself draws goes on compiling. */
 	void KeepWorldFromHold(const UWorld& World);

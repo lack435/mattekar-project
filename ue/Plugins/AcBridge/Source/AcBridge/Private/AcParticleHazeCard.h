@@ -182,7 +182,7 @@ namespace AcHazeCard
 	/** Apply the lens look and live multipliers. Return the material's height over width
 	 *  so the mesh and shader use the same shape. */
 	float TuneStandInMaterial(UMaterialInstanceDynamic& Material, EAcHazeKind Kind, bool bOutdoor,
-		float Brightness = 1.f, float HeightScale = 1.f);
+		float Brightness = 1.f, float HeightScale = 1.f, float DriftScale = 1.f);
 
 	/** Shift+F1 flips ac.HazeCards (an A/B review key, AcReviewHotkey) unless the player bound it;
 	 *  development builds only. Called once per effects tick. */

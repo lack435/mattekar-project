@@ -162,6 +162,48 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeVendorRefusalTest>::Run(FAcNative
 	Test.TestTrue(TEXT("and still does"), IsBusy());
 	Inbound({0xF7B0, Player, 9, InventoryFailure, Arrows, 0});
 	Test.TestTrue(TEXT("until the failure of its item"), WasRefused());
+
+	// Classic GDL sends the stock again whether it took the order or not, then a UseDone that says which.
+	Worker.ClientRules.store(&AcCore::ClassicGdlClientRules);
+	const auto SendStock = [&](uint32 EventSequence)
+	{
+		Inbound({0xF7B0, Player, EventSequence, 0x62, Merchant, 1, 0, 25000, 1, 0x3F800000, 0x3F800000, 0, 0, 0, 1,
+			0xFFFFFFFF, Apple, 0x3008, 0x784F0002, 0x0031000A, 1, 0, 7, 0x00640001});
+	};
+	Test.TestTrue(TEXT("A buy from a classic server waits"), Order(false, Apple, 1));
+	SendStock(13);
+	Test.TestTrue(TEXT("The stock alone does not end it"), IsBusy());
+	Inbound({0xF7B0, Player, 14, UseDone, NoObject});
+	Test.TestTrue(TEXT("The refused buy is a refusal"), WasRefused());
+	Test.TestTrue(TEXT("Another classic buy waits"), Order(false, Apple, 1));
+	SendStock(15);
+	Inbound({0xF7B0, Player, 16, UseDone, 0});
+	Test.TestEqual(TEXT("and an accepted one is done"), TakeState(), AC_INVENTORY_OPERATION_SUCCEEDED);
+
+	// An order may replace a use that still waits. That use's UseDone comes before the order's stock.
+	Worker.LastItemUse = 0.0;
+	Test.TestTrue(TEXT("A use on a classic server waits"), Use());
+	Test.TestTrue(TEXT("A buy replaces it"), Order(false, Apple, 1));
+	FAcNativeInventoryResult Released;
+	Test.TestTrue(TEXT("The replaced use is settled"), Worker.TakeInventoryResult(Released) && Released.RequestId == RequestId - 1);
+	Inbound({0xF7B0, Player, 17, UseDone, 0});
+	Test.TestTrue(TEXT("and its UseDone does not end the buy"), IsBusy());
+	SendStock(18);
+	Inbound({0xF7B0, Player, 19, UseDone, NoObject});
+	Test.TestTrue(TEXT("whose own says that it was refused"), WasRefused());
+	Worker.LastItemUse = 0.0;
+	Test.TestTrue(TEXT("Another use waits"), Use());
+	Test.TestTrue(TEXT("and is replaced"), Order(false, Apple, 1) && Worker.TakeInventoryResult(Released));
+	SendStock(20);
+	Inbound({0xF7B0, Player, 21, UseDone, 0});
+	Test.TestEqual(TEXT("A use that never got its UseDone does not hold the buy up"), TakeState(),
+		AC_INVENTORY_OPERATION_SUCCEEDED);
+	Test.TestTrue(TEXT("A buy right after a use refused as busy waits"), Order(false, Apple, 1));
+	Worker.bUseDoneUncertain = true;
+	Worker.UseDoneUncertainDeadline = FPlatformTime::Seconds() + Worker.RefusedOrderUseDoneSeconds;
+	SendStock(22);
+	Inbound({0xF7B0, Player, 23, UseDone, 0});
+	Test.TestEqual(TEXT("and still gets its own answer"), TakeState(), AC_INVENTORY_OPERATION_SUCCEEDED);
 	return true;
 }
 

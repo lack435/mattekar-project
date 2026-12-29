@@ -98,6 +98,11 @@ bool FAcPrefabLightSlotTableTest::RunTest(const FString&)
 		TestEqual(TEXT("its room is the tavern hall"), Hall->Prefab + TEXT("/") + Hall->Name, FString(TEXT("tavern/hall")));
 	}
 	TestNull(TEXT("a shape no room claims has no room"), Shipped.FindRoom(0xFFFE0000));
+	// Retail's own tavern lanterns take the ironwork fitted beside them (#10209); one elsewhere keeps its place.
+	const FAcLightSlot* Hold = Shipped.FindLanternHold(0x034E0012, FVector(-431, 267, 300));
+	TestTrue(TEXT("the tavern's north lantern is held by its bracket"), Hold && Hold->Fixing == EAcLanternFixing::Bracket);
+	TestNull(TEXT("a lantern across the tavern's hall is not"), Shipped.FindLanternHold(0x034E0012, FVector(312, 709, 294)));
+	TestNull(TEXT("nor is one in another building"), Shipped.FindLanternHold(0x03E20015, FVector(182, 68, 363)));
 
 	const FString Header = TEXT("{\"schema\": \"mattekar.prefab-light-slots.v1\", \"prefabs\": [{\"name\": \"p\", \"rooms\": [");
 	const TCHAR* Bad[] = {

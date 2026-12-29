@@ -68,6 +68,9 @@ bool FAcNativeClientRuleProfileTest::RunTest(const FString&)
 	TestTrue(TEXT("Classic GDL keeps what the DATs set"), Combined.bOriginalHeritagesOnly &&
 		Combined.CombatBand.SkillId == Rules.CombatBand.SkillId);
 	TestEqual(TEXT("Retail has no appraisal spacing"), Stock.AppraisalInterval, 0.0);
+	TestTrue(TEXT("Only Classic GDL pauses attacks after a swing"),
+		Stock.AttackPause == 0.0 && Combined.AttackPause > 1.0);
+	TestTrue(TEXT("Only Classic GDL refuses a logoff when busy"), !Stock.bRefusesWhenBusy && Combined.bRefusesWhenBusy);
 	TestTrue(TEXT("Classic GDL spaces appraisals past 0.5 s"),
 		AcCore::ClassicGdlClientRules.AppraisalInterval > 0.5 && Combined.AppraisalInterval > 0.5);
 	TestTrue(TEXT("Only Classic GDL leaves a salvage and a refused bag unexplained"),

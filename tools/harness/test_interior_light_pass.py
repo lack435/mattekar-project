@@ -75,6 +75,19 @@ class ProposeTest(unittest.TestCase):
         other = self.propose(square_room(600.0), recipe={**RECIPE, "hand_lanterns": [{**hand, "shape": "0x0ABC0009"}]})
         self.assertEqual(other["slots"][0]["location"], [0.0, 0.0, 268.0])
 
+    def test_hand_torches_stand_in_for_the_ones_the_rule_picks(self):
+        # A stable's torches burn on the posts facing its aisle, a leaning stone wall's from its rock (#10209).
+        hand = [{"shape": "0x0ABC0000", "location": [0, 11, 130], "yaw": 0},
+                {"shape": "0x0ABC0000", "location": [90, 0, 167], "yaw": 90, "rock": True}]
+        entry = self.propose(square_room(600.0), recipe={**RECIPE, "hand_torches": hand})
+        torches = [slot for slot in entry["slots"] if slot["kind"] == "wall_torch"]
+        self.assertEqual([(slot["location"], slot.get("rock", False)) for slot in torches], [([0, 11, 130], False), ([90, 0, 167], True)])
+        [room] = slots.load_table(json.dumps({"schema": slots.SCHEMA, "prefabs": [{"name": "p", "rooms": [entry]}]}))
+        for gloomy, expected in ((True, ["torch-1"]), (False, ["lantern"])):
+            with self.subTest(gloomy=gloomy):
+                states, _count = slots.resolve(room, [], [], gloomy=gloomy)
+                self.assertEqual([slot_id for slot_id, state in states.items() if state == "lit"], expected)
+
     def test_a_gloomy_copy_above_grade_lights_torches_and_a_lived_one_lanterns(self):
         entry = self.propose(square_room(2000.0, ceiling_cm=600.0))
         [room] = slots.load_table(json.dumps({"schema": slots.SCHEMA, "prefabs": [{"name": "p", "rooms": [entry]}]}))

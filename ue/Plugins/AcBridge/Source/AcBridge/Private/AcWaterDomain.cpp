@@ -998,6 +998,23 @@ bool UAcWaterDomain::IsShoreBank(const FVector2D& Point) const
 		Coverage < 100;
 }
 
+bool UAcWaterDomain::IsSheetDrawnAt(const FVector2D& Point) const
+{
+	uint32 Word = 0;
+	uint8 Coverage = 0;
+	if (bOvSuppressed || !Streamer || !TryGetShoreLandblock(Point, Word) || !HasDedicatedLandblock(Word) ||
+		!TryGetShoreCoverage(StagedLandblocks.FindChecked(Word)->OwnershipBinding, Point, Coverage))
+	{
+		return false;
+	}
+	// Where the sheet takes over from the terrain's shallows, nearer the shore at sea (WATER_SHORE_KEEP_WATER_HLSL).
+	// Its winter ice is left out: nobody wades on ice over a dry bank.
+	float LandWeight = 1.0f;
+	float TypeWeight = 0.0f;
+	Streamer->SampleTerrainDerivedWater(Point.X, -Point.Y, LandWeight, TypeWeight);
+	return Coverage / 255.0f >= FMath::Lerp(0.965f, 0.735f, FMath::SmoothStep(0.32f, 0.42f, TypeWeight));
+}
+
 bool UAcWaterDomain::TryGetFlatWaterHeight(uint32 Landblock, const FVector2D& AbsoluteUeCm, float& OutHeightCm) const
 {
 	if (bOvSuppressed || !Streamer || !HasDedicatedLandblock(Landblock))

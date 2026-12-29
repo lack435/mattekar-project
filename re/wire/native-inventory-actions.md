@@ -143,6 +143,13 @@ corresponding inventory event or UseDone, an inventory failure, or the
 local timeout. A timeout reports an unconfirmed outcome. It does not
 change the inventory graph or resend the request.
 
+Merging a whole stack from the ground is confirmed differently by server.
+ACE sends 0x0024 (remove) for the ground stack. A Classic Dereth server
+sends no event for it, only the carried stack's new size (0x0197) and the
+ground object's deletion (0xF747), so the client ends the request when it has
+seen both. From an open container the Classic server sends 0x0024 as well,
+and a plain put is confirmed by 0x0022 on both servers.
+
 A sent direct Use or UseWithTarget waits for its UseDone without holding
 the route: the next item action from the player (a Use, a move, a vendor
 order, a confirmed altar Use or a shortcut pickup) is accepted and replaces

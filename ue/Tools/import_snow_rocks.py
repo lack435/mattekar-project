@@ -26,6 +26,67 @@ def check(record, path):
     return path
 
 
+def windward(mat, sample, color, xy, height):
+    mel = unreal.MaterialEditingLibrary
+    prop = unreal.MaterialProperty
+    nodes = []
+    for name, projection in (('Side', 'float2(1-XY.y,-Z.x)'), ('Front', 'float2(XY.x,-Z.x)'),
+                             ('Crown', 'float2(XY.x,XY.y)')):
+        nodes.append(sample(name+' breaks', 'return '+projection+'*.86;'))
+        nodes.append(sample(name+' grain', 'return '+projection+'*.46;'))
+    x, a, y, b, z, c = nodes
+    inputs = [('X', x, ''), ('Y', y, ''), ('Z', z, ''), ('A', a, ''), ('B', b, ''), ('C', c, ''),
+              ('Ax', a, 'A'), ('Ay', b, 'A'), ('Az', c, 'A'), ('Mask', color, ''),
+              ('WX', color, 'A'), ('Ht', height, ''), ('Plan', xy, '')]
+    layers = """
+float3 P = float3(Plan,Ht.x);
+float3 W = saturate(float3(WX, 1-WX-Ht.y, Ht.y));
+W *= W;
+W /= max(.001, W.x+W.y+W.z);
+float3 Face = W.x*X + W.y*Y + W.z*Z;
+float3 Wide = W.x*A + W.y*B + W.z*C;
+float Mica = dot(W,float3(Ax,Ay,Az));
+float Flake = lerp(Face.r,Mica,.31);
+float Edge = Mask.r*13+3.8*(Wide.b-.29);
+float Rock = saturate(Edge-7.8);
+float Contact = saturate(1-abs(Edge-8.1));
+float Firn = saturate(1.55*Face.b-.66);
+float Snow = saturate(4.3*(Mask.b+1.53*(.48*Face.b*Face.b+.25)-1.41)+.48);
+float Air = saturate(4.9*Face.g*Face.g-.79);
+"""
+    tint = custom(mat, 'Gneiss, fracture ice and wind crust', layers+"""
+float3 Mineral = min(.55,float3(1.17,1.08,.99)*pow(max(.01,Flake),2.2)+float3(.030,.029,.029));
+float3 Blue = lerp(float3(.014,.051,.095),float3(.139,.39,.56),saturate(2.55*Face.g-.51));
+float3 Cloud = Blue + (.025+.09*Wide.g)*Firn;
+float3 Ice = lerp(Cloud,float3(.83,.92,1),Air);
+float3 Join = lerp(Ice,Mineral,Rock)*(1-.52*Contact);
+float3 Powder = lerp(float3(.39,.46,.54),float3(.92,.956,.995),.68*Firn+.32*Wide.b);
+return lerp(Join,Powder,Snow);
+""", inputs)
+    # Derive a metric slope from the same mineral scars and crust. Keep
+    # gradients off the material boundary and fade when a pixel covers a chip.
+    slope = custom(mat, 'Fractures and small frost ridges', layers+"""
+float3 DX = ddx(P), DY = ddy(P);
+float3 N = cross(DX,DY);
+float Area = max(dot(N,N),1e-18);
+float3 Relief = float3(.003*Face.g, .0031*Flake, .0038*Face.b);
+float3 Weights = float3((1-Snow)*(1-Rock), (1-Snow)*Rock, Snow);
+float3 G = (cross(DY,N)*dot(Weights,ddx(Relief)) + cross(N,DX)*dot(Weights,ddy(Relief)))/Area;
+return clamp(-G,-.52,.52);
+""", inputs)
+    transform = mel.create_material_expression(mat, unreal.MaterialExpressionTransform)
+    transform.set_editor_property('transform_source_type', unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE)
+    transform.set_editor_property('transform_type', unreal.MaterialVectorCoordTransform.TRANSFORM_TANGENT)
+    assert mel.connect_material_expressions(slope, '', transform, '')
+    normal = custom(mat, 'Windward relief', 'return normalize(float3(Gradient.xy,1));',
+                    [('Gradient', transform, '')])
+    rough = custom(mat, 'Frost and exposed ice', layers+"""
+return lerp(lerp(.40+.13*Firn,.79-.14*Flake,Rock),.84,Snow);
+""", inputs, unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    for node, channel in ((tint, prop.MP_BASE_COLOR), (normal, prop.MP_NORMAL), (rough, prop.MP_ROUGHNESS)):
+        assert mel.connect_material_property(node, '', channel)
+
+
 def surface(tools, path):
     task = unreal.AssetImportTask()
     task.filename = str(path)
@@ -38,15 +99,14 @@ def surface(tools, path):
     texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
     texture.set_editor_property('srgb', False)
     assert library.save_loaded_asset(texture, only_if_is_dirty=False)
-    name = 'M_SnowRocks'
+    name = 'M_WindwardCrag'
     mat = (unreal.load_asset(ROOT+'/'+name) if library.does_asset_exist(ROOT+'/'+name)
            else tools.create_asset(name, ROOT, unreal.Material, unreal.MaterialFactoryNew()))
     clear_expressions(mat)
-    mat.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_SUBSURFACE)
+    mat.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
     mat.set_editor_property('used_with_instanced_static_meshes', True)
     mat.set_editor_property('dithered_lod_transition', True)
     mel = unreal.MaterialEditingLibrary
-    prop = unreal.MaterialProperty
 
     def expr(cls):
         return mel.create_material_expression(mat, cls)
@@ -65,113 +125,26 @@ def surface(tools, path):
         assert mel.connect_material_expressions(coords, '', node, 'UVs')
         return node
 
-    # The large projection carries oblique cleavage across each crag.
-    # Rotate the close grain independently to avoid streaks on the toe.
-    x = sample('Side bedding', 'return float2(XY.y,-Z.x+.35*XY.y)*.61;')
-    y = sample('Front bedding', 'return float2(XY.x,-Z.x-.32*XY.x)*.61+.18;')
-    z = sample('Crown bedding', 'return XY*.61+.22;')
-    a = sample('Side grains', 'return float2(XY.y+.24*Z.x,.24*XY.y-Z.x)*2.13;')
-    b = sample('Front grains', 'return float2(XY.x-.32*Z.x,-.32*XY.x-Z.x)*2.27;')
-    c = sample('Crown grains', 'return float2(XY.x+.44*XY.y,XY.y-.44*XY.x)*2.48;')
-    inputs = [('X', x, ''), ('Y', y, ''), ('Z', z, ''), ('A', a, ''), ('B', b, ''), ('C', c, ''),
-              ('Rx', x, 'A'), ('Ry', y, 'A'), ('Rz', z, 'A'),
-              ('Fx', a, 'A'), ('Fy', b, 'A'), ('Fz', c, 'A'),
-              ('Mask', color, ''), ('Small', color, 'A'), ('Height', height, ''), ('Plan', xy, '')]
-    # A projected axis almost tangent to a triangle stretches pits into
-    # stripes. Fade it at grazing incidence and keep smooth weights elsewhere.
-    # Anchor the crown and the gaps in the drift in local metres at every LOD.
-    layers = """
-float3 P = float3(Plan,Height.x);
-float3 Wall = abs(cross(ddx(P),ddy(P)));
-Wall *= rsqrt(max(dot(Wall,Wall),1e-20));
-float3 W = float3(Mask.rg,saturate(1-Mask.r-Mask.g));
-float3 Square = Wall*Wall;
-W = W*smoothstep(.24,.69,Wall)+.36*Square*Square;
-W /= max(.001,W.x+W.y+W.z);
-float Face = dot(W,float3(X.b,Y.b,Z.b));
-float Flake = dot(W,float3(A.b,B.b,C.b));
-float Grain = dot(W,float3(Fx,Fy,Fz));
-float Crust = dot(W,float3(Rx,Ry,Rz));
-float Stone = saturate(.5+1.18*(Face-.5)+.73*(Flake-.5)+.31*(Crust-.5)+.36*(Grain-.5)+.83*(Mask.b-.5));
-float H = Height.x*lerp(1,2.174,Small);
-float Phase = H+.115*sin(2.33*Plan.x-1.68*Plan.y)+.113*sin(1.5*Plan.x+1.2*Plan.y+1.7*H);
-float Base = saturate((1.03-Phase)*1.32);
-float Pocket = sin(1.76*Plan.y+.96*Plan.x)+.63*sin(2.04*Plan.x-1.37*Plan.y+.75);
-float Spur = saturate(.25+.83*Pocket-.38*Small);
-float Fall = smoothstep(.38,1.05,-Pocket);
-float Top = saturate((Phase-2.57+.28*Fall+.12*Spur)*1.94+.22);
-float Bank = saturate(.95-abs(Phase-1.91-.14*Pocket)*1.98)*Spur;
-float Spill = saturate(.92-abs(Phase-1.85)*1.67)*Fall*(1-.68*Small);
-float Hold = max(max(Base,Top),max(Bank,Spill));
-float Drift = lerp(Hold,Height.y,.13)+.49*(Face-.5)+.21*(Flake-.5)+.12*(Grain-.5);
-float Snow = smoothstep(.25,.64,Drift);
-float Lip = 4*Snow*(1-Snow);
-float Ground = 1-smoothstep(.075,.72,Height.x*(1+.68*Small));
-float Sugar = saturate(.5+1.83*(Grain-.5)+.54*(Flake-.5)+.85*(Crust-.5));
-"""
-    tint = custom(mat, 'Schist under wind crust', layers+"""
-float3 Mica = lerp(float3(.067,.086,.126),float3(.189,.226,.285),smoothstep(.18,.79,Mask.b));
-float Plate = smoothstep(.435,.485,Face+.074*(Crust-.5));
-float Vein = smoothstep(.59,.625,Flake+.21*(Crust-.5));
-float Pits = smoothstep(.27,.405,Grain+.26*(Flake-.5));
-float3 Rock = Mica*(.25+.21*Plate+Stone*(.57+1.27*Stone));
-Rock = Rock*lerp(.48,1.0,Pits)+float3(.138,.127,.117)*Vein;
-float3 Bed = lerp(float3(.74,.806,.905),float3(.637,.613,.587),Ground);
-float Furrow = smoothstep(.04,.24,.5-.39*Crust-.61*Flake);
-float3 Powder = Bed*(.55+.60*Sugar+.25*Face-(.18+.47*Ground)*Furrow);
-float3 Rim = lerp(float3(.045,.24,.39),float3(.13,.52,.73),Flake);
-return lerp(lerp(Rock,Powder,Snow),Rim,Lip*(.56-.35*Ground));
-""", inputs)
-    scatter = custom(mat, 'Shallow ice below cornices', layers+"""
-float3 DriftLight = lerp(float3(.245,.335,.465),float3(.384,.386,.383),Ground);
-return Snow*DriftLight*(.55+.79*Sugar)*lerp(1,.68,Ground)+Lip*(1-Ground)*float3(.012,.133,.26);
-""", inputs)
-    density = custom(mat, 'Opaque wall and scattering snow', layers+"""
-return 1-.29*Snow-.19*Lip*(1-Ground);
-""", inputs, unreal.CustomMaterialOutputType.CMOT_FLOAT1)
-    rough = custom(mat, 'Weathered cleavage and snow grains', layers+"""
-return clamp(lerp(.96-.37*Flake,.655+.28*Sugar,Snow)-.32*Lip*(1-Ground),.28,1);
-""", inputs, unreal.CustomMaterialOutputType.CMOT_FLOAT1)
-    spec = expr(unreal.MaterialExpressionConstant)
-    spec.set_editor_property('r', .285)
-    slope = custom(mat, 'Splitting planes and frost relief', layers+"""
-float2 U = (X.rg-.5)*W.x;
-float2 V = (Y.rg-.5)*W.y;
-float2 T = (Z.rg-.5)*W.z;
-float2 J = (A.rg-.5)*W.x;
-float2 K = (B.rg-.5)*W.y;
-float2 L = (C.rg-.5)*W.z;
-float3 Big = float3(V.x-.32*V.y+T.x,U.x+.35*U.y+T.y,-U.y-V.y);
-float3 Fine = float3(K.x-.32*K.y+L.x-.44*L.y,J.x+.24*J.y+L.y+.44*L.x,
-                     .24*J.x-J.y-.32*K.x-K.y);
-return Big*lerp(1.49,.52+.42*Ground,Snow)+Fine*lerp(1.39,1.08,Snow);
-""", inputs)
-    transform = expr(unreal.MaterialExpressionTransform)
-    transform.set_editor_property('transform_source_type', unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE)
-    transform.set_editor_property('transform_type', unreal.MaterialVectorCoordTransform.TRANSFORM_TANGENT)
-    assert mel.connect_material_expressions(slope, '', transform, '')
-    normal = custom(mat, 'Schist and granular drift', 'return normalize(float3(Gradient.xy*1.42,1));',
-                    [('Gradient', transform, '')])
-    for node, channel in ((tint, prop.MP_BASE_COLOR), (normal, prop.MP_NORMAL),
-                          (scatter, prop.MP_SUBSURFACE_COLOR), (density, prop.MP_OPACITY),
-                          (spec, prop.MP_SPECULAR), (rough, prop.MP_ROUGHNESS)):
-        assert mel.connect_material_property(node, '', channel)
+    windward(mat, sample, color, xy, height)
     material_weather_intent.exterior(mat, dict(authored_roof_weather.STONE, SurfacePorosity=.49,
                                                SurfaceWetDarkeningTarget=.72, SurfaceWetRoughnessTarget=.35))
     assert library.save_loaded_asset(mat, only_if_is_dirty=False)
     return mat
 
 
-def build():
+def build(assets):
     if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world():
         raise RuntimeError('Stop PIE before importing')
+    from import_cottage_props import save
     material = None
-    for asset in ASSETS:
+    for asset in assets:
         record = json.loads((SOURCE/(asset+'.provenance.json')).read_bytes())
         glb = check(record['export'], SOURCE/(asset+'.glb'))
         check(record['promotion'], SOURCE/(asset+'.mesh.json'))
         tile = check(record['surface'], SOURCE/record['surface']['atlas'])
-        if not material:
+        if tile.name != 'T_Windward.png':
+            raise ValueError('Unexpected snow rock tile ' + str(tile))
+        if material is None:
             material = surface(unreal.AssetToolsHelpers.get_asset_tools(), tile)
         mesh = import_mesh(ROOT, asset, glb)
         editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
@@ -191,8 +164,14 @@ def build():
             spec = json.loads((SOURCE/(name+'.provenance.json')).read_bytes())
             if editor.get_num_uv_channels(mesh, level) != 2 or mesh.get_num_triangles(level) != spec['geometry']['triangles']:
                 raise RuntimeError('Lost topology or projection in '+name)
-        assert unreal.EditorAssetLibrary.save_loaded_asset(mesh, only_if_is_dirty=False)
+        save(mesh)
         unreal.log('SNOW_ROCK_SAVED '+mesh.get_path_name())
 
 
-build()
+if '--asset' in sys.argv:
+    selected = sys.argv[sys.argv.index('--asset')+1]
+    if selected not in ASSETS:
+        raise ValueError('Unknown snow rock ' + selected)
+    build((selected,))
+else:
+    build(('snow-crag',) if '--trial-only' in sys.argv else ASSETS)

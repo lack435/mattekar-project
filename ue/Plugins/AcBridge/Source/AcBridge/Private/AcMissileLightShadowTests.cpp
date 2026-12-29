@@ -78,6 +78,30 @@ bool FAcMissileLightShadowTest::RunTest(const FString&)
 	TestTrue(TEXT("a light launched without a shadow keeps to the limit once it may have one"),
 		Near->CastShadows && !Unshadowed->CastShadows);
 
+	// The server's object can stand there with its light for some frames before it first reads as a missile.
+	UPointLightComponent* Bolt = NewObject<UPointLightComponent>(Actor);
+	Bolt->SetMobility(EComponentMobility::Movable);
+	Bolt->RegisterComponent();
+	UAcSetupLightService::FSpawnedLight& BoltEntry = Service->SpawnedLights.AddDefaulted_GetRef();
+	BoltEntry.Light = Bolt;
+	BoltEntry.BaseIntensity = 100.0f;
+	BoltEntry.BaseRangeM = 8.0f;
+	BoltEntry.bLocal = true;
+	bool bApplied = false;
+	Service->ApplyMissileRules(false, { Bolt }, bApplied);
+	Service->UpdateSpawnedLights();
+	TestTrue(TEXT("a light keeps its shadow and highlight until its object flies"),
+		!bApplied && Bolt->CastShadows && Bolt->SpecularScale == 1.0f);
+	const float Lit = Bolt->Intensity;
+	Service->ApplyMissileRules(true, { Bolt }, bApplied);
+	Service->UpdateSpawnedLights();
+	TestTrue(TEXT("then it leaves no highlight and keeps to the shadow limit, but lights as before"),
+		bApplied && !Bolt->CastShadows && Bolt->SpecularScale == 0.0f && Lit > 0.0f && Bolt->Intensity == Lit);
+	Bolt->SetSpecularScale(1.0f);
+	Service->ApplyMissileRules(true, { Bolt }, bApplied);
+	TestEqual(TEXT("the rules are applied once"), Bolt->SpecularScale, 1.0f);
+	Bolt->DestroyComponent();
+
 	Near->DestroyComponent();
 	UPointLightComponent* Next = Launch(200.0f);
 	Service->UpdateSpawnedLights();

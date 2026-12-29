@@ -207,4 +207,35 @@ bool FAcCharacterSheetThemeIconsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSheetLeavesWithWorldTest,
+	"Mattekar.UI.CharacterSheet.ClosesWhenTheWorldIsLeft",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #10258: left open, the sheet stayed over the lobby, where its key does nothing.
+bool FAcCharacterSheetLeavesWithWorldTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcCharacterSheetTestData;
+	FHudLayoutTestViewport Viewport;
+	const FScopedTestPreferences Preferences;
+	UAcCharacterDomain* Domain = FAcUiModelTestAccess::MakeCharacterDomain();
+	UAcCharacterSheetWidget* Sheet = MakeSheet(*this, Viewport, *NewObject<UAcUiWindowManager>(), Domain, Preferences);
+	if (!Sheet)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Sheet->RemoveFromParent(); };
+	FAcUiModelTestAccess::BindCharacterSheet(*Domain, *Sheet);
+	FillCharacter(*Domain->GetModel());
+	Domain->SetCharacterSheetVisible(true);
+	TestTrue(TEXT("open in the world"), Domain->IsCharacterSheetVisible());
+	Domain->OnBridgeLost();
+	TestFalse(TEXT("closed once the world is left"), Domain->IsCharacterSheetVisible());
+	FillCharacter(*Domain->GetModel());
+	TestFalse(TEXT("and still closed when a character is back"), Domain->IsCharacterSheetVisible());
+	Domain->SetCharacterSheetVisible(true);
+	TestTrue(TEXT("its key opens it again"), Domain->IsCharacterSheetVisible());
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -402,6 +402,11 @@ CORNER_FOLIAGE = {
     0x02001065: 'temperate-fern-stones',
 }
 
+CORNER_PLACEMENT_VARIANTS = (
+    ('temperate-swamp-large-green-tree-v1', 0x020003EE, 1),
+    ('temperate-compact-yellow-wetland-v1', 0x020012FC, 1),
+)
+
 
 # Exact geometry aliases (the scenery audit's same-geometry-same-texture fits): retail models whose
 # drawn faces, UVs and surfaces equal a bound model's under other part DIDs. They share the donor's
@@ -575,6 +580,12 @@ def build_specs():
                             'temperate-wind-broadleaf', BROADLEAF_MESH_PATH, 0x02000246,
                             'mattekar-temperate-wind-broadleaf-v1', 1)
     records, bundles = broadleaf
+    west = 'temperate-wind-broadleaf-west'
+    mesh = f'/Game/Mattekar/Rendition/WorldArt/TemperateBroadleaf/{west}/StaticMeshes/{west}.{west}'
+    other = _tree_specs(SOURCE.with_name('TemperateBroadleaf'), west, mesh, 0x02000246,
+                        'mattekar-temperate-wind-broadleaf-v1', 1, placement_variant=1)
+    records += other[0]
+    bundles += other[1]
     asset = 'jungle-canopy'
     mesh = f'/Game/Mattekar/Rendition/WorldArt/JungleCanopy/{asset}/StaticMeshes/{asset}.{asset}'
     canopy = _tree_specs(SOURCE.with_name('JungleCanopy'), asset, mesh, 0x020007D4,
@@ -800,6 +811,20 @@ def build_specs():
                                    'temperate-autumn-birch', 'temperate-small-twin-broadleaf') else 1)
         extra = _tree_specs(SOURCE.with_name('TemperateCorner'), asset, mesh, setup,
                             f'mattekar-{asset}-v{revision}', revision, bundle_slug)
+        records += extra[0]
+        bundles += extra[1]
+    for asset, setup, variant in CORNER_PLACEMENT_VARIANTS:
+        mesh = f'/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}'
+        extra = _tree_specs(SOURCE.with_name('TemperateCorner'), asset, mesh, setup,
+                            f'mattekar-{asset}-v1', 1, placement_variant=variant)
+        records += extra[0]
+        bundles += extra[1]
+    for setup, slug in ((0x020003EB, None),
+                        (0x020007D9, 'temperate-small-bent-evergreen-tree-v1-for-020007d9')):
+        asset = 'temperate-small-bent-evergreen-tree-v1'
+        mesh = f'/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}'
+        extra = _tree_specs(SOURCE.with_name('TemperateCorner'), asset, mesh, setup,
+                            f'mattekar-{asset}-v1', 1, slug, placement_variant=1)
         records += extra[0]
         bundles += extra[1]
     for folder, asset, setup, part, recipe in FERN_BINDINGS:

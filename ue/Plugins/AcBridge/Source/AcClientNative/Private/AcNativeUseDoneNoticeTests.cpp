@@ -84,6 +84,29 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeUseDoneNoticeTestAccessTag>
 		Worker.ObserveInventory(Message);
 	}
 
+	/** An item used on a target, sent just now to a Classic GDL server, or to one that ends every use itself. */
+	static void WaitForTargetedUse(FAcNativeSessionWorker& Worker, bool bClassic)
+	{
+		if (bClassic)
+		{
+			Worker.ClientRules.store(&AcCore::ClassicGdlClientRules);
+		}
+		WaitForSentUse(Worker);
+		Worker.PendingInventory.Type = AcCore::EInventoryActionType::UseWithTarget;
+		Worker.InventoryDeadline = FPlatformTime::Seconds() + FAcNativeSessionWorker::InventoryResponseSeconds;
+	}
+	static void RefuseAsBusy(FAcNativeSessionWorker& Worker)
+	{
+		AcCore::FCommunicationEvent Event;
+		Event.Type = AcCore::ECommunicationEventType::WeenieError;
+		Event.Payload = AcCore::FCommunicationError{.ErrorCode = AcBusyErrorCode};
+		AcCore::FInboundMessage Message;
+		Message.Payload = Event;
+		Worker.ObserveInventory(Message);
+	}
+	static void NoteSocialRequest(FAcNativeSessionWorker& Worker) { Worker.LastSocialRequestAt = FPlatformTime::Seconds(); }
+	static uint32 ResultState(const FAcNativeSessionWorker& Worker) { return Worker.InventoryResult.State; }
+
 	static const TArray<FAcNativeUiEvent>& Events(const FAcNativeSessionWorker& Worker) { return Worker.UiEvents; }
 	static bool PostAppleUse(FAcNativeSessionWorker& Worker, uint16 Count)
 	{
@@ -224,6 +247,49 @@ bool FAcNativeLostUseDoneTest::RunTest(const FString& Parameters)
 	Access::StartCast(*Worker, 200.0);
 	Access::Deliver(*Worker, 0);
 	TestTrue(TEXT("once no late UseDone came, a new cast completes on its own UseDone"), Access::IsCastComplete(*Worker));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeBusyTargetedUseTest,
+	"Mattekar.NativeCore.Gameplay.BusyTargetedUse",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeBusyTargetedUseTest::RunTest(const FString& Parameters)
+{
+	// Classic GDL refuses a kit or lockpick used during a recall with "You're too busy!" alone. The recall's own UseDone
+	// comes seconds later and must not count as the item's.
+	using Access = FAcNativeUseDoneNoticeTestAccess;
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker(false);
+	Access::WaitForTargetedUse(*Worker, true);
+	Access::RefuseAsBusy(*Worker);
+	TestFalse(TEXT("the refusal ends the use"), Access::IsUsePending(*Worker));
+	TestEqual(TEXT("as failed"), Access::ResultState(*Worker), static_cast<uint32>(AC_INVENTORY_OPERATION_FAILED));
+	Access::Deliver(*Worker, 0);
+	TestEqual(TEXT("the recall's UseDone does not turn it into a success"), Access::ResultState(*Worker),
+		static_cast<uint32>(AC_INVENTORY_OPERATION_FAILED));
+
+	// A swing under way: the server sends the refusal and a UseDone together, which must not end the next use.
+	Worker = Access::MakeWorker(false);
+	Access::WaitForTargetedUse(*Worker, true);
+	Access::RefuseAsBusy(*Worker);
+	Access::WaitForTargetedUse(*Worker, true);
+	Access::Deliver(*Worker, 0);
+	TestTrue(TEXT("the refused use's UseDone leaves the next use alone"), Access::IsUsePending(*Worker));
+	Access::Deliver(*Worker, 0);
+	TestFalse(TEXT("the next use ends on its own"), Access::IsUsePending(*Worker));
+
+	Worker = Access::MakeWorker(false);
+	Access::NoteSocialRequest(*Worker);
+	Access::WaitForTargetedUse(*Worker, true);
+	Access::RefuseAsBusy(*Worker);
+	TestTrue(TEXT("a line that may answer a social request ends nothing"), Access::IsUsePending(*Worker));
+
+	Worker = Access::MakeWorker(false);
+	Access::WaitForTargetedUse(*Worker, false);
+	Access::RefuseAsBusy(*Worker);
+	TestTrue(TEXT("other servers end the use themselves"), Access::IsUsePending(*Worker));
+	Access::Deliver(*Worker, 0);
+	TestEqual(TEXT("with their UseDone"), Access::ResultState(*Worker), static_cast<uint32>(AC_INVENTORY_OPERATION_SUCCEEDED));
 	return true;
 }
 

@@ -371,10 +371,10 @@ class GeneratedBaseTests(unittest.TestCase):
             "object_path": f"/Game/Mattekar/Rendition/Biome/P2/SM_VolcanicWall{name}.SM_VolcanicWall{name}",
             "expected_class": "/Script/Engine.StaticMesh",
         } for name in ("Crown", "Ribbon", "Shelf", "Split"))
-        expected.append({
-              "object_path": temperate_tree_catalog.BROADLEAF_MESH_PATH,
-              "expected_class": "/Script/Engine.StaticMesh",
-          })
+        expected.extend({
+            "object_path": f"/Game/Mattekar/Rendition/WorldArt/TemperateBroadleaf/{asset}/StaticMeshes/{asset}.{asset}",
+            "expected_class": "/Script/Engine.StaticMesh",
+        } for asset in ("temperate-wind-broadleaf", "temperate-wind-broadleaf-west"))
         expected.append({
             "object_path": "/Game/Mattekar/Rendition/WorldArt/JungleCanopy/jungle-canopy/"
                            "StaticMeshes/jungle-canopy.jungle-canopy",
@@ -510,6 +510,15 @@ class GeneratedBaseTests(unittest.TestCase):
             "expected_class": "/Script/Engine.StaticMesh",
         } for asset in (temperate_tree_catalog.CORNER_CONIFERS |
                         temperate_tree_catalog.CORNER_FOLIAGE).values())
+        expected.extend({
+            "object_path": f"/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}",
+            "expected_class": "/Script/Engine.StaticMesh",
+        } for asset, _setup, _variant in temperate_tree_catalog.CORNER_PLACEMENT_VARIANTS)
+        expected.append({
+            "object_path": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/temperate-small-bent-evergreen-tree-v1/"
+                "StaticMeshes/temperate-small-bent-evergreen-tree-v1.temperate-small-bent-evergreen-tree-v1",
+            "expected_class": "/Script/Engine.StaticMesh",
+        })
         expected.append({
             "object_path": "/Game/Mattekar/Rendition/WorldArt/AcademyFern/academy-low-open-fern/"
                 "StaticMeshes/academy-low-open-fern.academy-low-open-fern",

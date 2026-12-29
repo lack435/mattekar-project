@@ -143,6 +143,9 @@ public:
 	 *  or its room sets none. */
 	bool FindRoomExposure(uint32 FullCellId, FAcRoomExposure& OutExposure) const;
 
+	/** Whether the building copy holding a cell is gloomy (taken over, abandoned) by the shipped moods. */
+	static bool IsGloomyCell(const class UAcWorldStreamer& Streamer, uint32 FullCellId);
+
 private:
 	struct FCellLight
 	{

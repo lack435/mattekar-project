@@ -443,15 +443,17 @@ def writer_lock(root):
     try:
         if os.name == "nt":
             import msvcrt
-            if path.stat().st_size == 0:
-                handle.write(b"\0")
-                handle.flush()
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
         else:
             import fcntl
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         acquired = True
+        # Only once locked: writing first fails while another caller holds the byte (#10239), as an
+        # older version still does until the file has one.
+        if os.name == "nt" and os.fstat(handle.fileno()).st_size == 0:
+            handle.write(b"\0")
+            handle.flush()
         yield
     finally:
         if acquired and os.name == "nt":

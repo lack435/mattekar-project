@@ -459,6 +459,8 @@ private:
 		bool bSetupLightsActive = false;
 		// Its setup lights were attached with the placed-lamp treatment: not a creature, nor an item a creature holds.
 		bool bFixtureHousing = false;
+		// These setup lights have the flying object's rules (UAcSetupLightService::ApplyMissileRules).
+		bool bMissileLights = false;
 		// Its setup lights follow the exterior night schedule (#3010); its setup flames go dark
 		// by day with them, at the fixture's own point in the dusk window.
 		bool bExteriorSchedule = false;

@@ -8921,12 +8921,12 @@
       ]
     },
     {
-      "source": "/Game/Mattekar/Rendition/WorldArt/SnowRocks/M_SnowRocks.M_SnowRocks",
+      "source": "/Game/Mattekar/Rendition/WorldArt/SnowRocks/M_WindwardCrag.M_WindwardCrag",
       "variants": [
-        "/Game/Mattekar/Rendition/WorldArt/SnowRocks/SurfaceTiers/MI_SnowRocks_SurfaceOff.MI_SnowRocks_SurfaceOff",
-        "/Game/Mattekar/Rendition/WorldArt/SnowRocks/SurfaceTiers/MI_SnowRocks_SurfaceLow.MI_SnowRocks_SurfaceLow",
-        "/Game/Mattekar/Rendition/WorldArt/SnowRocks/SurfaceTiers/MI_SnowRocks_SurfaceHigh.MI_SnowRocks_SurfaceHigh",
-        "/Game/Mattekar/Rendition/WorldArt/SnowRocks/SurfaceTiers/MI_SnowRocks_SurfaceUltra.MI_SnowRocks_SurfaceUltra"
+        "/Game/Mattekar/Rendition/WorldArt/SnowRocks/SurfaceTiers/MI_WindwardCrag_SurfaceOff.MI_WindwardCrag_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/SnowRocks/SurfaceTiers/MI_WindwardCrag_SurfaceLow.MI_WindwardCrag_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/SnowRocks/SurfaceTiers/MI_WindwardCrag_SurfaceHigh.MI_WindwardCrag_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/SnowRocks/SurfaceTiers/MI_WindwardCrag_SurfaceUltra.MI_WindwardCrag_SurfaceUltra"
       ]
     },
     {
@@ -9533,6 +9533,15 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_SwampGreenSprayLeaves.M_SwampGreenSprayLeaves",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampGreenSprayLeaves_SurfaceOff.MI_SwampGreenSprayLeaves_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampGreenSprayLeaves_SurfaceLow.MI_SwampGreenSprayLeaves_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampGreenSprayLeaves_SurfaceHigh.MI_SwampGreenSprayLeaves_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampGreenSprayLeaves_SurfaceUltra.MI_SwampGreenSprayLeaves_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_SwampLargeGreenBark.M_SwampLargeGreenBark",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampLargeGreenBark_SurfaceOff.MI_SwampLargeGreenBark_SurfaceOff",
@@ -9557,6 +9566,15 @@
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampYellowLeaves_SurfaceLow.MI_SwampYellowLeaves_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampYellowLeaves_SurfaceHigh.MI_SwampYellowLeaves_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampYellowLeaves_SurfaceUltra.MI_SwampYellowLeaves_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_SwampYellowSprayLeaves.M_SwampYellowSprayLeaves",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampYellowSprayLeaves_SurfaceOff.MI_SwampYellowSprayLeaves_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampYellowSprayLeaves_SurfaceLow.MI_SwampYellowSprayLeaves_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampYellowSprayLeaves_SurfaceHigh.MI_SwampYellowSprayLeaves_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_SwampYellowSprayLeaves_SurfaceUltra.MI_SwampYellowSprayLeaves_SurfaceUltra"
       ]
     },
     {

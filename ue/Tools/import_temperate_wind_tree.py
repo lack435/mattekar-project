@@ -20,18 +20,23 @@ asset=globals().get('TREE_ASSET','temperate-wind-conifer')
 folder=globals().get('TREE_FOLDER','TemperateWind')
 material_name=globals().get('TREE_MATERIAL','M_TemperateWindTree')
 source=Path(unreal.Paths.project_dir())/'SourceArt/Mattekar/Rendition/WorldArt'/folder
-record=json.loads((source/(asset+'.provenance.json')).read_text())
-glb=source/(asset+'.glb')
-assert record['provenance']=='ProjectAuthored' and record['spdx_license']=='MIT'
-assert hashlib.sha256(glb.read_bytes()).hexdigest()==record['export']['sha256']
-assert hashlib.sha256((source/(asset+'.mesh.json')).read_bytes()).hexdigest()==record['promotion']['sha256']
-glb_bytes=glb.read_bytes()
-json_size=struct.unpack_from('<I',glb_bytes,12)[0]
-glb_doc=json.loads(glb_bytes[20:20+json_size])
-for primitive in glb_doc['meshes'][0]['primitives']:
-    colors=glb_doc['accessors'][primitive['attributes']['COLOR_0']]
-    if colors['type']!='VEC4':
-        raise RuntimeError('Conifer GLB must preserve vertex alpha for anchored trunk motion')
+def source_record(asset):
+    record=json.loads((source/(asset+'.provenance.json')).read_text())
+    glb=source/(asset+'.glb')
+    assert record['provenance']=='ProjectAuthored' and record['spdx_license']=='MIT'
+    assert hashlib.sha256(glb.read_bytes()).hexdigest()==record['export']['sha256']
+    assert hashlib.sha256((source/(asset+'.mesh.json')).read_bytes()).hexdigest()==record['promotion']['sha256']
+    glb_bytes=glb.read_bytes()
+    json_size=struct.unpack_from('<I',glb_bytes,12)[0]
+    glb_doc=json.loads(glb_bytes[20:20+json_size])
+    for primitive in glb_doc['meshes'][0]['primitives']:
+        colors=glb_doc['accessors'][primitive['attributes']['COLOR_0']]
+        if colors['type']!='VEC4':
+            raise RuntimeError('Conifer GLB must preserve vertex alpha for anchored trunk motion')
+    return record,glb
+
+
+record,glb=source_record(asset)
 root='/Game/Mattekar/Rendition/WorldArt/'+folder
 tools=unreal.AssetToolsHelpers.get_asset_tools()
 # TREE_MATERIAL_ONLY rebuilds the saved material alone (#2770): no GLB, mesh, LOD or impostor work.
@@ -240,7 +245,7 @@ if material_only:
     unreal.log('WIND_TREE_MATERIAL PASS '+material.get_path_name())
 
 
-def finish_mesh():
+def finish_mesh(mesh, asset, record):
     """Bind the material, build the LOD chain and save both assets."""
     mesh.set_material(0,material)
     if 'needle_atlas' in record:
@@ -267,5 +272,11 @@ def finish_mesh():
 
 
 if not material_only:
-    finish_mesh()
+    finish_mesh(mesh, asset, record)
+    if asset == 'temperate-wind-broadleaf':
+        # Both forms share their seasonal response, atlas and wind graph.
+        variant = asset + '-west'
+        variant_record, variant_glb = source_record(variant)
+        variant_mesh = import_mesh(root, variant, variant_glb, nanite_enabled=False)
+        finish_mesh(variant_mesh, variant, variant_record)
 master=root+'/'+name

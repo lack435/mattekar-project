@@ -13,9 +13,9 @@
           "slots": [
             {"id": "south-torch", "kind": "wall_torch", "priority": 0, "location": [-170, -1050.1, 150], "yaw": 0},
             {"id": "chandelier", "kind": "fixture", "setup": "0x02000081", "priority": 1, "location": [-0.2, 0.1, 685.1], "yaw": 0, "clearance": {"min": [-100, -90, -30], "max": [100, 90, 180]}},
-            {"id": "east-lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 2, "location": [420.3, -167.7, 300], "yaw": 0},
-            {"id": "north-lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 3, "location": [-430.8, 267.3, 300], "yaw": 0},
-            {"id": "south-lantern", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-430.4, -266.8, 305], "yaw": 180}
+            {"id": "east-lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 2, "location": [420.3, -167.7, 278], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "north-lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 3, "location": [-430.8, 298, 270], "yaw": 0, "fixing": "bracket"},
+            {"id": "south-lantern", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-430.4, -298, 270], "yaw": 180, "fixing": "bracket"}
           ]
         },
         {
@@ -32,7 +32,7 @@
           "cells": ["0x034E0007"],
           "minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BC", "priority": 0, "location": [517.2, 220.8, 595.1], "yaw": -90}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BC", "priority": 0, "location": [548, 200, 580], "yaw": -90, "fixing": "bracket"}
           ]
         },
         {
@@ -549,8 +549,8 @@
             {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [-225, -75, 248], "yaw": 0, "fixing": "ceiling_chain"},
             {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [412, 520, 230], "yaw": 90, "fixing": "bracket"},
             {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [412, -380, 230], "yaw": 90, "fixing": "bracket"},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-420, 560, 160], "yaw": 180, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [460, 70, 160], "yaw": 90, "gloomy": true}
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-198, 0, 160], "yaw": -90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [198, 0, 160], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -696,7 +696,8 @@
           "minimum": 4,
           "gloomy_minimum": 4,
           "slots": [
-            {"id": "tower-west", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-463.2, -310, 270], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "required": true}
+            {"id": "tower-west", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-463.2, -310, 270], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "required": true},
+            {"id": "torch-tower-west", "kind": "wall_torch", "priority": 2, "location": [-475, -335, 160], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -705,7 +706,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "front-entry", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-463.2, 650, 230], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "required": true}
+            {"id": "front-entry", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-463.2, 650, 230], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "required": true},
+            {"id": "torch-front-entry", "kind": "wall_torch", "priority": 2, "location": [-475, 640, 160], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -714,7 +716,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "side-entry", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [587.4, -275, 230], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "required": true}
+            {"id": "side-entry", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [587.4, -275, 230], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "required": true},
+            {"id": "torch-side-entry", "kind": "wall_torch", "priority": 2, "location": [600, -290, 160], "yaw": 90, "gloomy": true}
           ]
         }
       ]
@@ -812,7 +815,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "inner-doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-239.4, 770, 85], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "inner-doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-239.4, 770, 85], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-inner-doorway", "kind": "wall_torch", "priority": 2, "location": [-250, 790, 40], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -823,7 +827,10 @@
           "slots": [
             {"id": "west-opening", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-239.4, -235, 85], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "east-opening", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [239.4, 235, 85], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "east-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [239.4, -235, 85], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "east-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [239.4, -235, 85], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-west-opening", "kind": "wall_torch", "priority": 4, "location": [-250, -260, 40], "yaw": -90, "gloomy": true},
+            {"id": "torch-east-opening", "kind": "wall_torch", "priority": 5, "location": [250, 210, 40], "yaw": 90, "gloomy": true},
+            {"id": "torch-east-return-fallback", "kind": "wall_torch", "priority": 6, "location": [250, -240, 40], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -834,7 +841,10 @@
           "slots": [
             {"id": "doorway-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-310.6, -235, 85], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500},
             {"id": "back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-650, 589.4, 85], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "rear-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-650, -589.4, 85], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "rear-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-650, -589.4, 85], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-doorway-fallback", "kind": "wall_torch", "priority": 4, "location": [-300, -240, 40], "yaw": 90, "gloomy": true},
+            {"id": "torch-back-corner", "kind": "wall_torch", "priority": 5, "location": [-660, 600, 40], "yaw": 180, "gloomy": true},
+            {"id": "torch-rear-wall-fallback", "kind": "wall_torch", "priority": 6, "location": [-640, -600, 40], "yaw": 0, "gloomy": true}
           ]
         },
         {
@@ -844,7 +854,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "doorway-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [310.6, 235, 85], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500},
-            {"id": "back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [650, -589.4, 85], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [650, -589.4, 85], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-doorway-fallback", "kind": "wall_torch", "priority": 3, "location": [300, 240, 40], "yaw": -90, "gloomy": true},
+            {"id": "torch-back-corner", "kind": "wall_torch", "priority": 4, "location": [660, -600, 40], "yaw": 0, "gloomy": true}
           ]
         },
         {
@@ -855,7 +867,10 @@
           "slots": [
             {"id": "stair-end", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-130, -589.4, 455], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "front-link", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [130, 589.4, 455], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "stair-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-239.4, -330, 455], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "stair-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-239.4, -330, 455], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-stair-end", "kind": "wall_torch", "priority": 4, "location": [-140, -600, 410], "yaw": 0, "gloomy": true},
+            {"id": "torch-front-link", "kind": "wall_torch", "priority": 5, "location": [140, 600, 410], "yaw": 180, "gloomy": true},
+            {"id": "torch-stair-return-fallback", "kind": "wall_torch", "priority": 6, "location": [-250, -310, 410], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -865,7 +880,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "doorway-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-310.6, -330, 455], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500},
-            {"id": "back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-650, 589.4, 455], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-650, 589.4, 455], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-doorway-fallback", "kind": "wall_torch", "priority": 3, "location": [-300, -340, 410], "yaw": 90, "gloomy": true},
+            {"id": "torch-back-corner", "kind": "wall_torch", "priority": 4, "location": [-660, 600, 410], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -877,7 +894,11 @@
             {"id": "doorway-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [310.6, 330, 455], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500},
             {"id": "back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [650, -589.4, 455], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "opposite-link-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [310.6, -330, 455], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "front-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [650, 589.4, 455], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "front-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [650, 589.4, 455], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-doorway-fallback", "kind": "wall_torch", "priority": 5, "location": [300, 340, 410], "yaw": -90, "gloomy": true},
+            {"id": "torch-back-corner", "kind": "wall_torch", "priority": 6, "location": [660, -600, 410], "yaw": 0, "gloomy": true},
+            {"id": "torch-opposite-link-fallback", "kind": "wall_torch", "priority": 7, "location": [300, -310, 410], "yaw": -90, "gloomy": true},
+            {"id": "torch-front-wall-fallback", "kind": "wall_torch", "priority": 8, "location": [640, 600, 410], "yaw": 180, "gloomy": true}
           ]
         }
       ]
@@ -934,7 +955,7 @@
           "name": "room-0000",
           "cells": ["0x03550000", "0x03550001", "0x03550002", "0x03550003", "0x03550004", "0x03550005", "0x03550006", "0x03550007", "0x03550008", "0x03550009", "0x0355000A", "0x0355000B", "0x0355000C"],
           "minimum": 7,
-          "gloomy_minimum": 1,
+          "gloomy_minimum": 3,
           "slots": [
             {"id": "retail-west-wing", "kind": "fixture", "setup": "0x0200033A", "priority": 0, "location": [-620, -702.5, 300], "yaw": 0},
             {"id": "retail-east-wing", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [625, 700, 307.5], "yaw": 0},
@@ -943,7 +964,14 @@
             {"id": "south-entry-hall", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [325, -481.3, 295], "yaw": 0},
             {"id": "north-entry-hall", "kind": "fixture", "setup": "0x0200033A", "priority": 5, "location": [-325, 481.3, 295], "yaw": 180},
             {"id": "stair-approach", "kind": "fixture", "setup": "0x0200033A", "priority": 6, "location": [-521.3, 0, 300], "yaw": -90},
-            {"id": "east-landing-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 7, "location": [521.3, 0, 300], "yaw": 90}
+            {"id": "east-landing-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 7, "location": [521.3, 0, 300], "yaw": 90},
+            {"id": "torch-south-entry-hall", "kind": "wall_torch", "priority": 8, "location": [310, -500, 160], "yaw": 0, "gloomy": true},
+            {"id": "torch-north-entry-hall", "kind": "wall_torch", "priority": 9, "location": [-310, 500, 160], "yaw": 180, "gloomy": true},
+            {"id": "torch-stair-approach", "kind": "wall_torch", "priority": 10, "location": [-550, -10, 160], "yaw": -90, "gloomy": true},
+            {"id": "torch-retail-west-wing", "kind": "wall_torch", "priority": 11, "location": [-640, -725, 160], "yaw": 0, "gloomy": true},
+            {"id": "torch-west-wing-work-area", "kind": "wall_torch", "priority": 12, "location": [-975, 465, 160], "yaw": -90, "gloomy": true},
+            {"id": "torch-east-wing-work-area", "kind": "wall_torch", "priority": 13, "location": [975, -465, 160], "yaw": 90, "gloomy": true},
+            {"id": "torch-east-landing-fallback", "kind": "wall_torch", "priority": 14, "location": [550, 10, 160], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -958,7 +986,13 @@
             {"id": "upper-west-seating", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-477.5, 325, 670], "yaw": -90},
             {"id": "upper-east-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [476.7, 0, 670], "yaw": 90},
             {"id": "upper-west-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 5, "location": [-476.8, 0, 670], "yaw": -90},
-            {"id": "upper-east-north-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 6, "location": [482.8, 225, 670], "yaw": 90}
+            {"id": "upper-east-north-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 6, "location": [482.8, 225, 670], "yaw": 90},
+            {"id": "torch-retail-upper-west", "kind": "wall_torch", "priority": 7, "location": [-440, -500, 600], "yaw": 0, "gloomy": true},
+            {"id": "torch-upper-east-display", "kind": "wall_torch", "priority": 8, "location": [500, -340, 600], "yaw": 90, "gloomy": true},
+            {"id": "torch-upper-west-seating", "kind": "wall_torch", "priority": 9, "location": [-500, 290, 600], "yaw": -90, "gloomy": true},
+            {"id": "torch-upper-east-fallback", "kind": "wall_torch", "priority": 10, "location": [500, 10, 600], "yaw": 90, "gloomy": true},
+            {"id": "torch-upper-west-fallback", "kind": "wall_torch", "priority": 11, "location": [-500, -10, 600], "yaw": -90, "gloomy": true},
+            {"id": "torch-upper-east-north-fallback", "kind": "wall_torch", "priority": 12, "location": [500, 210, 600], "yaw": 90, "gloomy": true}
           ]
         }
       ]
@@ -972,7 +1006,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "central-wall", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-739.4, 0, -65], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "central-wall", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-739.4, 0, -65], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-central-wall", "kind": "wall_torch", "priority": 2, "location": [-750, 0, -120], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -982,7 +1017,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-900, 1014.4, -65], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "doorway-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-430, 460.6, -65], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500}
+            {"id": "doorway-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-430, 460.6, -65], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500},
+            {"id": "torch-doorway-fallback", "kind": "wall_torch", "priority": 3, "location": [-415, 450, -120], "yaw": 0, "gloomy": true},
+            {"id": "torch-back-corner", "kind": "wall_torch", "priority": 4, "location": [-900, 1025, -115], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -992,7 +1029,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-175, -1014.4, -65], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "doorway-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-665, -460.6, -65], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500}
+            {"id": "doorway-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-665, -460.6, -65], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500},
+            {"id": "torch-doorway-fallback", "kind": "wall_torch", "priority": 3, "location": [-685, -450, -120], "yaw": 180, "gloomy": true},
+            {"id": "torch-back-corner", "kind": "wall_torch", "priority": 4, "location": [-175, -1025, -115], "yaw": 0, "gloomy": true}
           ]
         },
         {
@@ -1001,7 +1040,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-955, -210.6, 210], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-955, -210.6, 210], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-doorway", "kind": "wall_torch", "priority": 2, "location": [-935, -200, 160], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -1011,7 +1051,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-710, -460.6, 340], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "back-corner-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-175, -1014.4, 340], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "back-corner-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-175, -1014.4, 340], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-back-corner-fallback", "kind": "wall_torch", "priority": 3, "location": [-190, -1025, 280], "yaw": 0, "gloomy": true},
+            {"id": "torch-doorway", "kind": "wall_torch", "priority": 4, "location": [-710, -450, 280], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -1021,7 +1063,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-390, 460.6, 340], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "back-corner-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-900, 1014.4, 340], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "back-corner-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-900, 1014.4, 340], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-back-corner-fallback", "kind": "wall_torch", "priority": 3, "location": [-885, 1025, 280], "yaw": 180, "gloomy": true},
+            {"id": "torch-doorway", "kind": "wall_torch", "priority": 4, "location": [-390, 450, 280], "yaw": 0, "gloomy": true}
           ]
         },
         {
@@ -1031,7 +1075,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "doorway-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-410, -389.4, 340], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "south-doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-400, 389.4, 340], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "south-doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-400, 389.4, 340], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-doorway-fallback", "kind": "wall_torch", "priority": 2, "location": [-410, -400, 280], "yaw": 0, "gloomy": true},
+            {"id": "torch-south-doorway", "kind": "wall_torch", "priority": 3, "location": [-400, 400, 280], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -1040,7 +1086,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-955, 389.4, 210], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-955, 389.4, 210], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-doorway", "kind": "wall_torch", "priority": 2, "location": [-885, 400, 160], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -1049,7 +1096,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "entry-wall", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-289.4, -300, 210], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "entry-wall", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-289.4, -300, 210], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-entry-wall", "kind": "wall_torch", "priority": 2, "location": [-300, -300, 150], "yaw": -90, "gloomy": true}
           ]
         }
       ]
@@ -1068,7 +1116,13 @@
             {"id": "hall-west-walkway", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-591.4, -440.1, 422.5], "yaw": -40},
             {"id": "hall-rear-wall", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-251.1, -687.7, 422.5], "yaw": 6},
             {"id": "hall-east-walkway", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [689.4, 175, 422.5], "yaw": 90},
-            {"id": "hall-east-entry-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 5, "location": [250, 689.4, 422.5], "yaw": 180}
+            {"id": "hall-east-entry-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 5, "location": [250, 689.4, 422.5], "yaw": 180},
+            {"id": "torch-retail-east-wall", "kind": "wall_torch", "priority": 6, "location": [700, -240, 360], "yaw": 90, "gloomy": true},
+            {"id": "torch-hall-entry", "kind": "wall_torch", "priority": 7, "location": [-260, 700, 360], "yaw": 180, "gloomy": true},
+            {"id": "torch-hall-west-walkway", "kind": "wall_torch", "priority": 8, "location": [-590.5, -459.5, 360], "yaw": -46, "gloomy": true},
+            {"id": "torch-hall-rear-wall", "kind": "wall_torch", "priority": 9, "location": [-240, -700, 360], "yaw": 0, "gloomy": true},
+            {"id": "torch-hall-east-walkway", "kind": "wall_torch", "priority": 10, "location": [700, 160, 360], "yaw": 90, "gloomy": true},
+            {"id": "torch-hall-east-entry-fallback", "kind": "wall_torch", "priority": 11, "location": [240, 700, 360], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -1084,7 +1138,15 @@
             {"id": "gallery-front-door", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [-250, 689.1, 745], "yaw": 180},
             {"id": "gallery-stair-landing", "kind": "fixture", "setup": "0x0200033A", "priority": 5, "location": [-250, -689.1, 745], "yaw": 0},
             {"id": "gallery-west-front-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 6, "location": [-689.1, 250, 745], "yaw": -90},
-            {"id": "gallery-east-rear-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 7, "location": [689.1, -250, 745], "yaw": 90}
+            {"id": "gallery-east-rear-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 7, "location": [689.1, -250, 745], "yaw": 90},
+            {"id": "torch-retail-gallery-east", "kind": "wall_torch", "priority": 8, "location": [700, 260, 660], "yaw": 90, "gloomy": true},
+            {"id": "torch-retail-gallery-west", "kind": "wall_torch", "priority": 9, "location": [-700, -260, 660], "yaw": -90, "gloomy": true},
+            {"id": "torch-gallery-front-door", "kind": "wall_torch", "priority": 10, "location": [-260, 700, 660], "yaw": 180, "gloomy": true},
+            {"id": "torch-gallery-stair-landing", "kind": "wall_torch", "priority": 11, "location": [-240, -700, 660], "yaw": 0, "gloomy": true},
+            {"id": "torch-gallery-west-front-fallback", "kind": "wall_torch", "priority": 12, "location": [-700, 240, 660], "yaw": -90, "gloomy": true},
+            {"id": "torch-gallery-east-rear-fallback", "kind": "wall_torch", "priority": 13, "location": [700, -290, 660], "yaw": 90, "gloomy": true},
+            {"id": "torch-retail-shaft-lower", "kind": "wall_torch", "priority": 14, "location": [599.7, 275, 1225], "yaw": 90, "gloomy": true},
+            {"id": "torch-retail-shaft-upper", "kind": "wall_torch", "priority": 15, "location": [449.3, -200, 1675], "yaw": 90, "gloomy": true}
           ]
         }
       ]
@@ -1128,7 +1190,10 @@
           "slots": [
             {"id": "entry-jamb", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [360.6, -150, 370], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "rear-work-bay", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [755, 633.8, 370], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "outer-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [933.8, 100, 370], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "outer-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [933.8, 100, 370], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-entry-jamb", "kind": "wall_torch", "priority": 4, "location": [350, -210, 320], "yaw": -90, "gloomy": true},
+            {"id": "torch-rear-work-bay", "kind": "wall_torch", "priority": 5, "location": [740, 650, 320], "yaw": 180, "gloomy": true},
+            {"id": "torch-outer-wall-fallback", "kind": "wall_torch", "priority": 6, "location": [950, 110, 320], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -1139,7 +1204,10 @@
           "slots": [
             {"id": "entry-jamb-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-360.6, -150, 370], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "rear-work-bay-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-755, 633.8, 370], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "outer-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-933.8, 95, 370], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "outer-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-933.8, 95, 370], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-rear-work-bay-fallback", "kind": "wall_torch", "priority": 4, "location": [-760, 650, 320], "yaw": 180, "gloomy": true},
+            {"id": "torch-outer-wall-fallback", "kind": "wall_torch", "priority": 5, "location": [-950, 90, 320], "yaw": -90, "gloomy": true},
+            {"id": "torch-entry-jamb-fallback", "kind": "wall_torch", "priority": 6, "location": [-350, -150, 310], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -1150,7 +1218,10 @@
           "slots": [
             {"id": "stair-landing-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-366.2, -335, 630], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "rear-bay-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-755, 633.8, 630], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "outer-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-933.8, 95, 630], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "outer-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-933.8, 95, 630], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-stair-landing-fallback", "kind": "wall_torch", "priority": 4, "location": [-350, -340, 570], "yaw": 90, "gloomy": true},
+            {"id": "torch-rear-bay-fallback", "kind": "wall_torch", "priority": 5, "location": [-760, 650, 570], "yaw": 180, "gloomy": true},
+            {"id": "torch-outer-wall-fallback", "kind": "wall_torch", "priority": 6, "location": [-950, 90, 570], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -1161,7 +1232,10 @@
           "slots": [
             {"id": "stair-landing-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [933.8, -305, 630], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "rear-bay-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [650, 633.8, 630], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "inner-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [366.2, 395, 630], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "inner-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [366.2, 395, 630], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-stair-landing-fallback", "kind": "wall_torch", "priority": 4, "location": [950, -290, 570], "yaw": 90, "gloomy": true},
+            {"id": "torch-rear-bay-fallback", "kind": "wall_torch", "priority": 5, "location": [640, 650, 570], "yaw": 180, "gloomy": true},
+            {"id": "torch-inner-return-fallback", "kind": "wall_torch", "priority": 6, "location": [350, 390, 570], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -1171,7 +1245,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "north-wall", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [5, -183.8, 630], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "south-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [155, 183.8, 630], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "south-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [155, 183.8, 630], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-north-wall", "kind": "wall_torch", "priority": 3, "location": [10, -200, 570], "yaw": 0, "gloomy": true},
+            {"id": "torch-south-wall-fallback", "kind": "wall_torch", "priority": 4, "location": [90, 200, 570], "yaw": 180, "gloomy": true}
           ]
         }
       ]
@@ -1188,7 +1264,11 @@
             {"id": "retail-atrium", "kind": "fixture", "setup": "0x0200033A", "priority": 0, "location": [-830, 327.5, 407.5], "yaw": -90},
             {"id": "retail-east-room", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [832.5, -330, 405], "yaw": 90},
             {"id": "atrium-opposite-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-833.8, -290, 405], "yaw": -90},
-            {"id": "east-room-opposite-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [833.8, 290, 405], "yaw": 90}
+            {"id": "east-room-opposite-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [833.8, 290, 405], "yaw": 90},
+            {"id": "torch-retail-atrium", "kind": "wall_torch", "priority": 4, "location": [-850, 290, 320], "yaw": -90, "gloomy": true},
+            {"id": "torch-retail-east-room", "kind": "wall_torch", "priority": 5, "location": [850, -290, 320], "yaw": 90, "gloomy": true},
+            {"id": "torch-atrium-opposite-corner", "kind": "wall_torch", "priority": 6, "location": [-850, -260, 320], "yaw": -90, "gloomy": true},
+            {"id": "torch-east-room-opposite-corner", "kind": "wall_torch", "priority": 7, "location": [850, 260, 320], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -1200,7 +1280,11 @@
             {"id": "retail-gallery-north", "kind": "fixture", "setup": "0x0200033A", "priority": 0, "location": [830.5, 318, 721.5], "yaw": 90},
             {"id": "retail-gallery-south", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [832, -326, 721.5], "yaw": 90},
             {"id": "walkway-north", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-125, 333.8, 710], "yaw": 180},
-            {"id": "walkway-south", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-125, -333.8, 710], "yaw": 0}
+            {"id": "walkway-south", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-125, -333.8, 710], "yaw": 0},
+            {"id": "torch-retail-gallery-north", "kind": "wall_torch", "priority": 4, "location": [850, 260, 640], "yaw": 90, "gloomy": true},
+            {"id": "torch-retail-gallery-south", "kind": "wall_torch", "priority": 5, "location": [850, -290, 640], "yaw": 90, "gloomy": true},
+            {"id": "torch-walkway-north", "kind": "wall_torch", "priority": 6, "location": [-110, 350, 640], "yaw": 180, "gloomy": true},
+            {"id": "torch-walkway-south", "kind": "wall_torch", "priority": 7, "location": [-140, -350, 640], "yaw": 0, "gloomy": true}
           ]
         }
       ]
@@ -1217,7 +1301,11 @@
             {"id": "upper-stair-arrival", "kind": "fixture", "setup": "0x0200033A", "priority": 0, "location": [150, -489.4, 635], "yaw": 0},
             {"id": "upper-rear-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-310, -489.4, 635], "yaw": 0},
             {"id": "upper-east-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [264.4, -375, 635], "yaw": 90},
-            {"id": "upper-front-east-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-75, 264.4, 635], "yaw": 180}
+            {"id": "upper-front-east-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-75, 264.4, 635], "yaw": 180},
+            {"id": "torch-upper-stair-arrival", "kind": "wall_torch", "priority": 4, "location": [135, -500, 570], "yaw": 0, "gloomy": true},
+            {"id": "torch-upper-rear-fallback", "kind": "wall_torch", "priority": 5, "location": [-315, -500, 570], "yaw": 0, "gloomy": true},
+            {"id": "torch-upper-east-fallback", "kind": "wall_torch", "priority": 6, "location": [275, -365, 570], "yaw": 90, "gloomy": true},
+            {"id": "torch-upper-front-east-fallback", "kind": "wall_torch", "priority": 7, "location": [-160, 275, 570], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -1232,7 +1320,14 @@
             {"id": "entry-front-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-325, 764.5, 280], "yaw": 180},
             {"id": "hall-west-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [-489.4, -75, 280], "yaw": -90},
             {"id": "serving-side-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 5, "location": [764.5, -240, 280], "yaw": 90},
-            {"id": "hall-rear-west-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 6, "location": [-350, -489.4, 280], "yaw": 0}
+            {"id": "hall-rear-west-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 6, "location": [-350, -489.4, 280], "yaw": 0},
+            {"id": "torch-hall-west-front", "kind": "wall_torch", "priority": 7, "location": [-500, 140, 160], "yaw": -90, "gloomy": true},
+            {"id": "torch-serving-wing", "kind": "wall_torch", "priority": 8, "location": [435, -500, 160], "yaw": 0, "gloomy": true},
+            {"id": "torch-entry-front-fallback", "kind": "wall_torch", "priority": 9, "location": [-310, 775, 160], "yaw": 180, "gloomy": true},
+            {"id": "torch-hall-west-fallback", "kind": "wall_torch", "priority": 10, "location": [-500, -60, 160], "yaw": -90, "gloomy": true},
+            {"id": "torch-serving-side-fallback", "kind": "wall_torch", "priority": 11, "location": [775, -390, 160], "yaw": 90, "gloomy": true},
+            {"id": "torch-hall-rear-west-fallback", "kind": "wall_torch", "priority": 12, "location": [-365, -500, 160], "yaw": 0, "gloomy": true},
+            {"id": "torch-entry-wing", "kind": "wall_torch", "priority": 13, "location": [-500, 625, 220], "yaw": -90, "gloomy": true}
           ]
         }
       ]
@@ -1366,7 +1461,11 @@
             {"id": "north-arch", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-300, -439.4, 320], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "south-arch", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [300, 439.4, 320], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "north-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [300, -439.4, 320], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "south-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [-300, 439.4, 320], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "south-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [-300, 439.4, 320], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-south-arch", "kind": "wall_torch", "priority": 5, "location": [340, 450, 160], "yaw": 180, "gloomy": true},
+            {"id": "torch-north-return-fallback", "kind": "wall_torch", "priority": 6, "location": [310, -450, 160], "yaw": 0, "gloomy": true},
+            {"id": "torch-south-return-fallback", "kind": "wall_torch", "priority": 7, "location": [-310, 450, 160], "yaw": 180, "gloomy": true},
+            {"id": "torch-north-arch", "kind": "wall_torch", "priority": 8, "location": [-300, -450, 260], "yaw": 0, "gloomy": true}
           ]
         },
         {
@@ -1376,7 +1475,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-170, -689.4, 235], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "other-jamb-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [170, -689.4, 235], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "other-jamb-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [170, -689.4, 235], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-doorway", "kind": "wall_torch", "priority": 3, "location": [-170, -700, 175], "yaw": 0, "gloomy": true},
+            {"id": "torch-other-jamb-fallback", "kind": "wall_torch", "priority": 4, "location": [170, -700, 175], "yaw": 0, "gloomy": true}
           ]
         },
         {
@@ -1386,7 +1487,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "doorway", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [170, 689.4, 235], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "other-jamb-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-170, 689.4, 235], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "other-jamb-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-170, 689.4, 235], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-doorway", "kind": "wall_torch", "priority": 3, "location": [170, 700, 175], "yaw": 180, "gloomy": true},
+            {"id": "torch-other-jamb-fallback", "kind": "wall_torch", "priority": 4, "location": [-170, 700, 175], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -1397,7 +1500,10 @@
           "slots": [
             {"id": "counter-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [689.4, -200, 220], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500},
             {"id": "back-wall", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [689.4, 280, 220], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "entry-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [510.6, -390, 220], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "entry-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [510.6, -390, 220], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-counter-fallback", "kind": "wall_torch", "priority": 4, "location": [700, -215, 160], "yaw": 90, "gloomy": true},
+            {"id": "torch-back-wall", "kind": "wall_torch", "priority": 5, "location": [700, 280, 160], "yaw": 90, "gloomy": true},
+            {"id": "torch-entry-return-fallback", "kind": "wall_torch", "priority": 6, "location": [500, -390, 160], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -1409,7 +1515,11 @@
             {"id": "counter-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-689.4, 200, 220], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}, "covers_cm": 1500},
             {"id": "back-wall", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-510.6, -390, 220], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "entry-return-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-510.6, 390, 220], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "outer-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [-689.4, -160, 220], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "outer-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [-689.4, -160, 220], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-counter-fallback", "kind": "wall_torch", "priority": 5, "location": [-700, 215, 160], "yaw": -90, "gloomy": true},
+            {"id": "torch-back-wall", "kind": "wall_torch", "priority": 6, "location": [-500, -390, 160], "yaw": 90, "gloomy": true},
+            {"id": "torch-entry-return-fallback", "kind": "wall_torch", "priority": 7, "location": [-500, 390, 160], "yaw": 90, "gloomy": true},
+            {"id": "torch-outer-wall-fallback", "kind": "wall_torch", "priority": 8, "location": [-700, -160, 160], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -1418,7 +1528,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "upper-landing", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-689.4, -440, 765], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "upper-landing", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-689.4, -440, 765], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-upper-landing", "kind": "wall_torch", "priority": 2, "location": [-700, -460, 720], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -1427,7 +1538,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "upper-landing", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [689.4, -440, 765], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "upper-landing", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [689.4, -440, 765], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-upper-landing", "kind": "wall_torch", "priority": 2, "location": [700, -440, 720], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -1436,7 +1548,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "upper-landing", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-689.4, 440, 765], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "upper-landing", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-689.4, 440, 765], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-upper-landing", "kind": "wall_torch", "priority": 2, "location": [-700, 440, 720], "yaw": -90, "gloomy": true}
           ]
         },
         {
@@ -1445,7 +1558,8 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "upper-landing", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [689.4, 440, 765], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "upper-landing", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [689.4, 440, 765], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-upper-landing", "kind": "wall_torch", "priority": 2, "location": [700, 460, 720], "yaw": 90, "gloomy": true}
           ]
         },
         {
@@ -1455,7 +1569,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "north-balcony", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [190, -689.4, 765], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "north-jamb-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-130, -689.4, 765], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "north-jamb-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [-130, -689.4, 765], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-north-balcony", "kind": "wall_torch", "priority": 3, "location": [210, -700, 720], "yaw": 0, "gloomy": true},
+            {"id": "torch-north-jamb-fallback", "kind": "wall_torch", "priority": 4, "location": [-130, -700, 705], "yaw": 0, "gloomy": true}
           ]
         },
         {
@@ -1465,7 +1581,9 @@
           "gloomy_minimum": 1,
           "slots": [
             {"id": "south-balcony", "kind": "fixture", "setup": "0x0200033A", "priority": 1, "location": [-190, 689.4, 765], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "south-jamb-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [130, 689.4, 765], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "south-jamb-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 2, "location": [130, 689.4, 765], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-south-balcony", "kind": "wall_torch", "priority": 3, "location": [-210, 700, 720], "yaw": 180, "gloomy": true},
+            {"id": "torch-south-jamb-fallback", "kind": "wall_torch", "priority": 4, "location": [130, 700, 705], "yaw": 180, "gloomy": true}
           ]
         },
         {
@@ -1479,7 +1597,13 @@
             {"id": "west-back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 3, "location": [-600, 689.4, 1045], "yaw": 180, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "east-back-corner", "kind": "fixture", "setup": "0x0200033A", "priority": 4, "location": [600, -689.4, 1045], "yaw": 0, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
             {"id": "east-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 5, "location": [689.4, 100, 1045], "yaw": 90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
-            {"id": "west-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 6, "location": [-689.4, -100, 1045], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}}
+            {"id": "west-wall-fallback", "kind": "fixture", "setup": "0x0200033A", "priority": 6, "location": [-689.4, -100, 1045], "yaw": -90, "clearance": {"min": [-12, -11, -47], "max": [12, 17, -3]}},
+            {"id": "torch-north-stair-fallback", "kind": "wall_torch", "priority": 7, "location": [-240, -700, 970], "yaw": 0, "gloomy": true},
+            {"id": "torch-south-stair-fallback", "kind": "wall_torch", "priority": 8, "location": [240, 700, 970], "yaw": 180, "gloomy": true},
+            {"id": "torch-west-back-corner", "kind": "wall_torch", "priority": 9, "location": [-610, 700, 970], "yaw": 180, "gloomy": true},
+            {"id": "torch-east-wall-fallback", "kind": "wall_torch", "priority": 10, "location": [700, 110, 970], "yaw": 90, "gloomy": true},
+            {"id": "torch-west-wall-fallback", "kind": "wall_torch", "priority": 11, "location": [-700, -110, 970], "yaw": -90, "gloomy": true},
+            {"id": "torch-east-back-corner", "kind": "wall_torch", "priority": 12, "location": [600, -700, 975], "yaw": 0, "gloomy": true}
           ]
         }
       ]
@@ -1907,7 +2031,9 @@
           "slots": [
             {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [182.1, 58, 363.8], "yaw": 0, "fixing": "ceiling_chain"},
             {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-267.6, -275.8, 237], "yaw": -90, "fixing": "bracket"},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-267.6, 274.2, 237], "yaw": -90, "fixing": "bracket"}
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-267.6, 274.2, 237], "yaw": -90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-320, 24, 167], "yaw": -90, "gloomy": true, "rock": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [317, 28, 167], "yaw": 90, "gloomy": true, "rock": true}
           ]
         }
       ]
@@ -2009,9 +2135,9 @@
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
-            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [182.1, 68, 390.8], "yaw": 0},
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-285.6, -265.8, 237], "yaw": -90},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-285.6, 284.2, 237], "yaw": -90}
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [182.1, 68, 363.8], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-260.6, -255, 237], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-260.6, 270, 237], "yaw": -90, "fixing": "bracket"}
           ]
         },
         {
@@ -2050,22 +2176,23 @@
     },
     {
       "name": "family-03E3",
-      "generated": true,
       "rooms": [
         {
           "name": "room-0000",
           "cells": ["0x03E30000"],
-          "minimum": 3,
-          "gloomy_minimum": 3,
+          "minimum": 5,
+          "gloomy_minimum": 5,
           "slots": [
-            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [-352, -360, 230], "yaw": -90, "fixing": "bracket"},
-            {"id": "tier-1-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [360, -352, 680], "yaw": 0, "fixing": "bracket"},
-            {"id": "tier-2-wall", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [352, 360, 1130], "yaw": 90, "fixing": "bracket"},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [-360, 352, 230], "yaw": 180, "fixing": "bracket"},
-            {"id": "torch-1", "kind": "wall_torch", "priority": 5, "location": [360, -400, 160], "yaw": 0, "gloomy": true},
-            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 6, "location": [-400, -360, 610], "yaw": -90, "gloomy": true},
-            {"id": "tier-2-torch", "kind": "wall_torch", "priority": 7, "location": [-360, 400, 1060], "yaw": 180, "gloomy": true},
-            {"id": "torch-2", "kind": "wall_torch", "priority": 8, "location": [400, 360, 160], "yaw": 90, "gloomy": true}
+            {"id": "lantern-east", "kind": "fixture", "setup": "0x020001BC", "priority": 1, "location": [352, 20, 1385], "yaw": 90, "fixing": "bracket"},
+            {"id": "lantern-west", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-352, -260, 680], "yaw": -90, "fixing": "bracket"},
+            {"id": "lantern-south", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [60, 352, 1130], "yaw": 180, "fixing": "bracket"},
+            {"id": "lantern-foot", "kind": "fixture", "setup": "0x020001BC", "priority": 4, "location": [200, -352, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "lantern-door", "kind": "fixture", "setup": "0x020001BC", "priority": 5, "location": [-360, 352, 230], "yaw": 180, "fixing": "bracket"},
+            {"id": "lantern-spare-1", "kind": "fixture", "setup": "0x020001BC", "priority": 6, "location": [352, 360, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "lantern-spare-2", "kind": "fixture", "setup": "0x020001BC", "priority": 7, "location": [352, -40, 230], "yaw": 90, "fixing": "bracket"},
+            {"id": "torch-east", "kind": "wall_torch", "priority": 8, "location": [400, 20, 1315], "yaw": 90, "covers_cm": 450, "gloomy": true},
+            {"id": "torch-west", "kind": "wall_torch", "priority": 9, "location": [-400, -260, 610], "yaw": -90, "covers_cm": 450, "gloomy": true},
+            {"id": "torch-foot", "kind": "wall_torch", "priority": 10, "location": [200, -400, 160], "yaw": 0, "covers_cm": 900, "gloomy": true}
           ]
         }
       ]
@@ -2310,7 +2437,9 @@
           "slots": [
             {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [182.1, 56.4, 363.8], "yaw": 0, "fixing": "ceiling_chain"},
             {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-267.6, -275.8, 237], "yaw": -90, "fixing": "bracket"},
-            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-267.6, 274.2, 237], "yaw": -90, "fixing": "bracket"}
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [-267.6, 274.2, 237], "yaw": -90, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-320, 24, 167], "yaw": -90, "gloomy": true, "rock": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [317, 28, 167], "yaw": 90, "gloomy": true, "rock": true}
           ]
         }
       ]

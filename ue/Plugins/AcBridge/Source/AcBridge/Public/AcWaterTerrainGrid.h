@@ -68,6 +68,12 @@ ACBRIDGE_API void BuildWaterLandProximityPlane(
 	int32 PaddedSide, const TArray<FVector2f>& ShorelineTexels, TArray<uint8>& OutPlane);
 /** Issue #7686: marsh/mud water-tint affinity (0..1) for a non-water AC terrain type. */
 ACBRIDGE_API float WaterMarshWeightForTerrainType(uint8 TerrainType);
+/** The water share of the ground blend the terrain material paints (terrain_splat_inputs), from the 2x2 control
+ *  texels around a point in the order 00, 10, 01, 11: each texel's base and overlay type and its overlay share. */
+ACBRIDGE_API float PaintedWaterShare(const uint8 (&Types)[4][2], const float (&OverlayShares)[4], float U, float V);
+/** Whether that share shows as water once a road has covered it: half way up the terrain material's own
+ *  waterline ramp (shallow_water_code in terrain_splat_water.py). Below it the ground looks dry. */
+ACBRIDGE_API bool IsPaintedWaterVisible(float WaterShare, float RoadWeight);
 /** Issue #1102: block box -> ownership texture UV. The textures carry a WaterOwnershipGutter
  *  neighbour gutter G (side M = GridSide + 2G), so the block maps to the padded interior
  *  [G/M, 1 - G/M]; both the terrain cut and the dedicated surface must use this exact mapping. */

@@ -3,6 +3,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcHazeCardComponent.h"
 #include "AcStaticParticles.h"
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -379,6 +382,39 @@ bool FAcHazeCardStandInTest::RunTest(const FString& Parameters)
 	Standing->DestroyComponent();
 	TestTrue(TEXT("The first gone, its twin learns it"), Again->Twin.IsStale());
 	TestNull(TEXT("And stands in its place"), Again->FindTwin());
+
+	// A dungeon's red and magenta layers (#8609) lie flat as level sheets where their marker hangs high
+	// over the floor, and stand tall where it is set on it; the other layers do neither.
+	UBoxComponent* Floor = NewObject<UBoxComponent>(World->SpawnActor<AActor>());
+	Floor->SetBoxExtent(FVector(500., 500., 10.));
+	Floor->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+	Floor->SetWorldLocation(FVector(5000., 0., -10.));
+	Floor->RegisterComponentWithWorld(World);
+	TestFalse(TEXT("Outdoors magenta is no such layer"),
+		UAcHazeCardComponent::FillsRoom(EAcHazeKind::Layer, 0x02000695, 0x8C040001));
+	TestFalse(TEXT("Nor is a column"), UAcHazeCardComponent::FillsRoom(EAcHazeKind::Column, 0x02000690, 0x8C040108));
+	auto Presented = [&StandInAt, Magenta](double HeightCm, uint32 Setup)
+	{
+		UAcHazeCardComponent* StandIn = StandInAt(Setup, FVector(5000., 0., HeightCm));
+		StandIn->Kind = EAcHazeKind::Layer;
+		StandIn->Material = Magenta;
+		StandIn->bTinted = true;
+		StandIn->bFillsRoom = UAcHazeCardComponent::FillsRoom(StandIn->Kind, Setup, 0x8C040108);
+		StandIn->RadiusCm = 200.f;
+		StandIn->SpreadCm = 200.f;
+		StandIn->Present(true);
+		StandIn->Animate(0., 1.f);
+		return StandIn;
+	};
+	auto Flatness = [](const UAcHazeCardComponent& StandIn)
+	{
+		const FVector Scale = StandIn.Lenses.IsEmpty() ? FVector::OneVector : StandIn.Lenses[0]->GetComponentScale();
+		return Scale.Z / Scale.X;
+	};
+	const double Usual = Flatness(*Presented(0., 0x02000692));
+	TestTrue(TEXT("Set on the floor it stands taller than the usual layer"), Flatness(*Presented(0., 0x02000696)) > Usual * 1.5);
+	TestTrue(TEXT("Hung high it lies flatter"), Flatness(*Presented(400., 0x02000695)) < Usual * .6);
+	TestEqual(TEXT("Hung high, another layer stays as it is"), Flatness(*Presented(400., 0x02000692)), Usual, .001);
 	return !HasAnyErrors();
 }
 #endif

@@ -105,7 +105,8 @@ bool FAcNativeHousing::ExpireAccessQuery(double Now)
 	ExpiredAccessQueryHouseGeneration = AccessQueryHouseGeneration;
 	AccessQueryHouseGeneration = 0;
 	AccessQueryRequestId = 0;
-	if (HousePosition)
+	// Classic GDL answers with chat lines only, so a server that has never sent this house's list is not asked again.
+	if (HousePosition && Access)
 	{
 		AccessRefreshAt = Now;
 	}

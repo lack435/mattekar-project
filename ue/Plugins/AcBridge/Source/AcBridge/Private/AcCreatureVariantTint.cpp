@@ -12,6 +12,7 @@
 static const TCHAR* const PaletteFormat = TEXT("mattekar-authored-creature-palette-2");
 static const TCHAR* const PaletteFormatMarks = TEXT("mattekar-authored-creature-palette-3");
 static const TCHAR* const PaletteFormatMarkShifts = TEXT("mattekar-authored-creature-palette-4");
+static const TCHAR* const PaletteFormatEyes = TEXT("mattekar-authored-creature-palette-5");
 // A mark shift's bounds: a Local part index, and centimetres either way.
 static constexpr int32 PaletteMarkShiftPartLimit = 255;
 static constexpr double PaletteMarkShiftLimit = 50.0;
@@ -89,11 +90,12 @@ bool AcReadCreaturePilotPalette(const FString& Json, FAcCreaturePilotPalette& Ou
 	const bool bParsed = FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json),Root) && Root &&
 		Root->TryGetStringField(TEXT("format"),Format);
 	const int32 Version = !bParsed ? 0 : Format == PaletteFormat ? 2 : Format == PaletteFormatMarks ? 3 :
-		Format == PaletteFormatMarkShifts ? 4 : 0;
-	// Palette-3 adds the markings' ranges (possibly none) beside the regions; palette-4 their per-part shifts.
+		Format == PaletteFormatMarkShifts ? 4 : Format == PaletteFormatEyes ? 5 : 0;
+	// Palette-3 adds the markings' ranges (possibly none) beside the regions; palette-4 their per-part shifts; palette-5
+	// the eyes' tint.
 	if (Version == 0 || Root->Values.Num() != Version || !Root->TryGetObjectField(TEXT("regions"),Regions) ||
 		(*Regions)->Values.Num() != FAcCreaturePilotPalette::RegionCount)
-	{ OutError = TEXT("palette.json needs format palette-2, -3 or -4 and the skin, cloth, metal and leather regions"); return false; }
+	{ OutError = TEXT("palette.json needs format palette-2, -3, -4 or -5 and the skin, cloth, metal and leather regions"); return false; }
 	FAcCreaturePilotPalette Parsed;
 	Parsed.Version = Version;
 	if (Version >= 3)
@@ -102,7 +104,7 @@ bool AcReadCreaturePilotPalette(const FString& Json, FAcCreaturePilotPalette& Ou
 		if (!Root->TryGetArrayField(TEXT("marks"),Marks)) { OutError = TEXT("palette-3 needs a marks list"); return false; }
 		if (!ReadRanges(*Marks,Parsed.Marks,OutError)) { return false; }
 	}
-	if (Version == 4)
+	if (Version >= 4)
 	{
 		const TSharedPtr<FJsonObject>* Shifts = nullptr;
 		if (!Root->TryGetObjectField(TEXT("mark_shift"),Shifts))
@@ -117,6 +119,12 @@ bool AcReadCreaturePilotPalette(const FString& Json, FAcCreaturePilotPalette& Ou
 			{ OutError = TEXT("palette-4 mark_shift maps Local part indices to centimetres within 50"); return false; }
 			Parsed.MarkShifts.Add(Part,static_cast<float>(Centimetres));
 		}
+	}
+	if (Version == 5)
+	{
+		const TSharedPtr<FJsonObject>* Eyes = nullptr;
+		if (!Root->TryGetObjectField(TEXT("eyes"),Eyes)) { OutError = TEXT("palette-5 needs an eyes tint"); return false; }
+		if (!ReadRegion(**Eyes,Parsed.Eyes,OutError)) { return false; }
 	}
 	for (int32 Index = 0; Index < FAcCreaturePilotPalette::RegionCount; ++Index)
 	{
@@ -139,19 +147,8 @@ FString AcWriteCreaturePilotPalette(const FAcCreaturePilotPalette& Palette)
 		for (const float Channel : {Value.R,Value.G,Value.B}) { Channels.Add(MakeShared<FJsonValueNumber>(Channel)); }
 		return Channels;
 	};
-	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
-	Root->SetStringField(TEXT("format"),Palette.Version == 4 ? PaletteFormatMarkShifts : Palette.Version == 3 ? PaletteFormatMarks : PaletteFormat);
-	if (Palette.Version >= 3) { Root->SetArrayField(TEXT("marks"),WriteRanges(Palette.Marks)); }
-	if (Palette.Version == 4)
+	auto WriteRegion = [&Color](const FAcCreaturePilotTintRegion& Source)
 	{
-		const TSharedRef<FJsonObject> Shifts = MakeShared<FJsonObject>();
-		for (const TPair<int32, float>& Shift : Palette.MarkShifts) { Shifts->SetNumberField(LexToString(Shift.Key),Shift.Value); }
-		Root->SetObjectField(TEXT("mark_shift"),Shifts);
-	}
-	const TSharedRef<FJsonObject> Regions = MakeShared<FJsonObject>();
-	for (int32 Index = 0; Index < FAcCreaturePilotPalette::RegionCount; ++Index)
-	{
-		const FAcCreaturePilotTintRegion& Source = Palette.Regions[Index];
 		const TSharedRef<FJsonObject> Region = MakeShared<FJsonObject>();
 		Region->SetNumberField(TEXT("reach"),Source.Reach);
 		if (Source.Reach > 0 || !Source.Ranges.IsEmpty())
@@ -160,7 +157,22 @@ FString AcWriteCreaturePilotPalette(const FAcCreaturePilotPalette& Palette)
 			Region->SetArrayField(TEXT("authored"),Color(Source.Authored));
 			Region->SetArrayField(TEXT("ranges"),WriteRanges(Source.Ranges));
 		}
-		Regions->SetObjectField(PaletteRegions[Index],Region);
+		return Region;
+	};
+	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("format"),Palette.Version == 5 ? PaletteFormatEyes : Palette.Version == 4 ? PaletteFormatMarkShifts : Palette.Version == 3 ? PaletteFormatMarks : PaletteFormat);
+	if (Palette.Version >= 3) { Root->SetArrayField(TEXT("marks"),WriteRanges(Palette.Marks)); }
+	if (Palette.Version >= 4)
+	{
+		const TSharedRef<FJsonObject> Shifts = MakeShared<FJsonObject>();
+		for (const TPair<int32, float>& Shift : Palette.MarkShifts) { Shifts->SetNumberField(LexToString(Shift.Key),Shift.Value); }
+		Root->SetObjectField(TEXT("mark_shift"),Shifts);
+	}
+	if (Palette.Version == 5) { Root->SetObjectField(TEXT("eyes"),WriteRegion(Palette.Eyes)); }
+	const TSharedRef<FJsonObject> Regions = MakeShared<FJsonObject>();
+	for (int32 Index = 0; Index < FAcCreaturePilotPalette::RegionCount; ++Index)
+	{
+		Regions->SetObjectField(PaletteRegions[Index],WriteRegion(Palette.Regions[Index]));
 	}
 	Root->SetObjectField(TEXT("regions"),Regions);
 	FString Json;
@@ -277,4 +289,16 @@ FLinearColor AcCreatureRegionTint(const FLinearColor& Live, const FLinearColor& 
 	const FLinearColor Target = Live * (Luma(Authored) * Brightness / LiveLuma);
 	auto Channel = [](float Value, float Base) { return FMath::Clamp(Value / FMath::Max(Base,0.002f),0.0f,4.0f); };
 	return FLinearColor(Channel(Target.R,Authored.R),Channel(Target.G,Authored.G),Channel(Target.B,Authored.B),1.0f);
+}
+
+FLinearColor AcCreatureEyeTint(const FAcCreaturePilotPalette& Palette, const TOptional<FLinearColor>& Live)
+{
+	if (Palette.Version < 5) { return FLinearColor(1.0f,1.0f,1.0f,0.0f); }
+	FLinearColor Tint = FLinearColor::White;
+	if (Live.IsSet())
+	{
+		Tint = FMath::Lerp(Tint,AcCreatureRegionTint(Live.GetValue(),Palette.Eyes.Reference,Palette.Eyes.Authored),Palette.Eyes.Reach);
+	}
+	Tint.A = 1.0f;
+	return Tint;
 }

@@ -18,7 +18,8 @@ import seasonal_vegetation_material as seasonal
 # carries whole fine-wood rings (art-lab wetland_wood.py), so the crown stays joined once the leaves and their
 # lone petiole slivers are dropped. The forked water tree's twigs were always whole tubes.
 WETLAND_TREES = (
-    'temperate-swamp-yellow-tree', 'temperate-compact-yellow-wetland', 'temperate-swamp-large-green-tree',
+    'temperate-swamp-yellow-tree', 'temperate-compact-yellow-wetland', 'temperate-compact-yellow-wetland-v1',
+    'temperate-swamp-large-green-tree', 'temperate-swamp-large-green-tree-v1',
     'temperate-short-green-wetland', 'temperate-low-green-wetland', 'forked-water-tree')
 
 # Minimum swap distances (cm) at High (foliage.LODDistanceScale = 1.0); lod_budget pushes any
@@ -43,7 +44,7 @@ def _as_triangle_list(flat_corners):
 def apply_audit_screen_sizes(bare):
     """Set per-LOD screen sizes from lod_budget.surface_move and the saved bounds radius (#8512)."""
     count = bare.get_num_lods()
-    levels = [_as_triangle_list(lod_audit_dump.read_level(bare, i)) for i in range(count)]
+    levels = [_as_triangle_list(lod_audit_dump.read_level(bare, i)[0]) for i in range(count)]
     # Measure at both lod_budget's default and tools/lod/metrics.py's AUDIT_SAMPLES so the saved
     # thresholds stay within budget under either sample count.
     moves_cm = [max(lod_budget.surface_move(fine, coarse),
@@ -60,26 +61,51 @@ def apply_audit_screen_sizes(bare):
     return moves_cm, [round(d / 100.0, 1) for d in distances_cm], [round(s, 4) for s in sizes]
 
 
+# Swamp trees rebuilt for #9856 seat every secondary/twig root >= 14 cm inside the watertight core
+# wood and assert zero floating components via exact triangle-triangle BVH overlap during export.
+# The vertex-only 8 cm attachment check can false-prune limbs whose deep-seated root ring lies
+# > 8 cm inside a thick bough, so keep every authored wood vertex intact (#9856).
+SWAMP_BVH_SEATED_TREES = (
+    'temperate-swamp-yellow-tree', 'temperate-compact-yellow-wetland', 'temperate-compact-yellow-wetland-v1',
+    'temperate-swamp-large-green-tree', 'temperate-swamp-large-green-tree-v1',
+    'temperate-short-green-wetland', 'temperate-low-green-wetland')
+
+
 def build(name):
-    family = 'TemperateBroadleaf' if name == 'temperate-wind-broadleaf' else 'TemperateCorner'
+    oak = name in ('temperate-wind-broadleaf', 'temperate-wind-broadleaf-west')
+    family = 'TemperateBroadleaf' if oak else 'TemperateCorner'
     source = unreal.load_asset(f'/Game/Mattekar/Rendition/WorldArt/{family}/{name}/StaticMeshes/{name}')
     if not isinstance(source, unreal.StaticMesh):
         raise RuntimeError('Missing source tree ' + name)
-    # Start before the leaf-card LODs. The weeping willow keeps its attached shoots at level zero,
-    # while the other UV-leaf crowns and the wind broadleaf have clean wood at level one.
+    # The wind oak carries its complete winter twig structure on the second
+    # distance mesh. The willow keeps its attached shoots at level zero.
     level = 0
-    if (name in seasonal.UV_LEAF_BROADLEAF and name != 'temperate-forked-weeping-tree') or (
-            name == 'temperate-wind-broadleaf'):
+    if oak:
+        level = 2
+    elif name in seasonal.UV_LEAF_BROADLEAF and name != 'temperate-forked-weeping-tree':
         level = 1
-    # Keep the twin family's fine shoots legible once their leaf clusters fall.
-    radius_cm = 2.5 if '-twin-' in name else 0.85
-    # The orchard shader (ORCHARD_CODE) seats its chord-rooted twigs at runtime; every other bare crown
-    # prunes wood shells that do not meet the trunk within 8 cm (#8230).
-    attachment_cm = 0.0 if name == 'yaraq-apple-tree' else 8.0
+    # Keep the twin family's fine shoots legible once their leaf clusters fall; the #9856 swamp trees
+    # already have real physical tapered 3D wood twigs (down to 1.4-2.4 mm radius), so heavy 8.5 mm
+    # uniform inflation turns nearby tips into blunt 2.2 cm rods -- keep thickening subtle (1.5 mm).
+    if oak:
+        # Do not offset the thin two-sided twig tips away from their parent.
+        radius_cm = 0.0
+    elif name in SWAMP_BVH_SEATED_TREES:
+        radius_cm = 0.15
+    else:
+        radius_cm = 2.5 if '-twin-' in name else 0.85
+    # The orchard shader (ORCHARD_CODE) seats its chord-rooted twigs at runtime, and the #9856 swamp
+    # trees already pass exact triangle-triangle BVH attachment checks on export; every other bare
+    # crown prunes wood shells that do not meet the trunk within 8 cm (#8230).
+    attachment_cm = 0.0 if (name == 'yaraq-apple-tree' or name in SWAMP_BVH_SEATED_TREES) else 8.0
     bare = unreal.AcHoltburgPreviewLibrary.build_bare_tree(
         source, level, name in seasonal.UV_LEAF_BROADLEAF, name in WETLAND_TREES, radius_cm, attachment_cm)
     if not bare:
         raise RuntimeError('No wood for ' + name)
+    if oak:
+        # Preserve the parent stems when thinning the crown from the tips in.
+        from temperate_conifer_authored_lods import install
+        install(bare, bare_oak=name)
     counts = [bare.get_num_triangles(i) for i in range(bare.get_num_lods())]
     if not counts or min(counts) <= 0 or max(counts) >= source.get_num_triangles(0):
         raise RuntimeError(f'Check Winter LODs for {name}: {counts}')
@@ -93,7 +119,8 @@ def build(name):
 def main():
     if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world() is not None:
         raise RuntimeError('Stop PIE before rebuilding trees')
-    names = seasonal.VERTEX_LEAF_BROADLEAF + seasonal.UV_LEAF_BROADLEAF + WETLAND_TREES
+    names = seasonal.VERTEX_LEAF_BROADLEAF + seasonal.UV_LEAF_BROADLEAF + WETLAND_TREES + (
+        'temperate-wind-broadleaf-west',)
     for name in sys.argv[1:] or names:
         if name not in names:
             raise ValueError('Unknown tree ' + name)

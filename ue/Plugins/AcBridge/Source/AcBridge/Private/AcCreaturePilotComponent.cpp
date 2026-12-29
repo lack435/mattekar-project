@@ -870,6 +870,10 @@ void UAcCreaturePilotComponent::UpdateVariantTint()
 		bChanged |= !Tints[Region].Equals(AppliedTints[Region],0.002f);
 	}
 	bChanged |= !LiveClothColor.Equals(AppliedLiveClothColor,0.002f);
+	const TOptional<FLinearColor> LiveEyes = Characters && bVariantTint && Palette->Eyes.Reach > 0
+		? Characters->FindRuntimeColorMean(TargetObjectId,Palette->Eyes.Ranges,OwnedPartIndices) : TOptional<FLinearColor>();
+	const FLinearColor EyeTint = AcCreatureEyeTint(*Palette,LiveEyes);
+	bChanged |= !EyeTint.Equals(AppliedEyeTint,0.002f);
 	if (!bChanged || !FindOrCreateTintMaterial()) { return; }
 	static const FName TintParameters[FAcCreaturePilotPalette::RegionCount] =
 		{TEXT("TintSkin"),TEXT("TintCloth"),TEXT("TintMetal"),TEXT("TintLeather")};
@@ -880,6 +884,8 @@ void UAcCreaturePilotComponent::UpdateVariantTint()
 	}
 	TintMaterial->SetVectorParameterValue(TEXT("LiveClothColor"),LiveClothColor);
 	AppliedLiveClothColor = LiveClothColor;
+	TintMaterial->SetVectorParameterValue(TEXT("TintEyes"),EyeTint);
+	AppliedEyeTint = EyeTint;
 }
 
 void UAcCreaturePilotComponent::HoldPose(const FString& Error)

@@ -190,6 +190,8 @@ void UAcCharacterSceneDomain::GoToPlace(const FAcCharacterSceneSpot& Spot)
 	Scene.bPlaceWhole = bStands;
 	Scene.WholeSeconds = Scene.PlaceSeconds = Now;
 	Scene.StreamedSeconds = 0.0;
+	Scene.Waits.Reset();
+	Scene.LastCompiling = nullptr;
 	// Gone to out of the dark, it comes up from there: one chosen in passing does not flash.
 	Scene.Veil = bStands ? Scene.Veil : 1.0;
 	Scene.bHaveGround = false;
@@ -1103,22 +1105,38 @@ void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
 		: FarHills && !FarHills->IsSettled() ? TEXT("far hills") : nullptr;
 	const bool bBuilt = !Missing || (Scene.StreamedSeconds != 0.0 && Now - Scene.StreamedSeconds > LongestDressingSeconds);
 	// Last, what the driver still compiles for it.
-	const bool bSettled = Scene.Pipelines.Update(AcUtil::BoostScenePipelines(*Subsystem->GetWorld()), bBuilt, Now);
+	const USceneComponent* Compiling = nullptr;
+	const bool bSettled = Scene.Pipelines.Update(AcUtil::BoostScenePipelines(*Subsystem->GetWorld(), &Compiling), bBuilt, Now);
 	Missing = bBuilt && !bSettled ? TEXT("pipelines") : Missing;
+	if (Compiling && !Scene.bPlaceWhole)
+	{
+		Scene.LastCompiling = Compiling;
+	}
 	if (Missing != Scene.Missing)
 	{
 		if (Scene.Missing)
 		{
 			UE_LOG(LogAcBridge, Verbose, TEXT("Character scene: %s ready after %.0f ms, %s next"), Scene.Missing,
 				(Now - Scene.MissingSeconds) * 1000.0, Missing ? Missing : TEXT("nothing"));
+			Scene.Waits.FindOrAdd(Scene.Missing) += Now - FMath::Max(Scene.MissingSeconds, Scene.PlaceSeconds);
 		}
 		Scene.Missing = Missing;
 		Scene.MissingSeconds = Now;
 	}
 	if (!Scene.bPlaceWhole && bSettled && Now - Scene.PlaceSeconds >= ShortestBuildSeconds)
 	{
-		UE_LOG(LogAcBridge, Log, TEXT("Character scene 0x%04X built in %.0f ms"), Scene.Spot->Landblock,
-			(Now - Scene.PlaceSeconds) * 1000.0);
+		if (Scene.Missing)
+		{
+			// Dressing that took too long: the place stands without it.
+			Scene.Waits.FindOrAdd(Scene.Missing) += Now - FMath::Max(Scene.MissingSeconds, Scene.PlaceSeconds);
+		}
+		FString Waits;
+		for (const TPair<FString, double>& Wait : Scene.Waits)
+		{
+			Waits += FString::Printf(TEXT(", %.0f ms for %s"), Wait.Value * 1000.0, *Wait.Key);
+		}
+		UE_LOG(LogAcBridge, Log, TEXT("Character scene 0x%04X built in %.0f ms%s (last compiling: %s)"), Scene.Spot->Landblock,
+			(Now - Scene.PlaceSeconds) * 1000.0, *Waits, *AcUtil::DescribeCompiling(Scene.LastCompiling.Get()));
 		Scene.bPlaceWhole = true;
 		Scene.WholeSeconds = Now;
 	}

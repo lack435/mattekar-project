@@ -100,6 +100,7 @@ ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broad
 ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf-lod2.mesh.json filter=lfs -diff merge=lfs -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf-lod3.mesh.json filter=lfs -diff merge=lfs -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf-lod4.mesh.json filter=lfs -diff merge=lfs -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateBroadleaf/temperate-wind-broadleaf-west*.mesh.json filter=lfs -diff merge=lfs -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/TemperateCorner/*.mesh.json filter=lfs -diff merge=lfs -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/AcademyFern/** -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/AcademyFern/*.mesh.json filter=lfs -diff merge=lfs -text

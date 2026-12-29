@@ -888,6 +888,24 @@ void UAcSetupLightService::LimitMissileShadows(const TArray<TWeakObjectPtr<ULigh
 	}
 }
 
+void UAcSetupLightService::ApplyMissileRules(bool bMissile, const TArray<TWeakObjectPtr<ULightComponent>>& Lights,
+	bool& bInOutApplied)
+{
+	if (!bMissile || bInOutApplied || Lights.IsEmpty())
+	{
+		return;
+	}
+	bInOutApplied = true;
+	LimitMissileShadows(Lights);
+	for (const TWeakObjectPtr<ULightComponent>& Light : Lights)
+	{
+		if (Light.IsValid())
+		{
+			Light->SetSpecularScale(0.0f);
+		}
+	}
+}
+
 void UAcSetupLightService::ReapplyLightShadowing(const FSpawnedLight& Entry, ULightComponent& Light)
 {
 	AcApplyLightShadowing(&Light, Entry.bLocal && Entry.BaseRangeM >= AcUnboundedLocalLightRangeM,

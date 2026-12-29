@@ -53,8 +53,9 @@ public:
 	// power goes into that attack and its repeats only, never into the player's power slider, as a plugin's write reaches
 	// retail's ClientCombatSystem but never the combat bar's slider, which only the player moves (#8316).
 	void RequestPluginAttackPower(float Power);
+	// ServerAttackPause is the server's FClientRuleProfile::AttackPause.
 	FAcNativeCombatStep Advance(const AcCore::FShadowState& World, const AcCore::FCombatMotionState& Motion,
-		uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now);
+		uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now, double ServerAttackPause = 0.0);
 	// Ends a started attack whose server AttackDone never arrived after StartedAttackSeconds (#9623).
 	FAcNativeCombatStep ExpireTimedOutAttack(uint32 Sequence, double Now);
 	void Observe(const AcCore::FInboundMessage& Message, uint32 PlayerId);
@@ -74,7 +75,7 @@ public:
 	// The player's advanced combat interface option, as last latched (ObserveCombatMode).
 	bool IsAdvancedCombat() const { return bAdvancedCombat; }
 	// An attack input waiting to be sent (for the stance, or the charge).
-	bool IsAttackPending() const { return WaitingAttack.has_value() || Charge.IsBuilding(); }
+	bool IsAttackPending() const { return WaitingAttack.has_value() || Charge.IsBuilding() || PausedAttack.has_value(); }
 	AcCore::ECombatMode GetRequestedMode() const { return RequestedMode; }
 	// The power the player's slider asks for (retail's m_rUIRequestedPower).
 	float GetDesiredPower() const { return DesiredPower; }
@@ -111,6 +112,13 @@ private:
 		ESliderFollowUpStage Stage = ESliderFollowUpStage::WaitForChargedSwing;
 	};
 
+	FAcNativeCombatStep SendAttack(const AcCore::FTargetedAttack& Attack, AcCore::ECombatMode Mode, bool bAutoRepeat,
+		uint32 Sequence, double Now);
+	// Starts the server's pause at a completion Observe saw.
+	void AdvanceAttackPause(double Now, double ServerAttackPause);
+	// A server with an attack pause refused a request: the repeat goes on, and the request goes again after the pause.
+	// False when it was refused too often, or nothing repeats.
+	bool RetryRefusedAttack();
 	void ClearAttackInput();
 	void ClearRepeatAttack();
 	void QueueCancel(const TCHAR* Reason);
@@ -147,6 +155,13 @@ private:
 	AcCore::FTargetedAttack LastAttack{};
 	// The melee follow-up waits for the server to start the charged swing.
 	std::optional<FSliderFollowUp> SliderFollowUp;
+	// A charged attack ready to go, kept while the server's pause after a swing lasts.
+	std::optional<AcCore::FTargetedAttack> PausedAttack;
+	bool bPausedAttackKeepsTarget = false;
+	// The server's AttackPause, as Advance last got it, and when the pause under way ends.
+	double AttackPause = 0.0;
+	double AttackPauseUntil = 0.0;
+	int32 RefusedAttacks = 0;
 	uint32 AttackHeight = AC_ATK_HEIGHT_MEDIUM;
 	uint32 ObservedSelection = 0;
 	uint32 UnansweredAttackTarget = 0;
@@ -164,5 +179,7 @@ private:
 	bool bAttackResponsePending = false;
 	bool bRepeatCompletionPending = false;
 	bool bRepeatPowerPending = false;
+	bool bAttackPauseStarts = false;
+	bool bResendRefusedAttack = false;
 	bool bCancelPending = false;
 };

@@ -33,6 +33,8 @@ private:
 	/** The haze from its program's first haze emitter: its material (in the quads' tint), where it
 	 *  scatters from, how far, and how large its lenses are. False if it has no Remastered tint. */
 	bool ReadCard();
+	/** Whether SetupId, placed in CellId, is one of the red and magenta layers that fill a dungeon's air (#8609). */
+	static bool FillsRoom(EAcHazeKind HazeKind, uint32 SetupId, uint32 CellId);
 	/** Make the lenses, each at its own home in the scatter, short of any wall between it and the
 	 *  spot; show them while the card draws no more (bShown). */
 	void Present(bool bShown);
@@ -74,6 +76,10 @@ private:
 	float Brightness = 1.f;
 	/** A whirl whose sprites gather out of clear air: its lenses narrow and shrink as they climb. */
 	bool bGathering = false;
+	/** One of the dungeon layers that fill their room's air (#8609). */
+	bool bFillsRoom = false;
+	/** How far such a layer lies flat as a level sheet, for how high its marker hangs over the floor (0..1). */
+	float Hang = 0.f;
 	bool bRead = false;
 	bool bTinted = false;
 };

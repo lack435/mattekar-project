@@ -47,6 +47,14 @@ public:
 	static double MeasureMirroredSupportLift(const AActor& Owner, const FBox& NativeBox, const FVector& PosedSize,
 		bool bTableware);
 	static bool IsMirroredSupportSettleEnabled(const UWorld& World);
+	/** World Art is Restored or Remastered here, not Classic. */
+	static bool IsWorldArtRedrawn(const UWorld& World);
+	/** The highest drawn surface over LowestZ under Item, over a grid of columns across DrawnBox (in the item's frame) at
+	 *  Native: where it would touch first. A pile's other items are none. Unset when there is none (#10202). */
+	static TOptional<double> FindHighestSurface(const AActor& Item, const FBox& DrawnBox, const FTransform& Native,
+		double LowestZ);
+	/** Rises whenever a surface began or stopped drawing, or moved (NotifySurfaceChanged). */
+	static uint32 GetSurfaceRevision();
 	void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;

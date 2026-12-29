@@ -31,8 +31,8 @@ static constexpr double LongestTunnelWaitSeconds = 2.0;
 static constexpr float HudFadeSeconds = 0.5f;
 /** The most of a fade one frame may pass: the world's first frames are slow ones. */
 static constexpr float LongestHandOverStepSeconds = 0.05f;
-/** Portal space says that it is still loading after this long. */
-static constexpr double StillLoadingSeconds = 10.0;
+/** Portal space says that it is still loading after this long. Until then its own motion shows that the game is alive. */
+static constexpr double StillLoadingSeconds = 20.0;
 static constexpr double SettledVitalsSeconds = 0.5;
 /** The longest the logout tunnel runs on, once the server has let the character go, for them to be dressed. */
 static constexpr double LongestRosterWaitSeconds = 3.0;
@@ -193,14 +193,27 @@ bool UAcTeleportGate::ShowsArrival(double NowSeconds) const
 
 void UAcTeleportGate::SayStillLoading(double NowSeconds)
 {
-	if (bSaidStillLoading || !bHolding || bWorldExitHold || GetHoldSeconds(NowSeconds) <= StillLoadingSeconds || ShowsArrival(NowSeconds))
+	// Portal space opens only onto a place that has loaded.
+	const bool bLoading = bHolding && !bWorldExitHold && !bInboundExitPlaying && !ShowsArrival(NowSeconds);
+	const bool bSay = bLoading && !bSaidStillLoading && GetHoldSeconds(NowSeconds) > StillLoadingSeconds;
+	const bool bTakeBack = !bLoading && bShowsStillLoading;
+	if (!bSay && !bTakeBack)
 	{
 		return;
 	}
-	bSaidStillLoading = true;
+	bSaidStillLoading |= bSay;
+	bShowsStillLoading = bSay;
 	if (UAcNotificationsDomain* Notices = Subsystem ? Subsystem->GetDomain<UAcNotificationsDomain>() : nullptr)
 	{
-		Notices->Post(NSLOCTEXT("MattekarPreWorld", "StillLoadingWorld", "Still loading the world around you..."));
+		const FText Line = NSLOCTEXT("MattekarPreWorld", "StillLoadingWorld", "Still loading the world around you...");
+		if (bSay)
+		{
+			Notices->Post(Line);
+		}
+		else
+		{
+			Notices->Withdraw(Line);
+		}
 	}
 }
 

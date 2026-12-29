@@ -17,6 +17,7 @@
 #include "AcCampfireComponent.h"                  // a camp's bonfire on the fire ring kit
 #include "AcFireBurstComponent.h"                 // magma floors under dungeon vents; server Firespurts
 #include "AcEffectsDomain.h"
+#include "AcGroundItemSettle.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcItemReplacementComponent.h"          // Remastered portable items (ADR 0045)
@@ -251,13 +252,18 @@ void UAcObjectMirror::UpdateRestingSupport(AActor& Actor, const AcObject& Object
 {
 	const UWorld* World = Actor.GetWorld();
 	const ASkeletalMeshActor* Skeletal = Cast<ASkeletalMeshActor>(&Actor);
+	if (!Skeletal)
+	{
+		return; // SettleGroundItem's
+	}
+	const bool bOnFurniture = World && UAcRestingPropSettleComponent::IsMirroredSupportSettleEnabled(*World);
+	const bool bOnGround = World && IsLooseObjectFlags(Object.flags) && AcGroundItemSettle::IsEnabled(*World);
 	const bool bTableware = AcAuthoredProp::IsTableware(AcAuthoredProp::Role(Object.setup_id));
 	constexpr uint32 RestingPlacement = 101;
 	const bool bRestingPose = Object.placement_id == RestingPlacement || Object.placement_id == 0;
-	if (!Skeletal || !World || State.bSkeletalMeshPending || State.bEverMissile || !bRestingPose ||
+	if ((!bOnFurniture && !bOnGround) || State.bSkeletalMeshPending || State.bEverMissile || !bRestingPose ||
 		(Object.flags & (AC_OBJ_NODRAW | AC_OBJ_IS_MISSILE | AC_OBJ_HOUSE_HOOK | AC_OBJ_IS_DOOR)) != 0 ||
-		(!bTableware && !IsLooseObjectFlags(Object.flags)) || !WantsStaticPlacement(Object.flags, IsHeld(Object.object_id)) ||
-		!UAcRestingPropSettleComponent::IsMirroredSupportSettleEnabled(*World))
+		(!bTableware && !IsLooseObjectFlags(Object.flags)) || !WantsStaticPlacement(Object.flags, IsHeld(Object.object_id)))
 	{
 		State.RestingSupportLiftCm = 0.0;
 		State.NextRestingSupportCheckSeconds = 0.0;
@@ -284,6 +290,86 @@ void UAcObjectMirror::UpdateRestingSupport(AActor& Actor, const AcObject& Object
 	const FBox Posed = FAcRuntimeSkeletalMesh::MeasureComponentPose(*Basis, Rig->GetComponentSpaceTransforms());
 	FTransform NativeTransform = Rig->GetComponentTransform();
 	NativeTransform.SetLocation(NativeLocation);
-	State.RestingSupportLiftCm = Posed.IsValid ? UAcRestingPropSettleComponent::MeasureMirroredSupportLift(
+	State.RestingSupportLiftCm = Posed.IsValid && bOnFurniture ? UAcRestingPropSettleComponent::MeasureMirroredSupportLift(
 		Actor, Posed.TransformBy(NativeTransform), Posed.GetSize() * NativeTransform.GetScale3D().GetAbs(), bTableware) : 0.0;
+	if (State.RestingSupportLiftCm == 0.0 && Posed.IsValid && bOnGround)
+	{
+		NativeTransform.AddToTranslation(FVector(0.0, 0.0, -State.RoadPavingLiftCm));
+		State.RestingSupportLiftCm = -AcGroundItemSettle::MeasureDrop(Actor, Posed, NativeTransform,
+			AcGroundItemSettle::MeasureBallReach(AcGroundItemSettle::FindBalls(Subsystem, Object.setup_id), NativeTransform), false);
+	}
+}
+
+void UAcObjectMirror::SettleGroundItem(AActor& Actor, const AcObject& Object, const FTransform& TargetTransform,
+	FAcActorMirrorState& State, bool bStaticPlacement)
+{
+	/** A room or a landblock is whole within this time of the item's coming; later its surfaces say when they change. */
+	static constexpr double UnsettledSeconds = 5.0;
+	static constexpr double RepeatSeconds = 0.5;
+	constexpr uint32 RestingPlacement = 101;
+	const UWorld* World = Actor.GetWorld();
+	const bool bLoose = IsLooseObjectFlags(Object.flags);
+	if (!World || !Actor.IsA<AStaticMeshActor>())
+	{
+		return; // a rig's is UpdateRestingSupport's
+	}
+	if (bLoose)
+	{
+		Actor.Tags.AddUnique(AcGroundItemSettle::LooseItemTag);
+	}
+	double Lift = 0.0;
+	if (!bLoose || (Object.flags & AC_OBJ_NODRAW) != 0 || State.bEverMissile || State.bStaticMeshPending ||
+		(Object.placement_id != RestingPlacement && Object.placement_id != 0) || IsHeld(Object.object_id) ||
+		PresentationTransformOverrides.Contains(Object.object_id) || !AcGroundItemSettle::IsEnabled(*World) ||
+		(State.RestingSupportLiftCm == 0.0 && UAcAuthoredPropComponent::HasSettledSupport(Actor)))
+	{
+		State.GroundItem.Reset();
+	}
+	else
+	{
+		// Road stones have no collision: the drop is measured to the ground under them, and their lift stays on top of it.
+		FTransform Native = TargetTransform;
+		Native.AddToTranslation(FVector(0.0, 0.0, -State.RoadPavingLiftCm));
+		FTransform Place = Native;
+		Place.AddToTranslation(FVector(World->OriginLocation));
+		const FBox Drawn = AcGroundItemSettle::FindDrawnBox(Actor);
+		const double Now = World->GetTimeSeconds();
+		const uint32 Revision = UAcRestingPropSettleComponent::GetSurfaceRevision();
+		const bool bFalling = !bStaticPlacement;
+		const bool bChanged = !State.GroundItem || State.GroundItem->SetupId != Object.setup_id ||
+			!State.GroundItem->PlaceAbsolute.Equals(Place, 0.01) ||
+			!State.GroundItem->Drawn.Equals(Drawn, 0.01) || State.GroundItem->bFalling != bFalling;
+		if (!bChanged && (Now < State.GroundItem->NextSeconds ||
+			(State.GroundItem->SurfaceRevision == Revision && Now > State.GroundItem->UnsettledUntilSeconds)))
+		{
+			return;
+		}
+		const double UnsettledUntil = bChanged ? Now + UnsettledSeconds : State.GroundItem->UnsettledUntilSeconds;
+		State.GroundItem.Emplace(Object.setup_id, Place, Drawn, Revision, bFalling, UnsettledUntil, Now + RepeatSeconds);
+		Lift = -AcGroundItemSettle::MeasureDrop(Actor, Drawn, Native,
+			AcGroundItemSettle::MeasureBallReach(AcGroundItemSettle::FindBalls(Subsystem, Object.setup_id), Native), bFalling);
+	}
+	const double Change = Lift - State.RestingSupportLiftCm;
+	if (FMath::IsNearlyZero(Change, 0.05))
+	{
+		return;
+	}
+	State.RestingSupportLiftCm = Lift;
+	Actor.Tags.Remove(AcGroundItemSettle::LoweredItemTag);
+	if (Lift < 0.0)
+	{
+		Actor.Tags.Add(AcGroundItemSettle::LoweredItemTag);
+	}
+	UE_LOG(LogAcObjectMirror, Verbose, TEXT("item 0x%08X setup 0x%08X drawn %.1f cm lower%s"), Object.object_id, Object.setup_id,
+		-Lift, bStaticPlacement ? TEXT("") : TEXT(" (falling)"));
+	if (bStaticPlacement)
+	{
+		FTransform Drawn = TargetTransform;
+		Drawn.AddToTranslation(FVector(0.0, 0.0, Lift));
+		SettleStaticPlacement(Actor, Object.object_id, State, Drawn, TargetTransform.GetLocation());
+	}
+	else
+	{
+		Actor.AddActorWorldOffset(FVector(0.0, 0.0, Change), false, nullptr, ETeleportType::TeleportPhysics);
+	}
 }

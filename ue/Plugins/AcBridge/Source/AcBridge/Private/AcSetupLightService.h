@@ -55,7 +55,11 @@ public:
 	 *  with its setup, place, colour, current intensity and reach, and what claims it. */
 	void DescribeCellLights(const TSet<uint32>& Cells, TMap<uint32, TArray<FString>>& OutLines) const;
 
-	/** Hold the shadows of a flying object's just-attached lights to ac.MissileLightShadows: a volley or ring of
+	/** The rules for a flying object's lights, once per attachment: an object can have its lights before it first reads as
+	 *  a missile. They take part in LimitMissileShadows, and they lose their mirror highlight: on water and wet ground
+	 *  each showed as a blown-out ball beside the projectile (#10266). They light their surroundings as before. */
+	void ApplyMissileRules(bool bMissile, const TArray<TWeakObjectPtr<ULightComponent>>& Lights, bool& bInOutApplied);
+	/** Hold the shadows of a flying object's lights to ac.MissileLightShadows: a volley or ring of
 	 *  projectiles would otherwise redraw every light's shadows, in all directions, every frame (#10199). */
 	void LimitMissileShadows(const TArray<TWeakObjectPtr<ULightComponent>>& Lights);
 

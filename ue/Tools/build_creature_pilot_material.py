@@ -26,12 +26,16 @@ WORLD_MPC = ROOT + '/MPC_AcWorld'
 # The variant tint (#3192): one tint per region-mask channel, each reaching as far as its
 # palette.json region says (TintRegions; 0 leaves the authored colour). The mask's alpha is how much of that tint
 # a texel takes: 1 (every opaque mask) all of it, 0 none, so paint retail never recolours (the Lugian helm's ivory
-# horns) keeps its authored colour on every look.
+# horns) keeps its authored colour on every look. What all three channels hold (white) is the eye's share: palette-5's
+# eyes tint (TintEyes) replaces the regions' there; its alpha is 0 for a palette without eyes, which leaves the mask as
+# it was (#8541).
 REGION_TINTS = """float3 M = saturate(Mask.rgb);
-float L = saturate(1.0 - M.r - M.g - M.b);
+float E = min(M.r, min(M.g, M.b)) * saturate(Eyes.a);
+M -= E;
+float L = saturate(1.0 - M.r - M.g - M.b - E);
 float3 One = float3(1.0, 1.0, 1.0);
-float3 T = M.r * lerp(One, Skin, Regions.r) + M.g * lerp(One, Cloth, Regions.g) + M.b * lerp(One, Metal, Regions.b) + L * lerp(One, Leather, Regions.a);
-return Base * lerp(One, T / max(M.r + M.g + M.b + L, 0.0001), saturate(Mask.a));"""
+float3 T = M.r * lerp(One, Skin, Regions.r) + M.g * lerp(One, Cloth, Regions.g) + M.b * lerp(One, Metal, Regions.b) + L * lerp(One, Leather, Regions.a) + E * Eyes.rgb;
+return Base * lerp(One, T / max(M.r + M.g + M.b + L + E, 0.0001), saturate(Mask.a));"""
 
 # A retail variant's markings (#3240: tattoos, cuffs, limb wraps; AcCreaturePilotMarkings.cpp): the overlay the pilot
 # composes over the authored UVs (MarkingsMap: the live retail colour, alpha its coverage) draws over the tinted skin
@@ -323,6 +327,10 @@ def region_tints(material, base, mask, base_output='RGB'):
     reach.set_editor_property('parameter_name', 'TintRegions')
     reach.set_editor_property('default_value', unreal.LinearColor(0, 0, 0, 0))
     inputs['Regions'] = (reach, 'RGBA')
+    eyes = node(material, unreal.MaterialExpressionVectorParameter, -420, 1500)
+    eyes.set_editor_property('parameter_name', 'TintEyes')
+    eyes.set_editor_property('default_value', unreal.LinearColor(1, 1, 1, 0))
+    inputs['Eyes'] = (eyes, 'RGBA')
     return custom(material, 'RegionTints', REGION_TINTS, unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs, -40, 1100)
 
 

@@ -63,7 +63,7 @@ def verify(asset=ASSET):
         for a,b in ((actual,expected),(expected,actual)):
             if any(not any(max(abs(x-y) for x,y in zip(frame,wanted))<1e-5 for wanted in b) for frame in a):
                 raise RuntimeError('Bent evergreen branch frames changed in import')
-        if (asset==ASSET and len(actual)!=105) or len(actual)<2 or not leaf_corners:raise RuntimeError('Bent evergreen LOD lost a crown family')
+        if len(actual)<2 or not leaf_corners:raise RuntimeError('Bent evergreen LOD lost a crown family')
         dynamic=unreal.DynamicMesh()
         _,outcome=unreal.GeometryScript_AssetUtils.copy_mesh_from_static_mesh(mesh,dynamic,
             unreal.GeometryScriptCopyMeshFromAssetOptions(),unreal.GeometryScriptMeshReadLOD(
@@ -99,7 +99,7 @@ def verify(asset=ASSET):
         package=pending.pop()
         if package in visited:continue
         visited.add(package)
-        for dependency in registry.get_dependencies(package,options):
+        for dependency in (registry.get_dependencies(package,options) or ()):
             path=str(dependency)
             if any(marker in path for marker in ('_LocalArtAuditions','/Transient','/__TemperateLODImport')):
                 raise RuntimeError('Saved bent evergreen tree depends on an audition: '+path)

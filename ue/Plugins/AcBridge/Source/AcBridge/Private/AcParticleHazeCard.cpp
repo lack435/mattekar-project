@@ -203,13 +203,13 @@ UMaterialInstanceDynamic* AcHazeCard::CreateStandInMaterial(UObject& Outer, uint
 }
 
 float AcHazeCard::TuneStandInMaterial(UMaterialInstanceDynamic& Material, EAcHazeKind Kind, bool bOutdoor,
-	float Brightness, float HeightScale)
+	float Brightness, float HeightScale, float DriftScale)
 {
 	const float KindShare = Kind == EAcHazeKind::Column ? ColumnStrengthShare :
 		(Kind == EAcHazeKind::Bank ? BankStrengthShare : (Kind == EAcHazeKind::Whirl ? WhirlStrengthShare : 1.f));
 	const float Share = KindShare * (bOutdoor ? OutdoorStrengthShare : 1.f) * FMath::Max(0.f, Brightness);
 	Material.SetScalarParameterValue(TEXT("HazeStrength"), HazeStrength * Share * FMath::Max(0.f, CVarHazeGlow.GetValueOnGameThread()));
-	Material.SetScalarParameterValue(TEXT("HazeDrift"), HazeDrift * FMath::Max(0.f, CVarHazeDrift.GetValueOnGameThread()));
+	Material.SetScalarParameterValue(TEXT("HazeDrift"), HazeDrift * DriftScale * FMath::Max(0.f, CVarHazeDrift.GetValueOnGameThread()));
 	const float BaseFlatness = Kind == EAcHazeKind::Column ? ColumnFlatness :
 		(Kind == EAcHazeKind::Bank ? BankFlatness : (Kind == EAcHazeKind::Whirl ? WhirlFlatness : LayerFlatness));
 	const float Flatness = FMath::Clamp(BaseFlatness * HeightScale * CVarHazeFlatness.GetValueOnGameThread(), .05f, 2.f);

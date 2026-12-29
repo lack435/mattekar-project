@@ -1,4 +1,5 @@
 """Give every saved terrain master the obsidian layer switch and set it on each master's variants, outside PIE.
+Also gives the masters' obsidian code the real loops of its sources (#9989).
 
 Common variants compile the obsidian plains out; UAcWorldStreamer picks NoVolcanic for the blocks that can
 show them (#9352). Also adds the canyon's NoVolcanic variants, and refreshes the shared terrain shader
@@ -12,7 +13,7 @@ import unreal as u
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from import_obsidian_plains import check, save
 from material_graph_edit import batch, require_no_play_session
-from obsidian_plains_material import LAYER_SWITCH, gate_saved_layer
+from obsidian_plains_material import LAYER_SWITCH, gate_saved_layer, roll_saved_loops
 from refresh_settled_snow import terrain_masters
 from refresh_terrain_enhancement import variant_instances
 
@@ -44,6 +45,7 @@ def refresh():
         master = u.load_asset(path)
         with batch(master) as build:
             gate_saved_layer(master)
+            roll_saved_loops(master)
         if build.errors:
             raise RuntimeError(path + ": " + str(build.errors))
         check(master)

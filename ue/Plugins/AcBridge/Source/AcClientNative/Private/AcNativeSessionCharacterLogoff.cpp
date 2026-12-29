@@ -7,8 +7,18 @@
 #include "Misc/ScopeLock.h"
 
 static constexpr double LogoffTimeoutSeconds = 25.0;
+static constexpr double LogoffRetrySeconds = 1.0;
 // No longer than an item move itself waits for its answer.
 static constexpr double ItemMoveLogoffSeconds = 15.0;
+
+static const TCHAR* const LogoffWaitsNotice = TEXT("Logging off when your current action ends.");
+
+bool AcIsBusyRefusal(const AcCore::FCommunicationEvent& Event, uint32 PlayerId)
+{
+	const auto* Refusal = std::get_if<AcCore::FCommunicationError>(&Event.Payload);
+	return Refusal && Event.Type == AcCore::ECommunicationEventType::WeenieError && Refusal->ErrorCode == AcBusyErrorCode &&
+		(!Event.Envelope || Event.Envelope->ObjectId == PlayerId);
+}
 
 static bool IsItemMove(AcCore::EInventoryActionType Type)
 {
@@ -44,6 +54,11 @@ bool FAcNativeSessionWorker::RequestCharacterLogoff()
 		PostGameplayNotice(TEXT("Cannot log off while in mid-air."));
 		return true;
 	}
+	if (LogoffRetryAt)
+	{
+		PostGameplayNotice(LogoffWaitsNotice);
+		return true;
+	}
 	PostGameplayNotice(TEXT("Logging off..."), false);
 	if (bInventoryQueued)
 	{
@@ -64,13 +79,93 @@ void FAcNativeSessionWorker::PumpLogoffAfterItemMove(double Now)
 	}
 	// The route is also held by an item use, which retail does not wait for, and briefly by an action not sent yet.
 	const bool bUnsent = PendingInventory.Type == AcCore::EInventoryActionType::None && !DeferredItemUse;
-	const bool bMoving = bInventoryQueued && (bUnsent || IsItemMove(PendingInventory.Type));
+	const bool bMoving = bInventoryQueued && (bUnsent || IsItemMove(PendingInventory.Type) || IsTargetedUseRefusable());
 	if (bMoving && Now < ItemMoveLogoffDeadline)
 	{
 		return;
 	}
 	bLogoffAfterItemMove = false;
 	bCharacterLogoffRequested.store(true);
+}
+
+bool FAcNativeSessionWorker::IsTargetedUseRefusable() const
+{
+	return GetClientRules().bRefusesWhenBusy && PendingInventory.Type == AcCore::EInventoryActionType::UseWithTarget;
+}
+
+bool FAcNativeSessionWorker::ObserveLogoffRefusal(const uint8* Data, size_t Size, double Now)
+{
+	const bool bAsked = bAwaitingLogoff && !bLogoffConfirmed;
+	const bool bAskedAgain = LogoffRetryAt && !bLogoffRetryRefused;
+	AcCore::FCommunicationEvent Event;
+	if (!GetClientRules().bRefusesWhenBusy || !(bAsked || bAskedAgain) ||
+		!AcCore::DecodeCommunicationEvent(Data, Size, Event) || !AcIsBusyRefusal(Event, PlayerId))
+	{
+		return false;
+	}
+	if (Phase == EAcNativeSessionPhase::Closing)
+	{
+		// Nothing is left to wait for. The server logs the character off once the connection has gone.
+		Disconnect();
+		return true;
+	}
+	if (bAsked)
+	{
+		// Back to playing: whatever keeps the character busy may be a fight.
+		bAwaitingLogoff = false;
+		ApplicationDeadline = TNumericLimits<double>::Max();
+		PresentationAudit->Complete(LogoffAuditTicket, EAcNativePresentationResult::Skipped, FPlatformTime::Seconds(),
+			TEXT("logoff refused"));
+	}
+	if (!LogoffRetryDeadline)
+	{
+		UE_LOG(LogAcNativeSession, Display, TEXT("The server refused the logoff as busy; asking again for %.0f s"),
+			LogoffTimeoutSeconds);
+		LogoffRetryDeadline = Now + LogoffTimeoutSeconds;
+		Combat.AbortAutomaticAttack(TEXT("logoff"));
+		PostGameplayNotice(LogoffWaitsNotice);
+	}
+	bLogoffRetryRefused = true;
+	FScopeLock Lock(&UpdateMutex);
+	LogoffVisualStart = 0.0;
+	bLogoffCovered = false;
+	LogoffRetryAt = Now + LogoffRetrySeconds;
+	bCharacterLogoffRequested.store(false);
+	return true;
+}
+
+void FAcNativeSessionWorker::PumpLogoffRetry(double Now)
+{
+	if (!LogoffRetryAt || Now < LogoffRetryAt || Phase != EAcNativeSessionPhase::InWorld)
+	{
+		return;
+	}
+	if (bLogoffRetryRefused && Now < LogoffRetryDeadline)
+	{
+		if (IsTargetedUseRefusable())
+		{
+			return;
+		}
+		bLogoffRetryRefused = false;
+		{
+			FScopeLock Lock(&UpdateMutex);
+			LogoffRetryAt = Now + LogoffRetrySeconds;
+		}
+		Send(LoginQueue, Words({AcCore::CharacterLogoffMessageType, PlayerId}));
+		return;
+	}
+	const bool bTaken = !bLogoffRetryRefused;
+	{
+		FScopeLock Lock(&UpdateMutex);
+		LogoffRetryAt = 0.0;
+		// Not refused this time: the character is leaving. The logoff goes out once more there, which the server ignores.
+		bCharacterLogoffRequested.store(bTaken);
+	}
+	if (!bTaken)
+	{
+		LogoffRetryDeadline = 0.0;
+		PostGameplayNotice(TEXT("The server would not log you off while you are busy. Please try again."));
+	}
 }
 
 void FAcNativeSessionWorker::PumpCharacterLogoff(double Now)
@@ -119,7 +214,7 @@ void FAcNativeSessionWorker::BeginCharacterLogoff(double Now)
 		LastMovementInput = {};
 		// Retail lets the server's logout motion play before starting the world collapse.
 		LogoffVisualStart = Now + 2.0;
-		PresentationAudit->Expect(EAcNativePresentationKind::Logout, PlayerId, 0,
+		LogoffAuditTicket = PresentationAudit->Expect(EAcNativePresentationKind::Logout, PlayerId, 0,
 			FPlatformTime::Seconds(), Update.WorldEntrySequence);
 	}
 	StopHeldMovement();
@@ -140,6 +235,12 @@ void FAcNativeSessionWorker::FinishCharacterLogoff(double Now)
 void FAcNativeSessionWorker::ConfirmCharacterLogoff()
 {
 	bAwaitingLogoff = false;
+	if (LogoffRetryAt)
+	{
+		FScopeLock Lock(&UpdateMutex);
+		LogoffRetryAt = 0.0;
+		bCharacterLogoffRequested.store(true);
+	}
 	if (Phase == EAcNativeSessionPhase::InWorld && bCharacterLogoffRequested.load())
 	{
 		if (!bLogoffConfirmed)
@@ -269,6 +370,9 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	LogoffVisualStart = 0.0;
 	bLogoffCovered = false;
 	bLogoffAfterItemMove = false;
+	LogoffRetryAt = 0.0;
+	LogoffRetryDeadline = 0.0;
+	bLogoffRetryRefused = false;
 	bPlayerAirborne = false;
 	bPlayerInMidAir = false;
 	SmartBoxFrames = {};
@@ -341,6 +445,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	ReleasedUseResult = {};
 	PendingInventory = {};
 	PendingGroundMerge.Reset();
+	TakenMergeTotal.Reset();
 	PendingToolbarSelectionRevision.Reset();
 	PendingInventoryWield.Reset();
 	PendingInventoryItem = 0;

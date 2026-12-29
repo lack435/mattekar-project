@@ -128,16 +128,14 @@ def _valid_observation_stamps(mapping: object) -> bool:
 
 @contextlib.contextmanager
 def _file_lock(lock_path: Path, *, timeout: float = 30.0):
-    """Cross-process exclusive byte-0 lock on ``lock_path``."""
+    """Cross-process exclusive byte-0 lock on ``lock_path``. An empty file gets its byte only once
+    locked (Windows locks past the end too): writing it first fails while another caller holds it
+    (#10239), as an older version still does until the file has one."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     _reject_redirect(lock_path)
     stream = lock_path.open("a+b")
     locked = False
     try:
-        stream.seek(0, os.SEEK_END)
-        if stream.tell() == 0:
-            stream.write(b"\0")
-            stream.flush()
         deadline = time.monotonic() + timeout
         delay = 0.01
         while True:
@@ -156,6 +154,9 @@ def _file_lock(lock_path: Path, *, timeout: float = 30.0):
                     raise OSError(f"timed out waiting for {lock_path}")
                 time.sleep(delay)
                 delay = min(delay * 1.5, 0.2)
+        if os.name == "nt" and os.fstat(stream.fileno()).st_size == 0:
+            stream.write(b"\0")
+            stream.flush()
         yield
     finally:
         try:

@@ -240,7 +240,8 @@ bool FAcNativeOwnedHousingTest::RunTest(const FString&)
 		Session.TakeAccessRefresh(Now) && !Session.TakeAccessRefresh(Now + 9.99));
 	Now += 10.0;
 	const double ReadExpiredAt = Now;
-	TestTrue(TEXT("a silent read releases its slot and sends a fresh query"), Session.TakeAccessRefresh(Now));
+	TestTrue(TEXT("a server that never sent this house's list is not asked again"),
+		!Session.TakeAccessRefresh(Now) && !Session.TakeAccessRefresh(Now + 30.0));
 	Access(0);
 	TestTrue(TEXT("a fresh reply can restore the same property's list during recovery"),
 		Session.CopyAccess(Player, AccessRevision, Published) && Published.Restrictions &&

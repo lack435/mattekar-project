@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcAuthoredPropComponent.h"
+#include "AcGroundItemSettle.h"
 #include "AcRuntimeStaticMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -478,5 +479,72 @@ bool FAcRestingPropSettleTest::RunTest(const FString& Parameters)
 	}
 	World->DestroyWorld(false);
 	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGroundItemSettleTest,
+	"Mattekar.Rendering.Presentation.GroundItemSettle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcGroundItemSettleTest::RunTest(const FString& Parameters)
+{
+	// #10202: a coin pile's ball of 10 cm around its base holds it 10 cm over a floor, a slope and a table.
+	UStaticMesh* Slab = CreateSettleTestBox(FVector3f(-200, -200, -10), FVector3f(200, 200, 0));
+	UStaticMesh* Coins = CreateSettleTestBox(FVector3f(-10, -10, 0), FVector3f(10, 10, 4));
+	UStaticMesh* Table = CreateSettleTestBox(FVector3f(-60, -60, 0), FVector3f(60, 60, 75));
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	if (!TestNotNull(TEXT("Test meshes build"), Slab) || !Coins || !Table || !TestNotNull(TEXT("A test world"), World))
+	{
+		return false;
+	}
+	SpawnSettleTestMesh(*World, *Slab, FVector::ZeroVector);
+	UStaticMeshComponent* Slope = SpawnSettleTestMesh(*World, *Slab, FVector(1000, 0, 0));
+	Slope->SetMobility(EComponentMobility::Movable);
+	Slope->SetWorldRotation(FRotator(20, 0, 0));
+	SpawnSettleTestMesh(*World, *Table, FVector(100, 100, 0));
+	UStaticMeshComponent* Pile = SpawnSettleTestMesh(*World, *Coins, FVector(0, 0, 3000));
+	const AActor& Item = *Pile->GetOwner();
+	const FBox Drawn = AcGroundItemSettle::FindDrawnBox(Item);
+	TestTrue(TEXT("What it draws, in its own frame"), Drawn.Equals(FBox(FVector(-10, -10, 0), FVector(10, 10, 4)), 0.01));
+	static constexpr double Ball = 10.0;
+	const auto Drop = [&](const FVector& At, TOptional<double> Reach = Ball, bool bFalling = false, double Yaw = 0.0)
+	{
+		return AcGroundItemSettle::MeasureDrop(Item, Drawn, FTransform(FRotator(0, Yaw, 0), At), Reach, bFalling);
+	};
+	TestNearlyEqual(TEXT("On the floor"), Drop(FVector(0, 0, 10)), 10.0, 0.05);
+	TestNearlyEqual(TEXT("turned"), Drop(FVector(0, 0, 10), Ball, false, 30.0), 10.0, 0.05);
+	TestNearlyEqual(TEXT("On the table"), Drop(FVector(100, 100, 85)), 10.0, 0.05);
+	TestEqual(TEXT("Lying already"), Drop(FVector(0, 0, 0), 0.0), 0.0);
+	TestEqual(TEXT("Sunk in stays"), Drop(FVector(0, 0, -3), -3.0), 0.0);
+	TestEqual(TEXT("Put up high stays"), Drop(FVector(0, 0, 60)), 0.0);
+	TestNearlyEqual(TEXT("No further than its ball holds it up"), Drop(FVector(0, 0, 10), 4.0), 4.0, 0.05);
+	TestEqual(TEXT("A ball past the limit leaves it"), Drop(FVector(0, 0, 10), 15.0), 0.0);
+	TestNearlyEqual(TEXT("With no ball of its own the gap decides"), Drop(FVector(0, 0, 6), {}), 6.0, 0.05);
+	TestNearlyEqual(TEXT("Falling, it is down by as much as on the ground"), Drop(FVector(0, 0, 60), Ball, true), 10.0, 0.05);
+	TestNearlyEqual(TEXT("and does not jump where it lands"), Drop(FVector(0, 0, 10.5), Ball, true), 10.0, 0.05);
+
+	// A ball that sits 6 cm over its item's origin reaches less far under it, but only while the item stands upright.
+	const FSphere HighBall(FVector(0, 0, 6), 10.0);
+	const auto Reach = [&](const FRotator& Turn, double Scale)
+	{
+		return AcGroundItemSettle::MeasureBallReach(MakeArrayView(&HighBall, 1), FTransform(Turn, FVector(5, 5, 50), FVector(Scale))).Get(-1.0);
+	};
+	TestNearlyEqual(TEXT("Its ball's reach upright"), Reach(FRotator::ZeroRotator, 1.0), 4.0, 0.01);
+	TestNearlyEqual(TEXT("on its side"), Reach(FRotator(90, 0, 0), 1.0), 10.0, 0.01);
+	TestNearlyEqual(TEXT("upside down at half size"), Reach(FRotator(180, 0, 0), 0.5), 8.0, 0.01);
+	TestFalse(TEXT("No ball, no reach"), AcGroundItemSettle::MeasureBallReach({}, FTransform::Identity).IsSet());
+
+	// The slope rises along X: its uphill side touches first, and nothing of it goes into the slope there.
+	const double Rise = FMath::Tan(FMath::DegreesToRadians(20.0));
+	const double OnSlope = Drop(FVector(1000, 0, Ball / FMath::Cos(FMath::DegreesToRadians(20.0))));
+	TestTrue(TEXT("On a slope it goes down"), OnSlope > 5.0);
+	TestTrue(TEXT("to its first contact"), OnSlope <= Ball / FMath::Cos(FMath::DegreesToRadians(20.0)) - 6.9 * Rise);
+
+	// Another item right under it: they lie in one another, as the client has them.
+	UStaticMeshComponent* Other = SpawnSettleTestMesh(*World, *Coins, FVector(0, 0, 0));
+	TestNearlyEqual(TEXT("A fixture under it holds it"), Drop(FVector(0, 0, 10)), 6.0, 0.05);
+	Other->GetOwner()->Tags.Add(AcGroundItemSettle::LooseItemTag);
+	TestNearlyEqual(TEXT("another loose item does not"), Drop(FVector(0, 0, 10)), 10.0, 0.05);
+	World->DestroyWorld(false);
+	return true;
 }
 #endif

@@ -69,6 +69,30 @@ namespace
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPaintedWaterTest, "Mattekar.Water.Issue10251.PaintedWater",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPaintedWaterTest::RunTest(const FString&)
+{
+	using namespace AcWaterTerrainGrid;
+	// West texels are sand with a little water, east texels water with a little sand.
+	const uint8 Shore[4][2] = {{0x01, 0x11}, {0x11, 0x01}, {0x01, 0x11}, {0x11, 0x01}};
+	const float Shares[4] = {0.1f, 0.1f, 0.1f, 0.1f};
+	TestEqual(TEXT("the bank side"), PaintedWaterShare(Shore, Shares, 0.0f, 0.5f), 0.1f, 0.001f);
+	TestEqual(TEXT("the water side"), PaintedWaterShare(Shore, Shares, 1.0f, 0.5f), 0.9f, 0.001f);
+	TestEqual(TEXT("half way across"), PaintedWaterShare(Shore, Shares, 0.5f, 0.5f), 0.5f, 0.001f);
+	const uint8 Water[4][2] = {{0x10, 0x14}, {0x14, 0x10}, {0x16, 0x11}, {0x12, 0x13}};
+	TestEqual(TEXT("two kinds of water are all water"), PaintedWaterShare(Water, Shares, 0.3f, 0.7f), 1.0f, 0.001f);
+	const uint8 Crowded[4][2] = {{0x01, 0x10}, {0x05, 0x11}, {0x01, 0x10}, {0x05, 0x11}};
+	const float Third[4] = {0.3f, 0.3f, 0.3f, 0.3f};
+	TestEqual(TEXT("water under two stronger types is not drawn"), PaintedWaterShare(Crowded, Third, 0.5f, 0.5f), 0.0f, 0.001f);
+	TestFalse(TEXT("the dry bank shows no water"), IsPaintedWaterVisible(0.1f, 0.0f));
+	TestTrue(TEXT("shallows show water"), IsPaintedWaterVisible(0.4f, 0.0f));
+	TestFalse(TEXT("a road through water is dry"), IsPaintedWaterVisible(1.0f, 0.5f));
+	TestTrue(TEXT("a road's faint edge is not"), IsPaintedWaterVisible(1.0f, 0.05f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWaterTerrainDerivedSeaSurfaceTest,
 	"Mattekar.Water.Issue1164.TerrainDerivedSeaSurface",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -290,6 +314,12 @@ bool FAcWaterTerrainDerivedSeaSurfaceTest::RunTest(const FString&)
 	TestEqual(TEXT("floating details use the shallow sheet height"), FloatingHeight, 0.0f);
 	TestFalse(TEXT("the dry side of the same sheet stays clear"),
 		Domain->TryGetFlatWaterHeight(SeaB, FVector2D(BX + 1.5 * 2400.0, -BY - 4.5 * 2400.0), FloatingHeight));
+	TestTrue(TEXT("the sheet is drawn over the open shallows"),
+		Domain->IsSheetDrawnAt(FVector2D(BX + 6.5 * 2400.0, -BY - 4.5 * 2400.0)));
+	TestTrue(TEXT("the sea's sheet reaches in toward the shore"),
+		Domain->IsSheetDrawnAt(FVector2D(BX + 3.8 * 2400.0, -BY - 4.5 * 2400.0)));
+	TestFalse(TEXT("the sheet is not drawn on the bank of the waterline cell"),
+		Domain->IsSheetDrawnAt(FVector2D(BX + 3.2 * 2400.0, -BY - 4.5 * 2400.0)));
 	TestTrue(TEXT("staged regions are marked terrain-derived"),
 		Domain->IsTerrainDerivedLandblockForTesting(SeaA) &&
 		Domain->IsTerrainDerivedLandblockForTesting(SeaB));

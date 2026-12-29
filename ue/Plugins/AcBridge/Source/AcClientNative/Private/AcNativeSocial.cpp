@@ -502,6 +502,7 @@ void FAcNativeSessionWorker::SendSocial(const FAcNativeSocialCommand& Command)
 			PostStatus(TEXT("The social action could not be sent."), true);
 			return;
 		}
+		LastSocialRequestAt = FPlatformTime::Seconds();
 		FScopeLock Lock(&UpdateMutex);
 		switch ((*Action)->Type)
 		{

@@ -14,7 +14,7 @@ and Surface Detail.
 The responses:
 - conifers take a fine needle dusting on their sky-exposed boughs;
 - bare-crown broadleaf trees shed cards in Winter in the opacity mask at every wind distance.
-  The wind broadleaf spreads its bare limbs (LIFT_CODE);
+  The oak retains the same low forks as its summer crown.
 - wetland trees (M_SwampYellowLeaves) go dormant under sky-exposed snow dusting and glints (#8230); at the
   bare-crown cover they shed bough by bough and swap to their bare wood (#8584);
 - the flowering bushes drop their blooms and mute their leaves;
@@ -200,46 +200,6 @@ float Spray=frac(52.982*frac(dot(floor(V/14.0),float3(0.06711,0.00584,0.03371))+
 float Gate=0.5*(Bough+Spray);
 return Loss>Gate*Gate ? 0.0 : Surface;
 '''
-# The wind tree carries 84 almost horizontal spokes up a straight leader. Lower the leader and bend it
-# off centre above the first fork. Move the roots of the limbs with it, then raise the lower scaffolds
-# and spread the higher ones out into a rounded crown. All vertices on a limb share its authored frame.
-LIFT_CODE = '''
-Scale=1.0;
-[branch] if (Baked>0.5) return Local;
-float Lift=saturate(Loss);
-float3 A=End-Pivot; A.z=0.0;
-bool Trunk=Pivot.z<30.0||dot(A,A)<1e-4;
-float3 Root=Trunk?Local:Pivot;
-float Height=saturate((Root.z-175.0)/530.0);
-float Fork=smoothstep(0.0,0.65,Height);
-float3 Bend=float3(85.0*Fork-36.0*Height,38.0*sin(Height*5.0)*Fork,-150.0*Height);
-float3 Target=Root+Bend;
-[branch] if (!Trunk)
-{
-    float H=frac(sin(dot(floor(End*0.5),float3(12.9898,78.233,37.719)))*43758.5453);
-    float Reach=frac(H*23.0);
-    float Angle=lerp(0.40,0.98,H)-0.24*Height;
-    float3 K=normalize(cross(A,float3(0.0,0.0,1.0)));
-    float3 V=Local-Pivot;
-    // Crimp the few surviving leaf fans around the shoot and turn down their edges.
-    float Side=dot(V,K);
-    V-=LEAF*(K*Side*0.48+float3(0,0,0.055*min(Side*Side,100.0)));
-    float C=cos(Angle); float S=sin(Angle);
-    float3 Raised=V*C+cross(K,V)*S+K*dot(K,V)*(1.0-C);
-    float Span=saturate(length(V.xy)/180.0);
-    Raised.xy*=lerp(1.45,1.95,Reach);
-    Raised+=K*(Span*Span*lerp(-52.0,52.0,frac(H*7.0)));
-    Raised.z=Raised.z*lerp(1.42,1.0,Height)+Span*Span*48.0;
-    // Turn the tips back toward the sky as they leave the limb. The centreline stays put.
-    float Shoot=saturate(abs(Side)/65.0);
-    Raised.z+=Shoot*Shoot*lerp(9.0,16.0,Reach);
-    // Prune entire spokes, including their wind motion, to let the main forks show through.
-    float Retain=step(0.52,frac(H*41.0));
-    Scale=lerp(1.0,Retain,Lift);
-    Target+=Raised*Retain;
-}
-return lerp(Local,Target,Lift);
-'''
 # The orchard mesh ends in a single taper above its six scaffolds. Bend that leader into the
 # crown and open the outer shoots above the crotch. The lowest 260 cm stay at their rest positions.
 ORCHARD_CODE = '''
@@ -269,7 +229,6 @@ float3 Bend=float3(90.0*T*T,48.0*sin(5.0*T)*T,-136.0*T);
 return Local+Bend*saturate(Winter);
 '''
 BOUGH_LIFT_TARGET = 'Winter bough lift'
-LIFTED_BROADLEAF = ('temperate-wind-broadleaf',)
 BARE_OFFSET_CODE = 'return (Baked<0.5 && Winter>0.0)?Target-Position+Offset*Scale:Offset;'
 AUTUMN_COLOUR = '''
 [branch] if (Autumn.x>0.0)
@@ -968,10 +927,11 @@ def autumn_crown(material, asset, helper, growth):
     return crown
 
 
-def bare_broadleaf(material, asset, leaf, lift=False, orchard=False, palette=None, birch=False):
+def bare_broadleaf(material, asset, leaf, orchard=False, palette=None, birch=False):
     """Mask leaves independently of wind. Rebuild from the original graph on each run."""
     mel = unreal.MaterialEditingLibrary
     strip_bare_broadleaf(material)
+    oak = asset == 'temperate-wind-broadleaf'
     mask_code = LEAF_MASKS[leaf]
     season, cover = season_inputs(material, 2600, 1700)
 
@@ -1032,6 +992,10 @@ def bare_broadleaf(material, asset, leaf, lift=False, orchard=False, palette=Non
         bindings = [('Surface', source, output), ('Mask', mask, ''), ('Local', local, ''),
                     ('Winter', weight, ''), ('Normal', normal, ''), ('Growth', growth, ''),
                     ('Autumn', autumn, '')] + colour_inputs
+        if oak:
+            # The blue channel on the wood carries its snow-bearing width.
+            # The tips are too fine to support the broad limbs' mantle.
+            code = code.replace('Snow*Load', 'Snow*Load*Mask.b')
         node_pigment = pigment + autumn_code
         if transmission == '1.0' and not orchard:
             dry_base = _dry_base_for_transmission(material, source)
@@ -1051,13 +1015,13 @@ def bare_broadleaf(material, asset, leaf, lift=False, orchard=False, palette=Non
         material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED)
     else:
         source, output = root_input(material, unreal.MaterialProperty.MP_OPACITY_MASK)
-    code = fill(BOUGH_MASK_CODE if leaf != 'vertex' else WIND_MASK_CODE if lift else CARD_MASK_CODE)
+    code = fill(BOUGH_MASK_CODE if leaf != 'vertex' else WIND_MASK_CODE if oak else CARD_MASK_CODE)
     bindings = [('Surface', source, output), ('Mask', mask, ''),
-                ('Loss' if lift else 'Winter', weight, ''),
+                ('Loss' if oak else 'Winter', weight, ''),
                 ('Random', random, '')]
     if leaf != 'vertex':
         bindings.append(('Pivot', bough_frame(material)[0], ''))
-    if lift:
+    if oak:
         pivot, end = bough_frame(material)
         bindings.extend([('Local', local, ''), ('Pivot', pivot, ''), ('End', end, '')])
     if orchard:
@@ -1069,7 +1033,7 @@ def bare_broadleaf(material, asset, leaf, lift=False, orchard=False, palette=Non
     node = custom_node(material, CROWN_MASK, code, bindings,
                        unreal.CustomMaterialOutputType.CMOT_FLOAT1, 3300, 2300)
     assert mel.connect_material_property(node, '', unreal.MaterialProperty.MP_OPACITY_MASK)
-    if not (lift or orchard):
+    if not orchard:
         return
     # The branch pose still needs WPO where sway stops. Feed the same independent
     # radius as grass burial to the motion function, before the bough rotation.
@@ -1090,10 +1054,9 @@ def bare_broadleaf(material, asset, leaf, lift=False, orchard=False, palette=Non
     baked.set_editor_property('use_custom_primitive_data', True)
     baked.set_editor_property('primitive_data_index', WINTER_POSE_BAKED_INDEX)
     pivot, end = bough_frame(material)
-    target_code = ORCHARD_CODE if orchard else LIFT_CODE
-    inputs = [('Mask', mask, ''), ('Local', local, ''), ('Loss' if lift else 'Winter', weight, ''),
+    inputs = [('Mask', mask, ''), ('Local', local, ''), ('Winter', weight, ''),
               ('Random', random, ''), ('Pivot', pivot, ''), ('End', end, ''), ('Baked', baked, '')]
-    twig = custom_node(material, BOUGH_LIFT_TARGET if lift else TWIG_TARGET, fill(target_code),
+    twig = custom_node(material, TWIG_TARGET, fill(ORCHARD_CODE),
                        inputs, unreal.CustomMaterialOutputType.CMOT_FLOAT3, 2900, 2100)
     scale = unreal.CustomOutput()
     scale.set_editor_property('output_name', 'Scale')
@@ -1441,8 +1404,7 @@ def apply(material, asset):
     elif asset in NORMAL_DUSTED_CONIFERS:
         dust_conifer(material, sky=False)
     elif asset in VERTEX_LEAF_BROADLEAF:
-        bare_broadleaf(material, asset, 'vertex', lift=asset in LIFTED_BROADLEAF,
-                       orchard=asset == 'yaraq-apple-tree')
+        bare_broadleaf(material, asset, 'vertex', orchard=asset == 'yaraq-apple-tree')
     elif asset in UV_LEAF_BROADLEAF:
         bare_broadleaf(material, asset, 'uv', palette=SPRING_PALETTES.get(asset), birch=asset.endswith('-birch'))
     elif asset in DUSTED_WETLAND_LEAVES:

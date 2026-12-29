@@ -1,6 +1,7 @@
 #include "AcAuthoredPropComponent.h"
 
 #include "AcAuthoredPropPolicy.h"
+#include "AcGroundItemSettle.h"
 #include "CollisionQueryParams.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -38,6 +39,8 @@ void UAcAuthoredPropComponent::SettleOnTable()
 	using namespace AcAuthoredProp;
 	const ERole Value = Role(Identity);
 	if (Cast<UInstancedStaticMeshComponent>(Source)) { return; }
+	// A dropped one the mirror already draws on the surface under it (#10202).
+	if (GetOwner()->ActorHasTag(AcGroundItemSettle::LoweredItemTag)) { return; }
 	// Offsets add to the parts' mount; measurements use the kit's own (setup) frame.
 	const FTransform Mount = PartMount();
 	// The smith's upstairs alcove (room 0x034F0005, in Holtburg and Glenden Wood) stands its basin about a metre

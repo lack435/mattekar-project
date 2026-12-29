@@ -47,102 +47,122 @@
     {
       "file": "step_01.wav",
       "source": "River-810481.mp3",
-      "start": 0.54,
-      "duration": 0.53,
-      "gain_db": 13.038,
-      "sha256": "c47e5eb9ca4e406627dcfce51ce6874b625475b2f88e77ad2030847eeec16a96",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 6.191,
+      "duration": 0.38,
+      "gain_db": 15.791,
+      "sha256": "c1ed7da8f472969ad5cc217368cdf793742d6bd2997a4211ef4bf1a5e5755301",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "step_02.wav",
       "source": "River-810481.mp3",
-      "start": 1.52,
-      "duration": 0.53,
-      "gain_db": 12.93,
-      "sha256": "839c9a7d953d7465d96a9fc407a5a23e72324a8d6a0759add88e9ed2c76d7178",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 9.055,
+      "duration": 0.38,
+      "gain_db": 16.366,
+      "sha256": "c87e3c951d16b5d61c5da9a8b91788efdbdce3ad341f9a689454bf063a96ec76",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "step_03.wav",
       "source": "River-810481.mp3",
-      "start": 5.12,
-      "duration": 0.53,
-      "gain_db": 13.941,
-      "sha256": "e5af493b99ad2d3d8fc2f0a89765e483acbe572103a555ce9efd36bc30c9f237",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 11.612,
+      "duration": 0.38,
+      "gain_db": 20.72,
+      "sha256": "78f333e3de03f629e5b2900ab566b77688f8c0bd0a0bb6a057b0740c05fe21a7",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "step_04.wav",
       "source": "River-810481.mp3",
-      "start": 8.9,
-      "duration": 0.53,
-      "gain_db": 14.14,
-      "sha256": "29a1981b778691c1fe1f3191896bbca93ae162ec9b4a13c53963e854937429a4",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 17.89,
+      "duration": 0.38,
+      "gain_db": 17.421,
+      "sha256": "bcc136b3a77a9ccc9167d374a0c3c90ff7ec0103e70dd3bf07f9095e37b87ecd",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "step_05.wav",
       "source": "River-810481.mp3",
-      "start": 10.7,
-      "duration": 0.53,
-      "gain_db": 14.704,
-      "sha256": "4043f8d5f1937cfe9630e5d6d44dd82614340cfff5734a67fa97f6eb5a134f78",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 18.912,
+      "duration": 0.38,
+      "gain_db": 13.904,
+      "sha256": "8dc2fdc5b2968a10ccc3658cbc6200a6af1bd84b93d29bc18104c62ec9aba4b8",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "step_06.wav",
       "source": "River-810481.mp3",
-      "start": 22.55,
-      "duration": 0.53,
-      "gain_db": 6.626,
-      "sha256": "d469a9f6a2f88838651d76064e9db2b9a8e77c5cf6d100cbf040481c8831a5f3",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 22.693,
+      "duration": 0.38,
+      "gain_db": 14.538,
+      "sha256": "b46342a9a7b2852ef7ab91483122e446b1ce3edd22919a5b492801ada27af85b",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "step_07.wav",
       "source": "River-810481.mp3",
-      "start": 25.35,
-      "duration": 0.53,
-      "gain_db": 9.513,
-      "sha256": "539096da0a495eeec2f531ba2fba4eb671067669be5b9621fce89fd370a4c5d6",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 25.5,
+      "duration": 0.38,
+      "gain_db": 14.629,
+      "sha256": "1a49e216020511d1e6cb67916d5eca2a1191e90efd0cfbf55438f73b0a3cf38c",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "step_08.wav",
       "source": "River-810481.mp3",
-      "start": 29.15,
-      "duration": 0.53,
-      "gain_db": 1.897,
-      "sha256": "139c2ec0428ecd5a3186df4f0f36d5b709506a9cddbd178ca303bd5edefa39ad",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 26.444,
+      "duration": 0.38,
+      "gain_db": 20.248,
+      "sha256": "99d88b94318aeb8f0b3b90bfb2aef5cb4076489f98f84bbf94385edb3987e81c",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "step_09.wav",
       "source": "River-810481.mp3",
-      "start": 37.75,
-      "duration": 0.53,
-      "gain_db": 8.958,
-      "sha256": "fe84d68cd29bfd6bfb8b2058304ebcf88a71a0d91d852e68f6df8bab27243ed7",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 29.32,
+      "duration": 0.38,
+      "gain_db": 7.027,
+      "sha256": "d8ef93a81fae03cc148474affa703456973fce9051073cdb57d253346d6f97d1",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "step_10.wav",
       "source": "River-810481.mp3",
-      "start": 44.25,
-      "duration": 0.53,
-      "gain_db": 7.673,
-      "sha256": "dc9540b92213c492141c3bffc9238d4ee7f5b3becb8373d0abdec7c8a381cfc6",
-      "fade_in_s": 0.045,
-      "fade_out_s": 0.22
+      "start": 37.891,
+      "duration": 0.38,
+      "gain_db": 5.9,
+      "sha256": "d2d287a588630e64d77fa543a57f141de2a33bfb30ce151e7a082c372c358b09",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
+    },
+    {
+      "file": "step_11.wav",
+      "source": "River-810481.mp3",
+      "start": 38.874,
+      "duration": 0.38,
+      "gain_db": 19.003,
+      "sha256": "2fd8a88c47d0bb8acc33d16d8008082e17f5d72f750d19508461de3e574cc679",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
+    },
+    {
+      "file": "step_12.wav",
+      "source": "River-810481.mp3",
+      "start": 39.508,
+      "duration": 0.38,
+      "gain_db": 13.039,
+      "sha256": "8dde5bbd005336dc690334384148f3766dfdda56b9d1ecc2ee98065cdd2b4eb1",
+      "fade_in_s": 0.008,
+      "fade_out_s": 0.2
     },
     {
       "file": "push_01.wav",
@@ -179,5 +199,5 @@
       "loop_crossfade_s": 1.5
     }
   ],
-  "process": "FFmpeg decode to 32 kHz mono, DC removal, alimiter=limit=0.24:attack=5:release=65:level=false:latency=true, step fades and -4 dB trim before limiting, filtered river and bow wash mixed before push gain and limiting then equal-power loop with 0.24 peak ceiling, PCM16"
+  "process": "FFmpeg decode to 32 kHz mono, DC removal, alimiter=limit=0.24:attack=5:release=65:level=false:latency=true, step fades, steps matched to -32.0 dB of A-weighted energy after limiting, filtered river and bow wash mixed before push gain and limiting then equal-power loop with 0.24 peak ceiling, PCM16"
 }

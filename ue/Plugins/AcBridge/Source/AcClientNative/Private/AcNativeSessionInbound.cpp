@@ -136,7 +136,7 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 			return;
 		}
 	}
-	if (Phase == EAcNativeSessionPhase::Closing)
+	if (ObserveLogoffRefusal(Data, Size, Now) || Phase == EAcNativeSessionPhase::Closing)
 	{
 		return;
 	}

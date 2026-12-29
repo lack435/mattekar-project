@@ -1,4 +1,8 @@
 """Broadleaf-only crown palette and directional branch response."""
+import hashlib
+import json
+from pathlib import Path
+
 import unreal
 
 ROTATION_CODE = """
@@ -31,11 +35,61 @@ return R*(C-1)+cross(Axis,R)*S+Axis*dot(Axis,R)*(1-C);
 """
 PALETTE_CODE = """
 float Leaf=step(Color.r+0.001,Color.g);
-float Height=smoothstep(260.0,710.0,Local.z);
-float Variation=lerp(0.72,1.12,saturate((Color.g-0.06)/0.14));
-float3 Green=lerp(float3(0.009,0.029,0.008),float3(0.080,0.086,0.014),Height);
-return lerp(Color.rgb,Green*Variation,Leaf);
+float3 Clump=float3(Color.r/0.35,(Color.g-0.50)/0.35,Color.b*2);
+float Height=lerp(.80,1.0,smoothstep(160.0,630.0,Local.z));
+// Small leaves lose their internal shade as the mips merge. Restore
+// the cooler canopy mass on the way out of the close inspection range.
+float3 Shade=lerp(1.0,float3(.49,.57,.56),smoothstep(220.0,620.0,Depth));
+return Atlas.rgb*lerp(Color.rrr,Clump*Height*Shade,Leaf);
 """
+
+
+def pins_for(*names):
+    pins = []
+    for name in names:
+        pin = unreal.CustomInput()
+        pin.set_editor_property('input_name', name)
+        pins.append(pin)
+    return pins
+
+
+def oak_atlas(material, color):
+    """Single shared BC7 lookup. Shoots use atlas UVs and the wood repeats inside its padded tile."""
+    from tree_needle_atlas import import_needle_atlas
+    root = 'Mattekar/Rendition/WorldArt/TemperateBroadleaf'
+    source = Path(unreal.Paths.project_dir()) / 'SourceArt' / root
+    record = json.loads((source / 'temperate-wind-broadleaf.provenance.json').read_bytes())['oak_atlas']
+    path = source / record['file']
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == record['sha256']
+    texture = import_needle_atlas(unreal.AssetToolsHelpers.get_asset_tools(), '/Game/' + root, path)
+    texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
+    texture.set_editor_property('srgb', True)
+    assert unreal.EditorAssetLibrary.save_loaded_asset(texture)
+    mel = unreal.MaterialEditingLibrary
+    make = mel.create_material_expression
+    uv = make(material, unreal.MaterialExpressionTextureCoordinate, -1800, -800)
+    coords = make(material, unreal.MaterialExpressionCustom, -1550, -800)
+    coords.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT2)
+    coords.set_editor_property('code',
+        'return Color.g>Color.r ? UV.xy : (float2(1056,3104)+960*frac(UV.xy))/4096;')
+    coords.set_editor_property('inputs', pins_for('Color', 'UV'))
+    assert mel.connect_material_expressions(color, '', coords, 'Color')
+    assert mel.connect_material_expressions(uv, '', coords, 'UV')
+    sample = make(material, unreal.MaterialExpressionTextureSample, -1300, -800)
+    sample.set_editor_property('texture', texture)
+    assert mel.connect_material_expressions(coords, '', sample, 'UVs')
+    cutout = make(material, unreal.MaterialExpressionCustom, -970, -1250)
+    cutout.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    # Keep the open spaces at the shoot tips. Fine leaves otherwise vanish
+    # against the sky once a whole tuft samples the smallest atlas mips.
+    cutout.set_editor_property('code', 'return Color.g>Color.r ? saturate(Coverage*1.25) : 1.0;')
+    cutout.set_editor_property('inputs', pins_for('Color', 'Coverage'))
+    assert mel.connect_material_expressions(color, '', cutout, 'Color')
+    assert mel.connect_material_expressions(sample, 'A', cutout, 'Coverage')
+    material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED)
+    material.set_editor_property('opacity_mask_clip_value', .333)
+    assert mel.connect_material_property(cutout, '', unreal.MaterialProperty.MP_OPACITY_MASK)
+    return sample
 
 
 def apply(material):
@@ -52,14 +106,12 @@ def apply(material):
         palette=mel.create_material_expression(material,unreal.MaterialExpressionCustom,-800,-900)
         palette.set_editor_property('description','Broadleaf crown gradient')
         # Replacing the pins on a live palette triggers a compile with its inputs disconnected.
-        pins=[]
-        for name in ('Color','Local'):
-            pin=unreal.CustomInput()
-            pin.set_editor_property('input_name',name)
-            pins.append(pin)
-        palette.set_editor_property('inputs',pins)
+        palette.set_editor_property('inputs',pins_for('Color','Local','Atlas','Depth'))
+        depth=mel.create_material_expression(material,unreal.MaterialExpressionPixelDepth,-1050,-820)
+        assert mel.connect_material_expressions(depth,'',palette,'Depth')
         assert mel.connect_material_expressions(color,'',palette,'Color')
         assert mel.connect_material_expressions(local,'',palette,'Local')
+        assert mel.connect_material_expressions(oak_atlas(material,color),'RGB',palette,'Atlas')
     palette.set_editor_property('output_type',unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     palette.set_editor_property('code',PALETTE_CODE)
     # Every target is required: a shared builder that renames or rewrites one must
@@ -86,10 +138,10 @@ def apply(material):
     assert mel.connect_material_expressions(wind,'',rotate,'Wind')
     assert mel.connect_material_expressions(time,'',rotate,'Time')
     rotate.set_editor_property('code',ROTATION_CODE)
-    bark=next(n for n in customs if 'struct BarkNoise' in n.get_editor_property('code'))
-    code=bark.get_editor_property('code')
-    assert 'crack)*.72' in code or 'crack)*.48' in code, 'Shared bark gain changed; review broadleaf override'
-    bark.set_editor_property('code',code.replace('crack)*.72','crack)*.48'))
+    bark=next(n for n in customs if 'struct BarkNoise' in n.get_editor_property('code')
+              or n.get_editor_property('description')=='Oak bark relief')
+    bark.set_editor_property('description','Oak bark relief')
+    bark.set_editor_property('code', 'return float4(Color.rgb,Color.g*4.0*step(MaskColor.g,MaskColor.r));')
     assert mel.connect_material_expressions(palette,'',bark,'Color')
     # Leaf transmission tints with the palette; MaskColor keeps classifying on raw
     # vertex colour, as it does for the bark. Found by its code: the winter response

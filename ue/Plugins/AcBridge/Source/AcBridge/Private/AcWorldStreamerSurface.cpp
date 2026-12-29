@@ -9,6 +9,7 @@
 #include "AcAssetLibrary.h"
 #include "AcBridgeSubsystem.h"
 #include "AcSeasonDomain.h"
+#include "AcWaterTerrainGrid.h"
 #include "AcWorldStreamerSurfaceUtilities.h"
 #include "Util/AcFrameMath.h"
 #include "Util/AcSeasonTerrainCover.h"
@@ -117,37 +118,65 @@ bool UAcWorldStreamer::BuildPaddedSnowControlPlanes(uint32 Word, TArray<uint8>& 
 	return true;
 }
 
+const FAcEnvironmentSurfaceSemanticTile* UAcWorldStreamer::ResolveControlTexel(uint32 Word, int32 X, int32 Y,
+	int64& OutIndex)
+{
+	const int32 N = BakedTerrain->GetControlResolution();
+	const int32 NbX = static_cast<int32>((Word >> 8) & 0xff) + (X < 0 ? -1 : (X >= N ? 1 : 0));
+	const int32 NbY = static_cast<int32>(Word & 0xff) + (Y < 0 ? -1 : (Y >= N ? 1 : 0));
+	int32 LocalX = X < 0 ? X + N : (X >= N ? X - N : X);
+	int32 LocalY = Y < 0 ? Y + N : (Y >= N ? Y - N : Y);
+	const FAcEnvironmentSurfaceSemanticTile* Tile = nullptr;
+	if (NbX >= 0 && NbX <= 255 && NbY >= 0 && NbY <= 255)
+	{
+		Tile = ResolveEnvironmentSurfaceSemanticTile(
+			(static_cast<uint32>(NbX) << 8) | static_cast<uint32>(NbY));
+	}
+	if (!Tile || !Tile->bValid)
+	{
+		Tile = ResolveEnvironmentSurfaceSemanticTile(Word);
+		LocalX = FMath::Clamp(X, 0, N - 1);
+		LocalY = FMath::Clamp(Y, 0, N - 1);
+	}
+	OutIndex = (static_cast<int64>(LocalY) * N + LocalX) * BakedTerrain->GetControlBytesPerTexel();
+	return Tile && Tile->bValid ? Tile : nullptr;
+}
+
+bool UAcWorldStreamer::IsWaterPaintedOnTerrain(uint32 LandblockWord, const FVector& AcLocalOrigin, float RoadWeight)
+{
+	const float Scale = BakedTerrain->GetControlResolution() / AcUtil::AcLandblockMeters;
+	const float SourceX = static_cast<float>(AcLocalOrigin.X) * Scale - 0.5f;
+	const float SourceY = static_cast<float>(AcLocalOrigin.Y) * Scale - 0.5f;
+	const int32 X0 = FMath::FloorToInt(SourceX);
+	const int32 Y0 = FMath::FloorToInt(SourceY);
+	uint8 Types[4][2] = {};
+	float Shares[4] = {};
+	for (int32 Texel = 0; Texel < 4; ++Texel)
+	{
+		int64 Index = 0;
+		const FAcEnvironmentSurfaceSemanticTile* Tile =
+			ResolveControlTexel(LandblockWord, X0 + (Texel & 1), Y0 + (Texel >> 1), Index);
+		if (!Tile || !Tile->IndexPlane.IsValidIndex(Index + 1) || !Tile->WeightPlane.IsValidIndex(Index))
+		{
+			return false;
+		}
+		Types[Texel][0] = Tile->IndexPlane[Index];
+		Types[Texel][1] = Tile->IndexPlane[Index + 1];
+		Shares[Texel] = static_cast<float>(Tile->WeightPlane[Index]) / 255.0f;
+	}
+	return AcWaterTerrainGrid::IsPaintedWaterVisible(
+		AcWaterTerrainGrid::PaintedWaterShare(Types, Shares, SourceX - X0, SourceY - Y0), RoadWeight);
+}
+
 float UAcWorldStreamer::SampleBlurredSnowControlWeight(uint32 Word, float SourceX,
 	float SourceY, int32 Channel)
 {
-	const int32 N = BakedTerrain->GetControlResolution();
-	const int32 Bpt = BakedTerrain->GetControlBytesPerTexel();
-	const int32 LbX = static_cast<int32>((Word >> 8) & 0xff);
-	const int32 LbY = static_cast<int32>(Word & 0xff);
 	auto SampleByte = [&](int32 X, int32 Y)
 	{
-		int32 Dx = X < 0 ? -1 : (X >= N ? 1 : 0);
-		int32 Dy = Y < 0 ? -1 : (Y >= N ? 1 : 0);
-		int32 LocalX = X < 0 ? X + N : (X >= N ? X - N : X);
-		int32 LocalY = Y < 0 ? Y + N : (Y >= N ? Y - N : Y);
-		const int32 NbX = LbX + Dx;
-		const int32 NbY = LbY + Dy;
-		const FAcEnvironmentSurfaceSemanticTile* Tile = nullptr;
-		if (NbX >= 0 && NbX <= 255 && NbY >= 0 && NbY <= 255)
-		{
-			Tile = ResolveEnvironmentSurfaceSemanticTile(
-				(static_cast<uint32>(NbX) << 8) | static_cast<uint32>(NbY));
-		}
-		if (!Tile || !Tile->bValid)
-		{
-			Tile = ResolveEnvironmentSurfaceSemanticTile(Word);
-			LocalX = FMath::Clamp(X, 0, N - 1);
-			LocalY = FMath::Clamp(Y, 0, N - 1);
-		}
-		if (!Tile || !Tile->bValid) { return 0.0f; }
-		const int64 Index = (static_cast<int64>(LocalY) * N + LocalX) * Bpt + Channel;
-		return Tile->WeightPlane.IsValidIndex(Index)
-			? static_cast<float>(Tile->WeightPlane[Index]) / 255.0f : 0.0f;
+		int64 Index = 0;
+		const FAcEnvironmentSurfaceSemanticTile* Tile = ResolveControlTexel(Word, X, Y, Index);
+		return Tile && Tile->WeightPlane.IsValidIndex(Index + Channel)
+			? static_cast<float>(Tile->WeightPlane[Index + Channel]) / 255.0f : 0.0f;
 	};
 	auto Bilinear = [&](float X, float Y)
 	{

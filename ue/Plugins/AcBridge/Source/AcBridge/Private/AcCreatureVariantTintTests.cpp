@@ -107,6 +107,21 @@ bool FAcCreatureVariantTintTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("palette-3 carries no mark shifts"),AcReadCreaturePilotPalette(ValidShifts.Replace(TEXT("palette-4"),TEXT("palette-3")),Read,Error));
 	TestFalse(TEXT("a shift names a Local part"),AcReadCreaturePilotPalette(ValidShifts.Replace(TEXT("\"14\""),TEXT("\"head\"")),Read,Error));
 	TestFalse(TEXT("a shift stays within 50 cm"),AcReadCreaturePilotPalette(ValidShifts.Replace(TEXT("2.5"),TEXT("51")),Read,Error));
+	FAcCreaturePilotPalette Eyed = Palette;
+	Eyed.Version = 5;
+	Eyed.Eyes = {1.0f,FLinearColor(0.5f,0.25f,0.125f),FLinearColor(0.5f,0.5f,0.5f),{TRange<int32>(0,128)}};
+	const FString ValidEyes = AcWriteCreaturePilotPalette(Eyed);
+	TestTrue(TEXT("palette-5 eyes round trip"),AcReadCreaturePilotPalette(ValidEyes,Read,Error) && Read.Version == 5 &&
+		Read.Eyes.Reach == 1.0f && Read.Eyes.Ranges == Eyed.Eyes.Ranges && Read.Eyes.Reference.Equals(Eyed.Eyes.Reference,0.00001f));
+	TestTrue(TEXT("a palette without eyes leaves white mask texels to its regions"),AcCreatureEyeTint(Palette,FLinearColor::Red).A == 0.0f);
+	TestTrue(TEXT("eyes without a live colour stay as painted, clear of the regions' tints"),AcCreatureEyeTint(Eyed,{}).Equals(FLinearColor::White));
+	const FLinearColor LiveEye(0.5f,0.05f,0.02f);
+	const FLinearColor FullEye = AcCreatureEyeTint(Eyed,LiveEye);
+	TestTrue(TEXT("eyes take the live colour"),FullEye.Equals(AcCreatureRegionTint(LiveEye,Eyed.Eyes.Reference,Eyed.Eyes.Authored)));
+	Eyed.Eyes.Reach = 0.5f;
+	TestTrue(TEXT("a half reach takes half of it"),AcCreatureEyeTint(Eyed,LiveEye).Equals(FMath::Lerp(FLinearColor::White,FullEye,0.5f),0.0001f));
+	TestFalse(TEXT("palette-4 carries no eyes"),AcReadCreaturePilotPalette(ValidEyes.Replace(TEXT("palette-5"),TEXT("palette-4")),Read,Error));
+	TestFalse(TEXT("palette-5 needs its eyes"),AcReadCreaturePilotPalette(ValidShifts.Replace(TEXT("palette-4"),TEXT("palette-5")),Read,Error));
 	for (const FString& Invalid : {
 		Valid.Replace(TEXT("palette-2"),TEXT("palette-1")),
 		Valid.Replace(TEXT("\"leather\""),TEXT("\"bone\"")),

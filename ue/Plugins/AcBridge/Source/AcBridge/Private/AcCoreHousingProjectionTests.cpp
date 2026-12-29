@@ -29,6 +29,12 @@ bool FAcNativeHousingProjectionTest::RunTest(const FString&)
 	Overpaid.Paid = Rows[1].Paid;
 	TestEqual(TEXT("and owes nothing"), Overpaid.Remaining(), int64(0));
 
+	// Classic GDL leaves the plural names empty.
+	TArray<FAcHousingPaymentState> NoPlural;
+	AcProjectNativeHousePayments({{300000, 0, 273, "Pyreal", ""}, {2, 0, 3672, "Iron Heart", ""}}, NoPlural);
+	TestTrue(TEXT("pyreals get their plural name"), NoPlural.Num() == 2 && NoPlural[0].Plural == TEXT("Pyreals"));
+	TestTrue(TEXT("and another item its only one"), NoPlural.Num() == 2 && NoPlural[1].Plural == TEXT("Iron Heart"));
+
 	AcCore::FHouseAccessRestrictions Access;
 	constexpr int32 GuestCount = 100;
 	for (uint32 Index = 0; Index < GuestCount; ++Index)

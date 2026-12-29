@@ -207,6 +207,25 @@ class TreeProvenanceTests(unittest.TestCase):
         part_bundle = next(b for b in bundles if b.key == alias.bundle_key)
         self.assertEqual(part_bundle.members, (trees.catalog.BundleMemberSpec(alias.core_id()),))
 
+    @requires_authored_art
+    def test_swamp_placement_variants_bind_distinct_qualified_records(self):
+        records, bundles = trees.build_specs()
+        for setup, base_asset, variant_asset in (
+                (0x020003EE, 'temperate-swamp-large-green-tree', 'temperate-swamp-large-green-tree-v1'),
+                (0x020012FC, 'temperate-compact-yellow-wetland', 'temperate-compact-yellow-wetland-v1')):
+            base_key = trees.catalog.AssetKey(trees.catalog.Namespace.AC_PORTAL,
+                trees.catalog.AssetKind.SETUP, trees.catalog.AssetIdentity.did32(setup))
+            var_key = trees.catalog.AssetKey(trees.catalog.Namespace.AC_PORTAL,
+                trees.catalog.AssetKind.SETUP, trees.catalog.AssetIdentity.did32(setup),
+                qualifiers=(trees.catalog.AssetQualifier(trees.catalog.QualifierTag.PLACEMENT_VARIANT, 1),))
+            base_rec = next(r for r in records if r.target_key == base_key)
+            var_rec = next(r for r in records if r.target_key == var_key)
+            self.assertIn(base_asset, base_rec.paths[0])
+            self.assertIn(variant_asset, var_rec.paths[0])
+            self.assertNotEqual(base_rec.bundle_key, var_rec.bundle_key)
+            var_bundle = next(b for b in bundles if b.key == var_rec.bundle_key)
+            self.assertEqual(var_bundle.members, (trees.catalog.BundleMemberSpec(var_rec.core_id()),))
+
 
 if __name__ == '__main__':
     unittest.main()

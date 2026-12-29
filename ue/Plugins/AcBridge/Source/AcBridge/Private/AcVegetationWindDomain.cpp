@@ -332,6 +332,7 @@ void UAcVegetationWindDomain::AddWorldArt(UStaticMeshComponent& Mesh, bool bShel
 	// These two crowns lift the wood itself in Winter, even before the reduced mesh streams in.
 	// Keep the apple on the same ground-cover wind budget as its fitted blossom.
 	const bool bLiftBranches = Asset->GetFName() == TEXT("temperate-wind-broadleaf") ||
+		Asset->GetFName() == TEXT("temperate-wind-broadleaf-west") ||
 		Asset->GetFName() == TEXT("yaraq-apple-tree");
 	const int32 WinterWindIndex = bLiftBranches ? FindWinterWindIndex(Mesh) : INDEX_NONE;
 	const int32 WinterBakedIndex = WinterWindIndex != INDEX_NONE ? FindWinterBakedIndex(Mesh, true) : INDEX_NONE;

@@ -448,6 +448,8 @@ public:
 	/** Resolve one landblock-local semantic sample from the control/coverage bytes (fails closed). */
 	bool TrySampleEnvironmentSurface(uint32 LandblockWord, const FVector& AcLocalOrigin, float ClimateOverride,
 		float& OutSnowClimate, float& OutVisibleSnowCover, float& OutSkyExposure, float& OutRoadWeight, uint8& OutTerrainType);
+	/** Whether the terrain material shows water at the point, by the ground blend it draws. RoadWeight as sampled above. */
+	bool IsWaterPaintedOnTerrain(uint32 LandblockWord, const FVector& AcLocalOrigin, float RoadWeight);
 	/** Height-aware ACCV v3 sky exposure for a dynamic actor (#8432); fails closed if unreadable. */
 	bool TrySampleActorSkyExposure(uint32 LandblockWord, const FVector& AcLocalOrigin, float& OutSkyExposure);
 	/** True when LandblockWord carries height-enabled ACCV coverage and DebugOpenObjects is off. */
@@ -656,7 +658,7 @@ private:
 	friend class FAcTranslucentActorWeatherTest;
 	friend class FAcTerrainTierRefreshTest;
 	friend class FAcGroundShadowWaterCutTest;
-	friend class FAcQuietGroundOwnerTest;
+	friend class FAcGroundTestBlock;
 	friend class FAcSceneryAmbientReceiverTest;
 	bool PublishWaterLifecycle(EAcWaterLandblockLifecycleV1 Kind, uint32 Landblock, uint64 StreamGeneration);
 	static bool BuildWaterOwnershipBinding(const FAcWaterArtifactGroup& Artifacts, uint32 BoundLandblock,
@@ -1061,6 +1063,9 @@ private:
 		FAcControlReadScratch& Scratch);
 	bool BuildPaddedSnowControlPlanes(uint32 Word, TArray<uint8>& IdxPlane,
 		TArray<uint8>& WtPlane);
+	/** One control texel, X and Y at most one block outside Word; an unreadable neighbour clamps to Word's edge.
+	 *  The next resolve may move the tile, so read it at once. */
+	const FAcEnvironmentSurfaceSemanticTile* ResolveControlTexel(uint32 Word, int32 X, int32 Y, int64& OutIndex);
 	float SampleBlurredSnowControlWeight(uint32 Word, float SourceX, float SourceY,
 		int32 Channel);
 

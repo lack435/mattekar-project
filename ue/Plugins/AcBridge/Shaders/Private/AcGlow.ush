@@ -115,16 +115,19 @@ float AcGlowLens(float3 Camera, float3 Pixel, float3 Center, float Radius, float
 	float3 Step = Ray * Squash;
 	float StepLength = length(Step);
 	float3 Dir = Step / StepLength;
+	// Only the sphere's far side shows (the material's Inside), so its near side draws nothing, nor does a lens the
+	// ray misses or one behind the scene. All leave early: large lenses overlap over the whole view.
+	[branch] if (dot((Pixel - Center) * Squash, Dir) <= 0) { return 0; }
 	float3 ToCenter = (Center - Camera) * Squash;
 	float Along = dot(ToCenter, Dir);
 	float R2 = max(1, Radius * Radius);
 	float B2 = max(0, dot(ToCenter, ToCenter) - Along * Along);
-	if (B2 >= R2) { return 0; }
+	[branch] if (B2 >= R2) { return 0; }
 	float Half = sqrt(R2 - B2);
 	float SceneT = SceneWorldT * StepLength;
 	float S0 = max(Along - Half, 0) - Along;
 	float S1 = min(Along + Half, SceneT) - Along;
-	if (S1 <= S0) { return 0; }
+	[branch] if (S1 <= S0) { return 0; }
 	float Integral = (S1 - S0) * (1 - B2 / R2) - (S1 * S1 * S1 - S0 * S0 * S0) / (3 * R2);
 	float Glow = Integral / (4 * sqrt(R2) / 3);
 	float3 Mid = Dir * (Along + (S0 + S1) * .5) - ToCenter;

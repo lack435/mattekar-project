@@ -74,6 +74,8 @@ struct FAcEnvironmentSpatialSampleV1
 	 *  carries water (UAcWorldStreamer::GetWaterSurfaceHeightAtAcCm). The waterline for wading. */
 	float WaterSurfaceAbsoluteCm = 0.0f;
 	bool bWaterSurfaceValid = false;
+	/** The terrain shows water at the sample itself. A shore cell has a water surface under its dry bank too. */
+	bool bWaterPaintedOnTerrain = false;
 	bool bValid = false;
 };
 

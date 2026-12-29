@@ -28,6 +28,11 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeInventoryStackSelectionTest>
 	static void ApplyCount(FAcNativeSessionWorker& Worker, uint32 ItemId, uint8 Stamp, uint32 Count);
 	static bool VerifyExternalPartialWithdrawal(FAutomationTestBase& Test, FAcNativeSessionWorker& Worker,
 		uint32 Player, uint32& Sequence, uint64& InventoryRequestId, uint32 UnrelatedStack);
+	static void DeleteObject(FAcNativeSessionWorker& Worker, uint32 ItemId);
+	/** The pending request's state after the next pump: 0 while it waits. */
+	static uint32 PumpResult(FAcNativeSessionWorker& Worker, uint64 RequestId);
+	static bool VerifyUnconfirmedMerges(FAutomationTestBase& Test, FAcNativeSessionWorker& Worker,
+		uint32 Player, uint32& Sequence, uint64& InventoryRequestId);
 };
 
 bool FAcNativeInventoryStackSelectionTest::RunTest(const FString& Parameters)
@@ -224,6 +229,24 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeInventoryStackSelectionTest>::Run
 	Describe(SecondFragment, TaperClass, 2);
 	Test.TestEqual(TEXT("the later action can still select its own result"), Worker.SelectedObjectId, SecondFragment);
 
+	// A physics frame that holds the description handles it before the placement that came with it.
+	constexpr uint32 ThirdSource = 0x80001022;
+	constexpr uint32 DescribedFirst = 0x80001023;
+	Place(ThirdSource, Player);
+	Describe(ThirdSource, TaperClass, 50);
+	Worker.SetSelection(ThirdSource);
+	if (!BeginDecalAction(AcDecal::EAction::MoveItem, ThirdSource, Player, EInventoryActionType::SplitToContainer))
+	{
+		return false;
+	}
+	Describe(DescribedFirst, TaperClass, 2);
+	Place(ConcurrentStack, Player); // An old stack that moves is not the new one.
+	Place(DescribedFirst, Player);
+	SetCount(ThirdSource, 1, 48);
+	Test.TestEqual(TEXT("a split whose stack was described first records it"),
+		FindSplitPlacement(InventoryRequestId), DescribedFirst);
+	Test.TestEqual(TEXT("a split whose stack was described first selects it"), Worker.SelectedObjectId, DescribedFirst);
+
 	constexpr uint32 GroundFragment = 0x8000100B;
 	constexpr uint32 RemoteGroundStack = 0x8000100C;
 	constexpr uint32 GroundCell = 0x12340100;
@@ -381,6 +404,7 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeInventoryStackSelectionTest>::Run
 		static_cast<uint32>(AC_INVENTORY_OPERATION_SUCCEEDED));
 
 	return VerifyExternalPartialWithdrawal(Test, Worker, Player, Sequence, InventoryRequestId, GroundMergeTarget) &&
+		VerifyUnconfirmedMerges(Test, Worker, Player, Sequence, InventoryRequestId) &&
 		FAcNativeInventoryPresentationFixture::Verify(Test, Worker, Player, Sequence, InventoryRequestId);
 }
 
@@ -465,8 +489,114 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeInventoryStackSelectionTest>::Ver
 	SetCount(ExternalStack, 4, 1);
 	SetCount(CarriedStack, 4, 16);
 	Test.TestEqual(TEXT("a refused external merge cannot select the target"), Worker.SelectedObjectId, ExternalStack);
+
 	Inbound({0xF7B0, Player, ++Sequence, 0x0052, Chest});
 
+	return true;
+}
+
+void TAcNativeSessionWorkerTestAccess<FAcNativeInventoryStackSelectionTest>::DeleteObject(
+	FAcNativeSessionWorker& Worker, uint32 ItemId)
+{
+	const uint32 Words[] = {AcCore::DeleteObjectMessageType, ItemId,
+		Worker.WorldState.GetObjects().at(ItemId).Description.Physics.Timestamps[8]};
+	Worker.HandleMessage(reinterpret_cast<const uint8*>(Words), sizeof(Words), 0, 5.0);
+}
+
+uint32 TAcNativeSessionWorkerTestAccess<FAcNativeInventoryStackSelectionTest>::PumpResult(
+	FAcNativeSessionWorker& Worker, uint64 RequestId)
+{
+	Worker.ExpireInventory(5.0);
+	FAcNativeInventoryResult Result{};
+	return Worker.TakeInventoryResult(Result) && Result.RequestId == RequestId ? Result.State : 0;
+}
+
+bool TAcNativeSessionWorkerTestAccess<FAcNativeInventoryStackSelectionTest>::VerifyUnconfirmedMerges(
+	FAutomationTestBase& Test, FAcNativeSessionWorker& Worker, uint32 Player, uint32& Sequence, uint64& InventoryRequestId)
+{
+	// #10238: a Classic Dereth server changes the count and deletes the ground stack, and confirms nothing.
+	constexpr uint32 LeadClass = 690;
+	constexpr uint32 Carried = 0x80001030;
+	constexpr uint32 Succeeded = AC_INVENTORY_OPERATION_SUCCEEDED;
+	const auto Inbound = [&](std::initializer_list<uint32> Words)
+	{
+		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words.begin()), Words.size() * sizeof(uint32), 0, 5.0);
+	};
+	const auto Describe = [&](uint32 ItemId, uint32 Count)
+	{
+		Inbound({AcCore::CreateObjectMessageType, ItemId, 0x11, 0, 0, 0, 0, 0, 0, 1,
+			0x3008, 0, LeadClass, 0, 0, Count, (50u << 16) | Count});
+	};
+	const auto PickUp = [&](uint32 ItemId, uint32 Count)
+	{
+		Describe(ItemId, Count);
+		Worker.SetSelection(ItemId);
+		Worker.SendInventory({{AcCore::EInventoryIntent::PickUp, ItemId}, ++InventoryRequestId}, 5.0);
+		return Test.TestTrue(TEXT("a stack that fits is picked up as a merge"),
+			Worker.PendingInventory.Type == AcCore::EInventoryActionType::MergeStacks);
+	};
+	const auto Pump = [&]() { return PumpResult(Worker, InventoryRequestId); };
+	Pump(); // Drain what the earlier cases left.
+	Inbound({0xF7B0, Player, ++Sequence, 0x0022, Carried, Player, 0, 0});
+	Describe(Carried, 10);
+
+	constexpr uint32 Merged = 0x80001032;
+	if (!PickUp(Merged, 5))
+	{
+		return false;
+	}
+	ApplyCount(Worker, Carried, 1, 15);
+	Test.TestEqual(TEXT("a grown stack alone does not finish the pick-up"), Pump(), 0u);
+	DeleteObject(Worker, Merged);
+	Test.TestEqual(TEXT("the merged stack's deletion finishes it"), Pump(), Succeeded);
+	Test.TestEqual(TEXT("and selects the carried stack"), Worker.SelectedObjectId, Carried);
+
+	constexpr uint32 DeletedFirst = 0x80001033;
+	if (!PickUp(DeletedFirst, 5))
+	{
+		return false;
+	}
+	DeleteObject(Worker, DeletedFirst);
+	Test.TestEqual(TEXT("a deletion alone does not finish the pick-up"), Pump(), 0u);
+	Test.TestEqual(TEXT("and leaves nothing selected yet"), Worker.SelectedObjectId, 0u);
+	ApplyCount(Worker, Carried, 2, 20);
+	Test.TestEqual(TEXT("the carried stack's count finishes it"), Pump(), Succeeded);
+	Test.TestEqual(TEXT("and selects the carried stack then"), Worker.SelectedObjectId, Carried);
+
+	constexpr uint32 ChosenMeanwhile = 0x80001036;
+	constexpr uint32 Other = 0x80001037;
+	Describe(Other, 1);
+	if (!PickUp(ChosenMeanwhile, 5))
+	{
+		return false;
+	}
+	DeleteObject(Worker, ChosenMeanwhile);
+	Worker.SetSelection(Other);
+	ApplyCount(Worker, Carried, 3, 25);
+	Test.TestEqual(TEXT("the count finishes a pick-up the player has moved on from"), Pump(), Succeeded);
+	Test.TestEqual(TEXT("and keeps the newer selection"), Worker.SelectedObjectId, Other);
+
+	constexpr uint32 Stolen = 0x80001034;
+	if (!PickUp(Stolen, 5))
+	{
+		return false;
+	}
+	DeleteObject(Worker, Stolen);
+	Inbound({0xF7B0, Player, ++Sequence, 0x00A0, Stolen, 7});
+	Test.TestEqual(TEXT("a stack someone else took fails on the server's refusal"), Pump(),
+		static_cast<uint32>(AC_INVENTORY_OPERATION_FAILED));
+	Test.TestEqual(TEXT("and leaves nothing selected"), Worker.SelectedObjectId, 0u);
+
+	constexpr uint32 Confirmed = 0x80001035;
+	if (!PickUp(Confirmed, 5))
+	{
+		return false;
+	}
+	ApplyCount(Worker, Carried, 4, 30);
+	Inbound({0x0024, Confirmed});
+	Test.TestEqual(TEXT("a server that confirms finishes the pick-up"), Pump(), Succeeded);
+	Test.TestEqual(TEXT("and only once"), Pump(), 0u);
+	Test.TestEqual(TEXT("and selects the carried stack"), Worker.SelectedObjectId, Carried);
 	return true;
 }
 

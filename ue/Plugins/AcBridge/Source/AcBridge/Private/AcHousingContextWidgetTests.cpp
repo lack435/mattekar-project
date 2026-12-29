@@ -1176,6 +1176,10 @@ bool FAcHousingBootRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the access list hasn't arrived"), Model.IsAccessValid());
 	TestTrue(TEXT("a boot doesn't wait for it"),
 		Domain->CanSubmitManagement(AC_HOUSING_ACTION_BOOT_ALL, false, FString(), Reason));
+	TestTrue(TEXT("nor does the recall to the house"),
+		Domain->CanSubmitManagement(AC_HOUSING_ACTION_RECALL_HOUSE, false, FString(), Reason));
+	TestFalse(TEXT("opening it to the public does"),
+		Domain->CanSubmitManagement(AC_HOUSING_ACTION_SET_OPEN, true, FString(), Reason));
 	TestTrue(TEXT("anyone can be named, guest or not"),
 		Domain->CanSubmitManagement(AC_HOUSING_ACTION_BOOT_PLAYER, false, TEXT(" Visitor "), Reason));
 	TestFalse(TEXT("Boot player needs a name"),

@@ -19,6 +19,7 @@
 #include "AcSetupLightService.h"
 #include "AcStaticParticles.h"
 #include "AcFixtureLight.h"
+#include "AcLanternIronwork.h"
 #include "AcPrimitiveDataSlots.h"
 #include "AcTownDecorationAssets.h"
 #include "AcWorldStreamerHelpers.h"
@@ -48,35 +49,6 @@ static constexpr float AcBankQuartzReachCm = 540.f;
 // Unlit, so it reads in a dark room; bright enough to pick out against stone and timber.
 static const TCHAR* AcSlotGhostMaterialPath = TEXT("/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent.M_SimpleUnlitTranslucent");
 static const FLinearColor AcSlotGhostColor(0.8f, 1.4f, 2.4f, 0.65f);
-
-// The chain unit and the ceiling plate keep the chandelier's frame. Lowered so the bottom link runs through
-// the lantern's ring; the plate stands a chain section higher, as the chandelier's own drop chain hangs from it.
-static constexpr double AcLanternChainOffsetCm = -163.4;
-
-struct FLanternFixingPart
-{
-	FSoftObjectPath Mesh;
-	double OffsetCm = 0.0;
-};
-
-static TArray<FLanternFixingPart> LanternFixingParts(EAcLanternFixing Fixing)
-{
-	if (Fixing == EAcLanternFixing::None) { return {}; }
-	if (Fixing == EAcLanternFixing::Bracket)
-	{
-		return {{AcTownDecorationAssets::ObjectPath(TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/Mines/SM_LampBracket")), 0.0}};
-	}
-	const FString Chandelier = TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SM_hex_chandelier_");
-	TArray<FLanternFixingPart> Parts{{AcTownDecorationAssets::ObjectPath(Chandelier + TEXT("link_chain")), AcLanternChainOffsetCm}};
-	if (Fixing == EAcLanternFixing::CeilingChain)
-	{
-		for (const TCHAR* Part : {TEXT("plate_iron"), TEXT("plate_edge"), TEXT("plate_fitting")})
-		{
-			Parts.Add({AcTownDecorationAssets::ObjectPath(Chandelier + Part), AcLanternChainOffsetCm + AcChandelierChain::SectionCm});
-		}
-	}
-	return Parts;
-}
 
 static const TArray<FSoftObjectPath>& QuartzPocketMeshes()
 {
@@ -189,7 +161,7 @@ UAcPrefabLightSlotComponent* UAcPrefabLightSlotComponent::Create(UStaticMeshComp
 	{
 		// The slot's own retries build it once this is in.
 		TArray<FSoftObjectPath> Meshes;
-		for (const FLanternFixingPart& Part : LanternFixingParts(Slot.Fixing)) { Meshes.Add(Part.Mesh); }
+		for (const AcLanternIronwork::FPart& Part : AcLanternIronwork::Parts(Slot.Fixing)) { Meshes.Add(Part.Mesh); }
 		Component->FixingLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Meshes),
 			FStreamableDelegate(), FStreamableManager::AsyncLoadHighPriority);
 	}
@@ -625,8 +597,8 @@ bool UAcPrefabLightSlotComponent::BuildFixture(UStaticMeshComponent& Anchor)
 		}
 		return false;
 	}
-	const TArray<FLanternFixingPart> FixingParts = LanternFixingParts(Fixing);
-	for (const FLanternFixingPart& Part : FixingParts)
+	const TArray<AcLanternIronwork::FPart> FixingParts = AcLanternIronwork::Parts(Fixing);
+	for (const AcLanternIronwork::FPart& Part : FixingParts)
 	{
 		if (!Cast<UStaticMesh>(Part.Mesh.ResolveObject()))
 		{
@@ -659,7 +631,7 @@ bool UAcPrefabLightSlotComponent::BuildFixture(UStaticMeshComponent& Anchor)
 	Root->RegisterComponent();
 	if (!FixingParts.IsEmpty())
 	{
-		for (const FLanternFixingPart& Part : FixingParts)
+		for (const AcLanternIronwork::FPart& Part : FixingParts)
 		{
 			AddFixing(*Root, *CastChecked<UStaticMesh>(Part.Mesh.ResolveObject()), Part.OffsetCm);
 		}
@@ -700,19 +672,9 @@ bool UAcPrefabLightSlotComponent::BuildFixture(UStaticMeshComponent& Anchor)
 
 void UAcPrefabLightSlotComponent::AddFixing(UStaticMeshComponent& Lantern, UStaticMesh& Mesh, double OffsetCm)
 {
-	UStaticMeshComponent* Iron = NewObject<UStaticMeshComponent>(Lantern.GetOwner());
-	Lantern.GetOwner()->AddInstanceComponent(Iron);
-	Iron->SetupAttachment(&Lantern);
+	UStaticMeshComponent* Iron = AcLanternIronwork::Create(Lantern, Mesh);
 	Iron->SetMobility(Lantern.Mobility);
 	Iron->SetRelativeLocation(FVector(0.0, 0.0, OffsetCm));
-	Iron->SetStaticMesh(&Mesh);
-	// As the lantern's own housing: thin iron beside the flame, never in the camera's way.
-	Iron->SetCastShadow(false);
-	Iron->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Iron->SetGenerateOverlapEvents(false);
-	Iron->SetCanEverAffectNavigation(false);
-	AcUtil::OptOutOfCameraCollision(*Iron);
-	AcDungeonAmbientChannels::SelectProp(*Iron);
 	Iron->ComponentTags.Add(TEXT("MattekarPrefabLightSlot"));
 	if (bGhost) { MakeGhost(*Iron); }
 	Iron->RegisterComponent();

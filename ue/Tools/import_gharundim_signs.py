@@ -153,7 +153,7 @@ def levels(asset, floors):
     counts = set_reduced_lods(asset, ((1, 1), (0.44, 0.23), (0.16, 0.1), (0.055, 0.04)))
     surfaces = []
     for i in range(len(counts)):
-        corners = iter(lod_audit_dump.read_level(asset, i))
+        corners = iter(lod_audit_dump.read_level(asset, i)[0])
         points = zip(corners, corners, corners)
         surfaces.append(list(zip(points, points, points)))
     moves = [

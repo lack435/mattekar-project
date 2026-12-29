@@ -22,6 +22,7 @@ from tools.rendition import cookless_export_cache_v1 as export_cache
 from tools.rendition import cookless_install_v1
 from tools.rendition import dat_source_v1 as dat_source
 from tools.rendition import production_pack_v1 as production
+from tools.rendition import settings_apply_v1 as settings_apply
 from tools.rendition import tier_files_v1 as tier_files
 from tools.rendition.combined_install_v1 import build_combined_catalog
 
@@ -296,6 +297,34 @@ class FastUnchangedUpdatesTests(unittest.TestCase):
             state = dat_source.strict_json.loads((local_root / dat_source.LOCAL_SOURCES_NAME).read_bytes())
             self.assertEqual(len(state["slots"]), 6, "concurrent register_slot calls must not lose slots")
             self.assertEqual(state["default"], "2072-982-0-" + "0" * 64)
+
+    @unittest.skipUnless(os.name == "nt", "Windows byte locks also refuse writes")
+    def test_new_lock_file_held_by_another_caller_is_waited_for(self):
+        import msvcrt
+        with tempfile.TemporaryDirectory() as temporary:
+            for name, lock in (
+                    ("sources.lock", lambda path: dat_source._file_lock(path, timeout=10.0)),
+                    (settings_apply.LOCK_NAME, lambda path: settings_apply.writer_lock(path.parent))):
+                with self.subTest(name=name):
+                    path = Path(temporary) / name
+                    released = threading.Event()
+                    with path.open("a+b") as other:
+                        # Another caller created the file and took the lock; the file is still empty.
+                        msvcrt.locking(other.fileno(), msvcrt.LK_NBLCK, 1)
+
+                        def release():
+                            released.set()
+                            msvcrt.locking(other.fileno(), msvcrt.LK_UNLCK, 1)
+
+                        timer = threading.Timer(0.1, release)
+                        timer.start()
+                        try:
+                            with lock(path):
+                                self.assertTrue(released.is_set(), "the lock was taken while another caller held it")
+                                # An older version writes the byte before it locks, so it must find one.
+                                self.assertEqual(path.stat().st_size, 1)
+                        finally:
+                            timer.join()
 
     def test_dat_observation_cache_hits_and_invalidates_on_stamp_or_replacement(self):
         with tempfile.TemporaryDirectory() as temporary:

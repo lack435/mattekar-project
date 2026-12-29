@@ -423,6 +423,14 @@ void FAcNativeSessionWorker::Apply(AcCore::FTransportStep Step)
 	{
 		UE_LOG(LogAcNativeSession, Log, TEXT("Native transport reason %u (table %d)"), NetError->StringId, NetError->TableId);
 	}
+	if (Step.State != AcCore::ETransportState::Connected)
+	{
+		// What waits came before the connection ended, and may say why it did.
+		SmartBoxFrames.Release([this](const FQueuedSmartBoxMessage& Message)
+		{
+			HandleWaitingMessage(Message, FPlatformTime::Seconds());
+		});
+	}
 	for (AcCore::FTransportDatagram& Datagram : Step.Datagrams)
 	{
 		SendDatagram(Datagram, Step.State);
@@ -472,9 +480,10 @@ void FAcNativeSessionWorker::Apply(AcCore::FTransportStep Step)
 				// Rynth sees every message, before the session handles it (RynthLink SERVER_MESSAGE).
 				RynthLink->SendServerMessage(Message.QueueId, Message.Bytes.data(), Message.Bytes.size());
 			}
-			if (AcCore::ShouldDispatchAfterPhysics(Message.QueueId, Phase == EAcNativeSessionPhase::InWorld))
+			// A confirmed logoff runs no more physics frames, and the character list still has to come through.
+			if (SmartBoxFrames.MustWait(Message.QueueId, Phase == EAcNativeSessionPhase::InWorld && !bLogoffConfirmed))
 			{
-				SmartBoxFrames.Admit({std::move(Message.Bytes), DecalRecordSequence, StartupAdmission});
+				SmartBoxFrames.Admit({std::move(Message.Bytes), Message.QueueId, DecalRecordSequence, StartupAdmission});
 			}
 			else
 			{
@@ -551,6 +560,11 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 	}
 	// Answered before any early return below, so a tool never waits out its deadline.
 	PumpCommandEndpoint();
+	if (bCloseRequested.load() || bLogoffConfirmed)
+	{
+		// No physics frame follows, and the server's logoff answer may be among the messages waiting for one.
+		SmartBoxFrames.Release([this, Now](const FQueuedSmartBoxMessage& Message) { HandleWaitingMessage(Message, Now); });
+	}
 	if (bCloseRequested.load())
 	{
 		if (Phase == EAcNativeSessionPhase::InWorld)
@@ -578,6 +592,7 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 		return;
 	}
 	PumpLogoffAfterItemMove(Now);
+	PumpLogoffRetry(Now);
 	if (Phase == EAcNativeSessionPhase::InWorld && bCharacterLogoffRequested.load())
 	{
 		// The plugin that requested logoff may still be returning its synchronous chat answer.

@@ -49,11 +49,20 @@ def build():
     from swamp_yellow_tree_material import build as build_material
     materials=[]
     asset_tools=unreal.AssetToolsHelpers.get_asset_tools()
-    for role in ('Bark','Leaves'):
-        name='M_SwampYellow'+role
-        material=unreal.load_asset(ROOT+'/'+name) or asset_tools.create_asset(
-            name,ROOT,unreal.Material,unreal.MaterialFactoryNew())
-        build_material(material,role,bark,leaf,shader);materials.append(material)
+    shared_leaf=surface.get('shared_leaf_master')
+    bark_mat=unreal.load_asset(ROOT+'/M_SwampYellowBark') or asset_tools.create_asset(
+        'M_SwampYellowBark',ROOT,unreal.Material,unreal.MaterialFactoryNew())
+    build_material(bark_mat,'Bark',bark,leaf,shader)
+    materials.append(bark_mat)
+    if shared_leaf:
+        leaf_mat=unreal.load_asset(shared_leaf)
+        if not leaf_mat:raise RuntimeError('Missing shared wetland leaf master: '+shared_leaf)
+        materials.append(leaf_mat)
+    else:
+        leaf_mat=unreal.load_asset(ROOT+'/M_SwampYellowLeaves') or asset_tools.create_asset(
+            'M_SwampYellowLeaves',ROOT,unreal.Material,unreal.MaterialFactoryNew())
+        build_material(leaf_mat,'Leaves',bark,leaf,shader)
+        materials.append(leaf_mat)
     assets='/Interchange/Pipelines/DefaultGLTFAssetsPipeline.DefaultGLTFAssetsPipeline'
     gltf='/Interchange/Pipelines/DefaultGLTFPipeline.DefaultGLTFPipeline'
     pipeline=unreal.load_object(None,assets)
@@ -85,7 +94,7 @@ def build():
     mesh.set_editor_property('positive_bounds_extension',unreal.Vector(padding,padding,padding))
     mesh.set_editor_property('negative_bounds_extension',unreal.Vector(padding,padding,padding))
     counts=[]
-    for level in range(4):
+    for level in range(len(record['lod']['screen_sizes'])):
         name=ASSET+('-lod'+str(level) if level else '')
         expected=json.loads((SOURCE/(name+'.provenance.json')).read_bytes())['geometry']['triangles']
         count=mesh.get_num_triangles(level)
@@ -94,7 +103,8 @@ def build():
         if {editor.get_lod_material_slot(mesh,level,s) for s in range(mesh.get_num_sections(level))}!={0,1}:
             raise RuntimeError('Wetland LOD lost bark or leaf section')
         counts.append(count)
-    for value in [bark,leaf,*materials,mesh]:
+    to_save=[bark,leaf,bark_mat,mesh] if shared_leaf else [bark,leaf,*materials,mesh]
+    for value in to_save:
         if not unreal.EditorAssetLibrary.save_loaded_asset(value,only_if_is_dirty=False):
             raise RuntimeError('Wetland save failed: '+value.get_path_name())
     unused=ROOT+'/'+ASSET+'/Materials'

@@ -67,21 +67,47 @@ float3 AcTerrainTriplanarWeights(float3 NormalWS)
 	return W / max(W.x + W.y + W.z, 0.0001f);
 }
 
+// Where the Plane-th world plane (0 = XY, 1 = YZ, 2 = XZ) reads a triplanar noise, before the caller's frequency.
+float2 AcTerrainPlanePoint(int Plane, float3 WorldM3, float VerticalScale)
+{
+	return Plane == 0 ? WorldM3.xy : float2(Plane == 1 ? WorldM3.y : WorldM3.x, WorldM3.z * VerticalScale);
+}
+
+float AcTerrainPlaneWeight(int Plane, float3 TriW)
+{
+	return Plane == 0 ? TriW.z : (Plane == 1 ? TriW.x : TriW.y);
+}
+
+// The weight is chosen, not read as TriW[Plane]: the velocity pass runs this shader for the opacity mask alone, and
+// with an indexed weight the compiler kept these unused loops there, at up to 3.8 ms more (#9989).
+// The planes take turns in a loop: written out, each call to these inlines the noise three times (#9989).
 float AcTerrainTriplanarFbm(float3 WorldM3, float3 TriW, float Freq, float2 Offset)
 {
 	float Val = 0.0f;
-	if (TriW.z > 0.005f) { Val += TriW.z * AcTerrainFbm2(WorldM3.xy * Freq + Offset); }
-	if (TriW.x > 0.005f) { Val += TriW.x * AcTerrainFbm2(float2(WorldM3.y, WorldM3.z * 1.15f) * Freq + Offset + float2(11.3f, 5.7f)); }
-	if (TriW.y > 0.005f) { Val += TriW.y * AcTerrainFbm2(float2(WorldM3.x, WorldM3.z * 1.15f) * Freq + Offset + float2(23.1f, 17.9f)); }
+	[loop] for (int Plane = 0; Plane < 3; ++Plane)
+	{
+		float Weight = AcTerrainPlaneWeight(Plane, TriW);
+		if (Weight > 0.005f)
+		{
+			float2 PlaneOffset = Plane == 0 ? float2(0.0f, 0.0f) : (Plane == 1 ? float2(11.3f, 5.7f) : float2(23.1f, 17.9f));
+			Val += Weight * AcTerrainFbm2(AcTerrainPlanePoint(Plane, WorldM3, 1.15f) * Freq + Offset + PlaneOffset);
+		}
+	}
 	return Val;
 }
 
 float AcTerrainTriplanarRidged(float3 WorldM3, float3 TriW, float Freq, float2 Offset, float VerticalScale)
 {
 	float Val = 0.0f;
-	if (TriW.z > 0.005f) { Val += TriW.z * AcTerrainRidged2(WorldM3.xy * Freq + Offset); }
-	if (TriW.x > 0.005f) { Val += TriW.x * AcTerrainRidged2(float2(WorldM3.y, WorldM3.z * VerticalScale) * Freq + Offset + float2(7.3f, 19.1f)); }
-	if (TriW.y > 0.005f) { Val += TriW.y * AcTerrainRidged2(float2(WorldM3.x, WorldM3.z * VerticalScale) * Freq + Offset + float2(31.7f, 13.4f)); }
+	[loop] for (int Plane = 0; Plane < 3; ++Plane)
+	{
+		float Weight = AcTerrainPlaneWeight(Plane, TriW);
+		if (Weight > 0.005f)
+		{
+			float2 PlaneOffset = Plane == 0 ? float2(0.0f, 0.0f) : (Plane == 1 ? float2(7.3f, 19.1f) : float2(31.7f, 13.4f));
+			Val += Weight * AcTerrainRidged2(AcTerrainPlanePoint(Plane, WorldM3, VerticalScale) * Freq + Offset + PlaneOffset);
+		}
+	}
 	return Val;
 }
 
@@ -375,12 +401,6 @@ float AcTerrainCliffHeight(
 	return BroadButtress * 0.34f + OutBlock * 0.30f + StrataShelf * 0.36f - Crevice * 0.18f + FineGrain * 0.12f;
 }
 
-float AcTerrainCliffHeightScalar(float3 WorldM3, float3 TriW, float FineFade)
-{
-	float B, K, S, C;
-	return AcTerrainCliffHeight(WorldM3, TriW, FineFade, B, K, S, C);
-}
-
 // ---- Pillar 1B + Pillar 2 + Pillar 3B: Macro breakup, road verge shoulder, and 3D triplanar cliffs ----
 
 void AcTerrainEvaluateEnhancement(
@@ -535,11 +555,37 @@ void AcTerrainEvaluateEnhancement(
 		float Block = 0.5f;
 		float Strata = 0.5f;
 		float Crevice = 0.0f;
-		float H0 = AcTerrainCliffHeight(AbsM3, TriW, FineFade, Buttress, Block, Strata, Crevice);
-
-		// Organic strata-and-buttress modulated transition from soil/grass/snow to exposed cliff rock.
-		float OrganicTrigger = SlopeDrive + (Buttress - 0.5f) * 0.24f + (Strata - 0.5f) * 0.24f + (Block - 0.5f) * 0.12f;
-		float CliffMask = smoothstep(0.22f, 0.70f, OrganicTrigger) * smoothstep(0.02f, 0.16f, SlopeDrive) * saturate(CliffScale);
+		float CliffMask = 0.0f;
+		// True-metric 3D finite differences of the height field, for the relief normal below.
+		float StepM = lerp(0.35f, 1.60f, saturate(PixelDepth / 22000.0f));
+		float H0 = 0.0f;
+		float3 StepHeight = float3(0.0f, 0.0f, 0.0f);
+		// The height here, then a step along each axis, from one call in a loop: every further call would inline
+		// another copy of the height field (#9352, #9989). Where no cliff shows, the steps are left out.
+		[loop] for (int Axis = -1; Axis < 3; ++Axis)
+		{
+			if (Axis >= 0 && CliffMask <= 0.002f)
+			{
+				continue;
+			}
+			float3 Unit = float3(Axis == 0, Axis == 1, Axis == 2);
+			float HeightButtress, HeightBlock, HeightStrata, HeightCrevice;
+			float Height = AcTerrainCliffHeight(AbsM3 + Unit * StepM, TriW, FineFade,
+				HeightButtress, HeightBlock, HeightStrata, HeightCrevice);
+			if (Axis >= 0)
+			{
+				StepHeight += Unit * Height;
+				continue;
+			}
+			H0 = Height;
+			Buttress = HeightButtress;
+			Block = HeightBlock;
+			Strata = HeightStrata;
+			Crevice = HeightCrevice;
+			// Organic strata-and-buttress modulated transition from soil/grass/snow to exposed cliff rock.
+			float OrganicTrigger = SlopeDrive + (Buttress - 0.5f) * 0.24f + (Strata - 0.5f) * 0.24f + (Block - 0.5f) * 0.12f;
+			CliffMask = smoothstep(0.22f, 0.70f, OrganicTrigger) * smoothstep(0.02f, 0.16f, SlopeDrive) * saturate(CliffScale);
+		}
 
 		[branch] if (CliffMask > 0.002f)
 		{
@@ -593,15 +639,7 @@ void AcTerrainEvaluateEnhancement(
 				}
 			}
 
-			// True-metric 3D finite-difference gradient projected tangentially onto NormalWS.
-			float StepM = lerp(0.35f, 1.60f, saturate(PixelDepth / 22000.0f));
-			// One call in a loop: three calls inlined three copies of the height field (#9352).
-			float3 StepHeight = float3(0.0f, 0.0f, 0.0f);
-			[loop] for (int Axis = 0; Axis < 3; ++Axis)
-			{
-				float3 Unit = float3(Axis == 0, Axis == 1, Axis == 2);
-				StepHeight += Unit * AcTerrainCliffHeightScalar(AbsM3 + Unit * StepM, TriW, FineFade);
-			}
+			// The finite-difference gradient projected tangentially onto NormalWS.
 			float ReliefAmp = lerp(1.10f, 1.50f, smoothstep(0.55f, 0.88f, SlopeSin)) * (0.72f + 0.28f * FineFade);
 			float3 RawGrad = (H0 - StepHeight) * (ReliefAmp / StepM);
 			float3 TangGrad = RawGrad - NormalWS * dot(RawGrad, NormalWS);

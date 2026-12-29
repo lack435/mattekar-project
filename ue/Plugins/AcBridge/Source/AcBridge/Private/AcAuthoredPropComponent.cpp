@@ -14,6 +14,7 @@
 #include "AcFireComponent.h"
 #include "AcFireProfiles.h"
 #include "AcGroundWindow.h"
+#include "AcLanternIronwork.h"
 #include "AcPropFireProfiles.h"
 #include "AcParticles.h"
 #include "AcPartFollowerComponent.h"
@@ -117,6 +118,8 @@ void UAcAuthoredPropComponent::Attach(UMeshComponent& Mesh, uint32 ModelId, bool
 				Component->bHasPaletteTint = false;
 				Component->PaletteCosDelta = 0.f;
 				Component->PaletteSinFactor = 0.f;
+				Component->LanternFixing = {};
+				Component->LanternHeld.Reset();
 			}
 			Component->SetComponentTickInterval((Role == AcAuthoredProp::ERole::WallLantern || Role == AcAuthoredProp::ERole::StandingLantern || Role == AcAuthoredProp::ERole::StoneBrazier || Role == AcAuthoredProp::ERole::GharundimHangingLantern || AcAuthoredProp::IsFortFixture(Role)) ? 0.f :
 				(AcAuthoredProp::IsHearth(Role) ||
@@ -538,6 +541,7 @@ void UAcAuthoredPropComponent::Restore()
 	{
 		UAcRestingPropSettleComponent::NotifySurfaceChanged(*Source);
 	}
+	ShowLanternIronwork(false);
 	// The retail lantern lights from its own light point again.
 	for (const TPair<TWeakObjectPtr<UPointLightComponent>, FVector>& Native : NativeLightLocations)
 	{
@@ -623,6 +627,8 @@ void UAcAuthoredPropComponent::ClearParts()
 			Part->DestroyComponent();
 		}
 	}
+	for (UStaticMeshComponent* Iron : LanternIronwork) { if (IsValid(Iron)) { Iron->DestroyComponent(); } }
+	LanternIronwork.Reset();
 	Lights.Reset();
 	if (HangingLanternService) { HangingLanternService->Reset(); }
 	Parts.Reset();
@@ -699,6 +705,7 @@ bool UAcAuthoredPropComponent::PrepareAssets()
 		{
 			AppendFlowerFrostAssets(Paths);
 		}
+		for (const AcLanternIronwork::FPart& Piece : AcLanternIronwork::Parts(LanternFixing)) { Paths.Add(Piece.Mesh); }
 		PresentationLoad.Request(Paths);
 	}
 	return PresentationLoad.IsComplete();
@@ -798,6 +805,7 @@ FTransform UAcAuthoredPropComponent::PartMount() const
 		return FTransform(UAcWallTorchComponent::MountOffset());
 	}
 	FTransform Mount = RestingMount(Identity);
+	if (LanternHeld) { return Mount * *LanternHeld; }
 	// The potter's existing rug clears the Three Makers deck by one centimetre.
 	if (Identity == 0x02000E8A &&
 		(Source->GetComponentLocation() + FVector(GetWorld()->OriginLocation)).Equals(FVector(833257., -347537.25, 7294.4), 3.))
@@ -947,6 +955,7 @@ bool UAcAuthoredPropComponent::LoadParts()
 			PartRelativeMount = AcSetupPartTable::PartTransform(FittedParts->Parts[0]).Inverse();
 		}
 	}
+	LoadLanternIronwork();
 	TArray<UStaticMeshComponent*> Weathered;
 	for (int32 Index = 0; Index < Meshes.Num(); ++Index)
 	{
@@ -1290,6 +1299,7 @@ void UAcAuthoredPropComponent::Present(float DeltaSeconds, bool bArt, bool bEffe
 		Source->ComponentTags.AddUnique(AcUtil::CameraProxyTag);
 	}
 	else { Source->ComponentTags.Remove(AcUtil::CameraProxyTag); }
+	ShowLanternIronwork(bSourceVisible && !bSourceHidden);
 	const TArray<float>& PrimitiveData = Source->GetCustomPrimitiveData().Data;
 	const bool bDataChanged = PrimitiveData != LastPrimitiveData;
 	const bool bFortFixture = AcAuthoredProp::IsFortFixture(CurrentRole);

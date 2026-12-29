@@ -857,6 +857,7 @@ void UAcEffectsDomain::SynchronizeMirroredEffects(const FAcFrameContextV2& Ctx)
 			State.SetupLightTint = FLinearColor::Transparent;
 			State.SetupLightColors.Reset();
 			State.bSetupLightsReplaced = false;
+			State.bMissileLights = false;
 			State.SetupParticles.Reset();
 			State.SetupParticleRetryCount = 0;
 			State.SetupId = Object.setup_id;
@@ -866,10 +867,6 @@ void UAcEffectsDomain::SynchronizeMirroredEffects(const FAcFrameContextV2& Ctx)
 			State.bFixtureHousing = bFixtureHousing;
 			AttachSetupLights(Actor, Object.setup_id, bLightsActive, &State.SetupLights,
 				bOutdoorCell, bFixtureHousing, bCreature);
-			if (SetupLightService && (Object.flags & AC_OBJ_IS_MISSILE) != 0)
-			{
-				SetupLightService->LimitMissileShadows(State.SetupLights);
-			}
 			// A carried lantern keeps the exterior night schedule a placed one has; only its glow treatment differs.
 			State.bExteriorSchedule = !bCreature && AcExteriorLightSchedule::OwnsScheduledLight(*Actor);
 			State.DuskFraction = State.bExteriorSchedule ? AcExteriorLightSchedule::DuskFraction(*Actor) : 0.0f;
@@ -899,6 +896,10 @@ void UAcEffectsDomain::SynchronizeMirroredEffects(const FAcFrameContextV2& Ctx)
 					SetupLightService->ApplyFixtureHousingTreatment(Actor, bLightsActive);
 				}
 			}
+		}
+		if (SetupLightService)
+		{
+			SetupLightService->ApplyMissileRules((Object.flags & AC_OBJ_IS_MISSILE) != 0, State.SetupLights, State.bMissileLights);
 		}
 		// A Remastered element effect in a set's colour lights the weapon in it too (retail lights the Assault
 		// weapons blue); its own colour comes back when the effect goes.

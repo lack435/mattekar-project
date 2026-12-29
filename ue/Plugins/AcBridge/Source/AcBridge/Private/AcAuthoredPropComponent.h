@@ -18,6 +18,7 @@ class UAcParticlePrimitive;
 class UInstancedStaticMeshComponent;
 class UAcSetupLightService;
 struct FAcPlacedContentCount;
+enum class EAcLanternFixing : uint8;
 namespace AcFire { struct FProfile; struct FPropFireLight; }
 
 /** Global, identity-selected presentation overlay. The source retains all collision. */
@@ -76,6 +77,9 @@ public:
 	/** Hang the chandelier drawn for Source this many sections of drop chain below its ceiling plate (#4281;
 	 *  AcChandelierChain). Call after Attach; 0, the default, is retail's short chain. */
 	static void SetChainSections(const UMeshComponent& Source, int32 Sections);
+	/** Draw the lantern standing in for Source at Held (its world transform) on this ironwork, instead of loose in the
+	 *  air where retail places it (#10209). Source, and so Original View, keeps retail's place. Call right after Attach. */
+	static void HoldLantern(const UMeshComponent& Source, EAcLanternFixing Fixing, const FTransform& Held);
 	/** Drive live AC palette hue rotation (CustomPrimitiveData 19 = cos*sat - 1, 20 = sin*sat) on a
 	 *  palette-tinted baked prop (AcAuthoredProp::PaletteTintBase). */
 	static void SetPaletteTint(const UMeshComponent& Source, float CosDelta, float SinFactor);
@@ -180,6 +184,12 @@ private:
 	 *  its raised plate, swinging with the parts below the plate. Null on retail's short chain. */
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> DropChain = nullptr;
 	int32 ChainSections = 0;
+	/** What holds a retail lantern, and where, relative to Source (HoldLantern). */
+	EAcLanternFixing LanternFixing{};
+	TOptional<FTransform> LanternHeld;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> LanternIronwork;
+	void LoadLanternIronwork();
+	void ShowLanternIronwork(bool bShown);
 	/** The chandelier hangs off its straight hang (UpdateChandelierSway). */
 	bool bChandelierSwaying = false;
 	UPROPERTY(Transient) TObjectPtr<class UMaterialParameterCollection> WindCollection = nullptr;

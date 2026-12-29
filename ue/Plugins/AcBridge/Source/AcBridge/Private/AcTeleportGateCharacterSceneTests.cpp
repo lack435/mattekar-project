@@ -5,6 +5,7 @@
 #include "AcBridgeReaderTypes.h"
 #include "AcBridgeSubsystem.h"
 #include "AcHudLayoutTestViewport.h"
+#include "AcNotificationsDomain.h"
 #include "AcPortalRig.h"
 #include "AcPreWorldModel.h"
 #include "AcUiModel.h"
@@ -28,7 +29,8 @@ bool FAcEntryFromCharacterSceneTest::RunTest(const FString&)
 	ON_SCOPE_EXIT { Switch.Restore(); };
 	UAcBridgeSubsystem* Bridge = NewObject<UAcBridgeSubsystem>(Fixture.World);
 	UAcUiModel* UiModel = NewObject<UAcUiModel>(Bridge);
-	Bridge->Domains = {UiModel};
+	UAcNotificationsDomain* Notices = NewObject<UAcNotificationsDomain>(Bridge);
+	Bridge->Domains = {UiModel, Notices};
 	UAcTeleportGate* Gate = NewObject<UAcTeleportGate>(Bridge);
 	Gate->Subsystem = Bridge;
 	const auto SetHealth = [UiModel](int32 Health)
@@ -103,17 +105,34 @@ bool FAcEntryFromCharacterSceneTest::RunTest(const FString&)
 	Gate->TickHudShare(true, Frame);
 	TestEqual(TEXT("an attack brings it at once"), Gate->GetHudShare(), 1.0f);
 
-	Enter(20.0);
+	const auto CountLines = [Notices] { return Notices->GetStack().GetLines().Num(); };
+	Enter(12.0);
 	Gate->TickHudShare(true, Frame);
-	TestTrue(TEXT("a long way in says that it still loads"), Gate->bSaidStillLoading);
+	TestEqual(TEXT("a wait of 12 s says nothing"), CountLines(), 0);
+	Enter(25.0);
+	Gate->bInboundExitPlaying = true;
+	Gate->InboundExitStartSeconds = FPlatformTime::Seconds();
+	Gate->TickHudShare(true, Frame);
+	TestEqual(TEXT("nor does one that is loaded and opening when the time comes"), CountLines(), 0);
+	Gate->bInboundExitPlaying = false;
+	Gate->TickHudShare(true, Frame);
+	TestEqual(TEXT("a long way in says that it still loads"), CountLines(), 1);
 	Gate->BeginSceneHandOver(false, false);
-	TestTrue(TEXT("once, though the server teleports on the way"), Gate->bSaidStillLoading);
+	Gate->TickHudShare(true, Frame);
+	TestEqual(TEXT("once, though the server teleports on the way"), CountLines(), 1);
+	Gate->bInboundExitPlaying = true;
+	Gate->InboundExitStartSeconds = FPlatformTime::Seconds();
+	Gate->TickHudShare(true, Frame);
+	TestEqual(TEXT("and takes it back when portal space begins to open"), CountLines(), 0);
+	Gate->bInboundExitPlaying = false;
+	Gate->TickHudShare(true, Frame);
+	TestEqual(TEXT("for good"), CountLines(), 0);
 	Gate->EndSceneHandOver();
 	Gate->BeginSceneHandOver(false, false);
 	Gate->HoldStartSeconds = FPlatformTime::Seconds() - 5.0;
 	Gate->TickHudShare(true, Frame);
 	TestFalse(TEXT("a teleport in the world says nothing at first"), Gate->bSaidStillLoading);
-	Gate->HoldStartSeconds = FPlatformTime::Seconds() - 20.0;
+	Gate->HoldStartSeconds = FPlatformTime::Seconds() - 25.0;
 	Gate->TickHudShare(true, Frame);
 	TestTrue(TEXT("and says it too when it is long"), Gate->bSaidStillLoading);
 

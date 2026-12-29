@@ -5,7 +5,7 @@ import precision_field
 from holtburg_ground_material import find_node
 from material_graph_edit import quiet, surface_node, surface_tail
 from surface_weather_graph import property_source
-from obsidian_ground_surface import LAYER_INPUT, ground_code, bind_fragments, compose_caldera
+from obsidian_ground_surface import CALDERA, LAYER_INPUT, ground_code, bind_fragments, compose_caldera
 
 
 EDIT = unreal.MaterialEditingLibrary
@@ -13,6 +13,7 @@ DESCRIPTION = "Dry obsidian plains glass and fracture joints"
 OUTPUTS = (("Color", 3), ("Normal", 3), ("Roughness", 1), ("Coverage", 1),
            ("NormalCoverage", 1), ("Reflectance", 1))
 LAYER_SWITCH = "ObsidianLayerEnabled"
+GROUND_START = "uint atlasWidth, atlasHeight;"
 
 
 def connect(source, pin, destination, name):
@@ -56,6 +57,19 @@ def gate_saved_layer(material):
             raise RuntimeError(f"{material.get_name()}: cannot find the obsidian atlas check")
         quiet(node, "code", code.replace(ungated, f"if({LAYER_INPUT}<.5||atlasWidth!=1024){{"))
     return bind_layer_gate(material, node)
+
+
+def roll_saved_loops(material):
+    """Give a saved terrain master the real loops its obsidian sources have now (#9989). An unrolled search is
+    written out once per step, and the driver compiles every copy."""
+    for node in EDIT.get_material_expressions(material):
+        if (isinstance(node, unreal.MaterialExpressionCustom)
+                and node.get_editor_property("description") in (DESCRIPTION, CALDERA)):
+            code = str(node.get_editor_property("code"))
+            head, start, ground = code.partition(GROUND_START)  # regional code stands in front of the plains
+            if not start:
+                raise RuntimeError(f"{material.get_name()}: cannot find the obsidian ground code")
+            quiet(node, "code", head + start + ground.replace("[unroll]", "[loop]"))
 
 
 def compose(material):

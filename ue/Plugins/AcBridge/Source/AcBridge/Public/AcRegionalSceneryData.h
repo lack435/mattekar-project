@@ -55,7 +55,9 @@ class ACBRIDGE_API UAcRegionalSceneryData final : public UDataAsset
 	friend class FAcWetlandStream;
 	friend class FAcDesertCoastStream;
 	friend class FAcBarrenMountainStream;
+	friend class FAcGroundTestBlock;
 	friend class FAcQuietGroundOwnerTest;
+	friend class FAcRetiredGroundTexturesTest;
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> MountainContext = nullptr;
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> MountainSurface = nullptr;
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> CoastFields;

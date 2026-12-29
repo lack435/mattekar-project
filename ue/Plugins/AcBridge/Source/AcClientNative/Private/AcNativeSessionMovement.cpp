@@ -500,18 +500,22 @@ void FAcNativeSessionWorker::AnnounceForgottenObjects()
 	ForgottenObjects.clear();
 }
 
+void FAcNativeSessionWorker::HandleWaitingMessage(const FQueuedSmartBoxMessage& Message, double Now)
+{
+	// A closing session still hears its UI messages: the server's logoff answer is one.
+	const bool bUiMessage = Message.QueueId == UiQueue;
+	if (bUiMessage || Phase == EAcNativeSessionPhase::InWorld)
+	{
+		HandleMessage(Message.Bytes.data(), Message.Bytes.size(), Message.DecalRecordSequence, Now, !bUiMessage,
+			Message.StartupAdmission);
+	}
+}
+
 void FAcNativeSessionWorker::PumpMovement(double Now)
 {
 	const bool bRanFrame = SmartBoxFrames.Pump(Now,
 		[this, Now](bool bEndBeforeSmartBox) { AdvanceMovement(Now, bEndBeforeSmartBox); },
-		[this, Now](const FQueuedSmartBoxMessage& Message)
-		{
-			if (Phase == EAcNativeSessionPhase::InWorld)
-			{
-				HandleMessage(Message.Bytes.data(), Message.Bytes.size(), Message.DecalRecordSequence, Now, true,
-					Message.StartupAdmission);
-			}
-		});
+		[this, Now](const FQueuedSmartBoxMessage& Message) { HandleWaitingMessage(Message, Now); });
 	if (!bRanFrame || Phase != EAcNativeSessionPhase::InWorld)
 	{
 		return;

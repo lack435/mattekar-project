@@ -8,7 +8,8 @@ def build_lods(mesh, needle_cards=False):
     if mesh.get_name() in ('temperate-autumn-birch', 'temperate-green-birch', 'temperate-forked-weeping-tree',
                            'temperate-twin-trunk-broadleaf', 'temperate-small-twin-broadleaf',
                            'temperate-marae-broadleaf',
-                           'temperate-wind-broadleaf', 'temperate-shrub-stones'):
+                           'temperate-wind-broadleaf', 'temperate-wind-broadleaf-west',
+                           'temperate-shrub-stones'):
         from temperate_conifer_authored_lods import install
         install(mesh)
         return

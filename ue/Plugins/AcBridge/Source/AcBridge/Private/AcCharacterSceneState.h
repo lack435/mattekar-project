@@ -104,6 +104,9 @@ struct FAcCharacterSceneState : IAcPresentationFrameProvider
 	/** What is not built yet, and since when that is what is waited for. */
 	const TCHAR* Missing = nullptr;
 	double MissingSeconds = 0.0;
+	/** What Spot waited for while it was built, each with its seconds, and what waited last for a pipeline: for the log. */
+	TMap<FString, double> Waits;
+	TWeakObjectPtr<const USceneComponent> LastCompiling;
 	float GroundCm = 0.0f;
 	bool bHaveGround = false;
 	bool bLightLoaded = false;

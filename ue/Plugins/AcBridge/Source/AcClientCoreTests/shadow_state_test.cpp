@@ -1,10 +1,12 @@
 #include "AcCore/AcShadowState.h"
 #include "AcCore/AcDerivedQualities.h"
 #include "AcCore/AcInventoryGameplay.h"
+#include "AcCore/AcSmartBoxFrame.h"
 #include "ShadowStateEquipmentTests.h"
 
 #include <cassert>
 #include <initializer_list>
+#include <utility>
 #include <vector>
 
 namespace AcCore::Tests
@@ -809,6 +811,140 @@ namespace AcCore::Tests
 		const FShadowItem& Wielded = State.GetItems().at(WieldedItem);
 		assert(Wielded.ParentId == Player && Wielded.bWielded && Wielded.WieldLocation == 0x00100000u);
 	}
+
+	// #10233: messages as a session takes them in: the SmartBox queue waits for the physics frame, the UI queue does not
+	// unless it arrives behind it.
+	class FQueuedWorld final
+	{
+	public:
+		static constexpr uint32_t Player = 0x50000005;
+		static constexpr uint32_t Item = 0x8000B5B9;
+		static constexpr uint16_t Ui = 9;
+		static constexpr uint16_t SmartBox = 10;
+
+		FQueuedWorld()
+		{
+			Receive(Ui, {0xF7B0, Player, 1, 0x0013, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+			Receive(SmartBox, DescribeItem(0xF745));
+			RunFrame();
+			assert(State.IsItemOwned(Item));
+		}
+
+		static std::vector<uint32_t> DescribeItem(uint32_t Opcode)
+		{
+			return {Opcode, Item, 0x11, 0, 0, 0, 0, 0, 0, 0, 1u << 14, 0, 0, 8, 0, Player};
+		}
+
+		void Receive(uint16_t Queue, const std::vector<uint32_t>& Words)
+		{
+			if (Frames.MustWait(Queue, bRunsFrames))
+			{
+				Frames.Admit(Words);
+			}
+			else
+			{
+				Apply(Words);
+			}
+		}
+
+		void RunFrame()
+		{
+			Now += 1.0;
+			assert(Frames.Pump(Now, [](bool) {}, [this](const std::vector<uint32_t>& Words) { Apply(Words); }));
+		}
+
+		void Release()
+		{
+			Frames.Release([this](const std::vector<uint32_t>& Words) { Apply(Words); });
+		}
+
+		bool Owns() const { return State.IsItemOwned(Item); }
+
+		std::vector<uint32_t> Handled; // Opcodes.
+		std::vector<std::vector<uint32_t>> ArrivesDuringNext; // UI messages that come in while the next one is handled.
+		bool bRunsFrames = true;
+
+	private:
+		void Apply(const std::vector<uint32_t>& Words)
+		{
+			Handled.push_back(Words[0]);
+			for (const std::vector<uint32_t>& Arriving : std::exchange(ArrivesDuringNext, {}))
+			{
+				Receive(Ui, Arriving);
+			}
+			std::vector<uint8_t> Bytes;
+			for (const uint32_t Word : Words)
+			{
+				AppendWords(Bytes, {Word});
+			}
+			FInboundMessage Message{};
+			assert(State.Consume(Bytes.data(), Bytes.size(), Message) == EInboundDecode::Decoded);
+		}
+
+		FShadowState State;
+		TNativeSmartBoxFrames<std::vector<uint32_t>> Frames;
+		double Now = 0.0;
+	};
+
+	static void TestRemovalBehindUpdate()
+	{
+		using FWorld = FQueuedWorld;
+		const std::vector<uint32_t> Update = FWorld::DescribeItem(0xF7DB);
+		const std::vector<uint32_t> Remove{0x0024, FWorld::Item};
+		const std::vector<uint32_t> PutInPack{0xF7B0, FWorld::Player, 2, 0x0022, FWorld::Item, FWorld::Player, 0, 0};
+
+		// A failed imbue as Classic Dereth sends it: the item's update, then its removal.
+		FWorld World;
+		World.Receive(FWorld::SmartBox, Update);
+		World.Receive(FWorld::Ui, Remove);
+		assert(World.Owns());
+		World.RunFrame();
+		assert(!World.Owns());
+
+		// The server puts the item back with a new create or a put in container.
+		World.Receive(FWorld::SmartBox, FWorld::DescribeItem(0xF745));
+		World.RunFrame();
+		assert(World.Owns());
+		World.Receive(FWorld::Ui, Remove);
+		assert(!World.Owns()); // Nothing waits, so it is handled at once.
+		World.Receive(FWorld::Ui, PutInPack);
+		assert(World.Owns());
+
+		// The other way round the update has the last word, as in retail across frames.
+		World.Receive(FWorld::Ui, Remove);
+		World.Receive(FWorld::SmartBox, Update);
+		World.RunFrame();
+		assert(World.Owns());
+	}
+
+	static void TestUiQueueKeepsItsOrder()
+	{
+		using FWorld = FQueuedWorld;
+		const std::vector<uint32_t> Update = FWorld::DescribeItem(0xF7DB);
+		const std::vector<uint32_t> Remove{0x0024, FWorld::Item};
+		const std::vector<uint32_t> Health{0xF7B0, FWorld::Player, 2, 0x01C0, FWorld::Item, 0x3F800000};
+
+		// One that arrives while the waiting ones are handled does not pass them.
+		FWorld World;
+		World.Handled.clear();
+		World.Receive(FWorld::SmartBox, Update);
+		World.Receive(FWorld::Ui, Remove);
+		World.ArrivesDuringNext = {Health};
+		World.RunFrame();
+		assert((World.Handled == std::vector<uint32_t>{0xF7DB, 0x0024}));
+		World.RunFrame();
+		assert((World.Handled == std::vector<uint32_t>{0xF7DB, 0x0024, 0xF7B0}));
+
+		// A session that runs no more frames handles what waited and holds nothing after it.
+		World.Handled.clear();
+		World.Receive(FWorld::SmartBox, Update);
+		World.Receive(FWorld::Ui, Remove);
+		World.bRunsFrames = false;
+		World.Release();
+		World.Receive(FWorld::SmartBox, Update);
+		World.Receive(FWorld::Ui, Health);
+		assert((World.Handled == std::vector<uint32_t>{0xF7DB, 0x0024, 0xF7DB, 0xF7B0}));
+	}
 }
 
 int main()
@@ -841,4 +977,6 @@ int main()
 	AcCore::Tests::TestKeepsPlayerOptionsAndWorldName();
 	AcCore::Tests::TestPrivateVitalCurrentKeys();
 	AcCore::Tests::TestTradeContainerUpdateWithoutPutInContainer();
+	AcCore::Tests::TestRemovalBehindUpdate();
+	AcCore::Tests::TestUiQueueKeepsItsOrder();
 }

@@ -389,6 +389,12 @@ bool FAcCreatureRegionMaskTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("overlapping full coverage refused"), AcValidateCreatureRegionMask(Image, Error));
 	Image.AsBGRA8()[0] = FColor(0,0,0,0);
 	TestTrue(TEXT("an untinted texel (alpha 0) accepted"), AcValidateCreatureRegionMask(Image, Error));
+	Image.AsBGRA8()[0] = FColor(255,255,255,255);
+	TestTrue(TEXT("an eye (white) accepted"), AcValidateCreatureRegionMask(Image, Error));
+	Image.AsBGRA8()[0] = FColor(255,100,100,255);
+	TestTrue(TEXT("an eye's soft edge accepted"), AcValidateCreatureRegionMask(Image, Error));
+	Image.AsBGRA8()[0] = FColor(255,255,100,255);
+	TestFalse(TEXT("two full regions under an eye's edge refused"), AcValidateCreatureRegionMask(Image, Error));
 	Image.AsBGRA8()[0] = FColor(255,255,0,0);
 	TestFalse(TEXT("an untinted texel still keeps its weights within one"), AcValidateCreatureRegionMask(Image, Error));
 	TestFalse(TEXT("missing optional mask has no guessed regions"), AcLoadCreatureRegionMask(FString(), Image, Error));

@@ -8,6 +8,7 @@ namespace AcCore
 {
 	class FShadowState;
 	struct FInboundMessage;
+	struct FInventoryEvent;
 }
 
 struct FAcNativeInventoryCompletion
@@ -22,6 +23,8 @@ struct FAcNativeInventoryCompletion
 FString AcNativeInventoryRefusalText(const AcCore::FInventoryDecision& Decision, const AcCore::FShadowState& World,
 	uint32 ItemId);
 bool AcChangesNativeInventory(const AcCore::FInboundMessage& Message);
+/** The message's inventory event if it is about this player, else null. */
+const AcCore::FInventoryEvent* AcFindNativeInventoryResponse(const AcCore::FInboundMessage& Message, uint32 PlayerId);
 FAcNativeInventoryCompletion AcMatchNativeInventoryResponse(const AcCore::FInboundMessage& Message,
 	uint32 PlayerId, uint32 ItemId, const AcCore::FInventoryDecision& Pending, bool bClosingExternal);
 

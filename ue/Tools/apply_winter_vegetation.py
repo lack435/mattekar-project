@@ -56,6 +56,8 @@ MASTERS = (
     ('TemperateCorner/M_temperate_green_birch', 'temperate-green-birch'),
     ('TemperateCorner/M_temperate_autumn_birch', 'temperate-autumn-birch'),
     ('TemperateCorner/M_SwampYellowLeaves', 'temperate-wetland-leaves'),
+    ('TemperateCorner/M_SwampGreenSprayLeaves', 'temperate-wetland-leaves'),
+    ('TemperateCorner/M_SwampYellowSprayLeaves', 'temperate-wetland-leaves'),
     ('TallForks/M_ForkLeaves', 'temperate-wetland-leaves'),
     ('TemperateCorner/M_SwampYellowBark', 'temperate-wetland-bark'),
     ('TemperateCorner/M_SwampLargeGreenBark', 'temperate-wetland-bark'),

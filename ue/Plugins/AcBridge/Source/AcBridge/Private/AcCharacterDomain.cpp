@@ -394,6 +394,11 @@ void UAcCharacterDomain::OnBridgeLost()
 	{
 		RetailPages->Reset();
 	}
+	if (CharacterSheetWidget)
+	{
+		// The key that closes it works only in the world, so an open sheet would stay over the lobby (#10258).
+		CharacterSheetWidget->SetCharacterSheetOpen(false);
+	}
 	LastCharacterSeq = 0;
 	LastBuffSplitSeq = 0;
 	LatestBuffSplit = FAcCharacterBuffSplitState();

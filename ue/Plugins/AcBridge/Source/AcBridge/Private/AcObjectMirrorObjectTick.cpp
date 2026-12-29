@@ -68,13 +68,13 @@ static const UStaticMesh* FindMirroredStaticMesh(const AActor* Actor)
 // by the largest stone rise under its footprint: a 3x3 grid over its mesh's base, or its origin until
 // the mesh resolves. A sample counts only where the object's base sits at the terrain there, so an
 // object resting on something above the road keeps its height.
-static void LiftOntoRoadPaving(const AcObject& Object, const AActor* Actor, const FQuat& Rotation, float Scale,
+static double LiftOntoRoadPaving(const AcObject& Object, const AActor* Actor, const FQuat& Rotation, float Scale,
 	const UAcWorldStreamer* Streamer, FVector& InOutLocation)
 {
 	constexpr double MaxGroundGapCm = 15.0;
 	if (!Streamer || !IsRestingOutdoors(Object))
 	{
-		return;
+		return 0.0;
 	}
 	TArray<FVector, TInlineAllocator<9>> Samples;
 	if (const UStaticMesh* Mesh = FindMirroredStaticMesh(Actor))
@@ -105,6 +105,7 @@ static void LiftOntoRoadPaving(const AcObject& Object, const AActor* Actor, cons
 		}
 	}
 	InOutLocation.Z += Lift;
+	return Lift;
 }
 
 // How far a rig's bones reach from the actor's origin in its reference pose: the creature's own size,
@@ -319,9 +320,10 @@ void UAcObjectMirror::TickMirroredObject(const FAcAnimatedObjectPresentationFram
 	// fallback is 1 m. Apply the object's AC scale at spawn so a Static primitive never
 	// needs a post-registration initialization transform.
 	const float ObjScale = (Obj.scale > 0.0f) ? Obj.scale : 1.0f;
+	double RoadPavingLift = 0.0;
 	{
 		const TWeakObjectPtr<AActor>* Known = Actors.Find(Obj.object_id);
-		LiftOntoRoadPaving(Obj, Known ? Known->Get() : nullptr, Rotation, ObjScale, Pass.WeatherStreamer, Location);
+		RoadPavingLift = LiftOntoRoadPaving(Obj, Known ? Known->Get() : nullptr, Rotation, ObjScale, Pass.WeatherStreamer, Location);
 	}
 	const FTransform TargetTransform(Rotation, Location, FVector(ObjScale));
 	const bool bWantsStaticPlacement = WantsStaticPlacement(Obj.flags, IsHeld(Obj.object_id));
@@ -356,6 +358,7 @@ void UAcObjectMirror::TickMirroredObject(const FAcAnimatedObjectPresentationFram
 	// per-object maps carried, erased in a single Remove at despawn. Created here on first
 	// sight, exactly where the old maps got their first Add/FindOrAdd.
 	FAcActorMirrorState& State = MirrorState.FindOrAdd(Obj.object_id);
+	State.RoadPavingLiftCm = RoadPavingLift;
 	if (bJustSpawned || State.bRigAwaitsPlayback)
 	{
 		// #8556: an item sent static for want of playback respawns on its rig once playback appears (native can
@@ -404,12 +407,19 @@ void UAcObjectMirror::TickMirroredObject(const FAcAnimatedObjectPresentationFram
 	if (MakeRestingFootprint(Obj, Actor, Pass.Ctx.World ? Pass.Ctx.World->OriginLocation : FIntVector::ZeroValue,
 		CorpseFootprintHolds, Footprint))
 	{
+		// Seen from the play camera, grass hides an item drawn lower from about this much farther in front of it.
+		constexpr double PressPerLoweredCm = 2.5;
+		if (IsLooseObjectFlags(Obj.flags) && State.RestingSupportLiftCm < 0.0)
+		{
+			Footprint.HalfExtentCm += FVector2f(static_cast<float>(-State.RestingSupportLiftCm * PressPerLoweredCm));
+		}
 		RestingFootprints.Add(Footprint);
 	}
 
 	// Animated render composition is applied later by CharacterPresentation.
 
 	ReconcileMirroredFixture(Actor, Obj, State, Pass);
+	SettleGroundItem(*Actor, Obj, TargetTransform, State, bStaticPlacement);
 }
 
 bool UAcObjectMirror::SpawnMirroredActor(const AcObject& Obj, uint64 PublishedObjectEpoch,
@@ -540,7 +550,10 @@ void UAcObjectMirror::MoveMirroredActor(AActor* Actor, const AcObject& Obj, FAcA
 	else if (bStaticPlacement)
 	{
 		RemoteRunningJumps.Remove(Obj.object_id);
-		SettleStaticPlacement(*Actor, Obj.object_id, State, TargetTransform, Location);
+		const FVector Lift(0.0, 0.0, State.RestingSupportLiftCm);
+		FTransform Drawn = TargetTransform;
+		Drawn.AddToTranslation(Lift);
+		SettleStaticPlacement(*Actor, Obj.object_id, State, Drawn, Location);
 	}
 	else if (bCharacterMover)
 	{

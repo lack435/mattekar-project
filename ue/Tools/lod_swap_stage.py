@@ -22,9 +22,27 @@ import json
 import math
 import sys
 
-import unreal
+try:
+    import unreal
+except ImportError:  # unit tests outside the editor exercise the pure grounding helpers
+    unreal = None
 
 TAG = 'MattekarLodSwapStage'
+
+
+def grounded_origin_z_offset(low_z_cm):
+    """Z offset subtracted from ground when placing a staged mesh without --at.
+
+    Models with buried geometry below Z=0 (such as trees with tapered root cones or hillside
+    skirting) author their origin at grade, matching world placements. Models with no geometry
+    below Z=0 keep the previous behaviour of resting their lowest point on the ground.
+    """
+    return 0.0 if low_z_cm < 0.0 else low_z_cm
+
+
+def framed_min_z(low_z_cm, high_z_cm, grounded=True):
+    """Lowest Z framed by the camera; clamp buried roots only when placed on ground."""
+    return 0.0 if grounded and low_z_cm < 0.0 < high_z_cm else low_z_cm
 
 
 def game_world():
@@ -97,8 +115,8 @@ def stage(world, mesh_path, lod, at, ahead_m, dither, lod_scale=1.0):
         location = unreal.Vector(*at) - origin
     else:
         ground, grounded = ground_point(world, ahead_m)
-        # Stand the geometry's lowest point on the ground.
-        location = ground - unreal.Vector(0.0, 0.0, low.z)
+        # Keep buried roots/skirting underground at origin=grade, matching world placements.
+        location = ground - unreal.Vector(0.0, 0.0, grounded_origin_z_offset(low.z))
     transform = unreal.Transform(location=location)
     copy = unreal.AcHoltburgPreviewLibrary.create_grass_preview(world, mesh, [transform], False, lod, lod < 0)
     if not copy:
@@ -119,10 +137,11 @@ def stage(world, mesh_path, lod, at, ahead_m, dither, lod_scale=1.0):
     # radius_cm is the asset's bounds, any extension included: every copy swaps by it, the
     # hierarchical one through AcInstancedLod. geometry_* frame the camera on the mesh itself.
     # The engine reports no LOD thresholds during PIE; the capture takes them from the audit.
+    framed_low = unreal.Vector(low.x, low.y, framed_min_z(low.z, high.z, grounded=bool(grounded)))
     return dict(mesh=mesh.get_path_name(), lod=lod, dither=dither, grounded=grounded, lod_scale=lod_scale,
                 view_yaw_deg=round(view_yaw, 1),
                 at_cm=[round(value, 1) for value in absolute.to_tuple()],
-                geometry_min_cm=[round(value, 1) for value in (absolute + low).to_tuple()],
+                geometry_min_cm=[round(value, 1) for value in (absolute + framed_low).to_tuple()],
                 geometry_max_cm=[round(value, 1) for value in (absolute + high).to_tuple()],
                 radius_cm=round(mesh.get_bounds().sphere_radius, 2), lods=mesh.get_num_lods(),
                 materials=materials)

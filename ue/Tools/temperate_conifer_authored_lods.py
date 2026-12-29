@@ -14,6 +14,7 @@ ROOT_PROFILES = {
     # The bent pair have separate, round root toes outside the trunk.
     'temperate-bent-evergreen-tree': (326.7, 387.4, True),
     'temperate-small-bent-evergreen-tree': (245.1, 290.5, True),
+    'temperate-small-bent-evergreen-tree-v1': (245.1, 290.5, True),
     'temperate-perky-green-fir': _FIR,
     'temperate-perky-blue-fir': _FIR,
     'temperate-weathered-ochre-fir': _FIR,
@@ -26,7 +27,11 @@ ROOT_PROFILES = {
     'snow-laden-green-fir': _FIR,
     'temperate-forked-weeping-tree': (315.0, 484.1),
     'temperate-swamp-large-green-tree': (372.9, 391.8),
+    'temperate-swamp-large-green-tree-v1': (372.9, 391.8),
+    'temperate-short-green-wetland': (372.9, 391.8),
     'temperate-swamp-yellow-tree': (297.1, 233.6),
+    'temperate-compact-yellow-wetland': (297.1, 233.6),
+    'temperate-compact-yellow-wetland-v1': (297.1, 233.6),
     'temperate-green-birch': _BIRCH,
     'temperate-autumn-birch': _BIRCH,
 }
@@ -46,7 +51,7 @@ def _bind_materials(lod,mesh):
         lod.set_material(slot, mesh.get_material(slot))
 
 
-def install(mesh):
+def install(mesh, *, bare_oak=None):
     if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world():
         raise RuntimeError('Stop PIE before installing tree LODs')
     marker = '/Game/Mattekar/Rendition/WorldArt/'
@@ -55,6 +60,8 @@ def install(mesh):
     relative = mesh.get_path_name()[len(marker):]
     folder = (relative.split('/StaticMeshes/', 1)[0].rsplit('/', 1)[0]
               if '/StaticMeshes/' in relative else relative.split('/', 1)[0])
+    if bare_oak:
+        folder = 'TemperateBroadleaf'
     source = Path(unreal.Paths.project_dir())/'SourceArt/Mattekar/Rendition/WorldArt'/folder
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     options = unreal.StaticMeshReductionOptions()
@@ -65,7 +72,8 @@ def install(mesh):
     screens = ((1.0, .45, .08, .025) if mesh.get_name() == 'temperate-fine-sapling'
                else (1.0, .45, .22, .10))
     # An authored asset may carry its own switch sizes (small trees switch later).
-    lod0 = json.loads((source/(mesh.get_name()+'.provenance.json')).read_text())
+    stem = bare_oak or mesh.get_name()
+    lod0 = json.loads((source/(stem+'.provenance.json')).read_text())
     # Their count is the level count: the broadleaf distance crowns add a far LOD4 (#4568).
     screens = tuple(lod0.get('lod', {}).get('screen_sizes', screens))
     assert len(screens) >= 4 and all(a > b for a, b in zip(screens, screens[1:]))
@@ -93,7 +101,7 @@ def install(mesh):
     manager = unreal.InterchangeManager.get_interchange_manager_scripted()
     temporary = '/Game/__TemperateLODImport'
     for level in range(1, len(screens)):
-        name = mesh.get_name()+'-lod'+str(level)
+        name = stem+('-bare-lod' if bare_oak else '-lod')+str(level)
         record = json.loads((source/(name+'.provenance.json')).read_text())
         assert record['provenance'] == 'ProjectAuthored' and record['spdx_license'] == 'MIT'
         for suffix, key in (('.glb', 'export'), ('.mesh.json', 'promotion')):

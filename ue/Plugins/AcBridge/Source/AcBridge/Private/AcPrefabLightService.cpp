@@ -1002,6 +1002,20 @@ void UAcPrefabLightService::CountPlaced(uint32 Landblock, FAcPlacedContentCount&
 	}
 }
 
+bool UAcPrefabLightService::IsGloomyCell(const UAcWorldStreamer& Streamer, uint32 FullCellId)
+{
+	const uint32 Landblock = FullCellId >> 16;
+	const FAcEnvCell* Room = Streamer.FindEnvCellData(FullCellId);
+	return FAcInteriorLightMoods::Shipped().Resolve(Landblock, [&Streamer, Room, FullCellId, Landblock](uint32 CellId)
+	{
+		if (CellId == FullCellId) { return true; }
+		// Every room of a building copy shares its frame.
+		const FAcEnvCell* Data = Room && (CellId >> 16) == Landblock ? Streamer.FindEnvCellData(CellId) : nullptr;
+		return Data && AcZeroOriginPlacement(Landblock, Data->AcPos, Data->AcRot).GetLocation()
+			.Equals(AcZeroOriginPlacement(Landblock, Room->AcPos, Room->AcRot).GetLocation(), AcPrefabLightFrameKeyCm);
+	}) == EAcInteriorLightMood::Gloomy;
+}
+
 bool UAcPrefabLightService::IsGloomy(const FRoomState& State) const
 {
 	const UAcWorldStreamer* Streamer = Cast<UAcWorldStreamer>(GetOuter());

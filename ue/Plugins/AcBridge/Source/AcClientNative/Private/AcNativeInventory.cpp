@@ -13,9 +13,6 @@
 #include "AcNativeWireText.h"
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
-#include "Math/Quat.h"
-#include "Math/Vector.h"
-#include "Math/Vector2D.h"
 #include "Misc/ScopeLock.h"
 
 #include <utility>
@@ -224,7 +221,7 @@ void FAcNativeSessionWorker::PostInventoryUseNotice(uint32 ItemId, uint32 Target
 	PostGameplayNotice(*FString::Printf(TEXT("%s%s"), bCreature ? TEXT("Approaching ") : TEXT("Using the "), *SourceName));
 }
 
-static const AcCore::FInventoryEvent* AcFindNativeInventoryResponse(const AcCore::FInboundMessage& Message,
+const AcCore::FInventoryEvent* AcFindNativeInventoryResponse(const AcCore::FInboundMessage& Message,
 	uint32 PlayerId)
 {
 	const auto* Event = std::get_if<AcCore::FInventoryEvent>(&Message.Payload);
@@ -316,251 +313,6 @@ uint32 AcNativeStackCount(const AcCore::FShadowState& World, uint32 ItemId)
 		Item->second.StackSize.value_or(DescribedCount) : DescribedCount);
 }
 
-void FAcNativeSessionWorker::TrackStackSelectionLocked(uint32 SourceId, double ResponseDeadline)
-{
-	if (SourceId != SelectedObjectId)
-	{
-		return;
-	}
-	StackSelection = {};
-	const auto Source = WorldState.GetItems().find(SourceId);
-	const AcCore::FPublicWeenieDesc* Description = FindSelectionDescriptionLocked(SourceId);
-	if (!Description || Source == WorldState.GetItems().end())
-	{
-		return;
-	}
-	const uint32 Count = Source->second.StackSize.value_or(Description->StackSize);
-	if (const auto* Merge = std::get_if<AcCore::FStackMerge>(&PendingInventory.Payload))
-	{
-		const uint32 Amount = static_cast<uint32>(Merge->Amount);
-		if (!Amount || Amount > Count)
-		{
-			return;
-		}
-		if (Amount < Count)
-		{
-			// The inventory planner names the preferred carried stack when a partial
-			// external withdrawal can merge. Its source stays in the open container.
-			if (!ExternalContainer.GetOpenId() || !Source->second.ParentId || WorldState.IsItemOwned(SourceId) ||
-				!WorldState.IsItemOwned(Merge->DestinationId))
-			{
-				return;
-			}
-			StackSelection.RemainingAmount = Count - Amount;
-			StackSelection.PartialMergeTargetTotal = AcNativeStackCount(WorldState, Merge->DestinationId) + Amount;
-		}
-		StackSelection.MergeTargetId = Merge->DestinationId;
-	}
-	else if (const auto* Split = std::get_if<AcCore::FSplitToContainer>(&PendingInventory.Payload))
-	{
-		StackSelection.SplitContainerId = Split->Placement.ContainerId;
-		StackSelection.SplitAmount = static_cast<uint32>(Split->Amount);
-	}
-	else if (const auto* Ground = std::get_if<AcCore::FSplitToGround>(&PendingInventory.Payload))
-	{
-		StackSelection.SplitAmount = static_cast<uint32>(Ground->Amount);
-	}
-	else
-	{
-		return;
-	}
-	StackSelection.SourceId = SourceId;
-	StackSelection.Deadline = ResponseDeadline;
-	if (StackSelection.SplitAmount)
-	{
-		StackSelection.RemainingAmount = Count - StackSelection.SplitAmount;
-	}
-	StackSelection.WeenieClassId = Description->WeenieClassId;
-}
-
-static bool AcMatchesGroundSplitPosition(const AcCore::FObjectPosition& Player, const AcCore::FObjectPosition& Fragment)
-{
-	if (!Fragment.CellId || Fragment.CellId != Player.CellId)
-	{
-		return false;
-	}
-	constexpr float PositionTolerance = 0.25f;
-	const FVector2f Offset{Fragment.Origin.X - Player.Origin.X, Fragment.Origin.Y - Player.Origin.Y};
-	if (Offset.IsNearlyZero(PositionTolerance))
-	{
-		return true;
-	}
-	// ACE can place the fragment at the player's feet or just ahead of the player's local +Y axis.
-	constexpr float ForwardDropMeters = 1.1f;
-	const AcCore::FQuaternion& Facing = Player.Rotation;
-	const FQuat4f Rotation(Facing.X, Facing.Y, Facing.Z, Facing.W);
-	const FVector3f Forward = Rotation.GetNormalized().RotateVector(FVector3f(0.0f, ForwardDropMeters, 0.0f));
-	return Offset.Equals(FVector2f(Forward.X, Forward.Y), PositionTolerance);
-}
-
-bool FAcNativeSessionWorker::ObserveStackSelectionLocked(const AcCore::FInboundMessage& Message, double Now)
-{
-	using AcCore::EInventoryEventType;
-	if (!StackSelection.SourceId)
-	{
-		return false;
-	}
-	if (Now >= StackSelection.Deadline || bCloseRequested.load())
-	{
-		StackSelection = {};
-		return false;
-	}
-	const bool bGroundSplit = StackSelection.SplitAmount && !StackSelection.SplitContainerId;
-	if (const AcCore::FInventoryEvent* Event = AcFindNativeInventoryResponse(Message, PlayerId))
-	{
-		if (const auto* Failure = std::get_if<AcCore::FInventoryError>(&Event->Payload);
-			Failure && (!Failure->ItemId || Failure->ItemId == StackSelection.SourceId))
-		{
-			StackSelection = {};
-			return false;
-		}
-		const auto* Size = std::get_if<AcCore::FStackSizeUpdate>(&Event->Payload);
-		if (StackSelection.MergeTargetId && WorldState.IsItemOwned(StackSelection.MergeTargetId))
-		{
-			if (!StackSelection.PartialMergeTargetTotal && Event->Type == EInventoryEventType::Remove &&
-				std::get<uint32>(Event->Payload) == StackSelection.SourceId)
-			{
-				return ChangeSelectionLocked(StackSelection.MergeTargetId);
-			}
-			if (StackSelection.PartialMergeTargetTotal && Size &&
-				(Size->ItemId == StackSelection.SourceId || Size->ItemId == StackSelection.MergeTargetId) &&
-				AcNativeStackCount(WorldState, StackSelection.SourceId) == StackSelection.RemainingAmount &&
-				AcNativeStackCount(WorldState, StackSelection.MergeTargetId) == StackSelection.PartialMergeTargetTotal)
-			{
-				return ChangeSelectionLocked(StackSelection.MergeTargetId);
-			}
-		}
-		if (const auto* Put = std::get_if<AcCore::FPutInContainerEvent>(&Event->Payload);
-			StackSelection.SplitContainerId && !StackSelection.bSplitConfirmed && Put &&
-			!Put->ContainerProperties && Put->Placement.ItemId && Put->Placement.ContainerId == StackSelection.SplitContainerId &&
-			!WorldState.GetObjects().count(Put->Placement.ItemId))
-		{
-			StackSelection.NewStacks.AddUnique(Put->Placement.ItemId);
-		}
-		if (StackSelection.SplitAmount && !StackSelection.bSplitConfirmed &&
-			Size && Size->ItemId == StackSelection.SourceId && Size->StackSize == StackSelection.RemainingAmount)
-		{
-			const auto Source = WorldState.GetItems().find(Size->ItemId);
-			StackSelection.bSplitConfirmed = Source != WorldState.GetItems().end() &&
-				Source->second.StackSize == StackSelection.RemainingAmount;
-		}
-	}
-	if (bGroundSplit && Message.bCreatedObjectInstance && Message.Type.Opcode == AcCore::CreateObjectMessageType &&
-		Message.ObjectId != StackSelection.SourceId)
-	{
-		const auto& Objects = WorldState.GetObjects();
-		const auto Object = Objects.find(Message.ObjectId);
-		const auto Player = Objects.find(PlayerId);
-		if (Object != Objects.end() && Player != Objects.end())
-		{
-			const AcCore::FCreateObject& Created = Object->second.Description;
-			if (!Created.Weenie.ContainerId && !Created.Weenie.WielderId &&
-				Created.Weenie.WeenieClassId == StackSelection.WeenieClassId &&
-				Created.Weenie.StackSize == StackSelection.SplitAmount &&
-				AcMatchesGroundSplitPosition(Player->second.Description.Physics.Position, Created.Physics.Position))
-			{
-				StackSelection.NewStacks.AddUnique(Message.ObjectId);
-			}
-		}
-	}
-	if (!StackSelection.bSplitConfirmed || (bGroundSplit && StackSelection.NewStacks.Num() != 1))
-	{
-		return false;
-	}
-	for (const uint32 ItemId : StackSelection.NewStacks)
-	{
-		const auto Object = WorldState.GetObjects().find(ItemId);
-		const auto Item = WorldState.GetItems().find(ItemId);
-		if (Object != WorldState.GetObjects().end() && Item != WorldState.GetItems().end() &&
-			Object->second.Description.Weenie.WeenieClassId == StackSelection.WeenieClassId &&
-			Item->second.ParentId == StackSelection.SplitContainerId && Item->second.StackSize == StackSelection.SplitAmount)
-		{
-			if (!bGroundSplit && StackSelection.NewStacks.Num() == 1)
-			{
-				StageDecalVendorSplitLocked(StackSelection.SourceId, ItemId, Now);
-			}
-			if (bGroundSplit)
-			{
-				UnresolvedGroundSplit = {};
-			}
-			return ChangeSelectionLocked(ItemId);
-		}
-	}
-	return false;
-}
-
-void FAcNativeSessionWorker::TrackSplitPlacementLocked(uint32 SourceId, double ResponseDeadline)
-{
-	PendingSplitPlacement = {};
-	const auto* Split = std::get_if<AcCore::FSplitToContainer>(&PendingInventory.Payload);
-	if (!Split || !PendingInventoryRequestId)
-	{
-		return;
-	}
-	const auto Source = WorldState.GetItems().find(SourceId);
-	const AcCore::FPublicWeenieDesc* Description = FindSelectionDescriptionLocked(SourceId);
-	if (!Description || Source == WorldState.GetItems().end())
-	{
-		return;
-	}
-	const uint32 Count = Source->second.StackSize.value_or(Description->StackSize);
-	const uint32 Amount = static_cast<uint32>(Split->Amount);
-	if (Amount && Amount < Count)
-	{
-		PendingSplitPlacement = {PendingInventoryRequestId, SourceId, Split->Placement.ContainerId,
-			Count - Amount, 0, ResponseDeadline};
-	}
-}
-
-void FAcNativeSessionWorker::ObserveSplitPlacementLocked(const AcCore::FInboundMessage& Message, double Now)
-{
-	FPendingSplitPlacement& Split = PendingSplitPlacement;
-	if (!Split.RequestId)
-	{
-		return;
-	}
-	if (Now >= Split.Deadline || bCloseRequested.load())
-	{
-		Split = {};
-		return;
-	}
-	const AcCore::FInventoryEvent* Event = AcFindNativeInventoryResponse(Message, PlayerId);
-	if (!Event)
-	{
-		return;
-	}
-	if (const auto* Failure = std::get_if<AcCore::FInventoryError>(&Event->Payload);
-		Failure && (!Failure->ItemId || Failure->ItemId == Split.SourceId))
-	{
-		Split = {};
-		return;
-	}
-	if (const auto* Put = std::get_if<AcCore::FPutInContainerEvent>(&Event->Payload);
-		Put && !Put->ContainerProperties && Put->Placement.ItemId && Put->Placement.ContainerId == Split.ContainerId &&
-		!WorldState.GetObjects().count(Put->Placement.ItemId))
-	{
-		Split.bAmbiguous |= Split.CandidateId && Split.CandidateId != Put->Placement.ItemId;
-		Split.CandidateId = Put->Placement.ItemId;
-	}
-	const auto* Size = std::get_if<AcCore::FStackSizeUpdate>(&Event->Payload);
-	if (!Size || Size->ItemId != Split.SourceId)
-	{
-		return;
-	}
-	const auto Source = WorldState.GetItems().find(Split.SourceId);
-	if (Split.CandidateId && !Split.bAmbiguous && Size->StackSize == Split.Remainder &&
-		Source != WorldState.GetItems().end() && Source->second.StackSize == Split.Remainder)
-	{
-		// The source update completes the operation. Preserve its placement even if another request
-		// starts or the selection changes before the server describes the placed item.
-		Update.InventorySplitPlacements.RemoveAll(
-			[Now](const FAcNativeInventorySplitPlacement& Placement) { return Placement.Deadline <= Now; });
-		Update.InventorySplitPlacements.Add({Split.RequestId, Split.CandidateId, Split.Deadline});
-		++Update.Revision;
-	}
-	Split = {};
-}
-
 EAcNativeGameplayResult FAcNativeSessionWorker::RequestInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId)
 {
 	FScopeLock Lock(&UpdateMutex);
@@ -607,6 +359,13 @@ void FAcNativeSessionWorker::ExpireInventory(double Now)
 		bRynthAwaitsUseDone = true;
 		FinishRynthUse();
 	}
+	if (IsTakenMergeDone())
+	{
+		// The taken stack is gone, so a shortcut to it would name nothing.
+		bCreateShortcutAfterPickup = false;
+		FinishInventory(AC_INVENTORY_OPERATION_SUCCEEDED, AC_INVENTORY_ERROR_NONE, 0);
+		return;
+	}
 	if (PendingInventory.Type == AcCore::EInventoryActionType::None || Now < InventoryDeadline)
 	{
 		return;
@@ -650,6 +409,7 @@ void FAcNativeSessionWorker::HoldInventoryLocked()
 
 void FAcNativeSessionWorker::ReleaseUseAwaitingDone()
 {
+	bOrderBehindReleasedUse = false;
 	{
 		FScopeLock Lock(&UpdateMutex);
 		if (!bInventoryUseReplacementQueued)
@@ -672,6 +432,7 @@ void FAcNativeSessionWorker::ReleaseUseAwaitingDone()
 		bPendingExternalClose = false;
 		PendingInventoryRequestId = 0;
 	}
+	bOrderBehindReleasedUse = true;
 	PendingInventory = {};
 	PendingInventoryItem = 0;
 }
@@ -700,6 +461,7 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 	bCreateShortcutAfterPickup = false;
 	PendingInventoryWield.Reset();
 	PendingGroundMerge.Reset();
+	TakenMergeTotal.Reset();
 	PendingInventory = {};
 	PendingInventoryItem = 0;
 	GiftRefusalCode = 0;
@@ -809,6 +571,31 @@ void FAcNativeSessionWorker::ObserveInventoryRefusal(const AcCore::FInboundMessa
 	}
 }
 
+bool FAcNativeSessionWorker::ObserveTargetedUseRefusal(const AcCore::FInboundMessage& Message, double Now)
+{
+	// The server answers in order and refuses at once, so a later line, or one after a social request, may not be ours.
+	constexpr double RefusalSeconds = 2.0;
+	const double SentAt = InventoryDeadline - InventoryResponseSeconds;
+	if (!GetClientRules().bRefusesWhenBusy || PendingInventory.Type != AcCore::EInventoryActionType::UseWithTarget ||
+		!PendingInventoryItem || Now >= SentAt + RefusalSeconds || SentAt < LastSocialRequestAt + RefusalSeconds)
+	{
+		return false;
+	}
+	const auto* Event = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload);
+	if (!Event || !AcIsBusyRefusal(*Event, PlayerId))
+	{
+		return false;
+	}
+	UE_LOG(LogAcNativeInventory, Log, TEXT("The server was too busy for item 0x%08X used on a target"), PendingInventoryItem);
+	NoteUseAnswered();
+	FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_SERVER_REFUSED, AcBusyErrorCode);
+	// Outside another use the server also sends a UseDone right behind; during one, that use's own comes later. Neither
+	// may end the next use.
+	bUseDoneUncertain = true;
+	UseDoneUncertainDeadline = Now + RefusedOrderUseDoneSeconds;
+	return true;
+}
+
 void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Message)
 {
 	using AcCore::EInventoryEventType;
@@ -823,6 +610,10 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 		{
 			GiftRefusalCode = Reason->ErrorCode;
 		}
+	}
+	if (ObserveTargetedUseRefusal(Message, FPlatformTime::Seconds()))
+	{
+		return;
 	}
 	const auto* Event = std::get_if<AcCore::FInventoryEvent>(&Message.Payload);
 	const bool bUseDone = Event && Event->Type == EInventoryEventType::UseDone && Event->Envelope.ObjectId == PlayerId;
@@ -883,9 +674,31 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 	}
 	const bool bVendorOrder = PendingInventory.Type == AcCore::EInventoryActionType::Buy ||
 		PendingInventory.Type == AcCore::EInventoryActionType::Sell;
+	const bool bOrderEndsWithUseDone = GetClientRules().bEndsOrdersWithUseDone;
+	if (bVendorOrder && bUseDone && bOrderEndsWithUseDone)
+	{
+		if (bOrderBehindReleasedUse)
+		{
+			// The order's own comes behind the shop's stock, so this one ends the use that the order replaced.
+			bOrderBehindReleasedUse = false;
+			return;
+		}
+		const uint32* Code = std::get_if<uint32>(&Event->Payload);
+		const bool bRefused = Code && *Code;
+		FinishInventory(bRefused ? AC_INVENTORY_OPERATION_FAILED : AC_INVENTORY_OPERATION_SUCCEEDED,
+			bRefused ? AC_INVENTORY_ERROR_SERVER_REFUSED : AC_INVENTORY_ERROR_NONE, bRefused ? *Code : 0u);
+		return;
+	}
 	if (bVendorOrder && Event && Event->Envelope.ObjectId == PlayerId && Event->Type == EInventoryEventType::VendorInfo &&
 		Vendor.Id == PendingInventoryItem)
 	{
+		bOrderBehindReleasedUse = false;
+		if (bOrderEndsWithUseDone)
+		{
+			// The order's own UseDone is next, whatever an earlier use left open.
+			bUseDoneUncertain = false;
+			return;
+		}
 		FinishInventory(AC_INVENTORY_OPERATION_SUCCEEDED, AC_INVENTORY_ERROR_NONE, 0);
 		return;
 	}
@@ -1188,7 +1001,7 @@ void FAcNativeSessionWorker::SendInventory(const FAcNativeInventoryCommand& Comm
 			Intent.Kind == AcCore::EInventoryIntent::MergeFromGround && Merge)
 		{
 			const uint32 Amount = static_cast<uint32>(Merge->Amount);
-			PendingGroundMerge = FPendingGroundMerge{AcNativeStackCount(WorldState, Merge->SourceId) - Amount,
+			PendingGroundMerge = FAcNativePendingGroundMerge{AcNativeStackCount(WorldState, Merge->SourceId) - Amount,
 				AcNativeStackCount(WorldState, Merge->DestinationId) + Amount};
 		}
 		if (bEndowment && PendingInventory.Type == AcCore::EInventoryActionType::UseWithTarget)
@@ -1402,6 +1215,7 @@ bool FAcNativeSessionWorker::SendInventoryDecision(uint32 ItemId, double Now, bo
 		FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_NATIVE_NOT_READY, 0);
 		return false;
 	}
+	TrackTakenMerge();
 	const AcCore::EInventoryActionType Type = PendingInventory.Type;
 	if (Type == AcCore::EInventoryActionType::Use || Type == AcCore::EInventoryActionType::UseWithTarget)
 	{

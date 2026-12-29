@@ -406,6 +406,12 @@ def hand_lantern(room: Room, recipe: dict) -> dict | None:
     return None
 
 
+def hand_torches(room: Room, recipe: dict) -> list[dict]:
+    """The room's wall torches the recipe places by hand (hand_torches), in its order."""
+    return [{"kind": "wall_torch", **{key: value for key, value in entry.items() if key != "shape"}}
+            for entry in recipe.get("hand_torches", ()) if int(entry["shape"], 16) in room.shapes]
+
+
 def ceiling_height(room: Room) -> float:
     """How high the room's ceiling stands over its main floor, the median over the floor (a stair's
     underside or a low corner does not make a tower short); 0 when nothing roofs it."""
@@ -513,8 +519,9 @@ def propose(room: Room, stations: list[dict], gloomy_room: bool, recipe: dict, b
     # the room's lights, lived in or gloomy.
     wanted = gloomy + spare if lantern_kit else max(minimum - len(centre), gloomy) + spare
     torch_mounts = free(torch_kit)
-    torches = spread(torch_mounts, wanted, avoid + [(s["location"][0], s["location"][1]) for s in lanterns])
-    if len(torches) < wanted:
+    by_hand = hand_torches(room, recipe)
+    torches = by_hand or spread(torch_mounts, wanted, avoid + [(s["location"][0], s["location"][1]) for s in lanterns])
+    if not by_hand and len(torches) < wanted:
         torches = spread(torch_mounts, wanted, avoid)
     for index, slot in enumerate(torches):
         entry_slots.append({"id": f"torch-{index + 1}", "priority": 2 + len(lanterns) + index, **slot, "gloomy": True})

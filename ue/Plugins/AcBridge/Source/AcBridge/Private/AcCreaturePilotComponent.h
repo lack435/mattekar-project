@@ -263,6 +263,8 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> TintMaterial = nullptr;
 	FLinearColor AppliedTints[FAcCreaturePilotPalette::RegionCount] =
 		{FLinearColor::White,FLinearColor::White,FLinearColor::White,FLinearColor::White};
+	/** Alpha is how far the eyes' tint reaches; 0 while no live look colours them. */
+	FLinearColor AppliedEyeTint = FLinearColor(1.0f,1.0f,1.0f,0.0f);
 	FLinearColor AppliedLiveClothColor = FLinearColor(0.0f,0.0f,0.0f,0.0f);
 	/** The live colour measure (UAcCharacterPresentationDomain::GetRuntimeColorRevision) and tint switch the tints were
 	 *  last worked out from: the measure moves only when the creature's composition does, so the tint is not redone

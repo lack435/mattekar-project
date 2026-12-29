@@ -1032,6 +1032,8 @@ bool UAcSurfaceResponseDomain::QueryEnvironmentSpatialSample(FName OwnerId,
 	OutSample.bWaterSurfaceValid = Streamer->GetWaterSurfaceHeightAtAcCm(
 		AbsoluteWorldCm.X, -AbsoluteWorldCm.Y, WaterSurfaceCm);
 	OutSample.WaterSurfaceAbsoluteCm = WaterSurfaceCm;
+	OutSample.bWaterPaintedOnTerrain = OutSample.bWaterSurfaceValid &&
+		Streamer->IsWaterPaintedOnTerrain(LandblockWord, AcLocalOrigin, RoadWeight);
 	OutSample.TerrainType = TerrainType;
 	OutSample.EnvironmentStateGeneration = EnvironmentStateGeneration;
 	OutSample.LandblockWord = LandblockWord;

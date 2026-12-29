@@ -4,6 +4,7 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcDefaultAnimatedSceneryComponent.h"
+#include "AcGroundItemSettle.h"
 #include "AcWallMountClearanceComponent.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldTeardownHelpers.h"
@@ -179,8 +180,16 @@ UAcRestingPropSettleComponent* UAcRestingPropSettleComponent::AttachIfResting(AA
 	return Settle;
 }
 
+static uint32 GAcSurfaceRevision = 0;
+
+uint32 UAcRestingPropSettleComponent::GetSurfaceRevision()
+{
+	return GAcSurfaceRevision;
+}
+
 void UAcRestingPropSettleComponent::NotifySurfaceChanged(const UPrimitiveComponent& Surface)
 {
+	++GAcSurfaceRevision;
 	const UWorld* World = Surface.GetWorld();
 	if (!World)
 	{
@@ -255,6 +264,11 @@ FHitResult UAcRestingPropSettleComponent::TraceSurfaceTop(const UWorld& World, c
 		if (Component && Component->IsVisible() && AcUtil::IsOpaqueCameraBlocker(Hit))
 		{
 			const AActor* Surface = Component->GetOwner();
+			if (Surface && Surface->ActorHasTag(AcGroundItemSettle::LooseItemTag))
+			{
+				Query.AddIgnoredActor(Surface);
+				continue;
+			}
 			if (const UAcRestingPropSettleComponent* Peer =
 				Surface ? Surface->FindComponentByClass<UAcRestingPropSettleComponent>() : nullptr)
 			{
@@ -279,6 +293,39 @@ bool UAcRestingPropSettleComponent::IsMirroredSupportSettleEnabled(const UWorld&
 {
 	return CVarPropSettleEnable.GetValueOnGameThread() &&
 		AcEffectiveWorldArt(&World) == static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered);
+}
+
+bool UAcRestingPropSettleComponent::IsWorldArtRedrawn(const UWorld& World)
+{
+	return AcEffectiveWorldArt(&World) != static_cast<uint8>(EMattekarRenditionChoiceV1::Classic);
+}
+
+TOptional<double> UAcRestingPropSettleComponent::FindHighestSurface(const AActor& Item, const FBox& DrawnBox,
+	const FTransform& Native, double LowestZ)
+{
+	const UWorld* World = Item.GetWorld();
+	TOptional<double> Highest;
+	if (!World)
+	{
+		return Highest;
+	}
+	const FBox Drawn = DrawnBox.TransformBy(Native);
+	for (int32 Row = 0; Row < RayGrid; ++Row)
+	{
+		for (int32 Column = 0; Column < RayGrid; ++Column)
+		{
+			const FVector Point = Native.TransformPosition(FVector(
+				PropSettleGridCoordinate(DrawnBox.Min.X, DrawnBox.Max.X, Column),
+				PropSettleGridCoordinate(DrawnBox.Min.Y, DrawnBox.Max.Y, Row), DrawnBox.Min.Z));
+			const FHitResult Hit = TraceSurfaceTop(*World, Item, Drawn.Min.Z,
+				FVector(Point.X, Point.Y, Drawn.Max.Z + 0.1), FVector(Point.X, Point.Y, LowestZ));
+			if (Hit.bBlockingHit)
+			{
+				Highest = FMath::Max(Highest.Get(-UE_BIG_NUMBER), Hit.ImpactPoint.Z);
+			}
+		}
+	}
+	return Highest;
 }
 
 double UAcRestingPropSettleComponent::MeasureMirroredSupportLift(const AActor& Owner, const FBox& NativeBox,

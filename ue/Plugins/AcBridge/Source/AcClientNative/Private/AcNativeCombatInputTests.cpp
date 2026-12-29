@@ -63,9 +63,11 @@ namespace
 			return Combat.ApplyInput({Kind, AC_ATK_HEIGHT_LOW}, World, Motion, Selection, Now);
 		}
 
+		double AttackPause = 0.0;
+
 		FAcNativeCombatStep Advance(double Now, uint64 Options = 0)
 		{
-			return Combat.Advance(World, Motion, Selection, Options, Sequence, Now);
+			return Combat.Advance(World, Motion, Selection, Options, Sequence, Now, AttackPause);
 		}
 
 		bool SendMeleeAttack()
@@ -895,6 +897,132 @@ bool FAcNativeHoldChargeTest::RunTest(const FString&)
 	TestTrue(TEXT("the new selection cancels the attack"),
 		Fixture.Advance(10.8, Repeat).Bytes == AcCore::EncodeCancelAttack(Fixture.Sequence));
 	TestTrue(TEXT("no follow-up goes after the cancel"), Fixture.Advance(10.85, Repeat).Bytes.empty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeClassicAttackPauseTest, "Mattekar.NativeCore.Combat.ClassicAttackPause",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Classic GDL refuses attacks for a second after each swing, and keeps one it gets at another time for its next swing.
+bool FAcNativeClassicAttackPauseTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	constexpr uint64 Repeat = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
+	for (const ECombatMode Mode : {ECombatMode::Melee, ECombatMode::Missile})
+	{
+		FStanceAttackFixture Fixture;
+		Fixture.AttackPause = 1.1;
+		if (!TestTrue(TEXT("physical stance is ready"), Fixture.Initialize(Mode) && Fixture.Confirm(Mode)))
+		{
+			return false;
+		}
+		Fixture.Motion.PendingActionCount = 0;
+		uint32 EventSequence = 1;
+		const auto Expected = [&Fixture, Mode](float Power)
+		{
+			const AcCore::FTargetedAttack Attack{Fixture.Target, AC_ATK_HEIGHT_LOW, Power};
+			return Mode == ECombatMode::Melee ? AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, Attack) :
+				AcCore::EncodeTargetedMissileAttack(Fixture.Sequence, Attack);
+		};
+		const auto Done = [&Fixture, &EventSequence](uint32 Status)
+		{
+			return Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, ++EventSequence, 0x01A7, Status});
+		};
+		const auto SetPower = [&Fixture](float Power, double Now)
+		{
+			Fixture.Combat.ApplyInput({EInput::Power, 0, Power}, Fixture.World, Fixture.Motion, Fixture.Selection, Now);
+		};
+		SetPower(0.25f, 10.0);
+		Fixture.Advance(10.0, Repeat);
+		TestNull(TEXT("the press is accepted"), Fixture.Input(EInput::Press, 10.0));
+		Fixture.Advance(10.0, Repeat);
+		Fixture.Input(EInput::Release, 10.7);
+		TestTrue(TEXT("the charged attack goes first"), Fixture.Advance(10.7, Repeat).Bytes == Expected(0.7f));
+		TestTrue(TEXT("the slider's follow-up waits in the server's queue"),
+			Fixture.Advance(10.72, Repeat).Bytes == Expected(0.25f));
+
+		// The slider moves during the first swing: the server hears of it once it takes attacks again.
+		SetPower(0.5f, 11.0);
+		TestTrue(TEXT("the first swing completes"), Done(0));
+		TestTrue(TEXT("nothing goes at the completion"), Fixture.Advance(11.5, Repeat).Bytes.empty());
+		TestTrue(TEXT("nothing goes during the pause"), Fixture.Advance(12.5, Repeat).Bytes.empty());
+		Fixture.Motion.bForwardReady = false;
+		TestTrue(TEXT("the new power goes after the pause, during a swing too"),
+			Fixture.Advance(12.65, Repeat).Bytes == Expected(0.5f));
+		TestTrue(TEXT("it goes once"), Fixture.Advance(12.7, Repeat).Bytes.empty());
+
+		// Refused all the same, it goes again; the fight goes on.
+		TestTrue(TEXT("the server is busy"), Done(0x1D));
+		TestTrue(TEXT("a refusal cancels nothing"), Fixture.Advance(12.8, Repeat).Bytes.empty());
+		TestTrue(TEXT("the repeat stays"), Fixture.Combat.IsRepeatingAttack());
+		TestTrue(TEXT("the refused power goes again after a pause"), Fixture.Advance(13.95, Repeat).Bytes == Expected(0.5f));
+
+		// A tap during the fight charges through the swing the server starts meanwhile, and waits out the pause.
+		TestTrue(TEXT("the second swing completes"), Done(0));
+		Fixture.Motion.bForwardReady = true;
+		Fixture.Advance(15.0, Repeat);
+		TestNull(TEXT("a tap in the fight is accepted"), Fixture.Input(EInput::Press, 15.1));
+		Fixture.Advance(15.1, Repeat);
+		Fixture.Input(EInput::Release, 15.15);
+		Fixture.Motion.bForwardReady = false;
+		TestTrue(TEXT("a swing starting meanwhile cancels nothing"), Fixture.Advance(15.3, Repeat).Bytes.empty());
+		TestTrue(TEXT("the charged tap waits for the pause to end"), Fixture.Advance(15.7, Repeat).Bytes.empty());
+		TestTrue(TEXT("then it goes"), Fixture.Advance(16.15, Repeat).Bytes == Expected(0.5f));
+		TestTrue(TEXT("behind the server's own swing its follow-up waits"), Fixture.Advance(16.2, Repeat).Bytes.empty());
+		TestTrue(TEXT("the server's own swing completes"), Done(0));
+		TestTrue(TEXT("the follow-up waits out that pause"), Fixture.Advance(17.0, Repeat).Bytes.empty());
+		TestTrue(TEXT("then the follow-up goes"), Fixture.Advance(18.15, Repeat).Bytes == Expected(0.5f));
+
+		// A server that stays busy ends the attack as before.
+		double Now = 18.2;
+		std::vector<uint8> Sent;
+		for (int32 Refusal = 0; Refusal < 8 && Fixture.Combat.IsRepeatingAttack(); ++Refusal, Now += 1.2)
+		{
+			Done(0x1D);
+			Sent = Fixture.Advance(Now, Repeat).Bytes;
+			Fixture.Advance(Now + 1.15, Repeat);
+		}
+		TestFalse(TEXT("the attack is given up"), Fixture.Combat.IsRepeatingAttack());
+		TestTrue(TEXT("giving up cancels on the server"), Sent == AcCore::EncodeCancelAttack(Fixture.Sequence));
+
+		// An attack kept for the pause is dropped by a cancel, as a sent one would be.
+		Fixture.Motion.bForwardReady = true;
+		TestTrue(TEXT("the cancel completes the attack"), Done(0));
+		TestNull(TEXT("a new press is accepted"), Fixture.Input(EInput::Press, Now));
+		Fixture.Advance(Now, Repeat);
+		Fixture.Input(EInput::Release, Now + 0.1);
+		TestTrue(TEXT("charged within the pause it waits"), Fixture.Advance(Now + 0.55, Repeat).Bytes.empty());
+		TestTrue(TEXT("and shows as pending"), Fixture.Combat.IsAttackPending());
+		Fixture.Combat.AbortAutomaticAttack(TEXT("movement"));
+		TestTrue(TEXT("walking off drops it"), Fixture.Advance(Now + 2.0, Repeat).Bytes.empty());
+	}
+
+	// The advanced interface attacks what is selected when the attack goes, so a pause leaves the choice open.
+	constexpr uint64 Advanced = uint64{1} << AcCore::AdvancedCombatInterfaceOptionId;
+	constexpr uint32 OtherTarget = 0x80004323u;
+	FStanceAttackFixture Fixture;
+	Fixture.AttackPause = 1.1;
+	if (!TestTrue(TEXT("a second enemy is known"), Fixture.Initialize() &&
+		Fixture.Apply({0xF745, OtherTarget, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x14}) &&
+		Fixture.Confirm(ECombatMode::Melee)))
+	{
+		return false;
+	}
+	Fixture.Motion.PendingActionCount = 0;
+	Fixture.Advance(20.0, Advanced);
+	TestNull(TEXT("an advanced press is accepted"), Fixture.Input(EInput::Press, 20.0));
+	Fixture.Advance(20.0, Advanced);
+	Fixture.Input(EInput::Release, 20.5);
+	TestEqual(TEXT("it goes to the selected enemy"), Fixture.Advance(20.5, Advanced).Attack.TargetId, Fixture.Target);
+	TestTrue(TEXT("its swing completes"), Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, 2, 0x01A7, 0}));
+	Fixture.Advance(21.0, Advanced);
+	TestNull(TEXT("the next press is accepted"), Fixture.Input(EInput::Press, 21.1));
+	Fixture.Advance(21.1, Advanced);
+	Fixture.Input(EInput::Release, 21.5);
+	TestTrue(TEXT("released within the pause it waits"), Fixture.Advance(21.5, Advanced).Bytes.empty());
+	Fixture.Selection = OtherTarget;
+	TestEqual(TEXT("it goes to the enemy selected since"), Fixture.Advance(22.2, Advanced).Attack.TargetId, OtherTarget);
 	return true;
 }
 

@@ -23,6 +23,7 @@
 #include "AcNativeExternalContainer.h"
 #include "AcNativeGameplay.h"
 #include "AcNativeHousing.h"
+#include "AcNativeInventoryStacks.h"
 #include "AcNativeLinkStatus.h"
 #include "AcNativeRynthDrive.h"
 #include "AcNativeRynthUi.h"
@@ -77,6 +78,10 @@
 #include <vector>
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAcNativeSession, Log, All);
+
+/** Retail's "You're too busy!". */
+inline constexpr uint32 AcBusyErrorCode = 0x1Du;
+bool AcIsBusyRefusal(const AcCore::FCommunicationEvent& Event, uint32 PlayerId);
 
 class FAcNativeActionPipe;
 class FAcNativeDecalChannel;
@@ -669,6 +674,8 @@ private:
 	void TrackStackSelectionLocked(uint32 SourceId, double ResponseDeadline);
 	bool ObserveStackSelectionLocked(const AcCore::FInboundMessage& Message, double Now);
 	void TrackSplitPlacementLocked(uint32 SourceId, double ResponseDeadline);
+	void TrackTakenMerge();
+	bool IsTakenMergeDone() const;
 	void ObserveSplitPlacementLocked(const AcCore::FInboundMessage& Message, double Now);
 	void ObserveInventorySelectionLocked(const AcCore::FInboundMessage& Message, uint32 OwnedSelection,
 		uint32 OwnedPreviousSelection, double Now);
@@ -685,6 +692,14 @@ private:
 	void PumpCharacterLogoff(double Now);
 	/** The logoff that waits for an item move goes once the move is answered, or its time is up. */
 	void PumpLogoffAfterItemMove(double Now);
+	// A server that refuses a logoff while the character is busy (bRefusesWhenBusy): the player keeps playing and the
+	// logoff is asked for again until the server takes it.
+	bool ObserveLogoffRefusal(const uint8* Data, size_t Size, double Now);
+	/** An unanswered use that the server may refuse in the logoff's own words: the logoff waits for its answer. */
+	bool IsTargetedUseRefusable() const;
+	void PumpLogoffRetry(double Now);
+	// The same refusal for a pending item used on a target; it ends the use. False when it may answer something else.
+	bool ObserveTargetedUseRefusal(const AcCore::FInboundMessage& Message, double Now);
 	void FinishCharacterLogoff(double Now);
 	void ConfirmCharacterLogoff();
 	void BeginClose(EAcNativeSessionError InError);
@@ -997,6 +1012,11 @@ private:
 	std::atomic<bool> bCharacterLogoffRequested{false};
 	bool bLogoffAfterItemMove = false; // UpdateMutex
 	double ItemMoveLogoffDeadline = 0.0; // UpdateMutex
+	double LogoffRetryAt = 0.0; // UpdateMutex; 0 with no refused logoff to repeat
+	double LogoffRetryDeadline = 0.0;
+	bool bLogoffRetryRefused = false;
+	uint64 LogoffAuditTicket = 0;
+	double LastSocialRequestAt = -TNumericLimits<double>::Max(); // it can be refused as busy in the same words
 	double LogoffVisualStart = 0.0; // UpdateMutex
 	bool bLogoffCovered = false; // UpdateMutex
 	// #5934: a plugin host runs for the Decal endpoint, so plugins see typed lines and prompts first.
@@ -1054,10 +1074,12 @@ private:
 	struct FQueuedSmartBoxMessage
 	{
 		std::vector<uint8_t> Bytes;
+		uint16 QueueId = 0;
 		uint32 DecalRecordSequence = 0;
 		uint32 StartupAdmission = 0;
 	};
 	AcCore::TNativeSmartBoxFrames<FQueuedSmartBoxMessage> SmartBoxFrames;
+	void HandleWaitingMessage(const FQueuedSmartBoxMessage& Message, double Now);
 	/** The last plugin cast logged and how often it repeated since, so a plugin's retry loop logs as one run. */
 	struct FDecalCastLogRun
 	{
@@ -1150,12 +1172,9 @@ private:
 	// can finish in the same step and fill that slot (UpdateMutex).
 	FAcNativeInventoryResult ReleasedUseResult;
 	AcCore::FInventoryDecision PendingInventory;
-	struct FPendingGroundMerge
-	{
-		uint32 SourceRemaining = 0;
-		uint32 TargetTotal = 0;
-	};
-	TOptional<FPendingGroundMerge> PendingGroundMerge;
+	TOptional<FAcNativePendingGroundMerge> PendingGroundMerge;
+	/** The carried stack's count once a whole stack from the ground has merged into it (#10238). */
+	TOptional<uint32> TakenMergeTotal;
 	uint32 InventoryRevision = 1;
 	// #5707: the burden the inventory last published, as weight and capacity (UpdateMutex).
 	int32 PublishedBurdenWeight = 0;
@@ -1201,38 +1220,9 @@ private:
 	std::atomic<bool> bClosestMissileTarget{false};
 	bool bEarlyAutoTargetPending = false; // UpdateMutex
 	TSet<uint32> ConfirmedCombatDeaths; // UpdateMutex, for the current object instances
-	struct FStackSelection
-	{
-		uint32 SourceId = 0;
-		uint32 MergeTargetId = 0;
-		uint32 PartialMergeTargetTotal = 0;
-		uint32 SplitContainerId = 0;
-		uint32 SplitAmount = 0;
-		uint32 RemainingAmount = 0;
-		uint32 WeenieClassId = 0;
-		double Deadline = 0.0;
-		bool bSplitConfirmed = false;
-		TArray<uint32, TInlineAllocator<2>> NewStacks;
-	};
-	FStackSelection StackSelection; // UpdateMutex. A split description can arrive after operation completion.
-	struct FUnresolvedGroundSplit
-	{
-		// Only set for an unambiguous ground split.
-		uint32 SourceId = 0;
-		double Deadline = 0.0;
-	};
-	FUnresolvedGroundSplit UnresolvedGroundSplit; // UpdateMutex. Survives selection changes.
-	struct FPendingSplitPlacement
-	{
-		uint64 RequestId = 0;
-		uint32 SourceId = 0;
-		uint32 ContainerId = 0;
-		uint32 Remainder = 0;
-		uint32 CandidateId = 0;
-		double Deadline = 0.0;
-		bool bAmbiguous = false;
-	};
-	FPendingSplitPlacement PendingSplitPlacement; // UpdateMutex, until source acknowledgement.
+	FAcNativeStackSelection StackSelection; // UpdateMutex. A split description can arrive after operation completion.
+	FAcNativeUnresolvedGroundSplit UnresolvedGroundSplit; // UpdateMutex. Survives selection changes.
+	FAcNativePendingSplitPlacement PendingSplitPlacement; // UpdateMutex, until source acknowledgement.
 	// UpdateMutex: the server's scripts as the bridge's rings carry them (#5818); readers copy them.
 	AcScriptEvents ScriptEvents{};
 	FAcNativeParticleEvents ParticleEvents; // UpdateMutex
@@ -1326,6 +1316,7 @@ private:
 	uint32 HeldSpellCastSelection = 0;
 	FAcNativeNextCast NextCast;
 	bool bUseDoneUncertain = false;
+	bool bOrderBehindReleasedUse = false; // the replaced use's UseDone can still come, before the order's stock list
 	/** Under UpdateMutex: the player stood on nothing walkable at the last movement tick. */
 	bool bPlayerAirborne = false;
 	/** Under UpdateMutex: the player touched nothing at all at the last movement tick (a steep slope is contact). */

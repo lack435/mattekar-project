@@ -99,6 +99,19 @@ namespace AcCore
 		 * for network jitter.
 		 */
 		double AppraisalInterval = 0.0;
+		/**
+		 * Seconds after a finished swing or shot in which the server refuses any attack request, even while it repeats
+		 * the attack by itself. Such a server keeps a request it gets at any other time for its next swing. 0: the server
+		 * has no such pause (ACE and GDLE).
+		 */
+		double AttackPause = 0.0;
+		/**
+		 * The server refuses a logoff, and an item used on a target, with nothing but "You're too busy!" (0x028A) while the
+		 * character does something else. No logoff or UseDone of its own follows.
+		 */
+		bool bRefusesWhenBusy = false;
+		/** The server sends the shop's stock after a refused vendor order too: only the UseDone behind it says how it went. */
+		bool bEndsOrdersWithUseDone = false;
 		/** The server answers a salvage of items with its result (0x02B4). */
 		bool bSendsSalvageResult = true;
 		/** The server says why it does nothing with a salvage bag used on an item. */
@@ -139,6 +152,10 @@ namespace AcCore
 		Rules.LogonRetryInterval = 15.0;
 		// It silently drops an Identify that arrives less than 0.5 s after the last accepted one; leave 0.1 s for jitter.
 		Rules.AppraisalInterval = 0.6;
+		// It refuses attacks for 1 s after each swing, so that cancelling a reload gains nothing; 0.1 s is for jitter.
+		Rules.AttackPause = 1.1;
+		Rules.bRefusesWhenBusy = true;
+		Rules.bEndsOrdersWithUseDone = true;
 		// A salvage only takes the items and hands over the bags. A bag used on an item it has no recipe for ends like a
 		// success, and one used in a combat stance ends with an error the client has no words for.
 		Rules.bSendsSalvageResult = false;

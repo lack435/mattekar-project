@@ -81,6 +81,7 @@ def build(asset):
 if __name__ == "__main__":
     # Not the forked water tree: a rebuild would undo its refitted level 1 (#9024). Its far levels
     # come from install_forked_water_crowns.py.
-    for tree in ("temperate-short-green-wetland", "temperate-compact-yellow-wetland",
-                 "temperate-low-green-wetland"):
+    for tree in ("temperate-swamp-large-green-tree-v1", "temperate-short-green-wetland",
+                 "temperate-low-green-wetland", "temperate-compact-yellow-wetland",
+                 "temperate-compact-yellow-wetland-v1"):
         build(tree)

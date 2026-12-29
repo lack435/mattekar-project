@@ -141,9 +141,25 @@ struct FAcActorMirrorState
 
 	/** Last target used by the legacy low-latency smoother for non-character movers. */
 	TOptional<FVector> InterpLastTargetLoc;
-	/** The visual offset applied by the non-character chaser to a resting rig. */
+	/** The visual offset of a resting object from its client place: a rig on Remastered furniture, a loose item on
+	 *  whatever lies under it (#10202: AcGroundItemSettle). */
 	double RestingSupportLiftCm = 0.0;
 	double NextRestingSupportCheckSeconds = 0.0;
+	/** How far road stones already raise the object (LiftOntoRoadPaving). */
+	double RoadPavingLiftCm = 0.0;
+	/** What a loose item's last measurement was made for: it is measured again only when one of these changes. */
+	struct FGroundItemMeasure
+	{
+		uint32 SetupId = 0;
+		FTransform PlaceAbsolute = FTransform::Identity;
+		FBox Drawn{ForceInit};
+		uint32 SurfaceRevision = 0;
+		bool bFalling = false;
+		/** Its surroundings may still be streaming in until then. */
+		double UnsettledUntilSeconds = 0.0;
+		double NextSeconds = 0.0;
+	};
+	TOptional<FGroundItemMeasure> GroundItem;
 
 	/** Whether the actor is currently hidden because the client stopped drawing the object
 	 *  (AC_OBJ_NODRAW: a collided projectile before its server delete). Tracked so we toggle
@@ -620,6 +636,10 @@ private:
 		bool bStaticPlacement, bool bCharacterMover, bool bJustSpawned, FObjectTickPass& Pass);
 	void UpdateRestingSupport(AActor& Actor, const AcObject& Object, const FVector& NativeLocation,
 		FAcActorMirrorState& State, bool bTargetChanged) const;
+	/** Draw a loose item on the surface under it (#10202). After its drawing is settled for the frame, so that it is never
+	 *  seen going down. */
+	void SettleGroundItem(AActor& Actor, const AcObject& Object, const FTransform& TargetTransform,
+		FAcActorMirrorState& State, bool bStaticPlacement);
 	void ReconcileMirroredFixture(AActor* Actor, const AcObject& Obj, FAcActorMirrorState& State,
 		FObjectTickPass& Pass);
 	void ReconcileAnimatedFixtureCamera(AActor& Actor, const AcObject& Obj, FAcActorMirrorState& State,
