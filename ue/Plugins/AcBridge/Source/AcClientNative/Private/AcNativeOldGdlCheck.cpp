@@ -64,8 +64,14 @@ bool FAcNativeSessionWorker::IsServerSettled(double Now)
 
 void FAcNativeSessionWorker::ApplyClassicGdlRules()
 {
-	ClassicGdlRules = AcCore::MakeClassicGdlRules(GetClientRules());
-	ClientRules.store(&ClassicGdlRules);
+	GdlRules = AcCore::MakeClassicGdlRules(GetClientRules());
+	ClientRules.store(&GdlRules);
+}
+
+void FAcNativeSessionWorker::ApplyGdleRules()
+{
+	GdlRules = AcCore::MakeGdleRules(GetClientRules());
+	ClientRules.store(&GdlRules);
 }
 
 void FAcNativeSessionWorker::PumpOldGdlCheck(double Now)
@@ -76,8 +82,9 @@ void FAcNativeSessionWorker::PumpOldGdlCheck(double Now)
 	}
 	if (Phase > EAcNativeSessionPhase::CharacterList)
 	{
-		// The rules never change under a character in the world, even for an answer already waiting here.
+		// The classic rules never start under a character in the world, even for an answer already waiting here.
 		UE_LOG(LogAcNativeSession, Warning, TEXT("Native server rules: GDLE (no answer to the status check in time)"));
+		ApplyGdleRules();
 		OldGdlCheck.Reset();
 	}
 	else if (const TOptional<bool> bOldGdl = OldGdlCheck->Poll(Now))
@@ -85,6 +92,10 @@ void FAcNativeSessionWorker::PumpOldGdlCheck(double Now)
 		if (*bOldGdl)
 		{
 			ApplyClassicGdlRules();
+		}
+		else
+		{
+			ApplyGdleRules();
 		}
 		UE_LOG(LogAcNativeSession, Log, TEXT("Native server rules: %s"),
 			*bOldGdl ? TEXT("classic GDL") : TEXT("GDLE"));

@@ -1,10 +1,13 @@
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class UPrimitiveComponent;
 class USceneCaptureComponent2D;
+class USkinnedMeshComponent;
 
 /**
  * Full-resolution textures for a review capture (#4323). A scene capture is not a view the texture streamer
@@ -19,6 +22,30 @@ bool AcStreamInCaptureTextures(TConstArrayView<UPrimitiveComponent*> Components,
 
 /** As above, for every component on Capture's show-only list. */
 bool AcStreamInCaptureTextures(const USceneCaptureComponent2D& Capture, bool bWait = true);
+
+/**
+ * Full-detail meshes for a review capture (#10272). The crowd LOD domain forces each character to the level the play
+ * camera's distance asks for, and a scene capture draws that level however close it stands. While this lives, every
+ * skinned mesh among the components draws its finest level; after, the level it was forced to. Nothing is held while
+ * ac.CharacterLod.Force picks the level. Game thread, around the captures of one frame.
+ */
+class FAcCaptureDetailScope final
+{
+public:
+	explicit FAcCaptureDetailScope(TConstArrayView<UPrimitiveComponent*> Components);
+	~FAcCaptureDetailScope();
+	UE_NONCOPYABLE(FAcCaptureDetailScope);
+
+private:
+	struct FHeld
+	{
+		TWeakObjectPtr<USkinnedMeshComponent> Component;
+		int32 ForcedLevel = 0;
+	};
+	/** Puts the forced levels just set into effect. */
+	void Apply() const;
+	TArray<FHeld> Held;
+};
 
 /**
  * Wait for background graphics pipeline precaching (#9327, #9836) before a synchronous editor-preview

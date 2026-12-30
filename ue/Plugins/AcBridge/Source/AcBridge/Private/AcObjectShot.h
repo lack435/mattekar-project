@@ -30,6 +30,9 @@ struct FAcObjectShotOptions
 	bool bNeutral = false;
 	/** A creature's wielded items join the frame. */
 	bool bIncludeAttached = true;
+	/** Characters draw their finest level, not the one the play camera's distance picked; false keeps play's, for judging
+	 *  what the player sees. */
+	bool bFullDetail = true;
 	/** Output edge in pixels (rendered at twice this and downsampled). */
 	int32 Size = 1024;
 	/** Horizontal field of view in degrees. */
@@ -61,6 +64,24 @@ bool AcGatherObjectShotSubject(UWorld& World, uint32 ObjectId, bool bIncludeAtta
 
 /** The same for any actor (#8701: the examine preview's stand-in for an item in a pack); false when it draws nothing. */
 bool AcGatherActorShotSubject(UWorld& World, AActor& Actor, FAcObjectShotSubject& Out);
+
+/**
+ * The wait before a full-detail shot (#10272): a creature small on the play camera's screen holds only its payload's
+ * coarsest level and small maps (ADR 0057), so its full load is asked for and awaited, for a few seconds at most.
+ */
+class FAcObjectShotWait final
+{
+public:
+	/** Game thread, once a frame until it returns true: the shot can be taken now. */
+	bool IsReady(UWorld& World, const FAcObjectShotOptions& Options);
+	/** The wait ran out: the shot shows the creature's coarse load. */
+	bool IsStillCoarse() const { return bStillCoarse; }
+
+private:
+	double DeadlineSeconds = 0.0;
+	double ReadyAtSeconds = 0.0;
+	bool bStillCoarse = false;
+};
 
 /** Render the shot into OutImage (BGRA8 sRGB). False with OutError when the object cannot be shot. */
 bool AcRenderObjectShot(UWorld& World, const FAcObjectShotOptions& Options, FImage& OutImage, FString& OutError);

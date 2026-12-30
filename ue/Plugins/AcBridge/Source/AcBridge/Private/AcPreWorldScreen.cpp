@@ -420,6 +420,10 @@ void UAcPreWorldScreen::NativeTick(
 	const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (AppearanceEditor)
+	{
+		AppearanceEditor->ApplyHeldSlider();
+	}
 	RestoreTownMarkerFocus();
 	HoldCreationSkillScroll();
 	UpdateFocusStyles();
@@ -782,6 +786,14 @@ void UAcPreWorldScreen::RestoreTownMarkerFocus()
 
 void UAcPreWorldScreen::HandleModelChanged()
 {
+	if (Domain->IsChangingAttributesOnly() && bWasCreating && !bRefreshHeld && !IsChangingStage())
+	{
+		// An attribute shows in its page's numbers, arrows and points: the rest of the page, its layout and the figure
+		// stand (#10297).
+		RefreshCreationCredits();
+		ShowCreationControls();
+		return;
+	}
 	Refresh();
 }
 

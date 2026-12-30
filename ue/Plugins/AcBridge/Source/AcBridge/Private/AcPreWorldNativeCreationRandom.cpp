@@ -256,6 +256,5 @@ bool FAcPreWorldNativeCreation::Roll(EAcPreWorldCreationRandomScope Scope, uint3
 		return false;
 	}
 	Choice = std::move(Next);
-	++StateGeneration;
 	return true;
 }

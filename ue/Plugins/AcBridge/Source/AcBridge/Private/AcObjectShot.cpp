@@ -18,6 +18,7 @@
 #include "AcScreenshot.h"
 #include "AcUiModel.h"
 #include "Components/PrimitiveComponent.h"
+#include "Containers/Ticker.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
@@ -26,6 +27,7 @@
 #include "HAL/IConsoleManager.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 
 static bool AcResolveShotObject(const UAcBridgeSubsystem& Bridge, const FAcCoherentPresentationFrameV1& Frame,
@@ -211,6 +213,44 @@ bool AcGatherActorShotSubject(UWorld& World, AActor& Actor, FAcObjectShotSubject
 	return true;
 }
 
+bool FAcObjectShotWait::IsReady(UWorld& World, const FAcObjectShotOptions& Options)
+{
+	// Reading a payload takes well under a second; a machine short of slots or disk takes longer.
+	constexpr double LongestSeconds = 8.0;
+	// Renewed every frame of the wait, so it only has to outlast a slow frame: a cancelled shot's lapses by itself.
+	constexpr double HoldSeconds = 2.0;
+	// The new load is posed and drawn once before its picture.
+	constexpr double SettleSeconds = 0.2;
+	bStillCoarse = false;
+	const UAcBridgeSubsystem* Bridge = World.GetSubsystem<UAcBridgeSubsystem>();
+	const UAcPresentationFrameDomain* Presentation = Bridge ? Bridge->GetDomain<UAcPresentationFrameDomain>() : nullptr;
+	const TSharedPtr<const FAcCoherentPresentationFrameV1, ESPMode::ThreadSafe> Frame =
+		Presentation ? Presentation->GetPresentationFrame() : nullptr;
+	uint32 ObjectId = 0;
+	FString Error;
+	// What cannot be shot is the shot's to say.
+	UAcCreaturePilotComponent* Pilot = Options.bFullDetail && Frame.IsValid() &&
+		AcResolveShotObject(*Bridge, *Frame, Options.ObjectId, ObjectId, Error) ?
+		UAcCreaturePilotComponent::FindPresenting(World, ObjectId) : nullptr;
+	if (!Pilot)
+	{
+		return true;
+	}
+	const double Now = FPlatformTime::Seconds();
+	Pilot->HoldNearPayload(Now + HoldSeconds);
+	if (!Pilot->IsFarPayload())
+	{
+		return Now >= ReadyAtSeconds;
+	}
+	if (DeadlineSeconds == 0.0)
+	{
+		DeadlineSeconds = Now + LongestSeconds;
+	}
+	ReadyAtSeconds = Now + SettleSeconds;
+	bStillCoarse = Now >= DeadlineSeconds;
+	return bStillCoarse;
+}
+
 bool AcRenderObjectShot(UWorld& World, const FAcObjectShotOptions& Options, FImage& OutImage, FString& OutError)
 {
 	UAcBridgeSubsystem* Bridge = World.GetSubsystem<UAcBridgeSubsystem>();
@@ -315,6 +355,11 @@ bool AcRenderObjectShot(UWorld& World, const FAcObjectShotOptions& Options, FIma
 	}
 	// The subject at full resolution, not the mips the game camera's distance wanted (#4323).
 	AcStreamInCaptureTextures(Components);
+	TOptional<FAcCaptureDetailScope> Detail;
+	if (Options.bFullDetail)
+	{
+		Detail.Emplace(Components);
+	}
 	// The first capture of a fresh view state can come back unexposed; discard one.
 	Capture->CaptureScene();
 	Capture->CaptureScene();
@@ -332,7 +377,12 @@ bool AcRenderObjectShot(UWorld& World, const FAcObjectShotOptions& Options, FIma
 			Pixel.A = 255;
 		}
 	}
+	Detail.Reset();
 	CaptureActor->Destroy();
+	// Hundreds of megabytes: left for the garbage collector, a few shots fill the video memory and the creatures lose
+	// their full loads to it.
+	Color->ReleaseResource();
+	Background->ReleaseResource();
 	if (!bRead)
 	{
 		OutError = TEXT("capture readback failed");
@@ -378,8 +428,8 @@ void AcComposeObjectShots(const FImage& Left, const FImage& Right, FImage& OutIm
 static FAutoConsoleCommandWithWorldAndArgs ObjectShotCommand(
 	TEXT("ac.ObjectShot"),
 	TEXT("A framed shot of one live object, written under Saved/Screenshots/ObjectShots. "
-		"Args: [object id|player] [yaw] [pitch] [isolated|scene] [world|neutral] [part=<N>]; no id uses the selection, "
-		"part frames that part's joint."),
+		"Args: [object id|player] [yaw] [pitch] [isolated|scene] [world|neutral] [full|play] [part=<N>]; no id uses the selection, "
+		"play keeps the level of detail the play camera picked, part frames that part's joint."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		if (!World)
@@ -398,6 +448,10 @@ static FAutoConsoleCommandWithWorldAndArgs ObjectShotCommand(
 			{
 				Options.bNeutral = Arg == TEXT("neutral");
 			}
+			else if (Arg == TEXT("full") || Arg == TEXT("play"))
+			{
+				Options.bFullDetail = Arg == TEXT("full");
+			}
 			else if (Options.ObjectId.IsEmpty() && (Arg.StartsWith(TEXT("0x")) || Arg == TEXT("player")))
 			{
 				Options.ObjectId = Arg;
@@ -411,15 +465,39 @@ static FAutoConsoleCommandWithWorldAndArgs ObjectShotCommand(
 				(Number++ == 0 ? Options.Yaw : Options.Pitch) = FCString::Atod(*Arg);
 			}
 		}
-		FImage Image;
-		FString Error;
-		if (!AcRenderObjectShot(*World, Options, Image, Error))
+		TSharedRef<FAcObjectShotWait> Wait = MakeShared<FAcObjectShotWait>();
+		auto Shoot = [Options, Wait](UWorld& ShotWorld)
 		{
-			UE_LOG(LogAcBridge, Warning, TEXT("ac.ObjectShot: %s"), *Error);
+			FImage Image;
+			FString Error;
+			if (!AcRenderObjectShot(ShotWorld, Options, Image, Error))
+			{
+				UE_LOG(LogAcBridge, Warning, TEXT("ac.ObjectShot: %s"), *Error);
+				return;
+			}
+			const FString Stem = FString::Printf(TEXT("object_%s_%d_%d"),
+				Options.ObjectId.IsEmpty() ? TEXT("selection") : *Options.ObjectId,
+				FMath::RoundToInt32(Options.Yaw), FMath::RoundToInt32(Options.Pitch));
+			UE_LOG(LogAcBridge, Display, TEXT("ac.ObjectShot: %s%s"), *AcSaveObjectShot(Image, Stem),
+				Wait->IsStillCoarse() ? TEXT(" (the creature's full-detail load did not arrive: this is its coarse one)") : TEXT(""));
+		};
+		if (Wait->IsReady(*World, Options))
+		{
+			Shoot(*World);
 			return;
 		}
-		const FString Stem = FString::Printf(TEXT("object_%s_%d_%d"),
-			Options.ObjectId.IsEmpty() ? TEXT("selection") : *Options.ObjectId,
-			FMath::RoundToInt32(Options.Yaw), FMath::RoundToInt32(Options.Pitch));
-		UE_LOG(LogAcBridge, Display, TEXT("ac.ObjectShot: %s"), *AcSaveObjectShot(Image, Stem));
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[Options, Wait, Shoot, WeakWorld = TWeakObjectPtr<UWorld>(World)](float)
+		{
+			UWorld* ShotWorld = WeakWorld.Get();
+			if (ShotWorld && !Wait->IsReady(*ShotWorld, Options))
+			{
+				return true;
+			}
+			if (ShotWorld)
+			{
+				Shoot(*ShotWorld);
+			}
+			return false;
+		}), 0.0f);
 	}));

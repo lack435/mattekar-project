@@ -1,8 +1,10 @@
+#include "AcCaptureStreaming.h"
 #include "AcCharacterLod.h"
 #include "AcCreaturePilotComponent.h"
 #include "AcCreaturePilotPayloadLoads.h"
 #include "AcCreaturePilotSeams.h"
 #include "MattekarPlayerSettings.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
 
@@ -170,6 +172,23 @@ bool FAcCharacterLodLevelsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("level 1 keeps the table"), Mesh->GetLODInfo(1)->ScreenSize.Default, 0.30f, 0.0001f);
 	TestEqual(TEXT("level 2 moves out to its floor"), Mesh->GetLODInfo(2)->ScreenSize.Default, 0.05f, 0.0001f);
 	TestTrue(TEXT("level 3 stays below level 2"), Mesh->GetLODInfo(3)->ScreenSize.Default < 0.05f);
+	// A review capture draws the finest level whatever the play camera forced, and hands that level back (#10272).
+	USkeletalMeshComponent* Leader = NewObject<USkeletalMeshComponent>();
+	USkeletalMeshComponent* Worn = NewObject<USkeletalMeshComponent>();
+	for (USkeletalMeshComponent* Drawn : {Leader, Worn})
+	{
+		Drawn->SetSkeletalMeshAsset(Mesh);
+		Drawn->SetForcedLOD(4);
+	}
+	Worn->SetLeaderPoseComponent(Leader);
+	Leader->UpdateLODStatus();
+	TestTrue(TEXT("both forced to the coarsest"), Leader->GetPredictedLODLevel() == 3 && Worn->GetPredictedLODLevel() == 3);
+	{
+		// Only the worn layer is drawn: its hidden leader keeps its own level.
+		const FAcCaptureDetailScope Scope({Worn});
+		TestTrue(TEXT("the drawn one at full detail"), Leader->GetPredictedLODLevel() == 3 && Worn->GetPredictedLODLevel() == 0);
+	}
+	TestTrue(TEXT("and back to the forced level"), Worn->GetForcedLOD() == 4 && Worn->GetPredictedLODLevel() == 3);
 	USkeletalMesh* Lone = AcCharacterLod::BuildMesh(Detail, {}, {}, {}, nullptr, Error);
 	if (TestNotNull(TEXT("built without levels"), Lone))
 	{

@@ -38,6 +38,11 @@ internal static partial class Program
             Directory.CreateDirectory(overlay);
             File.WriteAllText(Path.Combine(overlay, "client_portal.ovl"), "fixture");
         }
+        string unpatched = DatFolderSlots.ScopedOverlay(
+            Path.Combine(PlayerLayout.CacheDirectory(temp.Path), "dat-overlay", "unpatched.org_9000"), retailKey);
+        Directory.CreateDirectory(unpatched);
+        string emptyPatch = Path.Combine(unpatched, "client_portal.ovl");
+        File.WriteAllBytes(emptyPatch, "MKDO\x01\0\0\0"u8);
         PlayerDatFolder[] folders = [new("retail", "Retail", retail), new("custom", "Custom", custom)];
         DatWorldInput[] expected = [new(retail, null, iterations), new(custom, null, "10000-10001-994"),
             new(custom, assigned)];
@@ -46,6 +51,10 @@ internal static partial class Program
         DatWorldInput[] extra = [expected[1], expected[2]];
         True(extra.SequenceEqual(DatFolderSlots.ExtraInputs(temp.Path, tools, folders, retail)),
             "an install refreshes the other folder and the server's patches besides its own");
+        File.AppendAllText(emptyPatch, "record");
+        True(DatFolderSlots.ExtraInputs(temp.Path, tools, folders, retail).Contains(new(retail, unpatched)),
+            "a server is refreshed for its first patch record, not for patch files without one");
+        File.Delete(emptyPatch);
         Equal(0, DatFolderSlots.ExtraInputs(Path.Combine(temp.Path, "new"), Path.Combine(temp.Path, "new"), null, retail).Length,
             "a first install has nothing else to refresh");
         File.AppendAllText(Path.Combine(custom, "client_portal.dat"), "changed DAT");

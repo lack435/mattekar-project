@@ -31,10 +31,10 @@ bool FAcFirstViewLoadsHoldSceneTest::RunTest(const FString&)
 	{
 		uint32& Loads = FAcFirstViewLoadsTestAccess::Loads(*Scenery);
 		Loads = 2;
-		TestEqual(TEXT("a scene waits for materials that still load (#9716)"), AcUtil::BoostScenePipelines(*World), 2u);
+		TestEqual(TEXT("a scene waits for materials that still load (#9716)"), AcUtil::BoostScenePipelines(*World, false).Shown, 2u);
 		TestEqual(TEXT("portal space does not"), AcUtil::BoostWorldPipelines(*World), 0u);
 		Loads = 0;
-		TestEqual(TEXT("nothing left to wait for"), AcUtil::BoostScenePipelines(*World), 0u);
+		TestEqual(TEXT("nothing left to wait for"), AcUtil::BoostScenePipelines(*World, false).Shown, 0u);
 	}
 	World->DestroyWorld(false);
 	return true;

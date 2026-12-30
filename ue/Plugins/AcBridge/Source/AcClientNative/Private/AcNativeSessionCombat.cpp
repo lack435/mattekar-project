@@ -576,7 +576,7 @@ void FAcNativeSessionWorker::PumpCombat(double Now)
 	const uint32 Sequence = LastActionSequence.load() + 1u;
 	const uint64 PlayerOptionBits = PlayerState ? AcCore::GetPlayerOptionBits(PlayerState->GetOptions()) : 0;
 	FAcNativeCombatStep Step = Combat.Advance(WorldState, PlayerMovement.GetCombatMotion(WorldState),
-		Selection, PlayerOptionBits, Sequence, Now, GetClientRules().AttackPause);
+		Selection, PlayerOptionBits, Sequence, Now, GetClientRules());
 	PostGameplayNotice(Step.Notice);
 	const bool bSent = !Step.Bytes.empty() && !bCloseRequested.load() && Send(GameQueue, std::move(Step.Bytes));
 	if (bSent)

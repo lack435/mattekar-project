@@ -1,9 +1,17 @@
-#include "AcWorldPick.h"
+#include "AcWorldPickShapes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcRuntimeSkeletalMesh.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace AcWorldPickTestPrivate
 {
@@ -264,6 +272,102 @@ bool FAcWorldPickInsideBoundsTest::RunTest(const FString& Parameters)
 		IntersectRayBounds(FVector(-1500.0, 0.0, 0.0), Forward, Crown, T) && FMath::IsNearlyEqual(T, 500.0, 0.01));
 	TestTrue(TEXT("on its face, it is touched already"),
 		IntersectRayBounds(FVector(-1000.0, 0.0, 0.0), Forward, Crown, T) && T == 0.0);
+	return true;
+}
+
+// A rig of Count bones at the origin, each moving a 20 cm cube around itself.
+static FAcRuntimeSkeletalMeshData MakeLumpRig(int32 Count)
+{
+	FAcRuntimeSkeletalMeshData Data;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		FAcRuntimeSkeletalBone Bone;
+		Bone.Name = FName(*FString::Printf(TEXT("Lump%d"), Index));
+		Bone.ParentIndex = Index == 0 ? INDEX_NONE : 0;
+		Data.Bones.Add(Bone);
+		const uint32 First = Data.Vertices.Num();
+		for (int32 Corner = 0; Corner < 8; ++Corner)
+		{
+			FAcRuntimeSkinnedVertex Vertex;
+			Vertex.Position = FVector3f(Corner & 1 ? 10.0f : -10.0f, Corner & 2 ? 10.0f : -10.0f, Corner & 4 ? 10.0f : -10.0f);
+			Vertex.BoneIndex = Index;
+			Data.Vertices.Add(Vertex);
+		}
+		for (const uint32 Corner : {0u, 1u, 3u, 4u, 5u, 7u})
+		{
+			Data.Indices.Add(First + Corner);
+		}
+	}
+	return Data;
+}
+
+// #10302: a creature whose remains fall apart is picked where its remastered body's pieces lie, not by the hidden
+// rig between them.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWorldPickDrawnBodyTest,
+	"AcBridge.WorldPick.DrawnBody", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAcWorldPickDrawnBodyTest::RunTest(const FString& Parameters)
+{
+	const FAcRuntimeSkeletalMeshData RigData = MakeLumpRig(1);
+	const FAcRuntimeSkeletalMeshData BodyData = MakeLumpRig(3);
+	USkeleton* Skeleton = nullptr;
+	FString Error;
+	TStrongObjectPtr<USkeletalMesh> RigMesh(FAcRuntimeSkeletalMesh::Build(RigData, Skeleton, Error));
+	TStrongObjectPtr<USkeletalMesh> BodyMesh(FAcRuntimeSkeletalMesh::Build(BodyData, Skeleton, Error));
+	if (!TestTrue(*Error, RigMesh.IsValid() && BodyMesh.IsValid()))
+	{
+		return false;
+	}
+	UWorld::InitializationValues Initialization;
+	Initialization.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(false)
+		.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false)
+		.SetTransactional(false).CreateFXSystem(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false, NAME_None, nullptr,
+		true, ERHIFeatureLevel::Num, &Initialization);
+	GEngine->CreateNewWorldContext(EWorldType::EditorPreview).SetCurrentWorld(World);
+	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); };
+	AActor* Source = World->SpawnActor<AActor>();
+	AActor* Host = World->SpawnActor<AActor>();
+	USkeletalMeshComponent* Rig = NewObject<USkeletalMeshComponent>(Source);
+	Rig->SetSkeletalMesh(RigMesh.Get());
+	Rig->RegisterComponent();
+	UPoseableMeshComponent* Body = NewObject<UPoseableMeshComponent>(Host);
+	Body->SetSkinnedAssetAndUpdate(BodyMesh.Get());
+	Body->RegisterComponent();
+	const FAcRuntimeSkeletalBoundsBasis Basis = FAcRuntimeSkeletalMesh::MakeBoundsBasis(BodyData);
+
+	const auto Hits = [&](const AcWorldPick::FDrawnBody& Drawn, double Y)
+	{
+		AcWorldPick::FObjectGeometry Geometry;
+		AcWorldPick::GatherObjectGeometry(*Source, Drawn, AcWorldPick::FSkinnedBasisSources(),
+			FVector(-500.0, Y, 0.0), FVector::ForwardVector, Geometry);
+		return Geometry.bExactHit;
+	};
+	const AcWorldPick::FDrawnBody NoBody;
+	const AcWorldPick::FDrawnBody Drawn{Body, &Basis};
+	TestTrue(TEXT("without a remastered body, the object is picked by its own rig"), Hits(NoBody, 0.0));
+
+	Rig->SetRenderInMainPass(false); // the body is drawn in its place
+	TestTrue(TEXT("standing, the body is picked where it stands"), Hits(Drawn, 0.0));
+	TestFalse(TEXT("and not beside it"), Hits(Drawn, 150.0));
+
+	const double Fallen[] = {-150.0, 80.0, 150.0};
+	for (int32 Bone = 0; Bone < UE_ARRAY_COUNT(Fallen); ++Bone)
+	{
+		Body->SetBoneTransformByName(FName(*FString::Printf(TEXT("Lump%d"), Bone)),
+			FTransform(FVector(0.0, Fallen[Bone], 0.0)), EBoneSpaces::WorldSpace);
+	}
+	Body->RefreshBoneTransforms();
+	for (const double Y : Fallen)
+	{
+		TestTrue(*FString::Printf(TEXT("fallen apart, the piece at %.0f is picked"), Y), Hits(Drawn, Y));
+	}
+	TestFalse(TEXT("the hidden rig between the pieces is not"), Hits(Drawn, 0.0));
+
+	Rig->SetRenderInMainPass(true);
+	TestTrue(TEXT("a rig that still draws worn layers is picked beside the body"), Hits(Drawn, 0.0));
+	Rig->SetRenderInMainPass(false);
+	TestTrue(TEXT("a body with no boxes of its own leaves the pick to the rig"),
+		Hits(AcWorldPick::FDrawnBody{Body, nullptr}, 0.0));
 	return true;
 }
 

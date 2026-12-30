@@ -321,7 +321,12 @@ private:
 	/** The pooled roster row for RowSlot (built on first use). */
 	UAcPreWorldRosterButton* FindOrAddRosterRow(int32 RowSlot);
 	void RefreshRenditionArt();
+	/** Show the page's controls, laid out again. */
 	void RebuildCreationControls();
+	/** Bind the page's controls to the draft where they stand. */
+	void ShowCreationControls();
+	/** The credits left: the header's line, and which of Create and its confirmation is offered. */
+	void RefreshCreationCredits();
 	/** #8332: show the credits left on the Profession and Skills pages (CreationPointsRow), hide it elsewhere. */
 	void RefreshCreationPoints();
 	/** The creation page's choice rows for the client's echo, in page order (their arrows left off). */

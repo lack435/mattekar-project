@@ -8,6 +8,7 @@
 #include "Misc/App.h"
 #include "PipelineStateCache.h"
 #include "PSOPrecache.h"
+#include "PSOPrecacheMaterial.h"
 #include "RHIGlobals.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Util/AcMeshPipelines.h"
@@ -23,6 +24,17 @@ namespace
 	};
 
 	using FAcBodyRequestKey = TPair<TWeakObjectPtr<const UMaterialInterface>, uint32>;
+
+	struct FAcBodyRequests
+	{
+		/** What bodies wear, and the masters nobody wore when they were asked for. */
+		FGraphEventArray Worn;
+		FGraphEventArray Masters;
+		/** The masters asked for behind what was held back. */
+		TArray<FMaterialPSOPrecacheRequestID> Waiting;
+		/** Everything asked for, and whether a body wears it. */
+		TMap<FAcBodyRequestKey, bool> Asked;
+	};
 }
 
 // What a Remastered body or fixture wears, and the fades of Classic and Remastered ones (UAcEffectsDomain::ApplyMeshDissolve).
@@ -49,10 +61,10 @@ static const FAcBodyMaster BodyMasters[] =
 	{TEXT("/Game/Mattekar/UI/M_PreviewHighlight.M_PreviewHighlight"), false},
 };
 
-static FGraphEventArray& GetCompiling()
+static FAcBodyRequests& GetBodyRequests()
 {
-	static FGraphEventArray Compiling;
-	return Compiling;
+	static FAcBodyRequests Requests;
+	return Requests;
 }
 
 static bool MovesVertices(const UMaterialInterface* Material)
@@ -60,9 +72,10 @@ static bool MovesVertices(const UMaterialInterface* Material)
 	return Material && Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
 }
 
-/** bMovesVertices: whether any material of the body does, as the engine asks for a whole component. */
+/** bWorn: the body draws with it now, not only once it fades or lights up. bMovesVertices: whether any material of the
+ *  body does, as the engine asks for a whole component. */
 static void RequestBodyMaterial(UMaterialInterface* Material, const FPSOPrecacheVertexFactoryDataList& VertexFactories,
-	bool bCustomDepth, bool bMovesVertices)
+	bool bWorn, bool bCustomDepth, bool bMovesVertices)
 {
 	// Every dynamic instance of a material draws with that material's pipelines.
 	while (const UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Material))
@@ -78,20 +91,20 @@ static void RequestBodyMaterial(UMaterialInterface* Material, const FPSOPrecache
 	{
 		Kind = HashCombine(Kind, GetTypeHash(VertexFactory));
 	}
-	static TSet<FAcBodyRequestKey> Requested;
+	FAcBodyRequests& Requests = GetBodyRequests();
 	const FAcBodyRequestKey Key(Material, Kind);
-	if (Requested.Contains(Key))
+	if (const bool* bWornBefore = Requests.Asked.Find(Key); bWornBefore && (*bWornBefore || !bWorn))
 	{
 		return;
 	}
-	for (auto It = Requested.CreateIterator(); It; ++It)
+	for (auto It = Requests.Asked.CreateIterator(); It; ++It)
 	{
-		if (!It->Key.IsValid())
+		if (!It->Key.Key.IsValid())
 		{
 			It.RemoveCurrent();
 		}
 	}
-	Requested.Add(Key);
+	Requests.Asked.Add(Key, bWorn);
 	// How a body draws once shown, whatever hides it now: one waiting for its remaster is out of every pass
 	// (FAcCreatureAwaitedBodies).
 	FPSOPrecacheParams Params;
@@ -102,8 +115,19 @@ static void RequestBodyMaterial(UMaterialInterface* Material, const FPSOPrecache
 	Params.bAnyMaterialHasWorldPositionOffset = bMovesVertices;
 	Params.bRequireRTDynamicGeometryUpdate = bMovesVertices;
 	Params.SetMobility(EComponentMobility::Movable);
+	const bool bWaits = !bWorn && FAcOtherPipelinesHold::IsHeld();
+	const EPSOPrecachePriority Priority = bWaits ? EPSOPrecachePriority::Medium : EPSOPrecachePriority::High;
 	TArray<FMaterialPSOPrecacheRequestID> RequestIDs;
-	GetCompiling().Append(Material->PrecachePSOs(VertexFactories, Params, EPSOPrecachePriority::High, RequestIDs));
+	(bWorn ? Requests.Worn : Requests.Masters).Append(Material->PrecachePSOs(VertexFactories, Params, Priority, RequestIDs));
+	if (bWaits)
+	{
+		Requests.Waiting.Append(RequestIDs);
+	}
+	else
+	{
+		// One worn now may have been asked for as a master that waits.
+		BoostPSOPriority(Priority, RequestIDs);
+	}
 }
 
 // What a construct's joints are drawn with (UAcCreaturePilotComponent::UpdateBindings). These are procedural meshes, which
@@ -165,7 +189,7 @@ void AcBodyPipelines::Request(USkinnedMeshComponent& Body, const UAcAssetLibrary
 	}
 	for (int32 Slot = 0; Slot < Body.GetNumMaterials(); ++Slot)
 	{
-		RequestBodyMaterial(Body.GetMaterial(Slot), VertexFactories, Body.bRenderCustomDepth, bMovesVertices);
+		RequestBodyMaterial(Body.GetMaterial(Slot), VertexFactories, /*bWorn=*/true, Body.bRenderCustomDepth, bMovesVertices);
 	}
 	for (const FAcBodyMaster& Master : BodyMasters)
 	{
@@ -176,7 +200,7 @@ void AcBodyPipelines::Request(USkinnedMeshComponent& Body, const UAcAssetLibrary
 			// The surface tier a fade wears.
 			Material = Assets->ResolveSurfaceShaderVariant(Material);
 		}
-		RequestBodyMaterial(Material, VertexFactories, Master.bFrontSurface, MovesVertices(Material));
+		RequestBodyMaterial(Material, VertexFactories, /*bWorn=*/false, Master.bFrontSurface, MovesVertices(Material));
 	}
 	if (!FAcOtherPipelinesHold::IsHeld())
 	{
@@ -187,5 +211,17 @@ void AcBodyPipelines::Request(USkinnedMeshComponent& Body, const UAcAssetLibrary
 uint32 AcBodyPipelines::CountCompiling()
 {
 	check(IsInGameThread());
-	return AcUtil::CountCompiling(GetCompiling());
+	return AcUtil::CountCompiling(GetBodyRequests().Worn);
+}
+
+uint32 AcBodyPipelines::CountCompilingMasters()
+{
+	check(IsInGameThread());
+	FAcBodyRequests& Requests = GetBodyRequests();
+	if (!Requests.Waiting.IsEmpty())
+	{
+		BoostPSOPriority(EPSOPrecachePriority::High, Requests.Waiting);
+		Requests.Waiting.Reset();
+	}
+	return AcUtil::CountCompiling(Requests.Masters);
 }

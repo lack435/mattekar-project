@@ -116,6 +116,9 @@ namespace AcCore
 	// stack dropped on a partial one fills it and the rest stays. Quantity unchanged for an unknown or full target.
 	AC_CORE_API uint32_t FitMergeQuantity(const FShadowState& State, uint32_t TargetId, uint32_t Quantity);
 
+	// No free item slot directly on the player; the side packs do not count.
+	AC_CORE_API bool IsMainPackFull(const FShadowState& State);
+
 	// Retail's target-cursor question (ItemHolder::TargetCompatibleWithObject asked quietly) for a source
 	// already in target mode over Target; nullopt when either object is unknown, as the retail check
 	// cannot be asked then.

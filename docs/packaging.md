@@ -56,8 +56,9 @@ Players send feedback and bug reports from the game, with no account anywhere (#
 `UMattekarFeedbackSubsystem` posts one Sentry envelope per report to the project's User
 Feedback: the player's message, a kind tag (`feedback` or `bug`), release and environment as
 crash reports carry them, build, backend, view, quality, resolution, GPU, Windows version, and
-the player's landblock and cell. A bug can carry a redacted excerpt of the game log (the last
-400 lines, at most 64 KB) and a screenshot (JPEG, at most 1 MB) the player chose to attach.
+the player's landblock and cell. Either kind carries a redacted excerpt of the game log (the last
+400 lines, at most 64 KB) and, when one could be taken, a screenshot (JPEG, at most
+1 MB), unless the player unticks them.
 With the log goes `decal-host.txt` when the native Decal plugin host ran this login: its
 summarized lines (below) from the whole login, not just the log's tail, since a plugin fails at
 login and the tail is the last minutes (#7498). It keeps the first 150 and last 100 lines and
@@ -152,9 +153,10 @@ commands `/feedback` and `/bug` (the rest of the line goes into the message) ope
 window (`UAcFeedbackWidget`). Without a key, or before the player is in the world, the menu
 shows no button and the commands answer in chat that feedback is not available. The window
 takes a screenshot of the game as it was when it opened (the System Menu closes first) and
-previews it while it is ticked. A bug report starts with the screenshot and the log excerpt
-ticked, an idea with neither; the player may change either, and the next report starts from
-the same defaults again (nothing is remembered). A bug report going without the
+previews it while it is ticked. Either kind starts with the log excerpt ticked, and
+the screenshot when one could be taken (#10299); the player may untick either, a switch between Feedback and Bug Report leaves
+the boxes as they are, and the next report starts from the same defaults again (nothing is
+remembered). A bug report going without the
 screenshot (when one was taken) or the log warns, in the warning tone, that it may not be
 fixable without them. In a developer build,
 `ac.Feedback.Open [bug|feedback] [message]` opens it as the menu does (`close` closes it).
@@ -187,10 +189,10 @@ limit of its own, so these and the Sentry plan's quota and spike protection are 
 > Your report goes to the Mattekar developers through Sentry, the service that also receives
 > crash reports. It includes your message, your game version and basic settings (graphics
 > card, resolution, quality), whether you load Decal and which Decal plugins failed to load,
-> and where you were in the game world. With the boxes ticked (a bug report ticks them for you),
-> it also includes a screenshot of
-> the game as it was when you opened this window and a short excerpt of the game's log. Before
-> anything is sent, the excerpt has your account name, character names, password, IP
+> and where you were in the game world. With the boxes ticked (they start ticked, the
+> screenshot's only when one could be taken, and you can untick either), it also includes a
+> screenshot of the game as it was when you opened this window and a short excerpt of the game's
+> log. Before anything is sent, the excerpt has your account name, character names, password, IP
 > addresses, server addresses, your Windows user name and chat removed. If Mattekar's Decal
 > plugin host crashed in the last day, the log comes with a crash dump of that program: a
 > copy of part of its memory, which is not filtered and may hold names or chat it was

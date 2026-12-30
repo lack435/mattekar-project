@@ -529,8 +529,14 @@ private:
 	/** Send (or apply, for My order) what a drop planned; false when it could not go now. */
 	bool ApplyItemDrop(const FItemDrop& Drop);
 	/**
+	 * #10294: Quantity of the carried stack Iid put in another pack, PackIid, joins the first stack of its kind there
+	 * with room for all of it (UAcUiInventoryModel::FindStackToJoin). Not bOneItem when it joins none: it goes in as an
+	 * item does. A worn item, a protected one and one already in that pack join nothing by themselves.
+	 */
+	FItemDrop PlanPackJoin(int64 Iid, int64 PackIid, int32 Quantity) const;
+	/**
 	 * A worn item, or part of a stack, dropped on a pack's button or the window's ground: it leaves the doll for that
-	 * pack's end, or splits off there.
+	 * pack's end, or joins a stack of its kind there (PlanPackJoin), or splits off at its end.
 	 */
 	bool DropItemAtPackEnd(int64 Iid, int64 PackIid);
 	/** The drag carries one worn item (OutIid). */
@@ -552,7 +558,7 @@ private:
 	bool IsPackDrag(const UDragDropOperation* Operation) const;
 	/** A pack dropped among the items: refused, as retail ("Cannot place container in item list"); true if so. */
 	bool RefusePackAmongItems(const UDragDropOperation* Operation);
-	/** A single owned or worn item dropped on an empty slot: the end of its pack or of My order. */
+	/** A single owned or worn item dropped on an empty slot: into its stack there, the end of its pack or of My order. */
 	FItemDrop PlanEmptyCellDrop(const UDragDropOperation* Operation) const;
 	/** Several of the player's own items dropped on an empty slot with every pack shown as one in My order:
 	 * OutOrder is that order with them moved to its end, keeping their order. False for any other drop. */

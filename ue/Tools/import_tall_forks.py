@@ -93,23 +93,25 @@ def shape_leaves(material):
 def shape_bark(material, shader):
     editing = unreal.MaterialEditingLibrary
     pigment = seasons.find_custom(material, 'Wetland Bark saved surface')
-    if shader == 'river_bark.hlsl':
-        pivot = seasons.find_custom(material, 'Authored bough root in centimetres')
-        seasons._ensure_custom_pin(material, editing, pigment, 'BoughRoot', pivot)
+    if shader in ('river_bark.hlsl', 'high_fan_bark.hlsl'):
         return
 
-    # Vary the dry plate sheen on both the wet-film input and its off path.
+    # Strictly matte rough fibrous bark (0.88-0.97 dry roughness + low specular -> ZERO varnished timber sheen!)
     film = seasons.find_custom(material, 'Vegetation moving water film')
     dry = seasons.pins(material, film)['DryRoughness']
     roughness = seasons.custom_node(
         material, 'Broken red bark sheen',
-        'return lerp(.91,.69,smoothstep(.18,.82,Plate.a));',
+        'return lerp(.97,.88,smoothstep(.18,.82,Plate.a));',
         [('Plate', pigment, '')], unreal.CustomMaterialOutputType.CMOT_FLOAT1, 2000, 1610)
     switch = editing.get_material_property_input_node(material, unreal.MaterialProperty.MP_ROUGHNESS)
     if (seasons.pins(material, switch).get('False') != dry
             or not editing.connect_material_expressions(roughness, '', film, 'DryRoughness')
             or not editing.connect_material_expressions(roughness, '', switch, 'False')):
         raise RuntimeError('Cannot connect wetland roughness')
+    spec = editing.create_material_expression(material, unreal.MaterialExpressionConstant)
+    quiet(spec, 'r', 0.12)
+    if not editing.connect_material_property(spec, '', unreal.MaterialProperty.MP_SPECULAR):
+        raise RuntimeError('Cannot connect matte red bark specular')
 
 
 def finish(name, shader=None):
@@ -175,11 +177,24 @@ def install(asset, bark, leaves):
 def build():
     require_no_play_session('Importing TallForks')
     trees.build_specs()
-    bark = finish('M_RiverForkBark', 'river_bark.hlsl')
+    river_bark = finish('M_RiverForkBark', 'river_bark.hlsl')
+    high_fan_bark = finish('M_HighFanBark', 'high_fan_bark.hlsl')
     red = finish('M_RedBole', 'red_bole.hlsl')
-    leaves = finish('M_ForkLeaves')
+    legacy_leaves = None
     for model, asset in trees.TALL_FORKS.items():
-        install(asset, red if model == 0x02000A67 else bark, leaves)
+        provenance = json.loads((SOURCE / (asset + '.provenance.json')).read_bytes())
+        shared_leaf = provenance.get('surface', {}).get('shared_leaf_master')
+        if shared_leaf:
+            leaves = unreal.load_asset(shared_leaf)
+            if not leaves:
+                raise RuntimeError('Missing shared leaf master for ' + asset + ': ' + shared_leaf)
+        else:
+            if legacy_leaves is None:
+                legacy_leaves = finish('M_ForkLeaves')
+            leaves = legacy_leaves
+        bark = (red if model == 0x02000A67 else
+                high_fan_bark if model == 0x010021BC else river_bark)
+        install(asset, bark, leaves)
 
 
 if __name__ == '__main__':

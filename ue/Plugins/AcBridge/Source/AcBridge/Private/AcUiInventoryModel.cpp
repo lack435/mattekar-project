@@ -149,6 +149,32 @@ TArray<FAcUiInventoryItem> UAcUiInventoryModel::GetChildren(int64 ParentIid) con
 	return Result;
 }
 
+bool UAcUiInventoryModel::IsOfferedInTrade(int64 Iid) const
+{
+	return Trade.SelfItems.ContainsByPredicate([Iid](const FAcUiInventoryItem& Item) { return Item.Iid == Iid; });
+}
+
+int64 UAcUiInventoryModel::FindStackToJoin(int64 SourceIid, int64 ContainerIid, int32 Quantity) const
+{
+	FAcUiInventoryItem Source;
+	if (Quantity <= 0 || ContainerIid <= 0 || !FindItem(SourceIid, Source) || IsOfferedInTrade(SourceIid))
+	{
+		return 0;
+	}
+	for (const FAcUiInventoryItem& Target : GetChildren(ContainerIid))
+	{
+		if (Target.Iid != SourceIid && !Target.bWielded && !Target.bContainerSlot &&
+			AcInventoryStackFits(static_cast<uint32>(Source.Wcid), static_cast<uint32>(FMath::Max(0, Source.MaxStackSize)),
+				static_cast<uint32>(Quantity), static_cast<uint32>(Target.Wcid),
+				static_cast<uint32>(FMath::Max(0, Target.StackSize)), static_cast<uint32>(FMath::Max(0, Target.MaxStackSize))) &&
+			!IsOfferedInTrade(Target.Iid))
+		{
+			return Target.Iid;
+		}
+	}
+	return 0;
+}
+
 int32 UAcUiInventoryModel::GetItemSlotCount(int64 ParentIid) const
 {
 	int32 Count = 0;

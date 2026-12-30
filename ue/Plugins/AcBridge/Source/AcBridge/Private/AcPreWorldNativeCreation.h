@@ -29,7 +29,9 @@ public:
 	 * wears no headgear: most of it hides the face.
 	 */
 	bool RandomizeFirst(uint32 Heritage);
-	void CopyPresentation(FAcPreWorldCreationCatalogState& OutCatalog, FAcPreWorldCreationStateState& OutState) const;
+	void CopyPresentation(FAcPreWorldCreationCatalogState& OutCatalog, FAcPreWorldCreationStateState& OutState);
+	/** The draft and its figure, without the catalog, which holds from Open on. */
+	void CopyState(FAcPreWorldCreationStateState& OutState);
 	/** The draft's figure without its headgear, for choosing its hair; the draft keeps it. */
 	void CopyBareHeaded(FAcPreWorldCreationStateState& OutState) const;
 	/** How the draft's character looks, as the world will show it; false when the DATs cannot dress it. */
@@ -50,6 +52,7 @@ private:
 	friend class FAcPreWorldNativeRandomScopeTest;
 	friend class FAcPreWorldNativeCustomDatTest;
 	friend class FAcCharacterLeaveQuestionTest;
+	friend class FAcPreWorldAttributeDragTest;
 	/** The heritages the creator lists, in order, up to id Last. */
 	TArray<uint32> FindOfferedHeritages(uint32 Last) const;
 	/** One of them at random, of those the server's random draw covers; 0 for none. */
@@ -70,7 +73,11 @@ private:
 	/** The player has chosen something of the look since it was last rolled. */
 	bool bLookChosen = false;
 	FAcPreWorldCreationCatalogState Catalog;
+	/** The figure last composed, and the choice it was composed of: composing reads the DATs, and most edits change no look. */
+	FAcPreWorldCreationStateState Figure;
+	AcCore::FCharacterCreation FigureChoice;
 	TMap<uint32, FAcCharacterCatalogEntry> SkillDefinitions;
 	uint64 Generation = 0;
+	/** Moves with the figure alone: the stage dresses it again for a new one. */
 	uint64 StateGeneration = 0;
 };

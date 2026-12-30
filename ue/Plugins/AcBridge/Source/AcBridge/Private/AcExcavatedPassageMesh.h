@@ -26,6 +26,10 @@ TArray<FProcMeshSection> Build(const FAcEnvCell& Cell, bool bBend, const FTransf
 	ELowerFit LowerFit = ELowerFit::None, uint32 RockfallVariant = 0, uint32 CrownVariant = 0);
 /** Carry the generated stone over the rim of a fitted earth neighbour. */
 void JoinFittedEnd(FProcMeshSection& Section, const FVector& End);
+/** Turn the rim outward behind a fitted earth neighbour that is a little wider. Nothing in view moves. */
+void CloseFittedEnd(FProcMeshSection& Section, const FVector& End);
+/** Bend a rectangular rim over the front edge of the saved door reducer (DoorReducer/SM_Part1, 2 and 4). */
+void MeetDoorway(FProcMeshSection& Section, const FVector& End);
 /** Turn only the shading of a diagonal bank into its adjoining straight rim. */
 void BlendBendNormals(FProcMeshSection& Section, uint8 MixedEnds);
 /** A reciprocal join in this tile's frame. Lower means the foot of the grade on either side. */

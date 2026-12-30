@@ -157,6 +157,7 @@ namespace AcAutumnLeafMesh
 			{TEXT("temperate-compact-yellow-wetland-v1"), Wetland},
 			{TEXT("temperate-low-green-wetland"), Wetland},
 			{TEXT("forked-water-tree"), Wetland},
+			{TEXT("forked-water-tree-v1"), Wetland},
 			{TEXT("high-fan-water-tree"), Wetland},
 			{TEXT("split-fan-water-tree"), Wetland},
 			{TEXT("red-bole-fork-tree"), Wetland},

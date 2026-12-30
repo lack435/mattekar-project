@@ -148,6 +148,9 @@ public:
 	/** Game thread: a creature drawing Directory's payload wants its finer levels (ADR 0057), at Prominence (its screen
 	 *  size; the largest noted in a frame counts). */
 	void NoteNearWanted(const FString& Directory, double NowSeconds, double Prominence);
+	/** Game thread: Directory's payload goes and stays Near until UntilSeconds whatever the budget, for a review capture
+	 *  that shows it closer than play does (#10272). Its bytes still count against the others'. */
+	void HoldNear(const FString& Directory, double UntilSeconds);
 	/**
 	 * Game thread, once a frame (ADR 0057 phase 3). Grants Near to the payloads wanted Near within NearHoldSeconds, most
 	 * prominent first, while their EstimateNearBytes fit NearBudgetBytes together (one that holds a grant ranks
@@ -192,6 +195,8 @@ private:
 		double Seconds = 0.0;
 		double Prominence = 0.0;
 		uint64 Frame = 0;
+		/** HoldNear's end. */
+		double HeldUntilSeconds = 0.0;
 	};
 	static FReadResult ReadDirectory(const FString& Directory, EAcCreaturePayloadTier Tier);
 	/** Reads started and not finished. */

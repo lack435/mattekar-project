@@ -435,6 +435,7 @@ void FAcNativeSessionWorker::ReleaseUseAwaitingDone()
 	bOrderBehindReleasedUse = true;
 	PendingInventory = {};
 	PendingInventoryItem = 0;
+	CraftUse = {};
 }
 
 bool FAcNativeSessionWorker::TakeInventoryResult(FAcNativeInventoryResult& Out)
@@ -465,6 +466,7 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 	PendingInventory = {};
 	PendingInventoryItem = 0;
 	GiftRefusalCode = 0;
+	CraftUse = {};
 	if (Decal && DecalInventoryTicket && !bCloseRequested.load())
 	{
 		using AcDecal::EResult;
@@ -531,7 +533,7 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 }
 
 // The seven codes retail's InventoryFailure handler prints no sentence for: the server explains them in a line of their own.
-static bool IsExplainedInOwnLine(uint32 Code)
+bool AcIsInventoryFailureExplained(uint32 Code)
 {
 	switch (Code)
 	{
@@ -555,7 +557,7 @@ void FAcNativeSessionWorker::ObserveInventoryRefusal(const AcCore::FInboundMessa
 	const auto* Event = std::get_if<AcCore::FInventoryEvent>(&Message.Payload);
 	const auto* Failure = Event && Event->Type == AcCore::EInventoryEventType::InventoryFailure &&
 		Event->Envelope.ObjectId == PlayerId ? std::get_if<AcCore::FInventoryError>(&Event->Payload) : nullptr;
-	if (!Failure || IsExplainedInOwnLine(Failure->ErrorCode))
+	if (!Failure || AcIsInventoryFailureExplained(Failure->ErrorCode))
 	{
 		return;
 	}
@@ -606,7 +608,7 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 	{
 		// The line names no item, so take only the codes that explain a refused item.
 		if (const auto* Reason = std::get_if<AcCore::FCommunicationError>(&Said->Payload);
-			Reason && IsExplainedInOwnLine(Reason->ErrorCode))
+			Reason && AcIsInventoryFailureExplained(Reason->ErrorCode))
 		{
 			GiftRefusalCode = Reason->ErrorCode;
 		}
@@ -614,6 +616,11 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 	if (ObserveTargetedUseRefusal(Message, FPlatformTime::Seconds()))
 	{
 		return;
+	}
+	if (PendingInventoryItem && (PendingInventory.Type == AcCore::EInventoryActionType::Use ||
+		PendingInventory.Type == AcCore::EInventoryActionType::UseWithTarget))
+	{
+		CraftUse.Observe(Message, PlayerId, WorldState);
 	}
 	const auto* Event = std::get_if<AcCore::FInventoryEvent>(&Message.Payload);
 	const bool bUseDone = Event && Event->Type == EInventoryEventType::UseDone && Event->Envelope.ObjectId == PlayerId;
@@ -641,7 +648,7 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 		{
 			return;
 		}
-		if (const uint32 ErrorCode = Refusal ? ExplainSalvageBagError(*Refusal) : 0u)
+		if (const uint32 ErrorCode = Refusal ? ExplainCraftingError(*Refusal) : 0u)
 		{
 			FAcNativeGameplayText Notice;
 			if (AcFormatNativeWeenieError(ErrorCode, {}, Notice.Text, Notice.ChatType))
@@ -744,11 +751,22 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 			PendingInventoryItem = 0;
 			return;
 		}
-		if (bUseDone && !Completion.HasFailed() && IsSalvageBagUseDropped())
+		if (bUseDone && !Completion.HasFailed())
 		{
-			FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_SERVER_REFUSED, 0,
-				*AcNativeInventoryRefusalText({AcCore::EInventoryRefusal::InvalidTarget}, WorldState, PendingInventoryItem));
-			return;
+			using AcCore::EInventoryRefusal;
+			EInventoryRefusal Unsaid = CraftUse.FindUnsaidRefusal(WorldState, GetClientRules().bExplainsCraftingRefusals);
+			if (Unsaid == EInventoryRefusal::None && IsSalvageBagUseDropped())
+			{
+				Unsaid = EInventoryRefusal::InvalidTarget;
+			}
+			if (Unsaid != EInventoryRefusal::None)
+			{
+				const FString Text = Unsaid == EInventoryRefusal::ContainerFull ?
+					FString(TEXT("Your main pack is full. Free a slot in it and try again.")) :
+					AcNativeInventoryRefusalText({Unsaid}, WorldState, PendingInventoryItem);
+				FinishInventory(AC_INVENTORY_OPERATION_FAILED, AC_INVENTORY_ERROR_SERVER_REFUSED, 0, *Text);
+				return;
+			}
 		}
 		FString ErrorText;
 		if (Completion.HasFailed() && !bUseDone)
@@ -1220,6 +1238,11 @@ bool FAcNativeSessionWorker::SendInventoryDecision(uint32 ItemId, double Now, bo
 	if (Type == AcCore::EInventoryActionType::Use || Type == AcCore::EInventoryActionType::UseWithTarget)
 	{
 		NoteUseSent(Now);
+	}
+	if (const auto* Use = std::get_if<AcCore::FUseWithTarget>(&PendingInventory.Payload);
+		Use && Type == AcCore::EInventoryActionType::UseWithTarget)
+	{
+		CraftUse.Begin(*Use, WorldState);
 	}
 	const bool bGroundSplit = Type == AcCore::EInventoryActionType::SplitToGround;
 	const bool bTrackPlacement = Type == AcCore::EInventoryActionType::SplitToContainer ||

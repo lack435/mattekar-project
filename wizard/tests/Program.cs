@@ -283,6 +283,7 @@ internal static partial class Program
             ("setup auxiliary caches recover from denied ACLs", SetupAuxiliaryCachesRecoverFromDeniedAclsAsync),
             ("setup finishes with denied wizard cache files", SetupFinishesWithDeniedWizardCacheAsync),
             ("parallel folders buffer readable logs and preserve previous on failure", ParallelFoldersBufferReadableLogsAndPreservePreviousOnFailureAsync),
+            ("patched servers prepare side by side, and one failing keeps the others", PatchedServersPrepareSideBySideAsync),
             ("front door placement survives denied leftovers", FrontDoorPlacementSurvivesDeniedLeftovers),
             ("setup lock recovers from a denied leftover", SetupLockRecoversFromDeniedLeftover),
             ("mods list survives an unreadable folder", ModsListSurvivesUnreadableFolder),

@@ -530,6 +530,123 @@ void AcExcavatedPassageMesh::JoinFittedEnd(FProcMeshSection& Section, const FVec
 	}
 }
 
+void AcExcavatedPassageMesh::CloseFittedEnd(FProcMeshSection& Section, const FVector& End)
+{
+	const FVector Axis = End.GetSafeNormal2D();
+	const int32 Indices = Section.ProcIndexBuffer.Num();
+	double Roof = End.Z;
+	const auto OnRim = [&](const FProcMeshVertex& Vertex)
+	{
+		return Vertex.UV0.X < 20. && FMath::Abs(FVector::DotProduct(Vertex.Position - End, Axis)) < .02;
+	};
+	for (const FProcMeshVertex& Vertex : Section.ProcVertexBuffer)
+	{
+		if (OnRim(Vertex)) { Roof = FMath::Max(Roof, Vertex.Position.Z); }
+	}
+	const FVector Center(End.X, End.Y, (End.Z + Roof) * .5);
+	// The neighbour's wall stands up to 12 cm outside this rim, and its tread
+	// 8 mm above it. Turn the wall out behind the first; ramp over the second.
+	const auto Sample = [&](FProcMeshVertex Vertex, double Along, double Rise, double Outset)
+	{
+		const FVector Outward = FVector::VectorPlaneProject(Vertex.Position - Center, Axis).GetSafeNormal();
+		const double Wall = Ease(0., 40., Vertex.Position.Z - End.Z);
+		Vertex.Position += Axis * FMath::Lerp(Along, Outset * .27, Wall) + Outward * FVector(Outset, Outset, 0.);
+		Vertex.Position.Z += FMath::Lerp(Rise, Outward.Z * Outset, Wall);
+		if (Outset > 0.) { Vertex.Normal = (Vertex.Normal + Axis * Wall).GetSafeNormal(); }
+		Vertex.Tangent = FProcMeshTangent(FVector::VectorPlaneProject(Vertex.Tangent.TangentX, Vertex.Normal).GetSafeNormal(), false);
+		Section.SectionLocalBox += Vertex.Position;
+		return static_cast<uint32>(Section.ProcVertexBuffer.Add(Vertex));
+	};
+	for (int32 Triangle = 0; Triangle < Indices; Triangle += 3)
+	{
+		for (int32 Edge = 0; Edge < 3; ++Edge)
+		{
+			const FProcMeshVertex A = Section.ProcVertexBuffer[Section.ProcIndexBuffer[Triangle + Edge]];
+			const FProcMeshVertex B = Section.ProcVertexBuffer[Section.ProcIndexBuffer[Triangle + (Edge + 1) % 3]];
+			if (!OnRim(A) || !OnRim(B)) { continue; }
+			uint32 Left = Sample(A, -25., -.4, 0.);
+			uint32 Right = Sample(B, -25., -.4, 0.);
+			for (const FVector& Row : {FVector(-1., 1., 0.), FVector(25., -.5, 22.)})
+			{
+				const uint32 NextLeft = Sample(A, Row.X, Row.Y, Row.Z);
+				const uint32 NextRight = Sample(B, Row.X, Row.Y, Row.Z);
+				Section.ProcIndexBuffer.Append({Right, Left, NextLeft, Right, NextLeft, NextRight});
+				Left = NextLeft;
+				Right = NextRight;
+			}
+		}
+	}
+}
+
+// How far the saved arch's front edge stands inside the native 333 x 300 cm
+// opening, measured at its join (cm). Negative is outside. The table runs
+// along the opening from its left or its floor, seen from the passage.
+static double DoorwayInset(TConstArrayView<FVector2D> Edge, double At)
+{
+	for (int32 Index = 1; Index < Edge.Num(); ++Index)
+	{
+		if (At <= Edge[Index].X)
+		{
+			return FMath::GetMappedRangeValueClamped(FVector2D(Edge[Index - 1].X, Edge[Index].X),
+				FVector2D(Edge[Index - 1].Y, Edge[Index].Y), At);
+		}
+	}
+	return Edge.Last().Y;
+}
+
+void AcExcavatedPassageMesh::MeetDoorway(FProcMeshSection& Section, const FVector& End)
+{
+	static const FVector2D Left[] = {{0., 0.}, {40., .1}, {90., 1.5}, {150., .6}, {176., 3.}, {202., 3.4}, {231., -1.7}, {258., -3.}, {300., -1.}};
+	static const FVector2D Right[] = {{0., .3}, {40., 1.}, {67., 1.6}, {92., 3.4}, {123., 4.6}, {151., 6.3}, {176., 6.2}, {202., 3.}, {231., -1.4}, {300., -1.}};
+	static const FVector2D Roof[] = {{-167., -1.}, {-132., 1.4}, {-90., 2.4}, {-43., 2.4}, {0., .6}, {43., -2.}, {90., 0.}, {132., 2.9}, {167., 0.}};
+	static const FVector2D Floor[] = {{-167., 1.8}, {-145., 3.3}, {-120., 1.4}, {-90., .8}, {90., .8}, {120., 1.4}, {145., 3.3}, {167., 1.8}};
+	// The throat keeps the door's origin, which lies beyond this end.
+	const FVector Outward = End.GetSafeNormal2D();
+	const FVector Axis = FVector::DotProduct(Section.SectionLocalBox.GetCenter() - End, Outward) > 0. ? -Outward : Outward;
+	const FVector Across = FVector::CrossProduct(FVector::UpVector, Axis);
+	// Bend the passage's own surface: a second one would leave an edge under
+	// the vault, which already rises here. Where the arch stands outside,
+	// stay on the opening.
+	// The bend is level again at the rim, so the normals stay: the shading runs
+	// on into the arch, and the slope between (13 deg at most) shows no band.
+	const auto Fit = [&](const FVector& Offset, double Clearance, double Least)
+	{
+		const double Side = FVector::DotProduct(Offset, Across);
+		const auto Inset = [&](TConstArrayView<FVector2D> Edge, double At) { return FMath::Max(DoorwayInset(Edge, At) + Clearance, Least); };
+		const double Wall = Ease(120., 160., FMath::Abs(Side)) * Inset(Side < 0. ? MakeArrayView(Left) : MakeArrayView(Right), Offset.Z);
+		const double Rise = (1. - Ease(1., 15., Offset.Z)) * Inset(Floor, Side) - Ease(275., 299., Offset.Z) * Inset(Roof, Side);
+		return FVector::UpVector * Rise - Across * FMath::Sign(Side) * Wall;
+	};
+	const auto Along = [&](const FProcMeshVertex& Vertex) { return FVector::DotProduct(Vertex.Position - End, Axis); };
+	const auto OnRim = [&](const FProcMeshVertex& Vertex) { return Vertex.UV0.X < 20. && FMath::Abs(Along(Vertex)) < .1; };
+	// Past the join, sink into the arch's face from its front edge.
+	TMap<uint32, uint32> Returns;
+	const int32 Vertices = Section.ProcVertexBuffer.Num();
+	for (int32 Index = 0; Index < Vertices; ++Index)
+	{
+		FProcMeshVertex Vertex = Section.ProcVertexBuffer[Index];
+		if (Along(Vertex) < -45.) { continue; }
+		const FVector Offset = Vertex.Position - End;
+		Section.ProcVertexBuffer[Index].Position += (1. - Ease(0., 45., -Along(Vertex))) * Fit(Offset, .5, .2);
+		if (!OnRim(Vertex)) { continue; }
+		Vertex.Position += Axis * 10. + Fit(Offset, -1.5, -10.);
+		Section.SectionLocalBox += Vertex.Position;
+		Returns.Add(Index, Section.ProcVertexBuffer.Add(Vertex));
+	}
+	const int32 Indices = Section.ProcIndexBuffer.Num();
+	for (int32 Triangle = 0; Triangle < Indices; Triangle += 3)
+	{
+		for (int32 Edge = 0; Edge < 3; ++Edge)
+		{
+			const uint32 A = Section.ProcIndexBuffer[Triangle + Edge];
+			const uint32 B = Section.ProcIndexBuffer[Triangle + (Edge + 1) % 3];
+			const uint32* NextA = Returns.Find(A);
+			const uint32* NextB = Returns.Find(B);
+			if (NextA && NextB) { Section.ProcIndexBuffer.Append({B, A, *NextA, B, *NextA, *NextB}); }
+		}
+	}
+}
+
 void AcExcavatedPassageMesh::AddStone(FProcMeshSection& Section, const FVector& Center, double Radius, uint32 Seed, bool bShale)
 {
 	FRandomStream Random(Seed);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcNativeHousingChatReply.h"
 #include "AcNativeHousingState.h"
 #include "Containers/Map.h"
 
@@ -22,6 +23,10 @@ public:
 	bool TakeAccessRefresh(double Now);
 	/** Read the guest list again no later than At, while a property is known (a typed `@house` action, #5904). */
 	void ScheduleAccessRead(double At);
+	/** The player asked for the guest list (`@house guest list`): a chat reply is theirs to read. */
+	void NoteTypedAccessRead(double Now);
+	/** Reads a server line in the default chat color. True when it answers only our own read, so chat leaves it out. */
+	bool ObserveChatLine(const std::string& Line, double Now);
 	void ExpectUse(uint32 ObjectId, double Deadline);
 	void Dismiss(uint32 MarkerId);
 	void Observe(const AcCore::FShadowState& World, const AcCore::FInboundMessage& Message, double Now);
@@ -32,6 +37,8 @@ public:
 	bool BeginPayment(const AcCore::FShadowState& World, const FAcNativeHousingPayment& Payment, double Now);
 	void FinishPayment(uint32 State, uint32 Error);
 	bool BeginManagement(const FAcNativeHousingManagement& Request, uint32 PlayerId);
+	/** What the pending change sends: itself, and on a server that lists guests in chat the entries it leaves behind. */
+	TArray<FAcNativeHousingManagement> GetManagementSteps() const;
 	bool HasManagementRequest(uint64 RequestId) const;
 	void MarkManagementDispatched(double Now);
 	void FinishManagement(uint32 State, uint32 Error);
@@ -41,6 +48,7 @@ private:
 	void ObserveProfile(const AcCore::FHouseProfile& Profile, uint32 PlayerId, double Now);
 	void ObserveOwnership(const std::optional<AcCore::FHouseData>& House, double Now);
 	void ObserveAccess(const AcCore::FHouseAccessRestrictions& Restrictions, double Now);
+	void TakeChatReply(double Now);
 	bool ExpireAccessQuery(double Now);
 	void UpdateHooks(const AcCore::FShadowState& World, double Now);
 
@@ -50,6 +58,7 @@ private:
 	std::optional<AcCore::FHouseProfile> PresentedProfile;
 	std::optional<AcCore::FObjectPosition> HousePosition;
 	std::optional<AcCore::FHouseAccessRestrictions> Access;
+	FAcNativeHousingChatReply ChatReply;
 	std::optional<double> AccessRefreshAt;
 	// The guest-list read after a typed `@house` action, apart from the Property tab's mutation reads.
 	std::optional<double> TypedActionReadAt;
@@ -58,6 +67,7 @@ private:
 	double ManagementDeadline = 0.0;
 	double AccessQueryDeadline = 0.0;
 	double AccessRepliesUntrustedUntil = 0.0;
+	double TypedAccessReadDeadline = 0.0;
 	double NextHookScan = 0.0;
 	double MarkerUseDeadline = 0.0;
 	uint32 MarkerId = 0;
@@ -80,4 +90,5 @@ private:
 	bool bActive = false;
 	bool bQueued = false;
 	bool bInitialOwnershipQuerySent = false;
+	bool bAccessFromChat = false;
 };

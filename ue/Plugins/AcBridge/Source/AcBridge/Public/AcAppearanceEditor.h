@@ -143,6 +143,8 @@ public:
 	 * found nothing to spend, so what was typed or dragged goes back.
 	 */
 	void ShowNumber(EAcPreWorldCreationField Field, int32 Index, int32 Value);
+	/** Pass on where the player's drag left a slider. The host calls it once a frame: a mouse moves many times in one (#10297). */
+	void ApplyHeldSlider();
 	/** The shown steppers, top to bottom. */
 	TArray<UAcUiStepper*> GetShownSteppers() const;
 	/** The shown swatches, top to bottom, where they are how the keyboard chooses (SetCompact); else none. */
@@ -171,7 +173,10 @@ private:
 	void HandleStep(UAcUiStepper& Stepper, int32 Direction);
 	/** A number row's value moved (an arrow, held or not, or a typed value): pass on by how much. */
 	void HandleNumberChanged(UAcUiStepper& Stepper, int32 Value);
-	/** A number row's slider moved (USlider's event names no slider: the one off its shown value moved). */
+	/**
+	 * A number row's slider moved (USlider's event names no slider: the one off its shown value moved). Its value waits
+	 * for ApplyHeldSlider.
+	 */
 	UFUNCTION()
 	void HandleSliderChanged(float Value);
 	/** Pass on a number row's move to Value, measured from what it showed. */
@@ -195,6 +200,9 @@ private:
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<UAcUiSlider>> Sliders;
 	/** The editor is setting a slider's range or value itself: its change event is not the player's drag. */
 	bool bSettingSliders = false;
+	/** The row key of a slider moved since the last ApplyHeldSlider, and where to; unset when none has, and when the rows are bound again. */
+	TOptional<int32> HeldSlider;
+	int32 HeldSliderValue = 0;
 	/** A number row's value as last shown, by row key: what a change is measured from. */
 	TMap<int32, int32> ShownNumbers;
 	/** The pickers by field, each holding its pooled swatch buttons. */

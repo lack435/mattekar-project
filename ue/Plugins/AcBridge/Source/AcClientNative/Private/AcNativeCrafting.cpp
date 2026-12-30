@@ -704,21 +704,21 @@ static bool IsPendingSalvageBagUse(const AcCore::FInventoryDecision& Pending, co
 	return Tool && (Tool->ItemType & SalvageBagItemType) != 0 && World.IsItemOwned(Use->ToolId);
 }
 
-// Classic GDL plays a motion before it reads the recipe, and that motion fails in a combat stance with a code the
+// Classic GDL plays a motion before it reads a recipe, and that motion fails in a combat stance with a code the
 // client has no words for. Later servers send the peace mode refusal instead.
-uint32 FAcNativeSessionWorker::ExplainSalvageBagError(uint32 ErrorCode) const
+uint32 FAcNativeSessionWorker::ExplainCraftingError(uint32 ErrorCode) const
 {
 	constexpr uint32 CantMoveInCombat = 0x0042u;
 	constexpr uint32 PeaceModeOnly = 0x043Au;
-	return ErrorCode == CantMoveInCombat && !GetClientRules().bExplainsSalvageRefusals &&
-		IsPendingSalvageBagUse(PendingInventory, WorldState) ? PeaceModeOnly : ErrorCode;
+	return ErrorCode == CantMoveInCombat && !GetClientRules().bExplainsCraftingRefusals &&
+		PendingInventory.Type == AcCore::EInventoryActionType::UseWithTarget ? PeaceModeOnly : ErrorCode;
 }
 
 // Classic GDL ends a use it has no recipe for as if it had worked. Every recipe it has uses up the bag, whether the
 // tinkering succeeds or fails, and does so before it ends the use: a bag still here was not applied.
 bool FAcNativeSessionWorker::IsSalvageBagUseDropped() const
 {
-	return !GetClientRules().bExplainsSalvageRefusals && IsPendingSalvageBagUse(PendingInventory, WorldState);
+	return !GetClientRules().bExplainsCraftingRefusals && IsPendingSalvageBagUse(PendingInventory, WorldState);
 }
 
 bool FAcNativeSessionWorker::PlanTargetedInventoryUse(const AcCore::FInventoryIntent& Intent, double Now)

@@ -69,6 +69,37 @@ static bool HazeTint(uint32 GfxId, FLinearColor& OutTint)
 	}
 }
 
+const FAcHazeLook* AcHazeCard::FindDungeonLook(uint32 SetupId, uint32 CellId)
+{
+	// Tuned live against Original View, two places or more for most (#8609): glow, height, size, tint, few
+	// lenses, lies flat high. A whirl's glow includes its sprites' WhirlBrightness.
+	static const TMap<uint32, FAcHazeLook> Looks = {
+		// Layers: red, magenta, orange.
+		{0x02000696, {3.8f, 1.8f, 1.6f, FLinearColor(1.f, .10f, .10f), true, true}},
+		{0x02000695, {3.8f, 1.8f, 1.6f, FLinearColor(1.f, .10f, .75f), true, true}},
+		{0x02000694, {3.2f, 1.8f, 1.6f, FLinearColor(1.f, .30f, .03f), true, true}},
+		// Columns: blue, green, yellow, red, magenta, orange.
+		{0x0200067B, {3.5f, 1.2f, 1.35f, FLinearColor(.14f, .29f, .70f)}},
+		{0x0200067C, {3.5f, 1.2f, 1.35f, FLinearColor(.14f, .66f, .22f)}},
+		{0x0200067D, {3.5f, 1.2f, 1.35f, FLinearColor(.76f, .56f, .20f)}},
+		{0x0200067E, {3.5f, 1.2f, 1.35f, FLinearColor(1.f, .04f, .04f)}},
+		{0x02000690, {3.5f, 1.2f, 1.35f, FLinearColor(1.f, .04f, .70f)}},
+		{0x02000691, {3.5f, 1.2f, 1.35f, FLinearColor(1.f, .30f, .03f)}},
+		// Banks, by how many sprites retail keeps in the air: about 8, 20 and 40.
+		{0x020003FF, {2.4f, 1.25f, 1.2f, FLinearColor::White, true}},
+		{0x02000401, {4.4f, 1.5f, 1.4f, FLinearColor::White, true}},
+		{0x02000402, {6.f, 1.5f, 1.4f, FLinearColor::White, true}},
+		// Whirls: green, orange (its first sprites are a grey smoke, which would tint it grey), white,
+		// magenta, blue.
+		{0x02000D7E, {9.2f, 1.f, 1.f, FLinearColor(.02f, 1.f, .28f)}},
+		{0x02000D7F, {4.4f, 1.f, 1.f, FLinearColor(1.f, .20f, .03f)}},
+		{0x02000D80, {4.2f, 1.1f, 1.1f, FLinearColor::White}},
+		{0x02000D81, {6.3f, 1.f, 1.f, FLinearColor(1.f, .05f, .70f)}},
+		{0x020009DD, {7.2f, 1.f, 1.f, FLinearColor(.03f, .42f, 1.f)}},
+	};
+	return (CellId & 0xFFFF) >= 0x100 ? Looks.Find(SetupId) : nullptr;
+}
+
 // A/B review of retail haze cards under Remastered (development builds only). Shift+F1 flips it.
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarHazeCards(

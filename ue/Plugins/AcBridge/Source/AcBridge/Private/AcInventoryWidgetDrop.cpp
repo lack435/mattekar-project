@@ -213,6 +213,14 @@ UAcInventoryWidget::FItemDrop UAcInventoryWidget::PlanPlaceDrop(const UDragDropO
 		Drop.Kind = EAcInventoryItemDrop::Reject;
 		return Drop;
 	}
+	if (Place == Count)
+	{
+		// Past the last item, not between two: the open pack takes it, as its ground does.
+		if (const FItemDrop Join = PlanPackJoin(Source.Iid, SelectedContainerIid, DragQuantity(Source)); Join.bOneItem)
+		{
+			return Join;
+		}
+	}
 	PlanReorder(Drop, SelectedContainerIid, [&Shown, Place, Count](const TArray<int64>& Order)
 	{
 		// Before the item after the place, or after the last item shown (a search or filter may hide others).
@@ -342,8 +350,40 @@ int32 UAcInventoryWidget::DragSplit(const FAcUiInventoryItem& Item, bool bSplitW
 	return Quantity < FMath::Max(1, Item.StackSize) ? Quantity : 0;
 }
 
+UAcInventoryWidget::FItemDrop UAcInventoryWidget::PlanPackJoin(int64 Iid, int64 PackIid, int32 Quantity) const
+{
+	FItemDrop Drop;
+	FAcUiInventoryItem Source;
+	if (BoundModel == nullptr || !BoundModel->FindItem(Iid, Source) || Source.bWielded || Source.bContainerSlot ||
+		Source.bProtected || Source.ParentIid == PackIid)
+	{
+		return Drop;
+	}
+	const int64 TargetIid = BoundModel->FindStackToJoin(Iid, PackIid, Quantity);
+	if (TargetIid == 0)
+	{
+		return Drop;
+	}
+	Drop.bOneItem = true;
+	Drop.SourceIid = Iid;
+	Drop.TargetIid = TargetIid;
+	Drop.MarkIid = TargetIid;
+	Drop.Quantity = Quantity;
+	EAcInventoryItemDrop& Planned = BoundModel->IsComplete() && !BoundModel->IsOperationPending() ? Drop.Kind : Drop.Waiting;
+	Planned = EAcInventoryItemDrop::Merge;
+	return Drop;
+}
+
 bool UAcInventoryWidget::DropItemAtPackEnd(int64 Iid, int64 PackIid)
 {
+	FAcUiInventoryItem Source;
+	if (BoundModel != nullptr && BoundModel->FindItem(Iid, Source))
+	{
+		if (const FItemDrop Join = PlanPackJoin(Iid, PackIid, DragQuantity(Source)); Join.bOneItem)
+		{
+			return ApplyItemDrop(Join);
+		}
+	}
 	FItemDrop Drop;
 	Drop.bOneItem = true;
 	Drop.SourceIid = Iid;
@@ -632,6 +672,14 @@ UAcInventoryWidget::FItemDrop UAcInventoryWidget::PlanEmptyCellDrop(const UDragD
 	// of the first pack with room. A sorted view's order is not the pack's: there it only stays.
 	const int64 Pack = CurrentView == EAcInventoryView::OneBag
 		? (Source.bWielded ? IncomingPack() : Source.ParentIid) : SelectedContainerIid;
+	// Stock's own grid puts a stack in the empty cell it is dropped on; only its pack icons combine.
+	if (!IsRetailWindowShown())
+	{
+		if (const FItemDrop Join = PlanPackJoin(Source.Iid, Pack, DragQuantity(Source)); Join.bOneItem)
+		{
+			return Join;
+		}
+	}
 	// An explicit empty retail grid cell takes the selected split from a worn stack.
 	PlanReorder(Drop, Pack, [](const TArray<int64>& Order) { return Order.Num(); }, EAcInventoryItemDrop::Into,
 		IsRetailWindowShown());
@@ -808,7 +856,7 @@ EAcUiItemSlotDrop UAcInventoryWidget::PackSlotFeedback(const UDragDropOperation*
 	{
 		return EAcUiItemSlotDrop::Reject;
 	}
-	const bool bRoom = PackFreeRoom(PackIid) > 0;
+	bool bRoom = PackFreeRoom(PackIid) > 0;
 	if (External != nullptr)
 	{
 		FAcUiInventoryItem Item;
@@ -825,7 +873,10 @@ EAcUiItemSlotDrop UAcInventoryWidget::PackSlotFeedback(const UDragDropOperation*
 	for (const int64 Iid : Drag->SourceIids)
 	{
 		FAcUiInventoryItem Item;
-		bAllThere &= BoundModel->FindItem(Iid, Item) && !Item.bWielded && Item.ParentIid == PackIid;
+		const bool bFound = BoundModel->FindItem(Iid, Item);
+		bAllThere &= bFound && !Item.bWielded && Item.ParentIid == PackIid;
+		// A full pack still takes a stack that joins one of its own.
+		bRoom = bRoom || (bFound && PlanPackJoin(Iid, PackIid, DragQuantity(Item)).bOneItem);
 	}
 	// Already in that pack: nothing to show.
 	return bAllThere ? EAcUiItemSlotDrop::None : bRoom ? EAcUiItemSlotDrop::Into : EAcUiItemSlotDrop::Reject;
@@ -1003,22 +1054,10 @@ UAcInventoryWidget::FItemDrop UAcInventoryWidget::PlanRetailPackIconDrop(
 		return {};
 	}
 
-	// An automatic placement combines only if the whole dragged stack fits. The pack's
-	// children are in ordinal order, so the first compatible stack wins.
-	if (!Source.bWielded && Source.MaxStackSize > 1)
+	// An automatic placement combines only if the whole dragged stack fits.
+	if (const FItemDrop Join = PlanPackJoin(Source.Iid, PackIid, FMath::Max(1, Source.StackSize)); Join.bOneItem)
 	{
-		for (const FAcUiInventoryItem& Target : BoundModel->GetChildren(PackIid))
-		{
-			if (Target.Wcid == Source.Wcid)
-			{
-				const FItemDrop Merge = PlanItemDrop(Operation, Target.Iid, false);
-				if ((Merge.Kind == EAcInventoryItemDrop::Merge || Merge.Waiting == EAcInventoryItemDrop::Merge) &&
-					Merge.Quantity == FMath::Max(1, Source.StackSize))
-				{
-					return Merge;
-				}
-			}
-		}
+		return Join;
 	}
 
 	// Otherwise the item goes to the pack's first slot, ahead of what it holds, for a side pack as for the

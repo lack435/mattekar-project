@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AcCore/AcClientRuleProfile.h"
 #include "AcCore/AcCombatGameplay.h"
 #include "AcNativeSessionTypes.h"
 #include "ac_bridge_protocol.h"
@@ -53,9 +54,9 @@ public:
 	// power goes into that attack and its repeats only, never into the player's power slider, as a plugin's write reaches
 	// retail's ClientCombatSystem but never the combat bar's slider, which only the player moves (#8316).
 	void RequestPluginAttackPower(float Power);
-	// ServerAttackPause is the server's FClientRuleProfile::AttackPause.
 	FAcNativeCombatStep Advance(const AcCore::FShadowState& World, const AcCore::FCombatMotionState& Motion,
-		uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now, double ServerAttackPause = 0.0);
+		uint32 Selection, uint64 PlayerOptionBits, uint32 Sequence, double Now,
+		const AcCore::FClientRuleProfile& Rules = AcCore::RetailClientRules);
 	// Ends a started attack whose server AttackDone never arrived after StartedAttackSeconds (#9623).
 	FAcNativeCombatStep ExpireTimedOutAttack(uint32 Sequence, double Now);
 	void Observe(const AcCore::FInboundMessage& Message, uint32 PlayerId);
@@ -70,7 +71,7 @@ public:
 	bool IsCancelPending() const { return bCancelPending; }
 	// How long ago the server started the attack under way; 0 with none.
 	double GetAttackSeconds(double Now) const { return AttackStartedAt ? Now - *AttackStartedAt : 0.0; }
-	bool IsRepeatingAttack() const { return RepeatMode != AcCore::ECombatMode::Unknown; }
+	bool IsRepeatingAttack() const { return RepeatMode != AcCore::ECombatMode::Unknown || bRestartsRepeat; }
 	bool IsAwaitingAttackReply() const { return bAttackReplyPending; }
 	// The player's advanced combat interface option, as last latched (ObserveCombatMode).
 	bool IsAdvancedCombat() const { return bAdvancedCombat; }
@@ -123,6 +124,11 @@ private:
 	void ClearRepeatAttack();
 	void QueueCancel(const TCHAR* Reason);
 	void ClearSentAttack();
+	// Where a request ends the attack under way (bRequestEndsSwing): cancels the server's repeat, so that the waiting
+	// attack goes once the server has answered.
+	FAcNativeCombatStep CancelServerRepeat(uint32 Sequence, double Now);
+	// Drops an attack that would have gone on with the repeat at the slider's power.
+	void ClearRepeatRestart();
 
 	// The last stance refusal that names what the player holds; ApplyInput returns it.
 	FString StanceRefusal;
@@ -161,6 +167,8 @@ private:
 	// The server's AttackPause, as Advance last got it, and when the pause under way ends.
 	double AttackPause = 0.0;
 	double AttackPauseUntil = 0.0;
+	// The server's bRequestEndsSwing, as Advance last got it.
+	bool bRequestEndsSwing = false;
 	int32 RefusedAttacks = 0;
 	uint32 AttackHeight = AC_ATK_HEIGHT_MEDIUM;
 	uint32 ObservedSelection = 0;
@@ -179,6 +187,8 @@ private:
 	bool bAttackResponsePending = false;
 	bool bRepeatCompletionPending = false;
 	bool bRepeatPowerPending = false;
+	// WaitingAttack, and then Charge, goes on with a repeat cancelled to change its power; the player pressed nothing.
+	bool bRestartsRepeat = false;
 	bool bAttackPauseStarts = false;
 	bool bResendRefusedAttack = false;
 	bool bCancelPending = false;

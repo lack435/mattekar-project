@@ -383,23 +383,26 @@ bool FAcHazeCardStandInTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The first gone, its twin learns it"), Again->Twin.IsStale());
 	TestNull(TEXT("And stands in its place"), Again->FindTwin());
 
-	// A dungeon's red and magenta layers (#8609) lie flat as level sheets where their marker hangs high
+	// A dungeon's red, magenta and orange layers (#8609) lie flat as level sheets where their marker hangs high
 	// over the floor, and stand tall where it is set on it; the other layers do neither.
 	UBoxComponent* Floor = NewObject<UBoxComponent>(World->SpawnActor<AActor>());
 	Floor->SetBoxExtent(FVector(500., 500., 10.));
 	Floor->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 	Floor->SetWorldLocation(FVector(5000., 0., -10.));
 	Floor->RegisterComponentWithWorld(World);
-	TestFalse(TEXT("Outdoors magenta is no such layer"),
-		UAcHazeCardComponent::FillsRoom(EAcHazeKind::Layer, 0x02000695, 0x8C040001));
-	TestFalse(TEXT("Nor is a column"), UAcHazeCardComponent::FillsRoom(EAcHazeKind::Column, 0x02000690, 0x8C040108));
+	TestNull(TEXT("Outdoors magenta keeps the usual look"), AcHazeCard::FindDungeonLook(0x02000695, 0x8C040001));
+	TestNull(TEXT("The grey whirl keeps it in a dungeon"), AcHazeCard::FindDungeonLook(0x0200147E, 0x00F10235));
+	const FAcHazeLook* Column = AcHazeCard::FindDungeonLook(0x02000690, 0x8C040108);
+	TestTrue(TEXT("A dungeon's column glows brighter and never lies flat"), Column && Column->Glow > 1.f && !Column->bLiesFlatHigh);
+	const FAcHazeLook* Lava = AcHazeCard::FindDungeonLook(0x02000D7F, 0x58450136);
+	TestTrue(TEXT("The whirl over lava is orange, not its first sprites' grey"), Lava && Lava->Tint.R > Lava->Tint.G * 2.f && Lava->Tint.G > Lava->Tint.B);
 	auto Presented = [&StandInAt, Magenta](double HeightCm, uint32 Setup)
 	{
 		UAcHazeCardComponent* StandIn = StandInAt(Setup, FVector(5000., 0., HeightCm));
 		StandIn->Kind = EAcHazeKind::Layer;
 		StandIn->Material = Magenta;
 		StandIn->bTinted = true;
-		StandIn->bFillsRoom = UAcHazeCardComponent::FillsRoom(StandIn->Kind, Setup, 0x8C040108);
+		StandIn->Look = AcHazeCard::FindDungeonLook(Setup, 0x8C040108);
 		StandIn->RadiusCm = 200.f;
 		StandIn->SpreadCm = 200.f;
 		StandIn->Present(true);
@@ -414,6 +417,7 @@ bool FAcHazeCardStandInTest::RunTest(const FString& Parameters)
 	const double Usual = Flatness(*Presented(0., 0x02000692));
 	TestTrue(TEXT("Set on the floor it stands taller than the usual layer"), Flatness(*Presented(0., 0x02000696)) > Usual * 1.5);
 	TestTrue(TEXT("Hung high it lies flatter"), Flatness(*Presented(400., 0x02000695)) < Usual * .6);
+	TestTrue(TEXT("So does orange"), Flatness(*Presented(400., 0x02000694)) < Usual * .6);
 	TestEqual(TEXT("Hung high, another layer stays as it is"), Flatness(*Presented(400., 0x02000692)), Usual, .001);
 	return !HasAnyErrors();
 }

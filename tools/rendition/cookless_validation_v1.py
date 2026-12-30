@@ -14,7 +14,21 @@ from tools.rendition import production_pack_v1 as production
 # The wizard opts in over the environment so it can also launch older processors.
 DAT_PROMPT_ENV = "MATTEKAR_SETUP_DAT_PROMPT"
 AC_INSTALL_GUIDE = "https://emulator.ac/how-to-play/"
+# Bounds a stuck read only: a busy network drive can take minutes, and the export reads the whole
+# DATs afterwards without a limit (#10290). Setup's own reads allow the same (MapSourceIdentityProcess).
+DAT_READ_TIMEOUT_SECONDS = 30 * 60
 _UPROJECT_ARGUMENT = re.compile(r'"([^"]*mattekar\.uproject)"|(\S*mattekar\.uproject)')
+
+
+LANDBLOCK_CHECK_FAILED = -1  # Setup goes on, but the next run checks again
+
+
+class DatReadTimeout(OSError):
+    """The DATs could not be read in time; the message is for the player."""
+
+    def __init__(self):
+        super().__init__("Your Asheron's Call files could not be read in time. Check that their drive is "
+                         "connected and not busy, then try again.")
 
 
 def _has_readable_cell_directory(stream):
@@ -51,13 +65,14 @@ def _dat_validation_error(message):
 
 
 def check_player_dats(dat, datpipe, required_dats):
-    """Return missing exterior landblocks, or None for a confirmed unusable DAT."""
+    """Return the count of missing exterior landblocks, None for a confirmed unusable DAT, or
+    LANDBLOCK_CHECK_FAILED when there is no answer."""
     if not datpipe.is_file():
-        return 0
+        return LANDBLOCK_CHECK_FAILED
     try:
         probe = subprocess.run(
             [str(datpipe), "--dat", dat, "check-setup-dats"],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=DAT_READ_TIMEOUT_SECONDS,
         )
         result = json.loads(probe.stdout)
         if probe.returncode == 2 and result.get("invalid_file") in required_dats:
@@ -78,7 +93,7 @@ def check_player_dats(dat, datpipe, required_dats):
         return missing
     except (AttributeError, KeyError, OSError, TypeError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[cookless] could not count outdoor landblocks: {exc}", flush=True)
-        return 0
+        return LANDBLOCK_CHECK_FAILED
 
 
 def _confirm_incomplete_dats(missing):

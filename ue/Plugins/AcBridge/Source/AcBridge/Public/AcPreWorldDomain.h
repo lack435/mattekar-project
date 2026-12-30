@@ -105,6 +105,8 @@ public:
 	/** Save the choice; false (nothing changed) when it could not be saved. */
 	bool SetLoadRynthCore(bool bLoad);
 	bool RequestBeginCreation();
+	/** During OnPreWorldChanged: only the draft's attributes, and the credits they leave, have changed. */
+	bool IsChangingAttributesOnly() const { return bChangingAttributesOnly; }
 	/** Take a whole proposal as the creator's next draft (ADR 0020 optimistic draft): shown at once, sent when free. */
 	bool RequestApplyCreation(
 		const AcPreWorldCreationProposal& Proposal);
@@ -245,6 +247,7 @@ private:
 	friend class FAcPreWorldKitIgnoresLocksTest;
 	friend class FAcLoginLobbyOptionsScenarioTest;
 	friend class FAcCharacterLeaveQuestionTest;
+	friend class FAcPreWorldAttributeDragTest;
 	void TickNative(const struct FAcNativeSessionUpdate* Update, float Dt);
 	uint32 ResolveInitialNativeSelection(const struct FAcNativeSessionUpdate& Update);
 	void ApplyNativeRoster(const struct FAcNativeSessionUpdate& Update, uint32 DesiredId, bool bCreating = false);
@@ -270,6 +273,9 @@ private:
 	int32 GetCreationAttributeCeiling(int32 Attribute) const;
 	/** The presented attributes plus the attribute credits left: the pool a drag balances within. */
 	int32 GetPresentedTotalAttributeCredits() const;
+	/** Take Proposal as the draft; bAttributesOnly: it moves attributes and nothing else (IsChangingAttributesOnly). */
+	bool ApplyCreationDraft(const AcPreWorldCreationProposal& Proposal, bool bAttributesOnly);
+	bool bChangingAttributesOnly = false;
 	/** The locks as of the presented heritage and profession (none once either changed). */
 	uint8 GetCreationAttributeLocks() const;
 	uint8 CreationAttributeLocks = 0;

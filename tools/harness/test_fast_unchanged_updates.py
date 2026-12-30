@@ -17,10 +17,12 @@ from tools.biome import provider_catalog_v1 as restored_environment
 from tools.harness.restored_texture_fixtures import write_restored_manifests
 from tools.rendition import activation_v1 as activation
 from tools.rendition import artifact_v1 as artifact
+from tools.rendition import catalog_v1 as catalog
 from tools.rendition import cookless_content_pack_v1 as pack
 from tools.rendition import cookless_export_cache_v1 as export_cache
 from tools.rendition import cookless_install_v1
 from tools.rendition import dat_source_v1 as dat_source
+from tools.rendition import install_record_v1 as install_record
 from tools.rendition import production_pack_v1 as production
 from tools.rendition import settings_apply_v1 as settings_apply
 from tools.rendition import tier_files_v1 as tier_files
@@ -99,6 +101,35 @@ class FastUnchangedUpdatesTests(unittest.TestCase):
                 self.assertEqual(build_mock.call_count, 2, "repair rebuilds catalog and re-verifies")
                 self.assertEqual(sha_mock.call_count, 0,
                                  "repair hashes each sealed loose file once in assemble, not twice in activate")
+
+    def test_an_install_parses_its_catalog_once_and_still_catches_damage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            _write_minimal_loose_root(repo / "cache")
+            base = hashlib.sha256(b"base").hexdigest()
+
+            def install(version: str) -> str:
+                return cookless_install_v1._prepare_local_set(
+                    repo, repo / version, base, cache_root=repo / "cache", verify_local=True)
+
+            assemble = production.assemble_local_candidate
+
+            def assemble_then_damage(**arguments):
+                candidate = assemble(**arguments)
+                path = candidate.sources[install_record.CATALOG_NAME]
+                data = bytearray(path.read_bytes())
+                data[-1] ^= 1
+                path.write_bytes(data)
+                return candidate
+
+            with (mock.patch.object(production, "validated_base_content_id", return_value=base),
+                  mock.patch.object(cookless_install_v1, "_python_closure_fingerprint", return_value="recipe"),
+                  mock.patch.object(catalog, "parse_mtrd", wraps=catalog.parse_mtrd) as parse):
+                install("v1")
+                self.assertEqual(parse.call_count, 1)
+                with (mock.patch.object(production, "assemble_local_candidate", side_effect=assemble_then_damage),
+                      self.assertRaisesRegex(activation.ActivationError, "catalog")):
+                    install("v2")
 
     def test_corrupted_truncated_edited_and_forged_mtime_cache_files_rebuilt(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -346,13 +377,12 @@ class FastUnchangedUpdatesTests(unittest.TestCase):
             dat_source.save_dat_observation(
                 cache, str(dat), None, stamps,
                 iterations="2072-982-994", digest=digest,
-                check_dats_datpipe=datpipe_fp, check_dats_missing=0)
+                check_dats_passed=datpipe_fp)
             loaded = dat_source.load_dat_observation(cache, str(dat), None, stamps)
             self.assertIsNotNone(loaded)
             self.assertEqual(loaded["iterations"], "2072-982-994")
             self.assertEqual(loaded["digest"], digest)
-            self.assertEqual(loaded["check_dats_datpipe"], datpipe_fp)
-            self.assertEqual(loaded["check_dats_missing"], 0)
+            self.assertEqual(loaded["check_dats_passed"], datpipe_fp)
 
             # Replacing a DAT file with a brand-new file of the exact same size and forged mtime
             # must miss because the OS file identity (dev, ino) changed.

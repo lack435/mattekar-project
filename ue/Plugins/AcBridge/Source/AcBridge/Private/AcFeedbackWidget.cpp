@@ -47,8 +47,9 @@ static FText PrivacyNote()
 		"Your report goes to the Mattekar developers through Sentry, the service that also receives crash reports. "
 		"It includes your message, your game version and basic settings (graphics card, resolution, quality), whether "
 		"you load Decal and which Decal plugins failed to load, and where you were in the game world. With the "
-		"boxes ticked (a bug report ticks them for you), it also includes a screenshot of the game as it was when you opened this window and a short excerpt of "
-		"the game's log. Before anything is sent, the excerpt has your account name, character names, password, IP "
+		"boxes ticked (they start ticked, the screenshot's only when one could be taken, and you can untick either), it also "
+		"includes a screenshot of the game as it was when you opened this window and a short excerpt of the game's log. Before anything is sent, the excerpt has your "
+		"account name, character names, password, IP "
 		"addresses, server addresses, your Windows user name and chat removed. If Mattekar's Decal plugin host crashed "
 		"in the last day, the log comes with a crash dump of that program: a copy of part of its memory, which "
 		"is not filtered and may hold names or chat it was handling. If you say how to reach you, that is "
@@ -152,6 +153,8 @@ TSharedRef<SWidget> UAcFeedbackWidget::RebuildWidget()
 
 		ScreenshotCheck = Tree.ConstructWidget<UAcUiCheckBox>(UAcUiCheckBox::StaticClass(), TEXT("FeedbackAttachScreenshot"));
 		ScreenshotCheck->SetLabel(LOCTEXT("AttachScreenshot", "Attach a Screenshot"));
+		// #10299: both start ticked, whatever the kind; after that they are the player's, and a switch of kind leaves them.
+		ScreenshotCheck->SetIsChecked(true);
 		ScreenshotCheck->OnPayloadCheckChanged().AddUObject(this, &UAcFeedbackWidget::HandleScreenshotChanged);
 		AddRow(*Stack, ScreenshotCheck);
 		PreviewBox = Tree.ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("FeedbackScreenshotPreviewBox"));
@@ -170,6 +173,7 @@ TSharedRef<SWidget> UAcFeedbackWidget::RebuildWidget()
 		LogCheck->SetToolTipText(LOCTEXT("AttachLogTooltip",
 			"The last few hundred lines, with names, addresses and chat removed, and a crash dump of the Decal plugin "
 			"host if it crashed in the last day. It helps us find what went wrong."));
+		LogCheck->SetIsChecked(true);
 		LogCheck->OnPayloadCheckChanged().AddUObject(this, &UAcFeedbackWidget::HandleLogChanged);
 		AddRow(*Stack, LogCheck);
 		AttachWarningText = MakeWindowText(Tree, TEXT("FeedbackAttachWarning"), FText::GetEmpty(),
@@ -342,7 +346,7 @@ void UAcFeedbackWidget::Refresh()
 
 void UAcFeedbackWidget::ApplyKind()
 {
-	if (!PromptText || !LogCheck)
+	if (!PromptText)
 	{
 		return;
 	}
@@ -350,14 +354,6 @@ void UAcFeedbackWidget::ApplyKind()
 	PromptText->SetText(bBug
 		? LOCTEXT("PromptBug", "What happened, and what did you expect to happen?")
 		: LOCTEXT("PromptFeedback", "What would you like to tell us?"));
-	// A bug report needs the log and the screenshot far more often than an idea does: both start ticked for a bug
-	// (the player may untick them) and unticked for an idea. A screenshot that couldn't be taken stays off.
-	LogCheck->SetIsChecked(bBug);
-	if (ScreenshotCheck)
-	{
-		const bool bShotTaken = Feedback && Feedback->GetScreenshot();
-		ScreenshotCheck->SetIsChecked(bBug && bShotTaken);
-	}
 	ApplyPreview();
 	RequestLayoutSettle();
 }
@@ -402,7 +398,6 @@ void UAcFeedbackWidget::ApplyPreview()
 	}
 	if (Shot && !PreviewTexture)
 	{
-		// ApplyKind sets whether it starts ticked; this only renders the preview.
 		PreviewTexture = FImageUtils::CreateTexture2DFromImage(FImageView(Shot->Pixels.GetData(), Shot->Size.X, Shot->Size.Y));
 		if (PreviewTexture)
 		{

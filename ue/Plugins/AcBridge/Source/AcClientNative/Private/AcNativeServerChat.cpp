@@ -3,6 +3,7 @@
 #include "AcNativeCombat.h"
 #include "AcNativeDecalChannel.h"
 #include "AcNativeSpeakerMarker.h"
+#include "AcNativeWireText.h"
 #include "AcCore/AcCommunicationEvents.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/ScopeLock.h"
@@ -34,6 +35,11 @@ void FAcNativeSessionWorker::HandleGameplayText(const uint8* Data, size_t Size)
 		return;
 	}
 	ObserveTellLocked(Text);
+	if (Text.bServerText && !Text.ChatType &&
+		Housing.ObserveChatLine(AcEncodeNativeWireText(Text.Text), FPlatformTime::Seconds()))
+	{
+		return;
+	}
 	const bool bFiltered = Text.bServerText && IsChatTypeFilteredLocked(Text.ChatType);
 	// A plugin gets a rewritten line as retail printed it, not the message it came from.
 	bool bRewritten = false;

@@ -725,35 +725,6 @@ bool FAcOchreCrossingTest::RunTest(const FString& Parameters)
 }
 #endif
 
-static TMap<uint32, TArray<FVector>> FindFittedEnds(const AcDungeonGeneration::FBlockSnapshot& Block,
-	const TMap<uint32, EPart>& Accepted, const TMap<uint32, EPart>& WarmCandidates)
-{
-	// Fitted earth mouths have a rounded outline inside the native opening.
-	// Only bridge an actual shared end, never an internal cell partition.
-	TMap<uint32, TArray<FVector>> FittedEnds;
-	for (const TPair<uint32, EPart>& Pair : Accepted)
-	{
-		const uint32 Id = Pair.Key;
-		if (!WarmCandidates.Contains(Id)) { continue; }
-		const FAcEnvCell& Cell = *Block.Find(Id);
-		for (const FAcEnvCellPortal& Link : Cell.Portals)
-		{
-			const uint32 OtherId = (Id & 0xffff0000u) | Link.OtherCell;
-			if (Accepted.Contains(OtherId) || !Link.bHasBounds || !Link.bEarthOpening) { continue; }
-			const FAcEnvCell* Other = Block.Find(OtherId);
-			if (!Other || !AcEarthTunnel::IsStyled(*Other) || !AcChamberFit::Reciprocal(*Other, Id, Link, Cell) ||
-				!AcEarthTunnel::HasMatchingEarthOpening(Cell, Link, *Other)) { continue; }
-			FVector End = (Link.Min + Link.Max) * FVector(50., -50., 0.);
-			End.Z = Link.Min.Z * 100.;
-			if (FMath::IsNearlyEqual(End.Size2D(), 500., .1))
-			{
-				FittedEnds.FindOrAdd(Id).AddUnique(End.GridSnap(.05));
-			}
-		}
-	}
-	return FittedEnds;
-}
-
 // A vaulted bay and its returns share one frame. Carry a passage chart
 // across the whole bay and only round a socket when both lips agree.
 static void FitVaultedChambers(const AcDungeonGeneration::FBlockSnapshot& Block, TMap<uint32, EPart>& Accepted,
@@ -1164,7 +1135,7 @@ static AcDungeonGeneration::FGeneratedBlock GeneratePassages(const AcDungeonGene
 	Accepted.GetKeys(Cells);
 	Cells.Sort();
 	const TMap<uint32, uint32> CrownVariants = FindCrownVariants(Block, Cells, Accepted);
-	const TMap<uint32, TArray<FVector>> FittedEnds = FindFittedEnds(Block, Accepted, WarmCandidates);
+	const TMap<uint32, TArray<AcChamberFit::FFittedEnd>> FittedEnds = AcChamberFit::FindFittedEnds(Block, Accepted, WarmCandidates, Narrow);
 	const TMap<uint32, FGradeFit> GradeFits = AcChamberFit::FindGradeFits(Block, Accepted, JoinedSockets);
 	TArray<TArray<AcEarthPillars::FSupport>> Pillars;
 	TMap<uint32, AcMineShoring::FRun> Shoring;
@@ -1189,15 +1160,16 @@ static AcDungeonGeneration::FGeneratedBlock GeneratePassages(const AcDungeonGene
 		WriteGradeKey(Writer, GradeFits.Find(Id));
 		Pillars.Add(AcEarthPillars::Collect(Cell, Writer));
 		AcMineShoring::Fit(Block, Cell, Id, DarkTiles.Find(Id), Writer, Shoring);
-		const TArray<FVector>* Ends = FittedEnds.Find(Id);
+		const TArray<AcChamberFit::FFittedEnd>* Ends = FittedEnds.Find(Id);
 		Writer.Word(Ends ? Ends->Num() : 0);
 		if (Ends)
 		{
-			for (const FVector& End : *Ends)
+			for (const AcChamberFit::FFittedEnd& End : *Ends)
 			{
-				Writer.Word(FMath::RoundToInt(End.X));
-				Writer.Word(FMath::RoundToInt(End.Y));
-				Writer.Word(FMath::RoundToInt(End.Z));
+				Writer.Word(FMath::RoundToInt(End.Point.X));
+				Writer.Word(FMath::RoundToInt(End.Point.Y));
+				Writer.Word(FMath::RoundToInt(End.Point.Z));
+				Writer.Word(static_cast<uint32>(End.Join));
 			}
 		}
 		if (const AcNarrowPassage::FRun* Run = Narrow.Find(Id))
@@ -1341,12 +1313,9 @@ static AcDungeonGeneration::FGeneratedBlock GeneratePassages(const AcDungeonGene
 				AcExcavatedPassageMesh::BlendGradeEnds(Level, Grade->Ends, bDescent, Grade->FlightIndex);
 			}
 		}
-		if (const TArray<FVector>* Ends = FittedEnds.Find(Cells[Index]))
+		if (const TArray<AcChamberFit::FFittedEnd>* Ends = FittedEnds.Find(Cells[Index]))
 		{
-			for (FProcMeshSection& Level : Levels)
-			{
-				for (const FVector& End : *Ends) { AcExcavatedPassageMesh::JoinFittedEnd(Level, End); }
-			}
+			for (FProcMeshSection& Level : Levels) { AcChamberFit::JoinFittedEnds(Level, *Ends); }
 		}
 		if (const TArray<FTransform>* Charts = Mouths.Find(Cells[Index]))
 		{

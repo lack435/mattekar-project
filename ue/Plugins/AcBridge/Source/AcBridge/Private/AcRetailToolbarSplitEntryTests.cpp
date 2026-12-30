@@ -238,6 +238,7 @@ bool FAcRetailToolbarInventoryDropTest::RunTest(const FString& Parameters)
 	}
 	constexpr int64 Arrows = 0x80000201;
 	constexpr int64 Gem = 0x80000202;
+	constexpr int64 HeldArrows = 0x80000203;
 	constexpr int64 ChestIid = 0x80000300;
 	constexpr int64 ChestArrows = 0x80000301;
 	UAcUiInventoryModel& Model = Window.Model();
@@ -265,6 +266,33 @@ bool FAcRetailToolbarInventoryDropTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a SPLIT of 5 into the main pack, at its end"), Split.Action == AC_INVENTORY_ACTION_SPLIT &&
 		Split.SourceIid == static_cast<uint32>(Arrows) && Split.Quantity == 5u && Split.DestinationIid == PlayerIid &&
 		Split.OrdinalOrWieldLocation == static_cast<uint32>(Model.GetItemSlotCount(PlayerIid)));
+	Answered();
+
+	// #10294: with arrows in the main pack, the split joins them.
+	FAcUiInventoryItem Held = MakeItem(HeldArrows, TEXT("Arrow"), PlayerIid, 1, 50);
+	FAcUiInventoryItem Carried = MakeItem(Arrows, TEXT("Arrow"), PackIid, 0, 20);
+	Held.Wcid = Carried.Wcid = 300;
+	Publish(Model, {MakePack(PackIid, TEXT("Pack"), 0), MakeItem(Gem, TEXT("Gem"), PlayerIid, 0), Held, Carried});
+	TestTrue(TEXT("A split joins the main pack's stack of its kind"), UAcRetailToolbarDomain::PlaceInBackpack(Inventory,
+		static_cast<uint32>(Arrows)) && Window.Sent.Last().Action == AC_INVENTORY_ACTION_MERGE &&
+		Window.Sent.Last().TargetIid == static_cast<uint32>(HeldArrows) && Window.Sent.Last().Quantity == 5u);
+	Answered();
+	const auto SplitsOff = [&Window, &Inventory]()
+	{
+		const int32 Before = Window.Sent.Num();
+		return UAcRetailToolbarDomain::PlaceInBackpack(Inventory, static_cast<uint32>(Arrows)) && Window.Sent.Num() == Before + 1 &&
+			Window.Sent.Last().Action == AC_INVENTORY_ACTION_SPLIT && Window.Sent.Last().Quantity == 5u;
+	};
+	Publish(Model, {MakePack(PackIid, TEXT("Pack"), 0), MakeItem(Gem, TEXT("Gem"), PlayerIid, 0), Held, Carried});
+	TestTrue(TEXT("The stack is protected"), Model.SetProtected(Arrows, true));
+	TestTrue(TEXT("A protected stack's split joins none"), SplitsOff());
+	Answered();
+	Model.SetProtected(Arrows, false);
+	FAcUiInventoryItem InMain = Carried;
+	InMain.ParentIid = PlayerIid;
+	InMain.Ordinal = 2;
+	Publish(Model, {MakePack(PackIid, TEXT("Pack"), 0), MakeItem(Gem, TEXT("Gem"), PlayerIid, 0), Held, InMain});
+	TestTrue(TEXT("A split within the main pack stays a stack of its own"), SplitsOff());
 	Answered();
 
 	// Without a split (or a split of the whole stack) the stack is stowed whole.

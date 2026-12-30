@@ -132,21 +132,27 @@ void FAcNativeSessionWorker::SendHousingPayment(const FAcNativeHousingPayment& P
 
 void FAcNativeSessionWorker::SendHousingManagement(const FAcNativeHousingManagement& Request, double Now)
 {
+	TArray<FAcNativeHousingManagement> Steps;
 	{
 		FScopeLock Lock(&UpdateMutex);
 		if (!Housing.BeginManagement(Request, PlayerId))
 		{
 			return;
 		}
+		Steps = Housing.GetManagementSteps();
 	}
 	if (Request.Action == AcCore::EHousingActionType::AbandonHouse)
 	{
 		BeginClientQuestion(EAcNativeClientQuestionAction::AbandonHouse, Now, Request.RequestId);
 		return;
 	}
-	const uint32 Sequence = LastActionSequence.load() + 1u;
-	const bool bSent = SendGameAction(Sequence,
-		AcCore::EncodeHousingManagement(Sequence, Request.Action, Request.bValue ? 1 : 0, Request.Name));
+	bool bSent = true;
+	for (const FAcNativeHousingManagement& Step : Steps)
+	{
+		const uint32 Sequence = LastActionSequence.load() + 1u;
+		bSent = bSent && SendGameAction(Sequence,
+			AcCore::EncodeHousingManagement(Sequence, Step.Action, Step.bValue ? 1 : 0, Step.Name));
+	}
 	FScopeLock Lock(&UpdateMutex);
 	if (bSent)
 	{

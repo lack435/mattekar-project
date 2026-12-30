@@ -237,7 +237,7 @@ internal static class DatFolderSlots
             }
             using FileStream stream = File.OpenRead(path);
             byte[] prefix = new byte[OverlayHeader.Length + 1];
-            int read = stream.Read(prefix, 0, prefix.Length);
+            int read = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
             if (read > 0 && !(read == OverlayHeader.Length && prefix.AsSpan(0, read).SequenceEqual(OverlayHeader)))
             {
                 active.Add(ovlName);
@@ -293,6 +293,22 @@ internal static class DatFolderSlots
         return true;
     }
 
+    /// <summary>Whether a server's patch files hold any record. The game writes files with only a header for
+    /// a server that patches nothing; the processor reads those as the folder's own DATs, so the server
+    /// uses the folder's slot and a pass of its own would only check that slot again (#8044).</summary>
+    private static bool HasPatchRecords(string overlayDirectory)
+    {
+        try
+        {
+            return ActiveOverlayFiles(overlayDirectory).Length > 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return HasPatches(overlayDirectory);   // unreadable now: let the processor decide
+        }
+    }
+
+    /// <summary>The folders of this base's servers that patch it.</summary>
     internal static IReadOnlyList<string> ServerOverlays(string root, string baseKey, string folderId, string defaultId)
     {
         string cache = PlayerLayout.CacheDirectory(root);
@@ -311,7 +327,7 @@ internal static class DatFolderSlots
                 .Where(endpoint => (assigned.GetValueOrDefault(Path.GetFileName(endpoint))?.FolderId ?? defaultId) == folderId)
                 .Where(endpoint => IsPlainDirectory(Path.Combine(endpoint, "dat-sources")))
                 .Select(endpoint => ScopedOverlay(endpoint, baseKey))
-                .Where(path => IsPlainDirectory(path) && HasPatches(path)).ToArray();
+                .Where(path => IsPlainDirectory(path) && HasPatchRecords(path)).ToArray();
         }
         catch (Exception error) when (CacheAccess.IsAccessDenied(error))
         {

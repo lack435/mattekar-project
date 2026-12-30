@@ -22,6 +22,8 @@ struct FAcNativeInventoryCompletion
 
 FString AcNativeInventoryRefusalText(const AcCore::FInventoryDecision& Decision, const AcCore::FShadowState& World,
 	uint32 ItemId);
+/** The codes that no sentence is printed for: retail's server explains them in a line of their own. */
+bool AcIsInventoryFailureExplained(uint32 Code);
 bool AcChangesNativeInventory(const AcCore::FInboundMessage& Message);
 /** The message's inventory event if it is about this player, else null. */
 const AcCore::FInventoryEvent* AcFindNativeInventoryResponse(const AcCore::FInboundMessage& Message, uint32 PlayerId);

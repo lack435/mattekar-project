@@ -49,6 +49,11 @@ static TAutoConsoleVariable<int32> CVarCharacterLodForce(
 	TEXT("(#4527); -1 (default) chooses by screen size and the crowd budget."),
 	ECVF_Default);
 
+bool AcCharacterLod::IsLevelForced()
+{
+	return CVarCharacterLodForce.GetValueOnGameThread() >= 0;
+}
+
 void UAcCharacterLodDomain::Initialize(UAcBridgeSubsystem& Owner)
 {
 	Subsystem = &Owner;

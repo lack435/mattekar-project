@@ -174,8 +174,11 @@ def _datpipe(dat, cmd_args):
 
 
 def _observe_dat_source(dat) -> str:
-    result = subprocess.run(_datpipe(dat, ("world-source-identity",)),
-                            capture_output=True, text=True, timeout=60)
+    try:
+        result = subprocess.run(_datpipe(dat, ("world-source-identity",)), capture_output=True, text=True,
+                                timeout=validation.DAT_READ_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise validation.DatReadTimeout() from None
     if result.returncode:
         raise ValueError(result.stderr.strip() or result.stdout.strip()
                          or f"datpipe exited {result.returncode}")
@@ -1186,14 +1189,14 @@ def _main_body(argv, slot_stack):
             step_started = time.monotonic()
             try:
                 if (cached_obs is not None and datpipe_fp is not None
-                        and cached_obs.get("check_dats_datpipe") == datpipe_fp
-                        and cached_obs.get("check_dats_missing") == 0):
+                        and cached_obs.get("check_dats_passed") == datpipe_fp):
                     missing = 0
                 else:
                     missing = _check_player_dats(dat)
             finally:
                 check_dats_s = time.monotonic() - step_started
-            valid = missing is not None and (missing == 0 or _confirm_incomplete_dats(missing))
+            valid = missing is not None and (
+                missing in (0, validation.LANDBLOCK_CHECK_FAILED) or _confirm_incomplete_dats(missing))
         if valid and (args.source_slot or args.additional_dat_source):
             step_started = time.monotonic()
             try:
@@ -1212,7 +1215,7 @@ def _main_body(argv, slot_stack):
                     dat_source.save_dat_observation(
                         shared_cache, dat, str(DAT_OVERLAY) if DAT_OVERLAY is not None else None,
                         obs_stamps, iterations=iterations, digest=digest,
-                        check_dats_datpipe=datpipe_fp, check_dats_missing=missing)
+                        check_dats_passed=datpipe_fp if missing == 0 else None)
                 slot_stack.enter_context(dat_source.slot_work_lock(shared_cache, source_record["key"]))
                 source_cache = dat_source.prepare_cache(
                     shared_cache, source_record["key"],
@@ -1230,6 +1233,9 @@ def _main_body(argv, slot_stack):
             activation.require_unheld(local / source_record["key"] if source_record else local)
     except activation.InstallLockHeld as exc:
         _report_install_in_use(exc)
+        valid = False
+    except validation.DatReadTimeout as exc:
+        _dat_validation_error(str(exc))
         valid = False
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[cookless] install validation failed: {exc}")

@@ -106,6 +106,12 @@ namespace AcCore
 		 */
 		double AttackPause = 0.0;
 		/**
+		 * An attack request that arrives while the server has an attack under way ends both attacks, and the fight. A
+		 * repeating server starts the next one right behind each AttackDone, so its repeat is cancelled and that cancel's
+		 * own AttackDone awaited before another request goes.
+		 */
+		bool bRequestEndsSwing = false;
+		/**
 		 * The server refuses a logoff, and an item used on a target, with nothing but "You're too busy!" (0x028A) while the
 		 * character does something else. No logoff or UseDone of its own follows.
 		 */
@@ -114,8 +120,8 @@ namespace AcCore
 		bool bEndsOrdersWithUseDone = false;
 		/** The server answers a salvage of items with its result (0x02B4). */
 		bool bSendsSalvageResult = true;
-		/** The server says why it does nothing with a salvage bag used on an item. */
-		bool bExplainsSalvageRefusals = true;
+		/** The server says why it does nothing with a salvage bag or another crafting item used on a target. */
+		bool bExplainsCraftingRefusals = true;
 		/** EServerFeature bits. */
 		uint32_t MissingFeatures = 0;
 
@@ -138,6 +144,12 @@ namespace AcCore
 	};
 
 	inline constexpr FClientRuleProfile RetailClientRules{};
+	/** GDLE, which the player's saved server type names. What the DATs or the address set in Rules stays. */
+	constexpr FClientRuleProfile MakeGdleRules(FClientRuleProfile Rules)
+	{
+		Rules.bRequestEndsSwing = true;
+		return Rules;
+	}
 	/**
 	 * Classic GDL (Classic Dereth 1.17), the February 2005 rules. No address or DAT names such a server: its answer to
 	 * a status check does (IsOldGdlStatusReply), which the later GDLE never sends. What the DATs set in Rules stays.
@@ -154,12 +166,13 @@ namespace AcCore
 		Rules.AppraisalInterval = 0.6;
 		// It refuses attacks for 1 s after each swing, so that cancelling a reload gains nothing; 0.1 s is for jitter.
 		Rules.AttackPause = 1.1;
+		Rules.bRequestEndsSwing = false;
 		Rules.bRefusesWhenBusy = true;
 		Rules.bEndsOrdersWithUseDone = true;
 		// A salvage only takes the items and hands over the bags. A bag used on an item it has no recipe for ends like a
 		// success, and one used in a combat stance ends with an error the client has no words for.
 		Rules.bSendsSalvageResult = false;
-		Rules.bExplainsSalvageRefusals = false;
+		Rules.bExplainsCraftingRefusals = false;
 		// It reads none of these features' actions, and sends nothing for them.
 		Rules.MissingFeatures = static_cast<uint32_t>(EServerFeature::All);
 		return Rules;

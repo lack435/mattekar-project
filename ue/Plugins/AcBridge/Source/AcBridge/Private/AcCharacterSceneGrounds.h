@@ -34,6 +34,8 @@ public:
 		int32 Radius = 0;
 		/** When set (a character-scene place), skip landblocks outside this camera's view; entry areas scan every block. */
 		TOptional<AcGroundWindow::FScenePlace> View;
+		/** FAcCharacterSceneSpot::bGroundWorn. */
+		bool bGroundWorn = false;
 		bool operator==(const FArea&) const = default;
 	};
 
@@ -56,10 +58,21 @@ public:
 		bool bUsesOtherDats = false;
 	};
 
+	enum class EPace : uint8
+	{
+		/** No two grounds compile side by side. */
+		OneAtATime,
+		/** On about half the threads there are for it. */
+		SideBySide,
+		/** The player waits for them: all at once, before everything else. Only those their place keeps, and their
+		 *  cards for Lumen only where something else wears them. */
+		Awaited,
+	};
+
 	/** Call it while there is time for it. The grounds of Areas are wanted, those of the first of them first. Surface is
-	 *  a ground that stands: the others are drawn as it is. With bOneAtATime no two grounds compile side by side. */
-	void Update(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery, const UStaticMeshComponent& Surface,
-		TConstArrayView<FArea> Areas, bool bOneAtATime);
+	 *  a ground that stands: the others are drawn as it is. Null while none does. */
+	void Update(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery, const UStaticMeshComponent* Surface,
+		TConstArrayView<FArea> Areas, EPace Pace);
 	/** Discards the grounds still loading for an area not among Kept, whose pipelines have not been requested yet: a
 	 *  plan given up compiles nothing more. */
 	void CancelLoads(TConstArrayView<FArea> Kept = {});
@@ -77,6 +90,10 @@ public:
 		FSoftObjectPath Path;
 		/** A landblock that keeps it stands near enough for Lumen's bounced light, which takes one more slow pipeline (#10099). */
 		bool bNear = false;
+		/** Some landblock keeps it: else it only stands in until the region's own is there. */
+		bool bKept = false;
+		/** The variant for cells without a volcanic surface, which only the ground itself wears. */
+		bool bQuiet = false;
 	};
 	/** The grounds Area is drawn with, each once, the nearest first. */
 	static TArray<FGround> FindGrounds(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery,
@@ -94,13 +111,14 @@ private:
 		TWeakObjectPtr<UMaterialInterface> Material;
 		FGraphEventArray Compiling;
 		double Seconds = 0.0;
+		EPace Pace = EPace::SideBySide;
 	};
-	void Begin(const FGround& Ground, const FArea& Area);
+	void Begin(const FGround& Ground, const FArea& Area, EPace Pace = EPace::SideBySide);
 	/** Takes Job a step on; false once there is nothing left to do for it. */
-	static bool Advance(FJob& Job, const UStaticMeshComponent& Surface);
-	static void Request(FJob& Job, UMaterialInterface& Material, const UStaticMeshComponent& Surface);
+	static bool Advance(FJob& Job, const UStaticMeshComponent* Surface);
+	static void Request(FJob& Job, UMaterialInterface& Material, const UStaticMeshComponent* Surface);
 	/** Whether the jobs leave a thread for another. */
-	bool HasRoom(bool bOneAtATime) const;
+	bool HasRoom(EPace Pace) const;
 
 	/** Every ground asked for, kept in memory with its pipelines until the scene ends. */
 	struct FAsked
@@ -110,8 +128,11 @@ private:
 	};
 	TMap<FSoftObjectPath, FAsked> Asked;
 	TArray<FJob> Jobs;
-	/** What there is nothing left to ask for, until any of it changes: DoneGround, what Surface wears, does with the tier. */
+	/** What there is nothing left to ask for, until any of it changes: DoneGround, what Surface wears
+	 *  (without one, the native ground), does with the tier. */
 	TArray<FArea> DoneAreas;
 	TWeakObjectPtr<const UMaterialInterface> DoneGround;
 	uint64 DoneTerrain = 0;
+	/** An awaited place leaves out what others are asked for. */
+	bool bDoneAwaited = false;
 };

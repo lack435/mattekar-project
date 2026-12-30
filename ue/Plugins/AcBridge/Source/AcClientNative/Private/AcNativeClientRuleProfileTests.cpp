@@ -74,8 +74,8 @@ bool FAcNativeClientRuleProfileTest::RunTest(const FString&)
 	TestTrue(TEXT("Classic GDL spaces appraisals past 0.5 s"),
 		AcCore::ClassicGdlClientRules.AppraisalInterval > 0.5 && Combined.AppraisalInterval > 0.5);
 	TestTrue(TEXT("Only Classic GDL leaves a salvage and a refused bag unexplained"),
-		Stock.bSendsSalvageResult && Stock.bExplainsSalvageRefusals && Rules.bSendsSalvageResult &&
-		!Combined.bSendsSalvageResult && !Combined.bExplainsSalvageRefusals);
+		Stock.bSendsSalvageResult && Stock.bExplainsCraftingRefusals && Rules.bSendsSalvageResult &&
+		!Combined.bSendsSalvageResult && !Combined.bExplainsCraftingRefusals);
 	TestTrue(TEXT("The starting town gets its display label"), Rules.GetStartingAreaLabel("Sanamar") == "Random");
 	TestTrue(TEXT("Retail keeps the DAT label"), Stock.GetStartingAreaLabel("Sanamar") == "Sanamar");
 	return true;

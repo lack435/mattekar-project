@@ -161,7 +161,7 @@ void FAcGroundCards::Ask(UMaterialInterface& Parent, const UStaticMeshComponent&
 {
 	// Medium: behind everything something on screen waits for.
 	FGround& Ground = Grounds.Add(&Parent);
-	Ground.Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(Parent, Block, EPSOPrecachePriority::Medium, /*bLumenCards=*/true);
+	Ground.Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(Parent, &Block, EPSOPrecachePriority::Medium, /*bLumenCards=*/true);
 	Ground.bShadersMissing = !UAcRegionalScenerySubsystem::HasGroundShaders(Parent);
 	UE_LOG(LogAcWorldStream, Verbose, TEXT("ground cards: %s asked for"), *Parent.GetName());
 }

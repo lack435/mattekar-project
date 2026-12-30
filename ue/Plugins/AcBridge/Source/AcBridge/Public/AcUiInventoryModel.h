@@ -584,6 +584,14 @@ public:
 	 */
 	int64 CountHeld(int64 Wcid) const;
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") TArray<FAcUiInventoryItem> GetChildren(int64 ParentIid) const;
+	/**
+	 * #10294: the stack in the pack ContainerIid that Quantity of the owned stack SourceIid joins when it is put there
+	 * (retail's ItemHolder::AttemptAutoMerge): the pack's first of the same kind with room for all of it, no item in a
+	 * trade. 0 when none does; a stack that fits only in part joins none.
+	 */
+	int64 FindStackToJoin(int64 SourceIid, int64 ContainerIid, int32 Quantity) const;
+	/** The owned item Iid is on your side of the open trade. */
+	bool IsOfferedInTrade(int64 Iid) const;
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") int32 GetItemSlotCount(int64 ParentIid) const;
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Inventory") int32 GetContainerSlotCount(int64 ParentIid) const;
 	int32 GetFirstFreeOrdinal(int64 ParentIid, bool bContainerSlot) const;

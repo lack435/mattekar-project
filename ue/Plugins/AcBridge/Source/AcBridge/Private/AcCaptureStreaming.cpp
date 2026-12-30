@@ -1,10 +1,12 @@
 #include "AcCaptureStreaming.h"
 
 #include "AcBridgeLog.h"
+#include "AcCharacterLod.h"
 #include "AcScreenshot.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
@@ -91,6 +93,50 @@ bool AcStreamInCaptureTextures(const USceneCaptureComponent2D& Capture, bool bWa
 		}
 	}
 	return AcStreamInCaptureTextures(Components, bWait);
+}
+
+FAcCaptureDetailScope::FAcCaptureDetailScope(TConstArrayView<UPrimitiveComponent*> Components)
+{
+	if (AcCharacterLod::IsLevelForced())
+	{
+		return;
+	}
+	for (UPrimitiveComponent* Component : Components)
+	{
+		if (USkinnedMeshComponent* Skinned = Cast<USkinnedMeshComponent>(Component))
+		{
+			Held.Add({Skinned, Skinned->GetForcedLOD()});
+			// One past the level: 0 lets the engine choose.
+			Skinned->SetForcedLOD(1);
+		}
+	}
+	Apply();
+}
+
+FAcCaptureDetailScope::~FAcCaptureDetailScope()
+{
+	for (const FHeld& Entry : Held)
+	{
+		if (USkinnedMeshComponent* Skinned = Entry.Component.Get())
+		{
+			Skinned->SetForcedLOD(Entry.ForcedLevel);
+		}
+	}
+	Apply();
+}
+
+void FAcCaptureDetailScope::Apply() const
+{
+	for (const FHeld& Entry : Held)
+	{
+		if (USkinnedMeshComponent* Skinned = Entry.Component.Get())
+		{
+			// A follower's level is updated by its leader, which need not be drawn itself.
+			USkinnedMeshComponent* Leader = Skinned->LeaderPoseComponent.Get();
+			(Leader ? Leader : Skinned)->UpdateLODStatus();
+			Skinned->MarkRenderDynamicDataDirty();
+		}
+	}
 }
 
 static bool AreCapturePipelinesPending(TConstArrayView<UPrimitiveComponent*> Components)

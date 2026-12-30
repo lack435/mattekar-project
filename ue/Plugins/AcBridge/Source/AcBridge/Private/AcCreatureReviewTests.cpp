@@ -237,7 +237,7 @@ bool FAcCreatureReviewEditsTest::RunTest(const FString& Parameters)
 		TSharedPtr<FJsonObject> Copied;
 		const TSharedPtr<FJsonObject>* CopiedFit = nullptr;
 		TestTrue(TEXT("copy is JSON with a fit block"),
-			FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Session->CopyEdits()), Copied) && Copied &&
+			FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Session->FormatEdits()), Copied) && Copied &&
 			Copied->TryGetObjectField(TEXT("fit"), CopiedFit) && CopiedFit);
 		if (CopiedFit)
 		{

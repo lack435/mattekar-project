@@ -1243,6 +1243,27 @@ bool FAcInventoryRetailSidePackMergeTest::RunTest(const FString&)
 		TestTrue(TEXT("The drop sends one merge into the target sack's existing stack"),
 			Request.Action == AC_INVENTORY_ACTION_MERGE && Request.SourceIid == Source.Iid &&
 			Request.TargetIid == Target.Iid && Request.Quantity == 3u);
+		FAcInventoryDomainTestAccess::Deliver(*Window.Domain, Answer(Request, AC_INVENTORY_OPERATION_SUCCEEDED));
+	}
+
+	// #10294: the split is what joins from the icon, but stock's grid puts a stack in the empty cell it is dropped on.
+	Publish(Window.Model(), {MakePack(PackIid, TEXT("Target sack"), 0), MakePack(SourcePackIid, TEXT("Source sack"), 1),
+		Source, Target});
+	Inventory.SelectContainer(PackIid);
+	TestTrue(TEXT("An empty cell takes the drop"), Inventory.DropOnEmptyCell(Drag));
+	if (TestEqual(TEXT("The cell's drop sends one request"), Window.Sent.Num(), 2))
+	{
+		TestTrue(TEXT("The stack goes in the cell and joins nothing"),
+			Window.Sent[1].Action == AC_INVENTORY_ACTION_MOVE_EXACT && Window.Sent[1].SourceIid == Source.Iid &&
+			Window.Sent[1].DestinationIid == PackIid);
+		FAcInventoryDomainTestAccess::Deliver(*Window.Domain, Answer(Window.Sent[1], AC_INVENTORY_OPERATION_SUCCEEDED));
+	}
+	Window.Domain->SetStackSplit(Source.Iid, 2);
+	TestTrue(TEXT("The icon takes the split"), FAcInventoryRetailSurfaceTestAccess::Drop(*Surface, Drag, Point));
+	if (TestEqual(TEXT("The split sends one request"), Window.Sent.Num(), 3))
+	{
+		TestTrue(TEXT("The split's two join the stack"), Window.Sent[2].Action == AC_INVENTORY_ACTION_MERGE &&
+			Window.Sent[2].TargetIid == Target.Iid && Window.Sent[2].Quantity == 2u);
 	}
 	return true;
 }

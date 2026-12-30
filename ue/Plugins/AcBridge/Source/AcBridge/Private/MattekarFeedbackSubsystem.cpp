@@ -942,7 +942,7 @@ static UMattekarFeedbackSubsystem* FindFeedback(UWorld* World)
 
 static FAutoConsoleCommandWithWorldAndArgs GAcFeedbackSendCommand(
 	TEXT("ac.Feedback.Send"),
-	TEXT("#7423: send a report as the dialog would: ac.Feedback.Send <bug|feedback> <message>. A bug carries the ")
+	TEXT("#7423: send a report as the dialog would: ac.Feedback.Send <bug|feedback> <message>. It carries the ")
 	TEXT("redacted log. Developer builds send only to ac.Feedback.DevDsn."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Arguments, UWorld* World)
 	{
@@ -955,7 +955,7 @@ static FAutoConsoleCommandWithWorldAndArgs GAcFeedbackSendCommand(
 		}
 		FAcFeedbackDraft Draft;
 		Draft.Kind = Arguments[0].Equals(TEXT("bug"), ESearchCase::IgnoreCase) ? EAcFeedbackKind::Bug : EAcFeedbackKind::Feedback;
-		Draft.bIncludeLog = Draft.Kind == EAcFeedbackKind::Bug;
+		Draft.bIncludeLog = true;
 		Draft.Message = FString::Join(TArrayView<const FString>(Arguments).RightChop(1), TEXT(" "));
 		Feedback->Send(Draft, FAcFeedbackSendDone::CreateLambda([](EAcFeedbackSendResult Result)
 		{

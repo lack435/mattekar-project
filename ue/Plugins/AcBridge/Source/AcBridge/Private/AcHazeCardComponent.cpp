@@ -36,21 +36,16 @@ static constexpr int32 LensCount = 10;
 static constexpr float SpreadShare = .8f;
 static constexpr float VerticalShare = .25f;
 static constexpr double ScatterLiftCm = 60.;
-// A layer that fills its room (retail's red and magenta sheets in a dungeon, which the builders laid so
-// close that they fill the air, #8609). How many lenses hold it (few and strong, as large ones overlap
-// over the whole view), how thin one gets, how far it swells and how far it wanders (little, as each
-// counts for more), and how much brighter, taller and wider it stands than the usual low, faint layer.
-static constexpr int32 RoomLensCount = 4;
-static constexpr float RoomThinnestShare = .7f;
-static constexpr float RoomSwell = .15f;
-static constexpr float RoomWanderPerRadius = .15f;
-static constexpr float RoomBrightness = 3.8f;
-static constexpr float RoomHeight = 1.8f;
-static constexpr float RoomSize = 1.6f;
+// A haze whose dungeon look has few lenses (FAcHazeLook, #8609): how many hold it, how thin one gets, how
+// far it swells and how far it wanders (little, as each counts for more).
+static constexpr int32 FewLensCount = 4;
+static constexpr float FewThinnestShare = .7f;
+static constexpr float FewSwell = .15f;
+static constexpr float FewWanderPerRadius = .15f;
 // Its noise drifts slower too: with so few lenses the patches no longer even out where the camera stands
 // inside one, and the haze round it would pulse.
-static constexpr float RoomDriftScale = .35f;
-// Hung up in a tall chamber it is seen edge on, where so tall a haze is a flat wall and retail's level
+static constexpr float FewDriftScale = .35f;
+// A layer hung up in a tall chamber is seen edge on, where so tall a haze is a flat wall and retail's level
 // sheets are streaks with dark rock between them: from this far over the floor (cm) it starts to lie
 // flat, wholly so from the second, and stands that tall and that much brighter then.
 static constexpr double HangStartCm = 200.;
@@ -196,17 +191,17 @@ bool UAcHazeCardComponent::ReadCard()
 		SpreadCm = Spec->MaxOffset * 100.f * AcHazeCardPrivate::SpreadShare;
 		RadiusCm = FinalScale * AcHazeCardPrivate::RadiusPerFinalScaleCm;
 	}
-	bFillsRoom = FillsRoom(Kind, Source->SetupId, Source->ParentCellId);
+	Look = AcHazeCard::FindDungeonLook(Source->SetupId, Source->ParentCellId);
+	if (Look)
+	{
+		Brightness = Look->Glow;
+		if (Material) { Material->SetVectorParameterValue(TEXT("HazeTint"), Look->Tint); }
+	}
 	// The hook's offset in AC metres, into UE: (x, -y, z) x 100.
 	OriginCm = FVector(Operation->Offset.X, -Operation->Offset.Y, Operation->Offset.Z) * 100.;
 	const FVector Here = Source->GetComponentLocation();
 	Seed = FMath::Frac(Here.X * .00137 + Here.Y * .00211 + Here.Z * .00073) * 100.;
 	return true;
-}
-
-bool UAcHazeCardComponent::FillsRoom(EAcHazeKind HazeKind, uint32 SetupId, uint32 CellId)
-{
-	return HazeKind == EAcHazeKind::Layer && (CellId & 0xFFFF) >= 0x100 && (SetupId == 0x02000696 || SetupId == 0x02000695);
 }
 
 void UAcHazeCardComponent::Present(bool bShown)
@@ -251,9 +246,10 @@ void UAcHazeCardComponent::Present(bool bShown)
 				}
 			}
 		}
+		const bool bFew = Look && Look->bFewLenses;
 		const int32 Count = bWhirl ? AcHazeCardPrivate::WhirlLensCount :
-			(bColumn ? AcHazeCardPrivate::ColumnLensCount : (bFillsRoom ? AcHazeCardPrivate::RoomLensCount : AcHazeCardPrivate::LensCount));
-		if (bFillsRoom)
+			(bColumn ? AcHazeCardPrivate::ColumnLensCount : (bFew ? AcHazeCardPrivate::FewLensCount : AcHazeCardPrivate::LensCount));
+		if (Look && Look->bLiesFlatHigh)
 		{
 			FHitResult Floor;
 			const FVector Depth(0., 0., LiftCm + AcHazeCardPrivate::HangWhollyCm);
@@ -271,7 +267,7 @@ void UAcHazeCardComponent::Present(bool bShown)
 					static_cast<float>(Index) / Count));
 			}
 			FVector Direction = Random.VRand();
-			if (bFillsRoom)
+			if (bFew)
 			{
 				// So few would often all fall to one side: each keeps to its own slice of the round.
 				const double Angle = UE_TWO_PI * (Index + Random.FRand()) / Count;
@@ -316,15 +312,16 @@ void UAcHazeCardComponent::Animate(double Seconds, float Fade)
 	{
 		return;
 	}
+	const bool bFew = Look && Look->bFewLenses;
 	const float Flatness = AcHazeCard::TuneStandInMaterial(*Material, Kind, (Source->ParentCellId & 0xFFFF) < 0x100,
-		bFillsRoom ? AcHazeCardPrivate::RoomBrightness * FMath::Lerp(1.f, AcHazeCardPrivate::HangBrightness, Hang) : Brightness,
-		bFillsRoom ? FMath::Lerp(AcHazeCardPrivate::RoomHeight, AcHazeCardPrivate::HangHeight, Hang) : 1.f,
-		bFillsRoom ? AcHazeCardPrivate::RoomDriftScale : 1.f);
-	const float SwellShare = bFillsRoom ? AcHazeCardPrivate::RoomSwell : AcHazeCardPrivate::Swell;
-	const float WanderShare = bFillsRoom ? AcHazeCardPrivate::RoomWanderPerRadius : AcHazeCardPrivate::WanderPerRadius;
-	const float Thinnest = bFillsRoom ? AcHazeCardPrivate::RoomThinnestShare : AcHazeCardPrivate::ThinnestShare;
+		Brightness * FMath::Lerp(1.f, AcHazeCardPrivate::HangBrightness, Hang),
+		FMath::Lerp(Look ? Look->Height : 1.f, AcHazeCardPrivate::HangHeight, Hang),
+		bFew ? AcHazeCardPrivate::FewDriftScale : 1.f);
+	const float SwellShare = bFew ? AcHazeCardPrivate::FewSwell : AcHazeCardPrivate::Swell;
+	const float WanderShare = bFew ? AcHazeCardPrivate::FewWanderPerRadius : AcHazeCardPrivate::WanderPerRadius;
+	const float Thinnest = bFew ? AcHazeCardPrivate::FewThinnestShare : AcHazeCardPrivate::ThinnestShare;
 	const double Clock = (Seconds + Seed) * AcHazeCardPrivate::BreathRate * AcHazeCardPrivate::Tuned(CVarHazeBreath);
-	const float Radius = RadiusCm * AcHazeCardPrivate::Tuned(CVarHazeSize) * (bFillsRoom ? AcHazeCardPrivate::RoomSize : 1.f);
+	const float Radius = RadiusCm * AcHazeCardPrivate::Tuned(CVarHazeSize) * (Look ? Look->Size : 1.f);
 	for (int32 Index = 0; Index < Lenses.Num(); ++Index)
 	{
 		UStaticMeshComponent* Lens = Lenses[Index];

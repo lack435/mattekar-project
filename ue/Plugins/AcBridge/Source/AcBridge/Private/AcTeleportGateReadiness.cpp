@@ -180,7 +180,7 @@ void UAcTeleportGate::CompileArrivalGrounds()
 		ArrivalGrounds = MakeShared<FAcCharacterSceneGrounds>();
 	}
 	const FAcCharacterSceneGrounds::FArea Area{DestLandblock, AcGroundWindow::GetPlayerRadius()};
-	ArrivalGrounds->Update(*Streamer, *Scenery, *Surface, {Area}, /*bOneAtATime=*/false);
+	ArrivalGrounds->Update(*Streamer, *Scenery, Surface, {Area}, FAcCharacterSceneGrounds::EPace::SideBySide);
 }
 
 bool UAcTeleportGate::AreDestinationAssetsReady()

@@ -1192,11 +1192,7 @@ public partial class MainWindow : Window
             ? null
             : Path.Combine(previousGame, "Mattekar", "Content", "Mattekar", "Rendition", "Local");
         bool noSeekPenalty = ParallelFolderBudget.HasNoSeekPenalty(cacheDirectory);
-        FolderParallelBudget budget = lowPriority
-            ? BackgroundEnvironment.BackgroundPrepareBudget(
-                folderCount, Environment.ProcessorCount, ParallelFolderBudget.AvailableMemoryBytes(), noSeekPenalty)
-            : ParallelFolderBudget.Compute(
-                folderCount, Environment.ProcessorCount, ParallelFolderBudget.AvailableMemoryBytes(), noSeekPenalty);
+        FolderParallelBudget budget = PassBudget(folderCount, lowPriority, noSeekPenalty);
         if (keyed && extraFolders.Length > 0 && budget.MaxParallelFolders == 1)
         {
             string reason = !noSeekPenalty

@@ -22,15 +22,29 @@ bool UAcPreWorldDomain::SubmitNativeDeletion(uint32 CharacterId, const FString& 
 
 void UAcPreWorldDomain::PublishNativeCreation(bool bAcknowledgeProposal)
 {
-	FAcPreWorldCreationCatalogState Catalog;
 	FAcPreWorldCreationStateState State;
-	NativeCreation->CopyPresentation(Catalog, State);
-	Model->ReplaceCreationCatalog(MoveTemp(Catalog));
-	if (bAcknowledgeProposal)
+	if (!bAcknowledgeProposal)
 	{
-		CreationDraft.OnApplied(State.Echo);
+		FAcPreWorldCreationCatalogState Catalog;
+		NativeCreation->CopyPresentation(Catalog, State);
+		Model->ReplaceCreationCatalog(MoveTemp(Catalog));
+		Model->ReplaceCreationState(MoveTemp(State));
+		return;
 	}
-	Model->ReplaceCreationState(MoveTemp(State));
+	// The draft showed the edit already, and the catalog holds: only a refit the draft did not foresee is news (#10297).
+	NativeCreation->CopyState(State);
+	const bool bWasSettling = IsCreationIdentityPending();
+	const AcPreWorldCreationProposal Shown = GetPresentedCreation();
+	const int32 ShownAttributeCredits = GetPresentedRemainingAttributeCredits();
+	const int32 ShownSkillCredits = GetPresentedRemainingSkillCredits();
+	CreationDraft.OnApplied(State.Echo);
+	Model->CreationState = MoveTemp(State);
+	if (bWasSettling || FMemory::Memcmp(&Shown, &GetPresentedCreation(), sizeof(Shown)) != 0 ||
+		ShownAttributeCredits != GetPresentedRemainingAttributeCredits() ||
+		ShownSkillCredits != GetPresentedRemainingSkillCredits())
+	{
+		Model->OnPreWorldChanged.Broadcast();
+	}
 }
 
 void UAcPreWorldDomain::OpenNativeCreation(const FAcNativeSessionUpdate& Update, FKeptNativeCreation&& Opening)

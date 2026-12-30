@@ -30,12 +30,12 @@ return normalize(N + Perturb);
 """
 
 
-def import_spray_texture(source_path, asset_name, *, is_albedo):
+def import_spray_texture(source_path, asset_name, *, is_albedo, root=ROOT):
     """Import a spray atlas texture; albedo gets BC7 + alpha-coverage mip scaling so crowns hold at distance."""
-    pkg = f'{ROOT}/{asset_name}'
+    pkg = f'{root}/{asset_name}'
     task = unreal.AssetImportTask()
     task.filename = str(source_path)
-    task.destination_path = ROOT
+    task.destination_path = root
     task.destination_name = asset_name
     task.automated = True
     task.replace_existing = True

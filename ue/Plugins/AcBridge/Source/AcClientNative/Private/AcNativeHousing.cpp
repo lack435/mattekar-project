@@ -93,6 +93,11 @@ void FAcNativeHousing::ScheduleAccessRead(double At)
 	}
 }
 
+void FAcNativeHousing::NoteTypedAccessRead(double Now)
+{
+	TypedAccessReadDeadline = Now + HousingAccessResponseSeconds;
+}
+
 bool FAcNativeHousing::ExpireAccessQuery(double Now)
 {
 	if (!AccessQueryHouseGeneration || Now < AccessQueryDeadline)
@@ -105,7 +110,7 @@ bool FAcNativeHousing::ExpireAccessQuery(double Now)
 	ExpiredAccessQueryHouseGeneration = AccessQueryHouseGeneration;
 	AccessQueryHouseGeneration = 0;
 	AccessQueryRequestId = 0;
-	// Classic GDL answers with chat lines only, so a server that has never sent this house's list is not asked again.
+	// A server that has never answered with this house's list is not asked again.
 	if (HousePosition && Access)
 	{
 		AccessRefreshAt = Now;
@@ -133,6 +138,8 @@ void FAcNativeHousing::ObserveOwnership(const std::optional<AcCore::FHouseData>&
 	}
 	++HouseGeneration;
 	Access.reset();
+	ChatReply.Reset();
+	TypedAccessReadDeadline = 0.0;
 	++AccessGeneration;
 	HookVisibility = AC_HOUSING_HOOK_VISIBILITY_UNKNOWN;
 	++HookGeneration;
@@ -184,6 +191,7 @@ uint32 FAcNativeHousing::Tick(const AcCore::FShadowState& World, AcCore::FPlayer
 	{
 		FinishManagement(AC_HOUSING_ACTION_STATE_INDETERMINATE, AC_HOUSING_ACTION_ERROR_TIMEOUT);
 	}
+	TakeChatReply(Now);
 	UpdateHooks(World, Now);
 	const uint32 Refresh = RefreshMarkerId;
 	RefreshMarkerId = 0;
@@ -261,6 +269,7 @@ void FAcNativeHousing::Observe(const AcCore::FShadowState& World, const AcCore::
 		case EHousingEventType::UpdateHouseAccessRestrictions:
 			if (Housing.Access)
 			{
+				bAccessFromChat = false;
 				ObserveAccess(*Housing.Access, Now);
 			}
 			break;

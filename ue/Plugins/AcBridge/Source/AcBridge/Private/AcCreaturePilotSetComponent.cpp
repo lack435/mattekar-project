@@ -306,6 +306,10 @@ void UAcCreaturePilotSetComponent::UpdateResidency(double NowSeconds)
 	double Prominence = -1.0;
 	for (const auto& Entry : Instances)
 	{
+		if (Entry.Value.Pilot.IsValid() && Entry.Value.Pilot->GetNearPayloadHeldUntil() > NowSeconds)
+		{
+			PayloadLoads->HoldNear(PayloadDirectory, Entry.Value.Pilot->GetNearPayloadHeldUntil());
+		}
 		if (Entry.Value.Pilot.IsValid() && Entry.Value.Pilot->WantsNearPayload(bNearNow, NowSeconds))
 		{
 			Prominence = FMath::Max(Prominence, Entry.Value.Pilot->GetDetailScreenSize());

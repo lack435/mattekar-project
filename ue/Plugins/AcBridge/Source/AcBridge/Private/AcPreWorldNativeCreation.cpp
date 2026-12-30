@@ -229,7 +229,6 @@ bool FAcPreWorldNativeCreation::Apply(const AcPreWorldCreationProposal& Proposal
 	}
 	bLookChosen |= bChoosesLook;
 	Choice = std::move(Next);
-	++StateGeneration;
 	return true;
 }
 

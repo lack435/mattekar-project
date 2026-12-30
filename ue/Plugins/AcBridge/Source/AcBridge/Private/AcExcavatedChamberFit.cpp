@@ -2,7 +2,10 @@
 
 #include "AcDarkChamber.h"
 #include "AcDungeonGeneration.h"
+#include "AcEarthDoorReducer.h"
+#include "AcEarthTunnel.h"
 #include "AcExcavatedPassageMesh.h"
+#include "AcNarrowPassage.h"
 #include "AcWorldStreamerTypes.h"
 #include "Containers/Set.h"
 
@@ -448,4 +451,53 @@ bool AcExcavatedPassageMesh::FindSideChamberLight(const FAcEnvCell& Cell,
 		}
 	}
 	return true;
+}
+
+TMap<uint32, TArray<AcChamberFit::FFittedEnd>> AcChamberFit::FindFittedEnds(const AcDungeonGeneration::FBlockSnapshot& Block,
+	const TMap<uint32, EPart>& Accepted, const TMap<uint32, EPart>& WarmCandidates, const TMap<uint32, AcNarrowPassage::FRun>& Narrow)
+{
+	TMap<uint32, TArray<FFittedEnd>> FittedEnds;
+	for (const TPair<uint32, EPart>& Pair : Accepted)
+	{
+		const uint32 Id = Pair.Key;
+		const AcNarrowPassage::FRun* Run = Narrow.Find(Id);
+		if (Run ? !Run->bOchre : !WarmCandidates.Contains(Id)) { continue; }
+		const FAcEnvCell& Cell = *Block.Find(Id);
+		const auto FindPart = [&](uint16 Index) { return Block.Find((Id & 0xffff0000u) | Index); };
+		for (const FAcEnvCellPortal& Link : Cell.Portals)
+		{
+			const uint32 OtherId = (Id & 0xffff0000u) | Link.OtherCell;
+			if (Accepted.Contains(OtherId) || !Link.bHasBounds) { continue; }
+			const FAcEnvCell* Other = Block.Find(OtherId);
+			if (!Other || !AcEarthTunnel::IsStyled(*Other) || !Reciprocal(*Other, Id, Link, Cell)) { continue; }
+			FVector End = (Link.Min + Link.Max) * FVector(50., -50., 0.);
+			End.Z = Link.Min.Z * 100.;
+			// A doorway that opens on a plaster room keeps its saved arch.
+			AcEarthDoorReducer::FPassage Door;
+			if (Run && AcEarthDoorReducer::Measure(Link.OtherCell, FindPart, Door) && Door.bOchre && Door.Throat == (Id & 0xffffu))
+			{
+				FittedEnds.FindOrAdd(Id).AddUnique({End, EFittedJoin::Doorway});
+				continue;
+			}
+			// Fitted earth mouths have a rounded outline inside the native
+			// opening. Of the narrow runs, only a vaulted blind end fits.
+			if ((Run && Run->EndWall.Recess <= 0.) || !Link.bEarthOpening ||
+				!AcEarthTunnel::HasMatchingEarthOpening(Cell, Link, *Other) || !FMath::IsNearlyEqual(End.Size2D(), 500., .1)) { continue; }
+			FittedEnds.FindOrAdd(Id).AddUnique({End.GridSnap(.05), Run ? EFittedJoin::Blind : EFittedJoin::Lip});
+		}
+	}
+	return FittedEnds;
+}
+
+void AcChamberFit::JoinFittedEnds(FProcMeshSection& Section, TConstArrayView<FFittedEnd> Ends)
+{
+	for (const FFittedEnd& End : Ends)
+	{
+		switch (End.Join)
+		{
+		case EFittedJoin::Lip: AcExcavatedPassageMesh::JoinFittedEnd(Section, End.Point); break;
+		case EFittedJoin::Blind: AcExcavatedPassageMesh::CloseFittedEnd(Section, End.Point); break;
+		case EFittedJoin::Doorway: AcExcavatedPassageMesh::MeetDoorway(Section, End.Point); break;
+		}
+	}
 }

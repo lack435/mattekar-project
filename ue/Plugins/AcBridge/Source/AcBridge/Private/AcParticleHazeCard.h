@@ -42,6 +42,21 @@ enum class EAcHazeKind : uint8
 	Whirl,
 };
 
+/** How a haze that retail's builders made strong stands in a dungeon (#8609), where the usual look of its
+ *  kind is too faint: its glow (over its kind's strength), its height and width over the usual, and its
+ *  tint, purer than the texture's mean, which reads pale once the light adds up. */
+struct FAcHazeLook
+{
+	float Glow = 1.f;
+	float Height = 1.f;
+	float Size = 1.f;
+	FLinearColor Tint{FLinearColor::White};
+	/** Few, strong lenses: large ones overlap over the whole view, and each costs frame time. */
+	bool bFewLenses = false;
+	/** Lies flat as a level sheet where its marker hangs high over the floor. */
+	bool bLiesFlatHigh = false;
+};
+
 namespace AcHazeCard
 {
 	/** Whether an emitter's sprites gather out of clear air rather than swell and fade: born clear,
@@ -155,6 +170,10 @@ namespace AcHazeCard
 	{
 		return Kind != EAcHazeKind::None && (Kind != EAcHazeKind::Whirl || (ParentCellId & 0xFFFF) >= 0x100);
 	}
+
+	/** The dungeon look of the haze marker SetupId placed in CellId; null for one that keeps its kind's
+	 *  usual look: blue and green layers, the grey whirl, and everything outdoors. */
+	const FAcHazeLook* FindDungeonLook(uint32 SetupId, uint32 CellId);
 
 	/** Whether retail haze cards draw under this Effects rendition (Classic and Restored, or ac.HazeCards 1). */
 	bool AreShown(uint8 EffectsRendition);

@@ -59,6 +59,10 @@ namespace AcSeasonAssets
 			const TCHAR* Names[] = {
 				TEXT("academy-upright-broadleaf-tree"),
 				TEXT("forked-water-tree"),
+				TEXT("forked-water-tree-v1"),
+				TEXT("high-fan-water-tree"),
+				TEXT("red-bole-fork-tree"),
+				TEXT("split-fan-water-tree"),
 				TEXT("temperate-compact-yellow-wetland"),
 				TEXT("temperate-compact-yellow-wetland-v1"),
 				TEXT("temperate-low-green-wetland"),

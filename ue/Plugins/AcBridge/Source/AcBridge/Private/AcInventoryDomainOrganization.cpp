@@ -400,6 +400,11 @@ void UAcInventoryDomain::RebuildBulkMovePlan()
 			!Item.bWielded && !Item.bContainerSlot,
 			Item.bProtected || BulkMove.ProtectedIids.Contains(
 				static_cast<uint32>(Item.Iid)),
+			static_cast<uint32>(FMath::Clamp<int64>(Item.Wcid, 0, UINT32_MAX)),
+			static_cast<uint32>(FMath::Max(0, Item.StackSize)),
+			static_cast<uint32>(FMath::Max(0, Item.MaxStackSize)),
+			// #10294: an item joins the first stack of its kind with room for it, in a pack of the player's own.
+			!BulkMove.bExternalDestination && !Model->IsOfferedInTrade(Item.Iid),
 		});
 	}
 	if (BulkMove.bExternalDestination)
@@ -445,9 +450,9 @@ void UAcInventoryDomain::RebuildBulkMovePlan()
 		const FString Name = Model->FindItem(Step.source_iid, Item) &&
 			!Item.Name.IsEmpty() ? Item.Name : TEXT("Unknown item");
 		BulkMove.Status.PreviewMoves.Add(FString::Printf(
-			TEXT("%s: container 0x%08X slot %d -> 0x%08X slot %d"),
+			TEXT("%s: container 0x%08X slot %d -> 0x%08X slot %d%s"),
 			*Name, static_cast<uint32>(Item.ParentIid), Item.Ordinal + 1,
-			Step.destination_iid, Step.ordinal + 1));
+			Step.destination_iid, Step.ordinal + 1, Step.join_iid != 0u ? TEXT(" (joins its stack)") : TEXT("")));
 	}
 }
 
@@ -528,6 +533,8 @@ void UAcInventoryDomain::SubmitNextBulkMoveStep()
 		? SubmitOperation(AC_INVENTORY_ACTION_STORE_EXACT, Step.source_iid,
 			Model != nullptr ? Model->GetExternalContainer().RootIid : 0,
 			Step.destination_iid, Step.ordinal, 0u)
+		: Step.join_iid != 0u
+		? MergeItem(Step.source_iid, Step.join_iid, static_cast<int32>(Step.join_quantity))
 		: MoveItemExact(Step.source_iid, Step.destination_iid, static_cast<int32>(Step.ordinal));
 	if (!bSubmitted)
 	{
@@ -558,6 +565,7 @@ void UAcInventoryDomain::SubmitNextBulkMoveStep()
 	BulkMove.RequestId = Model != nullptr
 		? static_cast<uint64>(Model->GetPendingRequestId()) : 0u;
 	BulkMove.ActiveSourceIid = Step.source_iid;
+	BulkMove.bActiveJoins = Step.join_iid != 0u;
 	BulkMove.Status.Message = FString::Printf(TEXT("Moving %d of %d..."),
 		BulkMove.Status.CompletedOperations + 1,
 		BulkMove.Status.PlannedOperations);

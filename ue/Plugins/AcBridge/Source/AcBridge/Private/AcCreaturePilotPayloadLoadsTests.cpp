@@ -278,6 +278,16 @@ bool FAcCreaturePilotNearBudgetTest::RunTest(const FString& Parameters)
 	Loads.Update(11.0 + FAcCreaturePilotPayloadLoads::NearHoldSeconds,500);
 	TestTrue(TEXT("none wanted for the hold: all Far"),!Near(A) && !Near(B) && !Near(C));
 
+	// A review capture's hold (#10272) needs no room and no wish; the rest share what it leaves.
+	Loads.HoldNear(A,40.0);
+	Loads.Update(30.0,0);
+	TestTrue(TEXT("held: Near with no budget at all"),Near(A));
+	Loads.NoteNearWanted(B,30.0,0.9);
+	Loads.Update(30.0,250);
+	TestTrue(TEXT("a held one takes its room from the others"),Near(A) && !Near(B));
+	Loads.Update(40.0,250);
+	TestTrue(TEXT("the hold over, only the wanted one"),!Near(A) && Near(B));
+
 	// A payload that loses its grant stays loaded until its creatures swap to Far: until then it takes room, and a newly
 	// granted one waits for it to go.
 	const FString P = FPaths::Combine(Root,TEXT("p")), Q = FPaths::Combine(Root,TEXT("q"));

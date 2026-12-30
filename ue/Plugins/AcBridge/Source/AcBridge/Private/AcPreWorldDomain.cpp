@@ -711,6 +711,11 @@ bool UAcPreWorldDomain::RequestBeginCreation()
 bool UAcPreWorldDomain::RequestApplyCreation(
 	const AcPreWorldCreationProposal& Proposal)
 {
+	return ApplyCreationDraft(Proposal, false);
+}
+
+bool UAcPreWorldDomain::ApplyCreationDraft(const AcPreWorldCreationProposal& Proposal, bool bAttributesOnly)
+{
 	if (Model == nullptr || !Model->IsValid() ||
 		Model->IsStale() ||
 		Model->GetMode() != EAcPreWorldPresentationMode::Creating ||
@@ -725,7 +730,10 @@ bool UAcPreWorldDomain::RequestApplyCreation(
 	{
 		return false;
 	}
-	Model->OnPreWorldChanged.Broadcast();
+	{
+		TGuardValue<bool> Changing(bChangingAttributesOnly, bAttributesOnly);
+		Model->OnPreWorldChanged.Broadcast();
+	}
 	PumpCreationDraft(false);
 	return true;
 }

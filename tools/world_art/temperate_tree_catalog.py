@@ -405,6 +405,7 @@ CORNER_FOLIAGE = {
 CORNER_PLACEMENT_VARIANTS = (
     ('temperate-swamp-large-green-tree-v1', 0x020003EE, 1),
     ('temperate-compact-yellow-wetland-v1', 0x020012FC, 1),
+    ('forked-water-tree-v1', 0x02000A38, 1),
 )
 
 
@@ -756,10 +757,13 @@ def build_specs():
     for model, asset in TALL_FORKS.items():
         source = SOURCE.with_name('TallForks')
         provenance = json.loads((source / (asset + '.provenance.json')).read_bytes())
-        bark = 'red_bole.hlsl' if model == 0x02000A67 else 'river_bark.hlsl'
+        bark = ('red_bole.hlsl' if model == 0x02000A67 else
+                'high_fan_bark.hlsl' if model == 0x010021BC else 'river_bark.hlsl')
+        leaf_sha = provenance['surface'].get('leaf_sha256')
         if (_content_sha256(source / (asset + '.mesh.json')) != provenance['promotion']['sha256']
                 or _content_sha256(source / bark) != provenance['surface']['shader_sha256']
-                or _content_sha256(source / 'fork_leaf.hlsl') != provenance['surface']['leaf_sha256']):
+                or (leaf_sha is not None
+                    and _content_sha256(source / 'fork_leaf.hlsl') != leaf_sha)):
             raise ValueError(asset + ' surface or mesh payload does not match provenance')
         mesh = f'/Game/Mattekar/Rendition/WorldArt/TallForks/{asset}/StaticMeshes/{asset}.{asset}'
         forks = _tree_specs(source, asset, mesh, model, 'mattekar-tall-forks-v1', 1)

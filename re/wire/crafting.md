@@ -55,6 +55,16 @@ local busy/use state. The [UseDone and inventory events](inventory-events.md)
 are separate from the outgoing action. UseDone with zero and no inventory
 change can mean that the request had no effect.
 
+Observed on Classic GDL 1.17 (#10280), using a dye pot (item type bit `0x00400000`)
+on clothing. The empty pot that a dye leaves needs a free slot in the main pack; side
+packs do not count. Without one nothing is used up, and the use ends with UseDone zero.
+Before that the server refuses the empty pot, an item the client was never sent:
+`InventoryServerSaveFailed` (`0x00A0`) with the pot's ID and code `0x03EF`, for which
+retail prints no sentence. A target the dye has no recipe for ends in UseDone zero
+alone, and a combat stance in UseDone `0x0042`, which has no sentence either.
+Native names all three. When a recipe works, its inventory changes come before UseDone:
+seen for five dyes in a row, none of which got the "no recipe" line.
+
 ## Tinkering chance
 
 With `UseCraftSuccessDialog` on, the interactive bag path sends UseWithTarget

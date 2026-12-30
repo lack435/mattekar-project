@@ -27,6 +27,7 @@
 #include "AcNativeLinkStatus.h"
 #include "AcNativeRynthDrive.h"
 #include "AcNativeRynthUi.h"
+#include "AcNativeCraftUse.h"
 #include "AcNativeSalvageWatch.h"
 #include "AcNativeQuestListFilter.h"
 #include "AcNativeSelectionQueries.h"
@@ -379,7 +380,7 @@ private:
 	void SetSalvageResultLocked(uint64 RequestId, uint32 TerminalState, uint32 ErrorCode);
 	void ExpireSalvage(double Now);
 	void SettleWatchedSalvage(double Now);
-	uint32 ExplainSalvageBagError(uint32 ErrorCode) const;
+	uint32 ExplainCraftingError(uint32 ErrorCode) const;
 	bool IsSalvageBagUseDropped() const;
 	void ObserveConfirmation(const uint8* Data, size_t Size, double Now, uint32 DecalRecordSequence = 0);
 	void SendConfirmation(const FAcNativeConfirmationAnswer& Answer, double Now);
@@ -773,8 +774,8 @@ private:
 	const uint16 Port;
 	/** Settled before the character list is published: the login may find a classic GDL server (OldGdlCheck). */
 	std::atomic<const AcCore::FClientRuleProfile*> ClientRules;
-	/** The rules of a classic GDL server, written once before ClientRules points to them. */
-	AcCore::FClientRuleProfile ClassicGdlRules;
+	/** The rules of a GDLE or classic GDL server, written once before ClientRules points to them. */
+	AcCore::FClientRuleProfile GdlRules;
 	TUniquePtr<FAcNativeOldGdlCheck> OldGdlCheck;
 	double OldGdlCheckDeadline = 0.0;
 	const FString Account;
@@ -977,6 +978,7 @@ private:
 	/** Takes the classic GDL check's answer and publishes a character list held back for it. */
 	void PumpOldGdlCheck(double Now);
 	void ApplyClassicGdlRules();
+	void ApplyGdleRules();
 	// Transport thread only: it changes outside UpdateMutex. Game-thread methods read the published Update.Phase.
 	EAcNativeSessionPhase Phase = EAcNativeSessionPhase::Connecting;
 	EAcNativeSessionError Error = EAcNativeSessionError::None;
@@ -1337,6 +1339,7 @@ private:
 	bool bInventoryUseReplacementQueued = false;
 	/** #9757: why the server refuses the pending gift, from the line it sends before a failure that names no code. */
 	uint32 GiftRefusalCode = 0;
+	FAcNativeCraftUse CraftUse;
 	FAcNativeCombat Combat;
 	FAcNativeCombatSnapshot PublishedCombatSnapshot; // UpdateMutex
 	AcCombatBar PublishedCombatBar{};

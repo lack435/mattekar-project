@@ -23,9 +23,9 @@ enum class EAcFeedbackSendResult : uint8;
 /**
  * #7423: the feedback window on the kit (ADR 0046), centred on screen. The player picks Feedback or Bug report,
  * writes what they want to say, and chooses what goes with it: a screenshot of the game as it was when the window
- * opened, with its preview, and part of the game's log, redacted. Both start ticked for a bug report and unticked for
- * an idea, in every window. A bug report going without either shows a warning that it may not be fixable without them. An
- * optional field takes a way to reach the player (an e-mail address, a Discord or Reddit name), filled with the one
+ * opened, with its preview, and part of the game's log, redacted. Both start ticked in every window (#10299), and a box
+ * the player unticked stays so when the kind changes. A bug report going without either shows a warning that it may not
+ * be fixable without them. An optional field takes a way to reach the player (an e-mail address, a Discord or Reddit name), filled with the one
  * they last sent. A muted note says what is sent and what is removed. The footer holds Cancel and Send, Send off with
  * the reason on its tooltip while the message is too short or too long, a report is on its way, or the player must
  * wait; the frame's status line says why a send failed. A report sent closes the window and says so centre-screen.

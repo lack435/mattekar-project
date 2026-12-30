@@ -153,6 +153,23 @@ namespace AcCore
 		return Count < Target->MaxStackSize ? std::min<uint32_t>(Quantity, Target->MaxStackSize - Count) : Quantity;
 	}
 
+	static int32_t CountOccupied(const FShadowState& State, uint32_t ContainerId, bool bPackSlots)
+	{
+		return static_cast<int32_t>(std::count_if(State.GetItems().begin(), State.GetItems().end(),
+			[&State, ContainerId, bPackSlots](const auto& Entry)
+			{
+				return Entry.second.ParentId == ContainerId && !Entry.second.bWielded &&
+					OccupiesPackSlot(State, Entry.first, Entry.second) == bPackSlots;
+			}));
+	}
+
+	bool IsMainPackFull(const FShadowState& State)
+	{
+		const FPublicWeenieDesc* Player = FindDescription(State, State.GetPlayerId());
+		return Player && Player->ItemCapacity > 0 &&
+			CountOccupied(State, State.GetPlayerId(), false) >= Player->ItemCapacity;
+	}
+
 	static EInventoryRefusal CheckPlacement(const FShadowState& State, uint32_t ItemId,
 		const FPublicWeenieDesc& Item, uint32_t DestinationId, uint32_t ExternalContainerId, bool bSplit)
 	{
@@ -176,23 +193,12 @@ namespace AcCore
 		{
 			return EInventoryRefusal::None;
 		}
-		int32_t Occupied = 0;
-		for (const auto& [Id, Child] : State.GetItems())
+		const auto Own = State.GetItems().find(ItemId);
+		if (!bSplit && Own != State.GetItems().end() && Own->second.ParentId == DestinationId && !Own->second.bWielded)
 		{
-			if (Child.ParentId != DestinationId || Child.bWielded)
-			{
-				continue;
-			}
-			if (Id == ItemId && !bSplit)
-			{
-				return EInventoryRefusal::None;
-			}
-			if (OccupiesPackSlot(State, Id, Child) == bPackSlot)
-			{
-				++Occupied;
-			}
+			return EInventoryRefusal::None;
 		}
-		return Occupied < Capacity ? EInventoryRefusal::None : EInventoryRefusal::ContainerFull;
+		return CountOccupied(State, DestinationId, bPackSlot) < Capacity ? EInventoryRefusal::None : EInventoryRefusal::ContainerFull;
 	}
 
 	static FInventoryDecision PlanHookPlacement(const FShadowState& State, const FInventoryIntent& Intent,

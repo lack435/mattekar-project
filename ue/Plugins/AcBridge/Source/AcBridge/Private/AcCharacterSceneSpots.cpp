@@ -24,6 +24,7 @@ static FAcCharacterSceneSpot MakeSpot(uint32 Heritage, uint16 Landblock, double 
 static FAcCharacterSceneSpot MakeAluvian()
 {
 	FAcCharacterSceneSpot Spot = MakeSpot(1, 0xA9B4, 158.5, 118.0, 204.5, 0.895f);
+	Spot.bGroundWorn = true;
 	Spot.SceneryRadius = 5;
 	// The street lamp's side of the house: the sun is behind it, and its wall would be one dark shape.
 	FAcCharacterSceneGlow& Glow = Spot.Glows.AddDefaulted_GetRef();
@@ -104,6 +105,7 @@ static FAcCharacterSceneSpot MakeViamontian()
 static FAcCharacterSceneSpot MakeUmbraen()
 {
 	FAcCharacterSceneSpot Spot = MakeSpot(5, 0x0409, 92.0, 21.5, 71.0, 0.905f);
+	Spot.bGroundWorn = true;
 	Spot.Landmark = 0x0408;
 	Spot.CameraHeight = -35.0;
 	Spot.CameraDistance = 480.0;
@@ -180,6 +182,7 @@ static FAcCharacterSceneSpot MakeLugian()
 static FAcCharacterSceneSpot MakeEmpyrean()
 {
 	FAcCharacterSceneSpot Spot = MakeSpot(9, 0xD69A, 80.0, 95.5, 128.0, 0.895f);
+	Spot.bGroundWorn = true;
 	Spot.Landmark = 0xD599;
 	Spot.CameraHeight = 8.0;
 	Spot.CameraDistance = 330.0;
@@ -206,6 +209,7 @@ static FAcCharacterSceneSpot MakeEmpyrean()
 static FAcCharacterSceneSpot MakePenumbraen()
 {
 	FAcCharacterSceneSpot Spot = MakeSpot(10, 0x0806, 119.0, 128.0, 176.0, 0.9f);
+	Spot.bGroundWorn = true;
 	Spot.CameraHeight = 30.0;
 	Spot.CameraDistance = 750.0;
 	// Bright enough that the figure, not the tree, is what is seen first.

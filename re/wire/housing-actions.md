@@ -145,6 +145,17 @@ after a read expires, same-property reads can refresh the displayed access list
 but cannot confirm a mutation. A different property's access waits out that
 window so a late reply cannot populate its access list during recovery.
 
+Classic GDL sends no HAR. It answers in TextboxString lines of chat type 0:
+the public and allegiance settings under `Access:`, the same under `Storage:`,
+then the guests and the guests with storage, each a list of indented names or
+a line that says it is empty. Nothing follows the last name, so a list that
+ends in names counts as whole at the next other line or after 0.5 seconds.
+`FAcNativeHousingChatReply` reads them into the same record, with ids made
+from the names. Chat leaves out a reply that only the client's own read asked
+for. Remove All Guests (0x025E) and Remove All Storage (0x024C) leave the
+names there, and a guest's storage outlives Remove Guest (0x0246), so the
+native session removes each name from each list instead (#10262).
+
 The hook setting follows the physics state of observed owned empty hooks.
 Their public object descriptions carry the owner and hook fields. Ethereal
 marks an empty hook. The NoDraw bit (0x20) determines whether it is hidden.

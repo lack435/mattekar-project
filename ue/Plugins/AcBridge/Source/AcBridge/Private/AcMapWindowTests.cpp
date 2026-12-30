@@ -994,6 +994,7 @@ bool FAcMapMarkerMenuTest::RunTest(const FString& Parameters)
 	Open.ChooseMenuEntry(TEXT("CopyCoordinates"));
 	TestEqual(TEXT("Copy coordinates copies the spot, saying so"), Open.Window->GetWindowFrame()->GetStatus().ToString(),
 		FString(TEXT("Copied 34.5S, 12.5E.")));
+	TestEqual(TEXT("and so it does"), Open.Copied, FString(TEXT("34.5S, 12.5E")));
 
 	const FString Home = Open.AddMarker(TEXT("Home"));
 	Open.RightClickMarker(Home);
@@ -1004,6 +1005,7 @@ bool FAcMapMarkerMenuTest::RunTest(const FString& Parameters)
 	Open.ChooseMenuEntry(TEXT("CopyName"));
 	TestEqual(TEXT("Copy name copies its name"), Open.Window->GetWindowFrame()->GetStatus().ToString(),
 		FString(TEXT("Copied Home.")));
+	TestEqual(TEXT("and only its name"), Open.Copied, FString(TEXT("Home")));
 
 	FAcUiModelTestAccess::SetMapPlayer(Open.Model(), true);
 	Open.RightClickSpot(12.5, -34.5);

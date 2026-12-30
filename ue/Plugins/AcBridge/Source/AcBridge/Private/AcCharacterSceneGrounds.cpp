@@ -43,7 +43,7 @@ TArray<FAcCharacterSceneGrounds::FArea> FAcCharacterSceneGrounds::PlanAreas(cons
 		if (Place)
 		{
 			Areas.AddUnique({Place->Landblock, AcGroundWindow::LimitRadius(Input.SceneRadius, Place->SceneryRadius),
-				AcCharacterSceneSpots::FindScenePlace(*Place, Input.AspectRatio)});
+				AcCharacterSceneSpots::FindScenePlace(*Place, Input.AspectRatio), Place->bGroundWorn});
 		}
 	};
 	if (Input.AwaitedPlace)
@@ -103,18 +103,21 @@ TArray<FAcCharacterSceneGrounds::FGround> FAcCharacterSceneGrounds::FindGrounds(
 	}
 	Algo::StableSortBy(Blocks, Distance);
 	TArray<FGround> Grounds;
-	const auto AddOne = [&Grounds](const FSoftObjectPath& Path, bool bNear)
+	const auto AddOne = [&Grounds](const FSoftObjectPath& Path, bool bNear, bool bKept)
 	{
 		FGround* Ground = Grounds.FindByPredicate([&Path](const FGround& Other) { return Other.Path == Path; });
-		(Ground ? *Ground : Grounds.Add_GetRef({Path})).bNear |= bNear;
+		FGround& Found = Ground ? *Ground : Grounds.Add_GetRef({Path});
+		Found.bNear |= bNear;
+		Found.bKept |= bKept;
 	};
-	const auto Add = [&AddOne](const FSoftObjectPath& Ground, bool bNear)
+	const auto Add = [&AddOne, &Grounds](const FSoftObjectPath& Ground, bool bNear, bool bKept)
 	{
-		AddOne(Ground, bNear);
+		AddOne(Ground, bNear, bKept);
 		// Part of a volcanic block may wear the quiet variant.
 		if (const FSoftObjectPath Quiet = AcQuietVolcanicGround::FindVariantPath(Ground); Quiet.IsValid())
 		{
-			AddOne(Quiet, bNear);
+			AddOne(Quiet, bNear, bKept);
+			Grounds.FindByPredicate([&Quiet](const FGround& Other) { return Other.Path == Quiet; })->bQuiet = true;
 		}
 	};
 	for (const FIntPoint& Block : Blocks)
@@ -126,10 +129,10 @@ TArray<FAcCharacterSceneGrounds::FGround> FAcCharacterSceneGrounds::FindGrounds(
 			const FSoftObjectPath Ground = Scenery.FindGround(Word, FSoftObjectPath(Native));
 			// Lumen reaches about one landblock (FAcGroundCards::RangeCm).
 			const bool bNear = !FAcGroundCards::IsNearOnly() || Distance(Block) <= 1;
-			Add(FSoftObjectPath(Native), bNear && !Ground.IsValid());
+			Add(FSoftObjectPath(Native), bNear && !Ground.IsValid(), !Ground.IsValid());
 			if (Ground.IsValid())
 			{
-				Add(Ground, bNear);
+				Add(Ground, bNear, true);
 			}
 		}
 	}
@@ -137,56 +140,63 @@ TArray<FAcCharacterSceneGrounds::FGround> FAcCharacterSceneGrounds::FindGrounds(
 }
 
 void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UAcRegionalScenerySubsystem& Scenery,
-	const UStaticMeshComponent& Surface, TConstArrayView<FArea> Areas, bool bOneAtATime)
+	const UStaticMeshComponent* Surface, TConstArrayView<FArea> Areas, EPace Pace)
 {
 	CancelLoads(Areas);
 	if (Areas.IsEmpty() || !PipelineStateCache::IsPSOPrecachingEnabled())
 	{
 		return;
 	}
-	Jobs.RemoveAll([&Surface](FJob& Job) { return !Advance(Job, Surface); });
-	if (!HasRoom(bOneAtATime))
+	Jobs.RemoveAll([Surface](FJob& Job) { return !Advance(Job, Surface); });
+	if (!HasRoom(Pace))
 	{
 		return;
 	}
-	const UMaterialInstance* Drawn = Cast<UMaterialInstance>(Surface.GetMaterial(0));
-	const TWeakObjectPtr<const UMaterialInterface> Ground = Drawn ? Drawn->Parent.Get() : nullptr;
+	const UMaterialInstance* Drawn = Surface ? Cast<UMaterialInstance>(Surface->GetMaterial(0)) : nullptr;
+	const TWeakObjectPtr<const UMaterialInterface> Ground = Surface ? (Drawn ? Drawn->Parent.Get() : nullptr)
+		: Streamer.FindNativeGround(Areas[0].Landblock);
 	const uint64 Terrain = Streamer.GetTerrainSourceRevision();
-	if (Ground == DoneGround && Terrain == DoneTerrain && DoneAreas == Areas)
+	const bool bAwaited = Pace == EPace::Awaited;
+	if (Ground == DoneGround && Terrain == DoneTerrain && bDoneAwaited == bAwaited && DoneAreas == Areas)
 	{
 		return;
 	}
 	for (const FArea& Area : Areas)
 	{
-		for (const FGround& Next : FindGrounds(Streamer, Scenery, Area))
+		for (FGround& Next : FindGrounds(Streamer, Scenery, Area))
 		{
+			// Each ground's cards for Lumen are one more compile of up to 20 s, which slows down those a place waits for.
+			Next.bNear &= !bAwaited || (Area.bGroundWorn && !Next.bQuiet);
 			const FAsked* Before = Asked.Find(Next.Path);
-			if (Before && (Before->bNear || !Next.bNear))
+			if ((Before && (Before->bNear || !Next.bNear)) || (bAwaited && !Next.bKept))
 			{
 				continue;
 			}
-			if (!HasRoom(bOneAtATime))
+			if (!HasRoom(Pace))
 			{
 				return;
 			}
-			Begin(Next, Area);
+			Begin(Next, Area, Pace);
 		}
 	}
 	DoneAreas = Areas;
 	DoneGround = Ground;
 	DoneTerrain = Terrain;
+	bDoneAwaited = bAwaited;
 }
 
-void FAcCharacterSceneGrounds::Begin(const FGround& Ground, const FArea& Area)
+void FAcCharacterSceneGrounds::Begin(const FGround& Ground, const FArea& Area, EPace Pace)
 {
 	FJob& Job = Jobs.AddDefaulted_GetRef();
 	Job.Ground = Ground;
 	Job.Area = Area;
-	Job.Load = UAssetManager::GetStreamableManager().RequestAsyncLoad(Ground.Path);
+	Job.Pace = Pace;
+	Job.Load = UAssetManager::GetStreamableManager().RequestAsyncLoad(Ground.Path, FStreamableDelegate(),
+		Pace == EPace::Awaited ? FStreamableManager::AsyncLoadHighPriority : FStreamableManager::DefaultAsyncLoadPriority);
 	Asked.Add(Ground.Path, {Job.Load, Ground.bNear});
 }
 
-bool FAcCharacterSceneGrounds::Advance(FJob& Job, const UStaticMeshComponent& Surface)
+bool FAcCharacterSceneGrounds::Advance(FJob& Job, const UStaticMeshComponent* Surface)
 {
 	if (Job.Load)
 	{
@@ -231,19 +241,19 @@ bool FAcCharacterSceneGrounds::Advance(FJob& Job, const UStaticMeshComponent& Su
 	return false;
 }
 
-void FAcCharacterSceneGrounds::Request(FJob& Job, UMaterialInterface& Material, const UStaticMeshComponent& Surface)
+void FAcCharacterSceneGrounds::Request(FJob& Job, UMaterialInterface& Material, const UStaticMeshComponent* Surface)
 {
 	// Medium would wait behind thousands the engine asks for. What the player waits for is raised above both
 	// (AcUtil::BoostScenePipelines) as soon as it stands.
 	Job.Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(
-		Material, Surface, EPSOPrecachePriority::High, Job.Ground.bNear);
+		Material, Surface, Job.Pace == EPace::Awaited ? EPSOPrecachePriority::Highest : EPSOPrecachePriority::High, Job.Ground.bNear);
 }
 
-bool FAcCharacterSceneGrounds::HasRoom(bool bOneAtATime) const
+bool FAcCharacterSceneGrounds::HasRoom(EPace Pace) const
 {
-	if (bOneAtATime)
+	if (Pace != EPace::SideBySide)
 	{
-		return Jobs.IsEmpty();
+		return Pace == EPace::Awaited || Jobs.IsEmpty();
 	}
 	// Half of the threads the engine compiles on (three quarters of all).
 	const int32 Threads = FMath::Max(FPlatformMisc::NumberOfCoresIncludingHyperthreads() * 3 / 8, 1);
@@ -290,11 +300,40 @@ bool UAcCharacterSceneDomain::IsPlaceAwaited() const
 	return State->Wanted != State->Spot && !State->Places.IsStanding(State->Wanted);
 }
 
+void UAcCharacterSceneDomain::CompileOwnGrounds()
+{
+	// The driver takes longest for a region's ground, and a landblock only asks for it once it stands: asked for as soon as
+	// the place is known, it compiles beside everything else instead of after it (#9989).
+	FAcCharacterSceneState& Scene = *State;
+	const UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr;
+	const UAcRegionalScenerySubsystem* Scenery = World ? World->GetSubsystem<UAcRegionalScenerySubsystem>() : nullptr;
+	uint8 TerrainType = 0;
+	if (!Streamer || !Scenery || !Scene.Spot || Scene.bLeaving ||
+		!Streamer->SampleTerrainType(Scene.Spot->Landblock, FVector::ZeroVector, TerrainType))
+	{
+		// Which ground it is follows from its terrain, which is still being read.
+		return;
+	}
+	FAcCharacterSceneGrounds::FPlanInput Plan;
+	Plan.SceneRadius = AcGroundWindow::FindSceneRadius();
+	Plan.AspectRatio = AcCharacterSceneCamera::FindAspectRatio(*World);
+	// Whatever DATs the server chosen uses (bUsesOtherDats): this place is drawn from the scene's own until a session with
+	// others starts, and is let go then (FollowSelection).
+	Plan.AwaitedPlace = Scene.Spot;
+	Scene.Grounds.Update(*Streamer, *Scenery, /*Surface=*/nullptr, FAcCharacterSceneGrounds::PlanAreas(Plan),
+		FAcCharacterSceneGrounds::EPace::Awaited);
+}
+
 void UAcCharacterSceneDomain::CompileGroundsAhead()
 {
 	FAcCharacterSceneState& Scene = *State;
+	if (!Scene.bPlaceWhole)
+	{
+		CompileOwnGrounds();
+		return;
+	}
 	const bool bAwaited = IsPlaceAwaited();
-	if (!Scene.bPlaceWhole || Scene.bLeaving || (Scene.Wanted != Scene.Spot && !bAwaited))
+	if (Scene.bLeaving || (Scene.Wanted != Scene.Spot && !bAwaited))
 	{
 		return;
 	}
@@ -322,12 +361,16 @@ void UAcCharacterSceneDomain::CompileGroundsAhead()
 	Plan.AspectRatio = AcCharacterSceneCamera::FindAspectRatio(*Subsystem->GetWorld());
 	Plan.AwaitedPlace = bAwaited ? Scene.Wanted : nullptr;
 	Plan.PointedPlace = Scene.Places.GetPointed();
-	Plan.WantedPlaces = Scene.Places.GetWanted();
 	const FString DatDirectory = AcResolveSessionDatDirectory(Subsystem);
 	TArray<const FAcCharacterSceneSpot*, TInlineAllocator<16>> Others;
-	for (const uint32 Heritage : AcCharacterSceneSpots::ListNearest(Scene.Spot->Heritage, /*bTownsFirst=*/true))
+	if (!Scene.bRestCompiles)
 	{
-		Others.Add(&Scene.Landmarks.Find(Heritage, DatDirectory));
+		// What stands round the place shown goes before those nobody asked for (#9989).
+		Plan.WantedPlaces = Scene.Places.GetWanted();
+		for (const uint32 Heritage : AcCharacterSceneSpots::ListNearest(Scene.Spot->Heritage, /*bTownsFirst=*/true))
+		{
+			Others.Add(&Scene.Landmarks.Find(Heritage, DatDirectory));
+		}
 	}
 	Plan.OtherPlaces = Others;
 	Plan.bUsesOtherDats = UsesOtherDats();
@@ -346,7 +389,8 @@ void UAcCharacterSceneDomain::CompileGroundsAhead()
 	// A compile that began runs to its end, up to 20 s with others beside it. Someone may enter the world any moment, and
 	// where to is not known before a character's first time in it on this machine: its own grounds would wait (#9989).
 	const bool bMayEnterUnknown = !bAwaited && Mode == EAcPreWorldPresentationMode::CharacterList && Plan.EntryLandblock == 0u;
-	Scene.Grounds.Update(*Streamer, *Scenery, *Surface, FAcCharacterSceneGrounds::PlanAreas(Plan), bMayEnterUnknown);
+	Scene.Grounds.Update(*Streamer, *Scenery, Surface, FAcCharacterSceneGrounds::PlanAreas(Plan),
+		bMayEnterUnknown ? FAcCharacterSceneGrounds::EPace::OneAtATime : FAcCharacterSceneGrounds::EPace::SideBySide);
 }
 
 bool UAcCharacterSceneDomain::IsPicking() const

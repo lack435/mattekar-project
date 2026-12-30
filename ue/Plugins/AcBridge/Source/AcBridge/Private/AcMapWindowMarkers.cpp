@@ -624,7 +624,14 @@ void UAcMapWindow::CopyToClipboard(const FString& Text)
 	{
 		return;
 	}
-	FPlatformApplicationMisc::ClipboardCopy(*Text);
+	if (ClipboardForTesting)
+	{
+		ClipboardForTesting(Text);
+	}
+	else
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*Text);
+	}
 	Owner->SetMarkerPlayerMessage(FText::Format(LOCTEXT("Copied", "Copied {0}."), FText::FromString(Text)).ToString(),
 		false);
 	Refresh();

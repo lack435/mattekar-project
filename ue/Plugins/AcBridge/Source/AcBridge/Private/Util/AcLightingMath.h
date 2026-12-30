@@ -166,6 +166,25 @@ namespace AcLightingMath
 		const float Since = T > EndTime ? T - EndTime : T + 1.0f - EndTime;
 		return MaxAngle + (MinAngle + 360.0f - MaxAngle) * Since / Night;
 	}
+	// The scale that lets a light at height ToZ (the sine of its elevation) light flat ground as the same light
+	// would from FromZ. Floored at ~3 deg like MoonElevationScale.
+	constexpr float FlatGroundScale(float FromZ, float ToZ)
+	{
+		return (FromZ > 0.0f ? FromZ : 0.0f) / (ToZ > 0.05f ? ToZ : 0.05f);
+	}
+	static_assert(FlatGroundScale(0.5f, 0.5f) == 1.0f, "the same height is unscaled");
+	static_assert(FlatGroundScale(0.25f, 0.5f) == 0.5f, "a low sun counts for half from twice its height");
+	// Whether the sky's clock moved further between two ticks than play ever runs it: 0.0015 of a day is
+	// 11 s of the 7620 s day, in which no body moves 3 degrees (FAcGroundLightBody::Continues). Midnight wraps.
+	constexpr bool HasClockJumped(float FromDayFraction, float ToDayFraction)
+	{
+		const float Moved = ToDayFraction > FromDayFraction
+			? ToDayFraction - FromDayFraction : FromDayFraction - ToDayFraction;
+		return (Moved > 0.5f ? 1.0f - Moved : Moved) > 0.0015f;
+	}
+	static_assert(!HasClockJumped(0.1f, 0.10001f) && !HasClockJumped(0.9999f, 0.0001f),
+		"the running clock never jumps, over midnight either");
+	static_assert(HasClockJumped(0.9f, 0.1f) && HasClockJumped(0.2f, 0.1f) && HasClockJumped(0.1f, 0.1025f), "a pinned or changed time does");
 	// The fraction of a moon's disc the sun lights as seen from the ground, from the dot of
 	// the two unit sky directions (ground -> moon, ground -> sun): opposite the sun is full,
 	// beside it new. The observer sits at the sky origin, so the phase angle is the angle

@@ -674,6 +674,11 @@ void FAcNativeSessionWorker::SendChat(const FAcNativeChatCommand& Command, doubl
 			FScopeLock Lock(&UpdateMutex);
 			Housing.ScheduleAccessRead(Now + HouseCommandAccessReadSeconds);
 		}
+		else if (Command.House.IsSet() && Command.House->Type == AcCore::EHousingActionType::RequestFullGuestList)
+		{
+			FScopeLock Lock(&UpdateMutex);
+			Housing.NoteTypedAccessRead(Now);
+		}
 		return;
 	}
 

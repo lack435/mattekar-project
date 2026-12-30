@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AcDomain.h"
+#include "AcGroundLight.h"
 #include "MattekarPlayerSettings.h"
 #include "AcLightingController.generated.h"
 
@@ -111,16 +112,16 @@ private:
 	/** UpdateAcSun's phases, in call order: the outdoor geometry directionals (the map suns), the
 	 *  outdoor atmosphere-only sky lights, the flat world-ambient SkyLight, and the day/night sky +
 	 *  cloud level (returns the weather-composed sky factor). */
-	void ApplyGeometrySunLights(const FVector& GeomToLight, const FLinearColor& MoonTint, const FRotator& SunRot,
-		const FLinearColor& WeatherSunColor, float SunScale, float MoonLux, float MoonBlend, bool bHasSunDirection,
+	void ApplyGeometrySunLights(const FLinearColor& WeatherSunColor, float SunScale,
+		float MoonLux, float MoonBlend, bool bHasSunDirection,
 		const FAcWeatherLightingOverlay& WeatherOverlay);
 	/** RealToSun is the client's sun direction (null when it sends none, i.e. night); the
-	 *  visible disc is kept only while GeomToLight still points at it. */
-	void ApplyAtmosphereSunLight(const FVector& GeomToLight, const FVector* RealToSun, const FLinearColor& AmbSourceColor,
+	 *  visible disc is kept only while ToSkyLight still points at it. */
+	void ApplyAtmosphereSunLight(const FVector& ToSkyLight, const FVector* RealToSun, const FLinearColor& AmbSourceColor,
 		const FLinearColor& SunColor, float DayBlend, bool bSecondMoonLit);
 	/** Issue #8815: attach and update M_AcCloudShadows on the geometry sun light(s) from
 	 *  UAcWeatherDomain's live cloud field so rolling ground shadows match the sky clouds 1:1. */
-	void UpdateCloudShadows(const FVector& GeomToLight, float MoonBlend, bool bIndoors);
+	void UpdateCloudShadows(const FVector& ToGroundLight, float MoonBlend, bool bIndoors);
 	void UpdateWorldAmbientSkyLight(const FLinearColor& AmbColor, float NightBlend, bool bIndoors,
 		const FAcWeatherLightingOverlay& WeatherOverlay, const FAcSeasonLightingOverlay& SeasonOverlay);
 	void ApplyWorldAmbientSkyLight(const FLinearColor& Color, float Scale);
@@ -321,10 +322,11 @@ private:
 	};
 	TArray<FAcLitMoon> LitMoons;                             // lit moons this frame, brightest first (<= 2)
 	/** One night-light slot (#1477): the smoothed direction (ground -> light, UE space, already
-	 *  lifted to ac.MoonLightMinElevationDeg), tint and intensity scale that its lights actually
-	 *  write -- the primary slot the map sun(s) and AtmosphereSun, the second slot only
-	 *  SecondMoonAtmosphereSun (sky and clouds, #4568). Each outdoor tick the slot chases its target -- the moon it currently
-	 *  lights, or the no-moon fallback -- with an exponential response of
+	 *  lifted to ac.MoonLightMinElevationDeg), tint and intensity scale that its sky and cloud light
+	 *  writes -- the primary slot AtmosphereSun, the second slot SecondMoonAtmosphereSun (#4568). The
+	 *  light on the ground does not chase: GroundLight turns only while it is dark (#10291). Each
+	 *  outdoor tick the slot chases its target -- the moon it currently lights, or the no-moon
+	 *  fallback -- with an exponential response of
 	 *  ac.MoonLightBlendSeconds, so a rank swap, a moon crossing the horizon, or the moons first
 	 *  drawing crossfades instead of popping. Scale carries the elevation normalisation (#1476)
 	 *  and, for the second slot, the moon's score x ac.MoonSecondaryScale (0 = its sky light off).
@@ -368,7 +370,13 @@ private:
 	 *  MoonsVisibleBlend. Snaps when bNightLightsSnap is set or by day (MoonBlend 0). */
 	void UpdateMoonLightSlots(const FVector& SkyToLight, float MoonBlend, bool bMoonDriven,
 		float MinZ, float Dt);
-	FAcMoonLightSlot PrimaryMoonSlot;                        // the map sun(s) + AtmosphereSun at night
+	/** Pick the body that lights the ground this tick and follow it. SunLux is the sun's own light on the
+	 *  ground; the brightest moon lights it while its light on flat ground is the stronger. */
+	void UpdateGroundLight(const FVector& SkyToLight, float SunLux, float MoonLux, float MoonBlend, bool bMoonDriven,
+		float MinZ, float Dt);
+	FAcGroundLight GroundLight;                              // the map sun(s), with their shadows
+	float LastSkyDayFraction = -1.0f;                        // last tick's time of day (-1 = none yet)
+	FAcMoonLightSlot PrimaryMoonSlot;                        // AtmosphereSun at night
 	FAcMoonLightSlot SecondMoonSlot;                         // SecondMoonAtmosphereSun (sky and clouds only)
 	float MoonsVisibleBlend = 0.0f;                          // smoothed bAcMoonsVisible (sun-disk retirement gate, #1477)
 	bool bNightLightsSnap = true;                            // snap every slot on the next outdoor tick (indoors / bridge loss)

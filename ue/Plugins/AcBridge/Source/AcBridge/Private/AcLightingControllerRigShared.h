@@ -16,6 +16,7 @@ namespace AcLightingRig
 	// is nonzero, so the global ac.ColorSaturation is composed into this each tick -- otherwise a
 	// non-neutral global grade would silently drop out during rain/storm (the higher volume wins).
 	const FVector4 AcWeatherBaseColorSaturation(0.82f, 0.88f, 0.96f, 1.0f);
+	extern TAutoConsoleVariable<float> CVarSunLux;               // ac.SunLux
 	extern TAutoConsoleVariable<float> CVarSkyRigAtmosphereLux;  // ac.SkyRigAtmosphereLux
 	extern TAutoConsoleVariable<float> CVarSkyNightElevationDeg; // ac.SkyNightElevationDeg
 

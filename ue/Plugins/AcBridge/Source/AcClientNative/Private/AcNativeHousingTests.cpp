@@ -334,4 +334,133 @@ bool FAcNativeTypedHouseActionReadTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeHousingChatAccessTest,
+	"Mattekar.NativeCore.Gameplay.Housing.ChatAccess",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeHousingChatAccessTest::RunTest(const FString&)
+{
+	constexpr uint32 Player = 0x50001234u;
+	using AcCore::EHousingActionType;
+	AcCore::FShadowState World;
+	FAcNativeHousing Session;
+	AcCore::FInboundMessage Message;
+	double Now = 1.0;
+	uint32 Sequence = 0;
+	const auto Apply = [&](const TArray<uint32>& Words)
+	{
+		TestTrue(TEXT("the fixture decodes"), World.Consume(reinterpret_cast<const uint8*>(Words.GetData()),
+			Words.Num() * sizeof(uint32), Message, Now, [&](const AcCore::FInboundMessage& Applied)
+			{
+				Session.Observe(World, Applied, Now);
+			}) == AcCore::EInboundDecode::Decoded);
+	};
+	// The number of lines kept out of chat.
+	const auto Say = [&](const TArray<const char*>& Lines)
+	{
+		int32 Hidden = 0;
+		for (const char* Line : Lines)
+		{
+			Hidden += Session.ObserveChatLine(Line, Now) ? 1 : 0;
+		}
+		return Hidden;
+	};
+	AcCore::FPlayerMovement PlayerMovement;
+	const auto Wait = [&](double Seconds)
+	{
+		Now += Seconds;
+		Session.Tick(World, PlayerMovement, {}, Now);
+	};
+	const TArray<const char*> Private = {"Access:", "   Public: Deny", "   Allegiance: Deny", "Storage:", "   Public: Deny",
+		"   Allegiance: Deny", "Your dwelling's acess list is empty.", "Your dwelling's storage access list is empty."};
+	const TArray<const char*> Shared = {"Access:", "   Public: Allow", "   Allegiance: Deny", "Storage:", "   Public: Allow",
+		"   Allegiance: Allow", "Access List:", "   Ander", "   Bree Two", "Storage Access list:", "   Bree Two", "   Cole"};
+
+	Apply({AcCore::CreatePlayerMessageType, Player});
+	TestEqual(TEXT("without a house nothing is read"), Say(Private), 0);
+	Apply({0xF7B0, Player, ++Sequence, 0x0225, 10, 20, 4, 0, 0, 0, 0x90000001u, 0, 0, 0, 0x3F800000, 0, 0, 0});
+	uint32 AccessRevision = 0;
+	uint32 StateRevision = 0;
+	FAcNativeHousingAccess Published;
+	FAcNativeHousingState Owned;
+	Session.CopyAccess(Player, AccessRevision, Published);
+	Session.CopyState(World, StateRevision, Owned);
+	TestTrue(TEXT("the owned property asks for its list"), Session.TakeAccessRefresh(Now));
+	TestEqual(TEXT("a line of something else stays in chat"), Say({"You feel cold.", "   Public: Allow"}), 0);
+	TestEqual(TEXT("the reply to our own read stays out of chat"), Say(Private), Private.Num());
+	TestTrue(TEXT("and gives the tab an empty list at once"), Session.CopyAccess(Player, AccessRevision, Published) &&
+		Published.Restrictions && Published.Restrictions->Bitmask == 0 && Published.Restrictions->Guests.empty());
+
+	TestEqual(TEXT("a reply nobody here asked for shows"), Say(Shared), 0);
+	TestFalse(TEXT("a list that ends in names may go on"), Session.CopyAccess(Player, AccessRevision, Published));
+	Wait(1.0);
+	if (!TestTrue(TEXT("and is through once it is quiet"), Session.CopyAccess(Player, AccessRevision, Published) &&
+		Published.Restrictions && Published.Restrictions->Guests.size() == 3))
+	{
+		return false;
+	}
+	const std::vector<AcCore::FHouseGuest> Guests = Published.Restrictions->Guests;
+	TestEqual(TEXT("the settings are read, public storage aside"), Published.Restrictions->Bitmask,
+		static_cast<uint32>(AC_HOUSING_HAR_OPEN | AC_HOUSING_HAR_ALLEGIANCE_STORAGE));
+	TestTrue(TEXT("a guest, a guest with storage and one with storage alone"),
+		Guests[0].Name == "Ander" && !Guests[0].StoragePermission && Guests[1].Name == "Bree Two" &&
+		Guests[1].StoragePermission && Guests[2].Name == "Cole" && Guests[2].StoragePermission);
+	TestTrue(TEXT("each with an id of their own"), Guests[0].ObjectId && Guests[0].ObjectId != Guests[1].ObjectId &&
+		Guests[1].ObjectId != Guests[2].ObjectId);
+	Say(Shared);
+	TestEqual(TEXT("the next line ends the names, and shows"), Say({"You feel cold."}), 0);
+	TestTrue(TEXT("a guest keeps their id"), Session.CopyAccess(Player, AccessRevision, Published) && Published.Restrictions &&
+		Published.Restrictions->Guests.size() == 3 && Published.Restrictions->Guests[1].ObjectId == Guests[1].ObjectId);
+
+	FAcNativeHousingManagement Request;
+	Request.PlayerId = Player;
+	Request.HouseGeneration = Owned.Generation;
+	const auto Begin = [&](EHousingActionType Action, const char* Name, bool bValue)
+	{
+		++Request.RequestId;
+		Request.AccessGeneration = Published.Generation;
+		Request.Action = Action;
+		Request.Name = Name;
+		Request.bValue = bValue;
+		return Session.BeginManagement(Request, Player);
+	};
+	const auto Describe = [&]
+	{
+		FString Text;
+		for (const FAcNativeHousingManagement& Step : Session.GetManagementSteps())
+		{
+			Text += FString::Printf(TEXT("%x %hs %d;"), static_cast<uint32>(Step.Action), Step.Name.c_str(), Step.bValue ? 1 : 0);
+		}
+		return Text;
+	};
+	FAcNativeHousingResult Result;
+	TestTrue(TEXT("the list lets the tab change it"), Begin(EHousingActionType::RemoveAllGuests, "", false));
+	TestEqual(TEXT("each name goes from each list, which clearing them leaves"), Describe(),
+		FString(TEXT("246 Ander 0;246 Bree Two 0;249 Bree Two 0;246 Cole 0;249 Cole 0;")));
+	Session.MarkManagementDispatched(Now);
+	TestTrue(TEXT("the change reads the list again"), Session.TakeAccessRefresh(Now));
+	Session.NoteTypedAccessRead(Now);
+	TestEqual(TEXT("a reply the player asked for too shows"), Say(Private), 0);
+	TestTrue(TEXT("and settles the change"), Session.TakeResult(Request.RequestId, Result) &&
+		Result.State == AC_HOUSING_ACTION_STATE_SUCCEEDED && Session.CopyAccess(Player, AccessRevision, Published));
+
+	Session.NoteTypedAccessRead(Now);
+	TestEqual(TEXT("the start of a typed reply that breaks off shows"), Say({"Access:", "You feel cold."}), 0);
+	Wait(10.0);
+	TestTrue(TEXT("a guest can be added"), Begin(EHousingActionType::AddGuest, "Ander", true));
+	TestEqual(TEXT("as anywhere"), Describe(), FString(TEXT("245 Ander 1;")));
+	Session.MarkManagementDispatched(Now);
+	Session.TakeAccessRefresh(Now);
+	TestEqual(TEXT("whose reply is ours alone"), Say(Shared), Shared.Num());
+	Wait(1.0);
+	TestTrue(TEXT("and settles it"), Session.TakeResult(Request.RequestId, Result) &&
+		Result.State == AC_HOUSING_ACTION_STATE_SUCCEEDED && Session.CopyAccess(Player, AccessRevision, Published));
+
+	TestTrue(TEXT("a record in the ordinary form takes over"), Begin(EHousingActionType::RemoveGuest, "bree two", false));
+	TestEqual(TEXT("one guest goes from both lists"), Describe(), FString(TEXT("246 Bree Two 0;249 Bree Two 0;")));
+	Apply({0xF7B0, Player, ++Sequence, 0x0257, 0x10000002, 0, 0, 0, 0});
+	TestEqual(TEXT("where a change is one message"), Describe(), FString(TEXT("246 bree two 0;")));
+	return true;
+}
+
 #endif

@@ -69,7 +69,8 @@ class InPlaceTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_main(self, prepare_effect=None, tiers_match=True, missing_dats=0, answer=None, cached_source=True):
+    def run_main(self, prepare_effect=None, tiers_match=True, missing_dats=0, answer=None, cached_source=True,
+                 source_effect=None):
         output = io.StringIO()
         if cached_source:
             self.source_cache = dat_source.prepare_cache(self.cache, self.SOURCE_KEY, adopt_legacy=False)
@@ -79,10 +80,12 @@ class InPlaceTests(unittest.TestCase):
             stack.enter_context(_cache_globals())
             stack.enter_context(mock.patch.object(pack, "base_game_source", return_value=self.game))
             stack.enter_context(mock.patch.object(pack, "validate", return_value=True))
-            stack.enter_context(mock.patch.object(pack, "_check_player_dats", return_value=missing_dats))
+            if missing_dats is not None:
+                stack.enter_context(mock.patch.object(pack, "_check_player_dats", return_value=missing_dats))
             source = {"key": self.SOURCE_KEY, "dat": str(self.root / "dat"), "overlay": None,
                       "dat_files": {}, "overlay_files": {}}
-            stack.enter_context(mock.patch.object(pack, "_prepare_dat_source", return_value=source))
+            stack.enter_context(mock.patch.object(pack, "_prepare_dat_source", return_value=source,
+                                                  side_effect=source_effect))
             stack.enter_context(mock.patch.object(pack, "_dat_source_stamps", return_value={
                 "dat_files": {}, "overlay_files": {},
             }))
@@ -167,6 +170,50 @@ class InPlaceTests(unittest.TestCase):
         self.assertIn("run without --skip-export to prepare it", output)
         self.assertFalse((self.cache / dat_source.SOURCE_CACHE_DIRECTORY).exists())
         prepare.assert_not_called()
+
+    def test_dats_that_cannot_be_read_in_time_are_named_to_the_wizard(self):
+        code, output, prepare, _copier = self.run_main(source_effect=pack.validation.DatReadTimeout())
+        self.assertEqual(code, 2, output)
+        self.assertIn(f"[ACPACK] dat_error {pack.validation.DatReadTimeout()}", output.splitlines())
+        prepare.assert_not_called()
+
+    def test_a_landblock_check_that_failed_runs_again_and_only_a_passed_one_is_remembered(self):
+        # #10315: a failed check was stored as "nothing missing", so no later run looked again.
+        dat = self.root / "dat"
+        dat.mkdir()
+        for name in pack.REQUIRED_DATS:
+            (dat / name).write_bytes(b"dat")
+        runs = self.root / "runs"
+        script = self.root / "check.py"
+        census = json.dumps({"missing": 0, "expected": 9, "examples": []})
+        if os.name == "nt":
+            datpipe = self.root / "datpipe.cmd"
+            datpipe.write_text(f'@"{sys.executable}" "{script}"\n', encoding="utf-8")
+        else:
+            datpipe = self.root / "datpipe"
+            datpipe.write_text(f"#!{sys.executable}\nimport runpy\nrunpy.run_path({str(script)!r})\n", encoding="utf-8")
+            datpipe.chmod(0o755)
+
+        def checks_after(body):
+            script.write_text(f"open({str(runs)!r}, 'a').write('x')\n{body}\n", encoding="utf-8")
+            code, output, _prepare, _copier = self.run_main(missing_dats=None)
+            self.assertEqual(code, 0, output)
+            return runs.stat().st_size
+
+        with mock.patch.object(pack, "DATPIPE_PUBLISHED", datpipe), \
+                mock.patch.object(pack, "_datpipe_binary_fingerprint", return_value="same datpipe"):
+            self.assertEqual(checks_after("raise SystemExit('the drive went away')"), 1)
+            self.assertEqual(checks_after(f"print({census!r})"), 2)
+            self.assertEqual(checks_after(f"print({census!r})"), 2)
+
+            # What the versions that stored a failed check left behind does not count as a pass.
+            [observation] = (self.cache / dat_source.DAT_OBSERVATIONS_DIRECTORY).iterdir()
+            stored = json.loads(observation.read_text(encoding="ascii"))
+            stored.pop("check_dats_passed", None)
+            stored.update(check_dats_datpipe="same datpipe", check_dats_missing=0)
+            observation.write_text(json.dumps(stored), encoding="ascii")
+            self.assertEqual(checks_after(f"print({census!r})"), 3)
+            self.assertEqual(checks_after(f"print({census!r})"), 3)
 
     def test_incomplete_dats_pause_in_validation_for_the_wizard(self):
         code, output, prepare, _copier = self.run_main(missing_dats=12, answer="cancel")

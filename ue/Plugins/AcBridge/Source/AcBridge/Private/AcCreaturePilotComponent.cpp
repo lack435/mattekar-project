@@ -1023,10 +1023,20 @@ UAcCreaturePilotComponent* UAcCreaturePilotComponent::FindPresenting(const UWorl
 	if (ObjectId == 0) { return nullptr; }
 	for (TObjectIterator<UAcCreaturePilotComponent> It; It; ++It)
 	{
-		// AdoptDriver shows the pilot only while it is drawn in place of a visible source.
-		if (It->TargetObjectId == ObjectId && !It->bFailed && It->IsRegistered() && It->IsVisible() &&
-			It->GetWorld() == &World)
-		{ return *It; }
+		if (It->TargetObjectId == ObjectId && It->IsPresentingIn(World)) { return *It; }
 	}
 	return nullptr;
+}
+
+void UAcCreaturePilotComponent::GetPresenting(const UWorld& World, TMap<uint32, const UAcCreaturePilotComponent*>& OutByObject)
+{
+	for (TObjectIterator<UAcCreaturePilotComponent> It; It; ++It)
+	{
+		if (It->TargetObjectId != 0 && It->IsPresentingIn(World)) { OutByObject.Add(It->TargetObjectId, *It); }
+	}
+}
+
+bool UAcCreaturePilotComponent::IsPresentingIn(const UWorld& World) const
+{
+	return !bFailed && IsRegistered() && IsVisible() && GetWorld() == &World;
 }

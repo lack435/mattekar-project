@@ -39,6 +39,8 @@ namespace AcMapWindowTests
 		UMattekarMapSubsystem* Map = nullptr;
 		UAcUiWindowManager* WindowManager = nullptr;
 		UAcMapWindow* Window = nullptr;
+		/** What the window copied last, kept off the clipboard of whoever runs the tests (#10279). */
+		FString Copied;
 
 		~FOpenMap()
 		{
@@ -69,6 +71,7 @@ namespace AcMapWindowTests
 			{
 				return false;
 			}
+			Window->SetClipboardForTesting([this](const FString& Text) { Copied = Text; });
 			Window->InitializeMap(Map);
 			WindowManager->Present(Window);
 			FAcUiModelTestAccess::AttachMapWindow(*Map, *Window);

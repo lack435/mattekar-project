@@ -51,6 +51,9 @@ struct FAcCharacterLodCandidate
  */
 namespace AcCharacterLod
 {
+	/** ac.CharacterLod.Force holds every budgeted character at one level, to judge it. */
+	bool IsLevelForced();
+
 	/** Screen sizes below which a creature drops to the next level (levels 1, 2, 3). */
 	constexpr double ScreenSizes[] = {0.30, 0.12, 0.04};
 	/** The level ray tracing draws at least (the shadows and bounce light of a creature do not need its detail). */

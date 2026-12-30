@@ -385,4 +385,84 @@ internal static partial class Program
             Environment.SetEnvironmentVariable(UninstallEntry.ParentVariable, previousRegistry);
         }
     }
+
+    // #8044: an update prepares the servers that patch the DATs side by side where the PC has room.
+    private static async Task PatchedServersPrepareSideBySideAsync()
+    {
+        using TestDirectory scratch = new();
+        using TestRegistry registry = new();
+        string? previousRegistry = Environment.GetEnvironmentVariable(UninstallEntry.ParentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(UninstallEntry.ParentVariable, registry.Parent);
+            string root = Path.Combine(scratch.Path, "install");
+            string dat = GameFolder(scratch.Path, "dat-retail");
+            string baseKey = "2072-982-994-" + new string('a', 64);
+            string record = Path.Combine(scratch.Path, "passes");
+            Directory.CreateDirectory(record);
+            // Registers the folder's slot as the real processor does, and notes when each server's pass ran.
+            string processor = $$"""
+                import json, sys, time
+                from pathlib import Path
+                argv = sys.argv[1:]
+                dat = Path(argv[argv.index("--dat") + 1])
+                if "--server-overlay" in argv:
+                    server = Path(argv[argv.index("--server-overlay") + 1]).parent.parent.name
+                    started = time.time()
+                    time.sleep(2)
+                    (Path({{JsonSerializer.Serialize(record)}}) / server).write_text(json.dumps([started, time.time()]))
+                    sys.exit(1 if server.startswith("broken") else 0)
+                local = Path(__file__).parents[2] / "game/Mattekar/Content/Mattekar/Rendition/Local"
+                local.mkdir(parents=True, exist_ok=True)
+                files = {path.name: {"bytes": path.stat().st_size, "mtime_ns": str(path.stat().st_mtime_ns)}
+                         for path in dat.glob("*.dat")}
+                (local / "sources.json").write_text(json.dumps({"slots": [
+                    {"dat": str(dat), "overlay": None, "key": "{{baseKey}}", "dat_files": files, "overlay_files": {} }]}))
+                print("[cookless] Local DAT source: {{baseKey}}", flush=True)
+                """;
+            SyntheticRelease release = new(new Dictionary<string, byte[]>
+            {
+                ["setup/Mattekar.exe"] = PatternBytes(256, 51),
+                ["game/MattekarHost.exe"] = PatternBytes(256, 52),
+                ["tools/rendition/cookless_content_pack_v1.py"] = Encoding.UTF8.GetBytes(processor),
+                ["tools/rendition/dat_source_v1.py"] = Encoding.ASCII.GetBytes("# keyed\n"),
+            }, NewVersion);
+            string[] servers = ["broken.example_9000", "first.example_9000", "second.example_9000"];
+            foreach (string server in servers)
+            {
+                string overlay = DatFolderSlots.ScopedOverlay(
+                    Path.Combine(PlayerLayout.CacheDirectory(root), "dat-overlay", server), baseKey);
+                Directory.CreateDirectory(overlay);
+                File.WriteAllText(Path.Combine(overlay, "client_portal.ovl"), "patch of " + server);
+            }
+            string keyPath = Path.Combine(scratch.Path, "key.b64");
+            File.WriteAllText(keyPath, Convert.ToBase64String(release.PublicKey));
+            await using HostedReleaseLoopbackServer host = new(release.Hosted);
+            StartOptions options = new()
+            {
+                Root = root, DatDir = dat, Auto = true,
+                ChannelUrl = host.BaseUrl + "channels/stable.json", TrustKeyPath = keyPath,
+            };
+            int code = await OnUiThreadAsync(() => new MainWindow(options).InstallAsync(CancellationToken.None));
+            Equal(0, code, "a server that cannot be prepared does not fail Setup");
+
+            double[][] times = servers.Select(server => JsonSerializer.Deserialize<double[]>(
+                File.ReadAllText(Path.Combine(record, server)))!).ToArray();
+            string log = File.ReadAllText(Path.Combine(root, PlayerLayout.LogFileName));
+            Contains("could not refresh patched Local content in", log, "the log names the failed server");
+            if (log.Contains("preparing 3 server overlays in parallel", StringComparison.Ordinal))
+            {
+                True(times.Any(one => times.Any(other => one != other && one[0] < other[1] && other[0] < one[1])),
+                    "the passes overlap");
+                foreach (int number in new[] { 1, 2, 3 })
+                {
+                    Contains($"[wizard] ---- begin server overlay {number} ----", log, "each server has its own log block");
+                }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(UninstallEntry.ParentVariable, previousRegistry);
+        }
+    }
 }

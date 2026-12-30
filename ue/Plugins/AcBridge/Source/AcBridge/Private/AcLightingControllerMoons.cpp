@@ -356,16 +356,18 @@ namespace AcLightingMoon
 		TEXT("0 = single-moon sky lighting (the brightest moon only)."));
 	// Night-light crossfade (#1477). UpdateAcMoons re-ranks the lit moons every frame, so when
 	// the dominant moon changes (Alb'arel sets, or fades below Rez'arel's score), a moon crosses
-	// the horizon, or the moons first draw, the primary directional's direction, tint and
-	// intensity and the second-moon lights used to jump in a single frame. Each night-light
-	// slot (FAcMoonLightSlot) now chases its target with an exponential response; this is the
-	// ~95% settle time in real seconds. The sky/cloud lights and the sun-disk retirement follow
-	// the same smoothing so clouds, shadows and the sky stay coherent through the switch. A
-	// settled slot lands exactly on its target, so steady state is frame-exact. 0 = snap (the
-	// pre-#1477 behaviour, for an A/B).
+	// the horizon, or the moons first draw, the sky and cloud lights' direction, tint and
+	// intensity used to jump in a single frame. Each night-light slot (FAcMoonLightSlot) now
+	// chases its target with an exponential response; this is the ~95% settle time in real
+	// seconds, and the sun-disk retirement follows the same smoothing. The light on the ground
+	// must not travel, or every shadow sweeps over the ground (#10291): it fades out for this
+	// long, turns in the dark and fades in for as long (FAcGroundLight). A settled light stands
+	// exactly at its target, so steady state is frame-exact. 0 = snap (the pre-#1477 behaviour,
+	// for an A/B).
 	TAutoConsoleVariable<float> CVarMoonLightBlendSeconds(TEXT("ac.MoonLightBlendSeconds"), 3.0f,
-		TEXT("Crossfade time (real seconds, ~95% settled) for the night lights when the dominant\n")
-		TEXT("moon changes, a moon crosses the horizon, or the moons first draw. 0 = snap."));
+		TEXT("Real seconds the night lights take when the dominant moon changes, a moon crosses the horizon,\n")
+		TEXT("or the moons first draw: the sky light blends over in this time, and the light on the ground\n")
+		TEXT("fades out, turns while dark and fades in, each in this time. 0 = snap."));
 	struct FAcMoonLight { float Weight; FLinearColor Tint; };
 	FAcMoonLight AcMoonLight(uint32 GfxId)
 	{
@@ -1121,30 +1123,56 @@ void UAcLightingController::ChaseMoonSlot(FAcMoonLightSlot& Slot, const FVector&
 	if (FMath::IsNearlyEqual(Slot.Scale, TargetScale, 1e-4f)) { Slot.Scale = TargetScale; }
 }
 
+// A moon below the minimum elevation lights from its azimuth, lifted to that elevation.
+static FVector LiftToMinElevation(const FVector& In, float MinZ)
+{
+	FVector ToMoon = In.GetSafeNormal();
+	if (ToMoon.Z < MinZ)
+	{
+		const FVector Azimuth = FVector(ToMoon.X, ToMoon.Y, 0.0f).GetSafeNormal();
+		ToMoon = Azimuth * FMath::Sqrt(FMath::Max(0.0f, 1.0f - MinZ * MinZ)) +
+			FVector::UpVector * MinZ;
+	}
+	return ToMoon;
+}
+
+// Elevation normalisation (#1476): the reference is the night lift itself, so the
+// no-moon fallback (which sits exactly there) is scale 1 and the moon-driven and
+// fallback paths meet without a step.
+static float ElevationScale(const FVector& ToLight, float MinZ)
+{
+	const float RefZ = FMath::Sin(FMath::DegreesToRadians(FMath::Clamp(
+		AcLightingRig::CVarSkyNightElevationDeg.GetValueOnGameThread(), 0.0f, 90.0f)));
+	return AcLightingMath::MoonElevationScale(RefZ, ToLight.Z, MinZ);
+}
+
+void UAcLightingController::UpdateGroundLight(const FVector& SkyToLight, float SunLux, float MoonLux, float MoonBlend,
+	bool bMoonDriven, float MinZ, float Dt)
+{
+	// The sun, and at night without a moon the night-lifted sun azimuth.
+	FAcGroundLightBody Sky{0, SkyToLight, AcLightingMoon::AcMoonlightColor};
+	TArray<FAcGroundLightBody, TInlineAllocator<4>> Bodies;
+	if (bMoonDriven)
+	{
+		for (const FAcLitMoon& Moon : LitMoons)
+		{
+			const FVector Dir = LiftToMinElevation(Moon.Dir, MinZ);
+			// The phase scale (#1478) is 1 unless the rendition draws lit discs, so the validated
+			// full-moon night is unchanged for Classic and Restored.
+			Bodies.Add({Moon.GfxId, Dir, Moon.Tint, ElevationScale(Dir, MinZ) * Moon.PhaseScale,
+				AcLightingMath::FlatGroundScale(SkyToLight.Z, Dir.Z)});
+		}
+		Sky.MoonScale = Bodies[0].MoonScale * AcLightingMath::FlatGroundScale(Bodies[0].Dir.Z, SkyToLight.Z);
+	}
+	const bool bMoonStronger = Bodies.Num() > 0 && MoonLux * MoonBlend * Bodies[0].MoonScale * Bodies[0].Dir.Z
+		> SunLux * (1.0f - MoonBlend) * SkyToLight.Z;
+	Bodies.Insert(Sky, bMoonStronger ? Bodies.Num() : 0);
+	GroundLight.Follow(Bodies, Dt, AcLightingMoon::CVarMoonLightBlendSeconds.GetValueOnGameThread());
+}
+
 void UAcLightingController::UpdateMoonLightSlots(
 	const FVector& SkyToLight, float MoonBlend, bool bMoonDriven, float MinZ, float Dt)
 {
-	// A moon below the minimum elevation lights from its azimuth, lifted to that elevation.
-	auto LiftToMinElevation = [MinZ](const FVector& In)
-	{
-		FVector ToMoon = In.GetSafeNormal();
-		if (ToMoon.Z < MinZ)
-		{
-			const FVector Azimuth = FVector(ToMoon.X, ToMoon.Y, 0.0f).GetSafeNormal();
-			ToMoon = Azimuth * FMath::Sqrt(FMath::Max(0.0f, 1.0f - MinZ * MinZ)) +
-				FVector::UpVector * MinZ;
-		}
-		return ToMoon;
-	};
-	// Elevation normalisation (#1476): the reference is the night lift itself, so the
-	// no-moon fallback (which sits exactly there) is scale 1 and the moon-driven and
-	// fallback paths meet without a step.
-	const float RefZ = FMath::Sin(FMath::DegreesToRadians(FMath::Clamp(
-		AcLightingRig::CVarSkyNightElevationDeg.GetValueOnGameThread(), 0.0f, 90.0f)));
-	auto ElevationScale = [RefZ, MinZ](const FVector& ToLight)
-	{
-		return AcLightingMath::MoonElevationScale(RefZ, ToLight.Z, MinZ);
-	};
 	// Slot targets (#1477). The primary slot's target is the dominant lit moon, else the
 	// night-elevated fallback; the second slot's is LitMoons[1] while both moons are up,
 	// else scale 0 (its pose is held so a fade-out does not swing). Second moon (#1468):
@@ -1157,11 +1185,11 @@ void UAcLightingController::UpdateMoonLightSlots(
 	float PrimaryTargetScale = 1.0f;
 	if (bMoonDriven)
 	{
-		PrimaryTargetDir = LiftToMinElevation(LitMoons[0].Dir);
+		PrimaryTargetDir = LiftToMinElevation(LitMoons[0].Dir, MinZ);
 		PrimaryTargetTint = LitMoons[0].Tint;
 		// The phase scale (#1478) is 1 unless the rendition draws lit discs, so the validated
 		// full-moon night is unchanged for Classic and Restored.
-		PrimaryTargetScale = ElevationScale(PrimaryTargetDir) * LitMoons[0].PhaseScale;
+		PrimaryTargetScale = ElevationScale(PrimaryTargetDir, MinZ) * LitMoons[0].PhaseScale;
 	}
 	const float SecondaryScale = FMath::Max(0.0f, AcLightingMoon::CVarMoonSecondaryScale.GetValueOnGameThread());
 	const bool bSecondTargetLit = bMoonDriven && LitMoons.Num() > 1 && SecondaryScale > 0.0f && MoonBlend > 0.0f;
@@ -1170,10 +1198,10 @@ void UAcLightingController::UpdateMoonLightSlots(
 	float SecondTargetScale = 0.0f;
 	if (bSecondTargetLit)
 	{
-		SecondTargetDir = LiftToMinElevation(LitMoons[1].Dir);
+		SecondTargetDir = LiftToMinElevation(LitMoons[1].Dir, MinZ);
 		SecondTargetTint = LitMoons[1].Tint;
 		// Score already carries the second moon's phase scale (#1478).
-		SecondTargetScale = LitMoons[1].Score * SecondaryScale * ElevationScale(SecondTargetDir);
+		SecondTargetScale = LitMoons[1].Score * SecondaryScale * ElevationScale(SecondTargetDir, MinZ);
 	}
 	// Crossfade alpha: an exponential response (~95% settled after ac.MoonLightBlendSeconds)
 	// so overlapping transitions compose and a settled slot tracks the slow moon arc with
@@ -1186,6 +1214,7 @@ void UAcLightingController::UpdateMoonLightSlots(
 	{
 		PrimaryMoonSlot.bValid = false;
 		SecondMoonSlot.bValid = false;
+		GroundLight.bValid = false;
 		MoonsVisibleBlend = bAcMoonsVisible ? 1.0f : 0.0f;
 		bNightLightsSnap = false;
 	}

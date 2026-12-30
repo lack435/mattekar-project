@@ -302,6 +302,7 @@ bool FAcWeaponFxCamera::Capture(FImage& OutImage, FString& OutError)
 	// At full resolution, not the mips the game camera's distance wanted (#4323): waited for before the burst's
 	// first frame, kept forced for the rest.
 	AcStreamInCaptureTextures(Shown, !bPrimed);
+	const FAcCaptureDetailScope Detail(Shown);
 	if (!bPrimed)
 	{
 		// The first capture of a fresh view state can come back unexposed; discard one. It can also be the first draw

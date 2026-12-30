@@ -508,6 +508,17 @@ void UAcInventoryWidget::HandleEquipStowClicked()
 void UAcInventoryWidget::HandleMoveClicked()
 {
 	if (Domain == nullptr || BoundModel == nullptr || SelectedContainerIid == 0) return;
+	// #10294: "Move to the Open Pack" combines as a drop on that pack does.
+	FAcUiInventoryItem Item;
+	if (BoundModel->FindItem(SelectedItemIid, Item))
+	{
+		const FItemDrop Join = PlanPackJoin(Item.Iid, SelectedContainerIid, FMath::Max(1, Item.StackSize));
+		if (Join.bOneItem)
+		{
+			Domain->MergeItem(Join.SourceIid, Join.TargetIid, Join.Quantity);
+			return;
+		}
+	}
 	Domain->MoveItemExact(SelectedItemIid, SelectedContainerIid,
 		BoundModel->GetItemSlotCount(SelectedContainerIid));
 }

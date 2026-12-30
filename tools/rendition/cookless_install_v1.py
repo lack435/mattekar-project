@@ -18,15 +18,19 @@ staged Content/Paks; only the Local pakchunk1 trio is gone.
 from __future__ import annotations
 
 import argparse
+import contextlib
 from dataclasses import dataclass
+import functools
 import hashlib
 import os
 import shutil
 import sys
+import threading
 import uuid
 from pathlib import Path
 
 from tools.rendition import activation_v1 as activation
+from tools.rendition import catalog_v1 as catalog
 from tools.rendition import classic_runtime_policy_v1 as classic_runtime_policy
 from tools.rendition import biome_coverage_tier_v1 as biome_coverage
 from tools.rendition import biome_family_dressing_tier_v1 as biome_family_dressing
@@ -334,6 +338,28 @@ def _usable_work_directory(work: Path, cache_root: Path) -> Path:
     return dat_source.new_unique_directory(cache_root, "local-work-")
 
 
+_CATALOG_READ_LOCK = threading.RLock()
+
+
+@contextlib.contextmanager
+def _catalog_read_once():
+    """Parse each distinct catalog once while a Local set is prepared (issue #8044).
+
+    Building, assembling, enveloping and activating the set each parse the same catalog, a second a time.
+    The last parse is remembered by its exact bytes, so a file changed or damaged meanwhile is parsed
+    again, and a rejected catalog is not remembered. catalog_v2 does this itself. Here it stays out of
+    catalog_v1, which the water and biome export steps import: a change there makes every player's next
+    update run those steps again."""
+    with _CATALOG_READ_LOCK:  # overlapping calls would restore the parser out of order
+        parse = catalog.parse_mtrd
+        catalog.parse_mtrd = functools.lru_cache(maxsize=1)(parse)
+        try:
+            yield
+        finally:
+            catalog.parse_mtrd = parse
+
+
+@_catalog_read_once()
 def _prepare_local_set(repo: Path, content_root: Path, base_id: str,
                        cache_root: Path | None = None, source_key: str | None = None, *,
                        previous_local_root: Path | None = None,

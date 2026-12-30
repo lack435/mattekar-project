@@ -65,6 +65,9 @@ struct FAcCharacterSceneSpot
 	/** How many landblocks round it hold buildings and trees that show from here (#9988). The far terrain draws the rest,
 	 *  and where a wall or a slope closes the view more would only cost time and memory. */
 	int32 SceneryRadius = 1;
+	/** Rocks or walls round it wear the ground's own material (terrain outcrops, AcVolcanicWall). Lumen sees them from the
+	 *  start, so the place waits for that ground's cards too (#9989). Read off a cold start; a wrong one only costs time. */
+	bool bGroundWorn = false;
 	/** The fraction of the day held. */
 	float DayPhase = 0.0f;
 	/** How far the figure is turned off the camera, in degrees: positive toward the camera's right. */

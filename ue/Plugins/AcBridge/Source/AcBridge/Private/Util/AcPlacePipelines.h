@@ -19,12 +19,23 @@ namespace AcUtil
 	 */
 	uint32 BoostWorldPipelines(const UWorld& World, const USceneComponent** OutCompiling = nullptr);
 
+	/** What a character scene's World still compiles. */
+	struct FScenePipelines
+	{
+		/** For what its picture may show. */
+		uint32 Shown = 0;
+		/** For the rest: what stands out of view, and the fades of its bodies. */
+		uint32 Rest = 0;
+	};
+
 	/** The material a component draws with, or what it is, for the log. */
 	FString DescribeCompiling(const USceneComponent* Component);
 
-	/** The same for a character scene, which also waits for what the first view has still to ask for, once its materials
-	 *  have loaded: the engine knows nothing of those. Portal space does not wait for them. */
-	uint32 BoostScenePipelines(const UWorld& World, const USceneComponent** OutCompiling = nullptr);
+	/** The same for a character scene, which waits only for what its picture may show (AcGroundWindow::MayShow; everything
+	 *  with ac.CharacterScene.WaitOnlyForView 0). The rest goes before every other pipeline too once bRestToo, and is left
+	 *  where it was until then. It also waits for what the first view has still to ask for, once its materials have loaded:
+	 *  the engine knows nothing of those. Portal space does not wait for them. */
+	FScenePipelines BoostScenePipelines(const UWorld& World, bool bRestToo, const USceneComponent** OutCompiling = nullptr);
 
 	/** While FAcOtherPipelinesHold holds the rest back on the way into World, what World itself draws goes on compiling. */
 	void KeepWorldFromHold(const UWorld& World);
@@ -53,6 +64,12 @@ public:
 
 private:
 	FAcConsoleVariableOverride Threshold;
+	/**
+	 * Ground whose pipeline is ready a moment before its place shows gets into the sun's shadow map at once this way. The
+	 * engine keeps what is new out of the static shadow pages for 100 frames, and at the Undead place the sun shone through
+	 * that ground into the fog until then: a haze over the rocks for the first second (#9989).
+	 */
+	FAcConsoleVariableOverride ShadowSettling;
 	/** Since when a place is awaited; 0 while none is. */
 	double PlaceSeconds = 0.0;
 	double EnterSeconds = 0.0;

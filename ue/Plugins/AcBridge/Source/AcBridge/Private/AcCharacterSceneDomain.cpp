@@ -1106,7 +1106,10 @@ void UAcCharacterSceneDomain::AdvanceSwitch(float DeltaSeconds)
 	const bool bBuilt = !Missing || (Scene.StreamedSeconds != 0.0 && Now - Scene.StreamedSeconds > LongestDressingSeconds);
 	// Last, what the driver still compiles for it.
 	const USceneComponent* Compiling = nullptr;
-	const bool bSettled = Scene.Pipelines.Update(AcUtil::BoostScenePipelines(*Subsystem->GetWorld(), &Compiling), bBuilt, Now);
+	const AcUtil::FScenePipelines Pending = AcUtil::BoostScenePipelines(
+		*Subsystem->GetWorld(), /*bRestToo=*/Scene.bPlaceWhole || Scene.bLeaving, &Compiling);
+	const bool bSettled = Scene.Pipelines.Update(Pending.Shown, bBuilt, Now);
+	Scene.bRestCompiles = Pending.Rest > 0;
 	Missing = bBuilt && !bSettled ? TEXT("pipelines") : Missing;
 	if (Compiling && !Scene.bPlaceWhole)
 	{
@@ -1375,7 +1378,7 @@ void UAcCharacterSceneDomain::PrepareAhead(bool bSettled)
 	Scene.AheadSeconds = Now;
 	if (HasRoomAhead())
 	{
-		if (bSettled && !IsRestingForPlayer())
+		if (bSettled && !Scene.bRestCompiles && !IsRestingForPlayer())
 		{
 			Scene.Places.StartAhead();
 			Scene.Pipelines.Restart();

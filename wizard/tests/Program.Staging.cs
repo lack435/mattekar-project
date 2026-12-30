@@ -456,6 +456,18 @@ internal static partial class Program
         using CancellationTokenSource cancelled = new(TimeSpan.FromMilliseconds(100));
         await ThrowsAsync<OperationCanceledException>(() => sleeping.ComputeAsync(
             files.Path, cancelled.Token));
+
+        // #10290: a read that does run out says so in plain words, not by the command's name.
+        try
+        {
+            await sleeping.ComputeWorldSourceAsync(files.Path, null, CancellationToken.None,
+                TimeSpan.FromMilliseconds(100));
+            throw new InvalidOperationException("the DAT read deadline did not expire");
+        }
+        catch (TimeoutException error)
+        {
+            True(error.Message.Contains("could not be read in time", StringComparison.Ordinal), error.Message);
+        }
     }
 
     private static async Task ArtifactCatalogSelectsExactSourceAsync()

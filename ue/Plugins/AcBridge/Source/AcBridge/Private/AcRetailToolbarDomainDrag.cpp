@@ -225,6 +225,15 @@ bool UAcRetailToolbarDomain::PlaceInBackpack(UAcInventoryDomain& Inventory, uint
 		const int32 Quantity = Inventory.GetDragQuantity(Iid, StackSize);
 		if (Quantity < StackSize && !Item.bWielded && !Item.bContainerSlot)
 		{
+			// #10294: from another pack they join the main pack's first stack of their kind with room for them, as stock's
+			// button does. Split off within the main pack they stay a stack of their own; a protected stack joins none.
+			if (Item.ParentIid != PlayerIid && !Item.bProtected)
+			{
+				if (const int64 TargetIid = Model->FindStackToJoin(Iid, PlayerIid, Quantity))
+				{
+					return Inventory.MergeItem(Iid, TargetIid, Quantity);
+				}
+			}
 			return Inventory.SplitItem(Iid, PlayerIid, Model->GetItemSlotCount(PlayerIid), Quantity);
 		}
 		return Inventory.StowItem(Iid);

@@ -46,9 +46,9 @@ public:
 	/** The region's material Landblock's ground is drawn with in place of Native, before its page is in; empty where Native stays. */
 	FSoftObjectPath FindGround(uint32 Landblock, const FSoftObjectPath& Native) const;
 	/** Compiles the pipelines a ground of Material draws with, as Surface is drawn, in the background; returns what still
-	 *  compiles. The first request also asks for the shaders the material is missing. Without bLumenCards it leaves out
+	 *  compiles. Without a Surface: as the streamer sets up a landblock's (UAcWorldStreamer::SpawnTerrainGenerated). The first request also asks for the shaders the material is missing. Without bLumenCards it leaves out
 	 *  the pipeline of its Lumen cards, the other of the two slow ones. */
-	static FGraphEventArray RequestGroundPipelines(UMaterialInterface& Material, const UStaticMeshComponent& Surface,
+	static FGraphEventArray RequestGroundPipelines(UMaterialInterface& Material, const UStaticMeshComponent* Surface,
 		EPSOPrecachePriority Priority, bool bLumenCards);
 	/** Whether Material's shaders are compiled, as a packaged game's always are. Before, its pipelines can't be. */
 	static bool HasGroundShaders(const UMaterialInterface& Material);

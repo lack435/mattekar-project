@@ -2,7 +2,9 @@
 
 #include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
+#include "Math/Box.h"
 #include "Math/Box2D.h"
+#include "Math/Sphere.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Math/UnrealMathUtility.h"
@@ -87,6 +89,11 @@ namespace AcGroundWindow
 	bool WantsLandblock(uint32 Landblock);
 	/** The box, in absolute Unreal centimetres, may be in a scene's view; always so without one. */
 	bool MaySee(const FBox2D& AbsoluteCm);
+	/** What fills the box, in absolute Unreal centimetres, may matter to a scene's picture, whichever way its camera moves:
+	 *  in or right beside the view, near the figure (its bounced light), or by a shadow thrown into it along one of Suns
+	 *  (the ways their light goes; empty for what throws none) or by one of Lamps (how far their light goes, in absolute
+	 *  Unreal centimetres). Always so without a scene. */
+	bool MayShow(const FBox& AbsoluteCm, TConstArrayView<FVector> Suns, TConstArrayView<FSphere> Lamps = {});
 	/** Place's camera may see ground in the landblocks (MinX, MinY) to (MaxX, MaxY). */
 	bool MaySeeBlocks(const FScenePlace& Place, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
 	/** The same for the room at Local, in metres in Landblock: one out of sight or far off shows through no window. */

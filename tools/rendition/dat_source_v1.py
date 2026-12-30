@@ -224,7 +224,7 @@ def _dat_observation_path(shared_cache: Path, dat: str, overlay: str | None) -> 
 
 
 def load_dat_observation(shared_cache: Path, dat: str, overlay: str | None, stamps: dict) -> dict | None:
-    """Return a cached DAT observation (iterations, digest, optional check-setup-dats result)
+    """Return a cached DAT observation (iterations, digest, and the datpipe whose check-setup-dats passed)
     when every DAT and overlay file matches its recorded size, mtime_ns, and OS file identity
     (dev, ino). Rejects hits if file identity cannot be confirmed."""
     if (not isinstance(stamps, dict) or not stamps.get("dat_files")
@@ -254,11 +254,9 @@ def load_dat_observation(shared_cache: Path, dat: str, overlay: str | None, stam
             return None
         strict_json.hex32(digest, "DAT input digest")
         result = {"iterations": iterations, "digest": digest}
-        datpipe_fp = model.get("check_dats_datpipe")
-        missing = model.get("check_dats_missing")
-        if isinstance(datpipe_fp, str) and missing == 0:
-            result["check_dats_datpipe"] = datpipe_fp
-            result["check_dats_missing"] = 0
+        # check_dats_missing = 0 in an older file may be a check that failed, so it is not read (#10315).
+        if isinstance(model.get("check_dats_passed"), str):
+            result["check_dats_passed"] = model["check_dats_passed"]
         return result
     except (OSError, ValueError, KeyError):
         return None
@@ -266,8 +264,7 @@ def load_dat_observation(shared_cache: Path, dat: str, overlay: str | None, stam
 
 def save_dat_observation(shared_cache: Path, dat: str, overlay: str | None, stamps: dict, *,
                          iterations: str, digest: str,
-                         check_dats_datpipe: str | None = None,
-                         check_dats_missing: int | None = None) -> None:
+                         check_dats_passed: str | None = None) -> None:
     """Persist one folder's DAT observation atomically (best-effort; never fails Setup)."""
     if (not isinstance(stamps, dict) or not stamps.get("dat_files")
             or not _valid_observation_stamps(stamps.get("dat_files"))
@@ -286,9 +283,8 @@ def save_dat_observation(shared_cache: Path, dat: str, overlay: str | None, stam
             "iterations": iterations,
             "digest": digest,
         }
-        if check_dats_datpipe is not None and check_dats_missing == 0:
-            model["check_dats_datpipe"] = check_dats_datpipe
-            model["check_dats_missing"] = 0
+        if check_dats_passed is not None:
+            model["check_dats_passed"] = check_dats_passed
         strict_json.publish(path, model, label="DAT observation cache")
     except (OSError, ValueError):
         pass

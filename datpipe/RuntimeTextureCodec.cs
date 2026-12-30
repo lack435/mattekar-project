@@ -4,6 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace DatPipe;
 
@@ -469,6 +470,20 @@ internal static class RuntimeTextureCodec
         var width = Math.Max(1, source.Width / 2);
         var height = Math.Max(1, source.Height / 2);
         var output = new byte[checked(width * height * 4)];
+        if (source.Width % 2 == 0 && source.Height % 2 == 0)
+        {
+            DownsamplePairs(source, output, sRgb, weightAlpha);
+        }
+        else
+        {
+            DownsampleBoxes(source, width, height, output, sRgb, weightAlpha);
+        }
+        return new MipLevel(width, height, output);
+    }
+
+    private static void DownsampleBoxes(
+        MipLevel source, int width, int height, byte[] output, bool sRgb, bool weightAlpha)
+    {
         for (var y = 0; y < height; ++y)
         {
             var firstY = y * source.Height / height;
@@ -508,11 +523,50 @@ internal static class RuntimeTextureCodec
                 output[targetOffset + 3] = (byte)((alphaSum + samples / 2) / samples);
             }
         }
-        return new MipLevel(width, height, output);
     }
 
-    private static int Linear(byte value, bool sRgb) =>
-        sRgb ? SrgbToLinear[value] : (int)((long)value * LinearScale / 255);
+    // Downsample for even sizes, where every target pixel is the box of a 2x2 square.
+    private static void DownsamplePairs(MipLevel source, byte[] output, bool sRgb, bool weightAlpha)
+    {
+        var linear = sRgb ? SrgbToLinear : UnitToLinear;
+        var rowBytes = source.Width * 4;
+        var target = 0;
+        for (var y = 0; y < source.Height; y += 2)
+        {
+            var upper = source.Bgra8.AsSpan(y * rowBytes, rowBytes);
+            var lower = source.Bgra8.AsSpan((y + 1) * rowBytes, rowBytes);
+            for (var x = 0; x < rowBytes; x += 8, target += 4)
+            {
+                var a = upper.Slice(x, 8);
+                var b = lower.Slice(x, 8);
+                var alphaSum = a[3] + a[7] + b[3] + b[7];
+                output[target + 3] = (byte)((alphaSum + 2) / 4);
+                if (!weightAlpha || alphaSum == 4 * 255)
+                {
+                    // Equal weights cancel out of the rounded average.
+                    for (var channel = 0; channel < 3; ++channel)
+                    {
+                        output[target + channel] = EncodeLinear(((long)linear[a[channel]] + linear[a[channel + 4]] +
+                            linear[b[channel]] + linear[b[channel + 4]] + 2) / 4, sRgb);
+                    }
+                }
+                else if (alphaSum > 0)
+                {
+                    for (var channel = 0; channel < 3; ++channel)
+                    {
+                        var sum = (long)linear[a[channel]] * a[3] + (long)linear[a[channel + 4]] * a[7] +
+                            (long)linear[b[channel]] * b[3] + (long)linear[b[channel + 4]] * b[7];
+                        output[target + channel] = EncodeLinear((sum + alphaSum / 2) / alphaSum, sRgb);
+                    }
+                }
+            }
+        }
+    }
+
+    private static readonly int[] UnitToLinear =
+        Enumerable.Range(0, 256).Select(value => (int)((long)value * LinearScale / 255)).ToArray();
+
+    private static int Linear(byte value, bool sRgb) => sRgb ? SrgbToLinear[value] : UnitToLinear[value];
 
     private static byte EncodeLinear(long value, bool sRgb)
     {
@@ -521,49 +575,76 @@ internal static class RuntimeTextureCodec
         {
             return (byte)((value * 255 + LinearScale / 2) / LinearScale);
         }
-        var low = 0;
-        var high = 255;
-        while (low < high)
+        int encoded = SrgbBucketStart[value >> SrgbBucketShift];
+        return (byte)(value > SrgbUpperBound[encoded] ? encoded + 1 : encoded);
+    }
+
+    // The nearest sRGB code of a linear value, the lower one on a tie. SrgbUpperBound holds the largest
+    // value that rounds to each code. The bounds lie further apart than a bucket is wide, so a value's
+    // code is its bucket's first one or the next.
+    private const int SrgbBucketShift = 12;
+    private static readonly int[] SrgbUpperBound = Enumerable.Range(0, 256)
+        .Select(code => code == 255 ? LinearScale : (SrgbToLinear[code] + SrgbToLinear[code + 1]) / 2).ToArray();
+    private static readonly byte[] SrgbBucketStart = Enumerable.Range(0, (LinearScale >> SrgbBucketShift) + 1)
+        .Select(bucket => (byte)Array.FindIndex(SrgbUpperBound, bound => bucket << SrgbBucketShift <= bound)).ToArray();
+
+    // Read as a little-endian integer, a BGRA pixel has its alpha in the top byte.
+    private const uint FirstVisible = 1u << 24;
+
+    private static bool HasZeroAlpha(ReadOnlySpan<byte> bgra8)
+    {
+        foreach (var pixel in MemoryMarshal.Cast<byte, uint>(bgra8))
         {
-            var middle = (low + high) / 2;
-            if (SrgbToLinear[middle] < value) low = middle + 1;
-            else high = middle;
+            if (pixel < FirstVisible) return true;
         }
-        if (low > 0 && value - SrgbToLinear[low - 1] <= SrgbToLinear[low] - value) --low;
-        return (byte)low;
+        return false;
     }
 
     private static void BleedTransparentRgb(int width, int height, byte[] bgra8)
     {
         var pixelCount = checked(width * height);
-        var nearest = Enumerable.Repeat(-1, pixelCount).ToArray();
-        var queue = new Queue<int>(pixelCount);
+        if (!HasZeroAlpha(bgra8))
+        {
+            return;
+        }
+        // Colors spread outward from the visible pixels, in raster order at equal distance. Only visible
+        // pixels beside a transparent one have anything to give, so only they start in the queue.
+        var pixels = MemoryMarshal.Cast<byte, uint>(bgra8.AsSpan());
+        var filled = new bool[pixelCount];
         for (var pixel = 0; pixel < pixelCount; ++pixel)
         {
-            if (bgra8[pixel * 4 + 3] == 0) continue;
-            nearest[pixel] = pixel;
-            queue.Enqueue(pixel);
+            filled[pixel] = pixels[pixel] >= FirstVisible;
         }
-        while (queue.Count != 0)
+        var queue = new int[pixelCount];
+        var tail = 0;
+        for (int pixel = 0, y = 0; y < height; ++y)
         {
-            var pixel = queue.Dequeue();
-            var x = pixel % width;
-            var y = pixel / width;
-            void Visit(int neighbor)
+            for (var x = 0; x < width; ++x, ++pixel)
             {
-                if (neighbor < 0 || nearest[neighbor] >= 0) return;
-                nearest[neighbor] = nearest[pixel];
-                queue.Enqueue(neighbor);
+                if (filled[pixel] && ((y > 0 && !filled[pixel - width]) || (x > 0 && !filled[pixel - 1]) ||
+                    (x + 1 < width && !filled[pixel + 1]) || (y + 1 < height && !filled[pixel + width])))
+                {
+                    queue[tail++] = pixel;
+                }
             }
-            Visit(y > 0 ? pixel - width : -1);
-            Visit(x > 0 ? pixel - 1 : -1);
-            Visit(x + 1 < width ? pixel + 1 : -1);
-            Visit(y + 1 < height ? pixel + width : -1);
         }
-        for (var pixel = 0; pixel < pixelCount; ++pixel)
+        for (var head = 0; head < tail; ++head)
         {
-            if (bgra8[pixel * 4 + 3] != 0 || nearest[pixel] < 0) continue;
-            bgra8.AsSpan(nearest[pixel] * 4, 3).CopyTo(bgra8.AsSpan(pixel * 4, 3));
+            var pixel = queue[head];
+            var x = pixel % width;
+            var color = pixels[pixel] & (FirstVisible - 1);
+            if (pixel >= width) Fill(pixels, pixel - width);
+            if (x > 0) Fill(pixels, pixel - 1);
+            if (x + 1 < width) Fill(pixels, pixel + 1);
+            if (pixel + width < pixelCount) Fill(pixels, pixel + width);
+
+            void Fill(Span<uint> target, int neighbor)
+            {
+                if (filled[neighbor]) return;
+                filled[neighbor] = true;
+                target[neighbor] = color;   // alpha stays zero
+                queue[tail++] = neighbor;
+            }
         }
     }
 
@@ -745,29 +826,31 @@ internal static class RuntimeTextureCodec
         ReadOnlySpan<byte> bgra, in ColorBlock block, bool alphaWeighted,
         ref ushort bestColor0, ref ushort bestColor1, ref uint bestSelectors, ref long bestError)
     {
-        long aa = 0;
-        long ab = 0;
-        long bb = 0;
-        Span<long> at = stackalloc long[3];
-        Span<long> bt = stackalloc long[3];
-        ReadOnlySpan<int> endpoint0Weights = [3, 0, 2, 1];
-        ReadOnlySpan<int> endpoint1Weights = [0, 3, 1, 2];
+        // Weight and weighted color of the pixels on each palette entry.
+        Span<long> weights = stackalloc long[4];
+        Span<long> colors = stackalloc long[12];
+        weights.Clear();
+        colors.Clear();
         for (var pixel = 0; pixel < 16; ++pixel)
         {
             var offset = pixel * 4;
             var weight = alphaWeighted ? Math.Max(1, (int)bgra[offset + 3]) : 255;
             var selector = (int)((bestSelectors >> (pixel * 2)) & 3);
-            var a = endpoint0Weights[selector];
-            var b = endpoint1Weights[selector];
-            aa += weight * a * a;
-            ab += weight * a * b;
-            bb += weight * b * b;
-            for (var channel = 0; channel < 3; ++channel)
-            {
-                var target = bgra[offset + 2 - channel] * 3;
-                at[channel] += weight * a * target;
-                bt[channel] += weight * b * target;
-            }
+            weights[selector] += weight;
+            colors[selector * 3] += weight * bgra[offset + 2];
+            colors[selector * 3 + 1] += weight * bgra[offset + 1];
+            colors[selector * 3 + 2] += weight * bgra[offset];
+        }
+        // Entry 0 is the first endpoint, entry 1 the second, entries 2 and 3 a third of the way between.
+        var aa = 9 * weights[0] + 4 * weights[2] + weights[3];
+        var ab = 2 * (weights[2] + weights[3]);
+        var bb = 9 * weights[1] + weights[2] + 4 * weights[3];
+        Span<long> at = stackalloc long[3];
+        Span<long> bt = stackalloc long[3];
+        for (var channel = 0; channel < 3; ++channel)
+        {
+            at[channel] = 3 * (3 * colors[channel] + 2 * colors[6 + channel] + colors[9 + channel]);
+            bt[channel] = 3 * (3 * colors[3 + channel] + colors[6 + channel] + 2 * colors[9 + channel]);
         }
         var determinant = aa * bb - ab * ab;
         if (determinant <= 0)
@@ -792,42 +875,41 @@ internal static class RuntimeTextureCodec
     // Score candidates eight pixels at a time where the CPU runs 256-bit vectors natively;
     // elsewhere (no AVX2, or a translation layer that does not expose it) the scalar loop
     // below, which the vector form matches bit for bit.
-    private static bool UseVectorScorer = Vector256.IsHardwareAccelerated;
+    private static bool UseVectorScorer = Avx2.IsSupported;
 
-    // One 4x4 block, plus a planar copy (eight pixels per vector) for the vector scorer.
+    // One 4x4 block, plus a copy for the vector scorer, eight pixels per vector: red and green side by
+    // side as 16-bit values, blue beside a zero, so one multiply-add squares and sums two channels.
     private readonly ref struct ColorBlock
     {
         public readonly ReadOnlySpan<byte> Bgra;
         public readonly bool AlphaWeighted;
-        public readonly Vector256<int> Red0, Red1, Green0, Green1, Blue0, Blue1, Weight0, Weight1;
+        public readonly Vector256<short> RedGreen0, RedGreen1, Blue0, Blue1;
+        public readonly Vector256<int> Weight0, Weight1;
 
         public ColorBlock(ReadOnlySpan<byte> bgra, bool alphaWeighted)
         {
             Bgra = bgra;
             AlphaWeighted = alphaWeighted;
-            Red0 = Red1 = Green0 = Green1 = Blue0 = Blue1 = Weight0 = Weight1 = Vector256<int>.Zero;
+            RedGreen0 = RedGreen1 = Blue0 = Blue1 = Vector256<short>.Zero;
+            Weight0 = Weight1 = Vector256<int>.Zero;
             if (!UseVectorScorer)
             {
                 return;
             }
-            Span<int> red = stackalloc int[16];
-            Span<int> green = stackalloc int[16];
+            Span<int> redGreen = stackalloc int[16];
             Span<int> blue = stackalloc int[16];
             Span<int> weight = stackalloc int[16];
             for (var pixel = 0; pixel < 16; ++pixel)
             {
                 var offset = pixel * 4;
                 blue[pixel] = bgra[offset];
-                green[pixel] = bgra[offset + 1];
-                red[pixel] = bgra[offset + 2];
+                redGreen[pixel] = bgra[offset + 2] | (bgra[offset + 1] << 16);
                 weight[pixel] = alphaWeighted ? Math.Max(1, (int)bgra[offset + 3]) : 255;
             }
-            Red0 = Vector256.Create<int>(red[..8]);
-            Red1 = Vector256.Create<int>(red[8..]);
-            Green0 = Vector256.Create<int>(green[..8]);
-            Green1 = Vector256.Create<int>(green[8..]);
-            Blue0 = Vector256.Create<int>(blue[..8]);
-            Blue1 = Vector256.Create<int>(blue[8..]);
+            RedGreen0 = Vector256.Create<int>(redGreen[..8]).AsInt16();
+            RedGreen1 = Vector256.Create<int>(redGreen[8..]).AsInt16();
+            Blue0 = Vector256.Create<int>(blue[..8]).AsInt16();
+            Blue1 = Vector256.Create<int>(blue[8..]).AsInt16();
             Weight0 = Vector256.Create<int>(weight[..8]);
             Weight1 = Vector256.Create<int>(weight[8..]);
         }
@@ -854,12 +936,12 @@ internal static class RuntimeTextureCodec
             var bound = expected.Error / 2;
             var expectedRejected = EvaluateColorEndpoints(bgra, color0, color1, alphaWeighted, bound).Error > bound;
             var previous = UseVectorScorer;
-            UseVectorScorer = true;
+            UseVectorScorer = Avx2.IsSupported;   // else the scalar path checks itself
             try
             {
                 var block = new ColorBlock(bgra, alphaWeighted);
-                if (VectorEvaluate(block, color0, color1, long.MaxValue) != expected ||
-                    VectorEvaluate(block, color0, color1, bound).Error > bound != expectedRejected)
+                if (EvaluateColorEndpoints(block, color0, color1) != expected ||
+                    EvaluateColorEndpoints(block, color0, color1, bound).Error > bound != expectedRejected)
                 {
                     throw new InvalidOperationException($"vector BC scorer differs at trial {trial}");
                 }
@@ -868,6 +950,45 @@ internal static class RuntimeTextureCodec
             {
                 UseVectorScorer = previous;
             }
+        }
+
+        for (var code = 0; code < 255; ++code)
+        {
+            var middle = (SrgbToLinear[code] + SrgbToLinear[code + 1]) / 2;
+            if (EncodeLinear(SrgbToLinear[code], sRgb: true) != code ||
+                EncodeLinear(middle, sRgb: true) != code || EncodeLinear(middle + 1, sRgb: true) != code + 1)
+            {
+                throw new InvalidOperationException($"sRGB rounding differs at code {code}");
+            }
+        }
+        if (EncodeLinear(LinearScale, sRgb: true) != 255)
+        {
+            throw new InvalidOperationException("sRGB rounding differs at white");
+        }
+        foreach (var (alphas, sRgb, weightAlpha) in new[] { (1, true, true), (2, true, true), (256, true, true),
+            (256, false, true), (256, false, false) })
+        {
+            var source = new byte[34 * 18 * 4];
+            random.NextBytes(source);
+            for (var offset = 3; offset < source.Length; offset += 4)
+            {
+                source[offset] = (byte)(255 - random.Next(alphas) * 255 / Math.Max(1, alphas - 1));
+            }
+            var level = new MipLevel(34, 18, source);
+            var boxes = new byte[17 * 9 * 4];
+            DownsampleBoxes(level, 17, 9, boxes, sRgb, weightAlpha);
+            if (!Downsample(level, sRgb, weightAlpha).Bgra8.AsSpan().SequenceEqual(boxes))
+            {
+                throw new InvalidOperationException("the 2x2 downsample differs from the box filter");
+            }
+        }
+        // Each transparent pixel takes the nearest visible color: up before left before right before down.
+        byte[] bleeding = [0, 0, 0, 0,  1, 2, 3, 9,  0, 0, 0, 0,  0, 0, 0, 0,  7, 7, 7, 0,  4, 5, 6, 8];
+        BleedTransparentRgb(3, 2, bleeding);
+        if (!bleeding.AsSpan().SequenceEqual(
+            (byte[])[1, 2, 3, 0,  1, 2, 3, 9,  1, 2, 3, 0,  1, 2, 3, 0,  1, 2, 3, 0,  4, 5, 6, 8]))
+        {
+            throw new InvalidOperationException("transparent texels take another color than the nearest");
         }
 
         var texture = new byte[64 * 64 * 4];
@@ -888,7 +1009,7 @@ internal static class RuntimeTextureCodec
                 UseColorBlockCache = false;
                 UseVectorScorer = false;
                 var scalar = EncodeLevel(new MipLevel(64, 64, texture), format);
-                UseVectorScorer = true;
+                UseVectorScorer = Avx2.IsSupported;   // else the scalar path checks itself
                 var vector = EncodeLevel(new MipLevel(64, 64, texture), format);
                 if (!scalar.AsSpan().SequenceEqual(vector))
                 {
@@ -928,42 +1049,84 @@ internal static class RuntimeTextureCodec
     private static (long Error, uint Selectors) VectorEvaluate(
         in ColorBlock block, ushort color0, ushort color1, long errorBound)
     {
-        Span<byte> palette = stackalloc byte[12];
-        UnpackRgb565(color0, palette[0..3]);
-        UnpackRgb565(color1, palette[3..6]);
-        for (var channel = 0; channel < 3; ++channel)
-        {
-            palette[6 + channel] = (byte)((2 * palette[channel] + palette[3 + channel]) / 3);
-            palette[9 + channel] = (byte)((palette[channel] + 2 * palette[3 + channel]) / 3);
-        }
-        var (firstError, firstSelectors) = EvaluateHalf(palette, block.Red0, block.Green0, block.Blue0, block.Weight0);
-        if (firstError > errorBound)
-        {
-            return (firstError, firstSelectors);
-        }
-        var (secondError, secondSelectors) = EvaluateHalf(palette, block.Red1, block.Green1, block.Blue1, block.Weight1);
-        return (firstError + secondError, firstSelectors | (secondSelectors << 16));
+        var palette = new VectorPalette(color0, color1);
+        var error = VectorError(block, palette, errorBound);
+        return (error, error > errorBound ? 0 : VectorSelectors(block, palette));
     }
 
-    private static (long Error, uint Selectors) EvaluateHalf(ReadOnlySpan<byte> palette,
-        Vector256<int> red, Vector256<int> green, Vector256<int> blue, Vector256<int> weight)
+    // The four colors of a block, laid out like ColorBlock's pixels.
+    private readonly ref struct VectorPalette
     {
-        var bestDistance = Vector256.Create(int.MaxValue);
-        var bestIndex = Vector256<int>.Zero;
-        for (var index = 0; index < 4; ++index)
+        public readonly Vector256<short> RedGreen0, RedGreen1, RedGreen2, RedGreen3;
+        public readonly Vector256<short> Blue0, Blue1, Blue2, Blue3;
+
+        public VectorPalette(ushort color0, ushort color1)
         {
-            var redDelta = red - Vector256.Create((int)palette[index * 3]);
-            var greenDelta = green - Vector256.Create((int)palette[index * 3 + 1]);
-            var blueDelta = blue - Vector256.Create((int)palette[index * 3 + 2]);
-            var distance = redDelta * redDelta + greenDelta * greenDelta + blueDelta * blueDelta;
-            var closer = Vector256.LessThan(distance, bestDistance);
-            bestDistance = Vector256.ConditionalSelect(closer, distance, bestDistance);
-            bestIndex = Vector256.ConditionalSelect(closer, Vector256.Create(index), bestIndex);
+            Span<byte> first = stackalloc byte[3];
+            Span<byte> second = stackalloc byte[3];
+            UnpackRgb565(color0, first);
+            UnpackRgb565(color1, second);
+            RedGreen0 = Vector256.Create(first[0] | (first[1] << 16)).AsInt16();
+            RedGreen1 = Vector256.Create(second[0] | (second[1] << 16)).AsInt16();
+            RedGreen2 = Vector256.Create((2 * first[0] + second[0]) / 3 |
+                (((2 * first[1] + second[1]) / 3) << 16)).AsInt16();
+            RedGreen3 = Vector256.Create((first[0] + 2 * second[0]) / 3 |
+                (((first[1] + 2 * second[1]) / 3) << 16)).AsInt16();
+            Blue0 = Vector256.Create((int)first[2]).AsInt16();
+            Blue1 = Vector256.Create((int)second[2]).AsInt16();
+            Blue2 = Vector256.Create((2 * first[2] + second[2]) / 3).AsInt16();
+            Blue3 = Vector256.Create((first[2] + 2 * second[2]) / 3).AsInt16();
         }
+    }
+
+    private static Vector256<int> Distance(Vector256<short> redGreen, Vector256<short> blue,
+        Vector256<short> paletteRedGreen, Vector256<short> paletteBlue)
+    {
+        var redGreenDelta = Avx2.Subtract(redGreen, paletteRedGreen);
+        var blueDelta = Avx2.Subtract(blue, paletteBlue);
+        return Avx2.Add(Avx2.MultiplyAddAdjacent(redGreenDelta, redGreenDelta),
+            Avx2.MultiplyAddAdjacent(blueDelta, blueDelta));
+    }
+
+    private static long VectorError(in ColorBlock block, in VectorPalette palette, long errorBound)
+    {
+        long error = HalfError(palette, block.RedGreen0, block.Blue0, block.Weight0);
+        return error > errorBound ? error
+            : error + HalfError(palette, block.RedGreen1, block.Blue1, block.Weight1);
+    }
+
+    private static int HalfError(in VectorPalette palette,
+        Vector256<short> redGreen, Vector256<short> blue, Vector256<int> weight)
+    {
+        var nearest = Avx2.Min(
+            Avx2.Min(Distance(redGreen, blue, palette.RedGreen0, palette.Blue0),
+                Distance(redGreen, blue, palette.RedGreen1, palette.Blue1)),
+            Avx2.Min(Distance(redGreen, blue, palette.RedGreen2, palette.Blue2),
+                Distance(redGreen, blue, palette.RedGreen3, palette.Blue3)));
         // Per lane at most 3 * 255^2 * 255, so eight lanes stay inside int32.
-        var error = Vector256.Sum(bestDistance * weight);
-        var selectors = Vector256.Sum(bestIndex * SelectorPlaces);
-        return (error, (uint)selectors);
+        return Vector256.Sum(nearest * weight);
+    }
+
+    private static uint VectorSelectors(in ColorBlock block, in VectorPalette palette) =>
+        HalfSelectors(palette, block.RedGreen0, block.Blue0) |
+        (HalfSelectors(palette, block.RedGreen1, block.Blue1) << 16);
+
+    private static uint HalfSelectors(in VectorPalette palette, Vector256<short> redGreen, Vector256<short> blue)
+    {
+        var bestDistance = Distance(redGreen, blue, palette.RedGreen0, palette.Blue0);
+        var bestIndex = Vector256<int>.Zero;
+        Closer(Distance(redGreen, blue, palette.RedGreen1, palette.Blue1), 1, ref bestDistance, ref bestIndex);
+        Closer(Distance(redGreen, blue, palette.RedGreen2, palette.Blue2), 2, ref bestDistance, ref bestIndex);
+        Closer(Distance(redGreen, blue, palette.RedGreen3, palette.Blue3), 3, ref bestDistance, ref bestIndex);
+        return (uint)Vector256.Sum(bestIndex * SelectorPlaces);
+    }
+
+    private static void Closer(Vector256<int> distance, int index,
+        ref Vector256<int> bestDistance, ref Vector256<int> bestIndex)
+    {
+        var closer = Vector256.LessThan(distance, bestDistance);
+        bestDistance = Vector256.ConditionalSelect(closer, distance, bestDistance);
+        bestIndex = Vector256.ConditionalSelect(closer, Vector256.Create(index), bestIndex);
     }
 
     // Stops early once the running error passes errorBound: the error only grows, so
@@ -1016,14 +1179,35 @@ internal static class RuntimeTextureCodec
         ref ushort bestColor0, ref ushort bestColor1, ref uint bestSelectors, ref long bestError)
     {
         NormalizeColorEndpoints(ref color0, ref color1);
-        var (error, selectors) = EvaluateColorEndpoints(block, color0, color1, bestError);
+        // An equal error wins only with the smaller span, then the lower colors.
         var span = color0 - color1;
         var bestSpan = bestColor0 - bestColor1;
-        if (error > bestError || (error == bestError &&
-            (span > bestSpan || (span == bestSpan &&
-             (color0 > bestColor0 || (color0 == bestColor0 && color1 >= bestColor1))))))
+        var winsTie = span < bestSpan || (span == bestSpan &&
+            (color0 < bestColor0 || (color0 == bestColor0 && color1 < bestColor1)));
+        if (bestError == 0 && !winsTie)
         {
             return false;
+        }
+        long error;
+        uint selectors;
+        if (UseVectorScorer)
+        {
+            var palette = new VectorPalette(color0, color1);
+            error = VectorError(block, palette, bestError);
+            if (error > bestError || (error == bestError && !winsTie))
+            {
+                return false;
+            }
+            selectors = VectorSelectors(block, palette);
+        }
+        else
+        {
+            (error, selectors) = EvaluateColorEndpoints(
+                block.Bgra, color0, color1, block.AlphaWeighted, bestError);
+            if (error > bestError || (error == bestError && !winsTie))
+            {
+                return false;
+            }
         }
         bestColor0 = color0;
         bestColor1 = color1;
@@ -1117,9 +1301,14 @@ internal static class RuntimeTextureCodec
             {
                 break;
             }
-            axisR = (long)((Int128)nextR * (1 << 20) / scale);
-            axisG = (long)((Int128)nextG * (1 << 20) / scale);
-            axisB = (long)((Int128)nextB * (1 << 20) / scale);
+            nextR = AxisShare(nextR, scale);
+            nextG = AxisShare(nextG, scale);
+            nextB = AxisShare(nextB, scale);
+            if (nextR == axisR && nextG == axisG && nextB == axisB)
+            {
+                break;   // settled: another round gives the same axis
+            }
+            (axisR, axisG, axisB) = (nextR, nextG, nextB);
         }
         var minimumProjection = long.MaxValue;
         var maximumProjection = long.MinValue;
@@ -1147,6 +1336,18 @@ internal static class RuntimeTextureCodec
             PackRgb565(bgra[minimumOffset + 2], bgra[minimumOffset + 1], bgra[minimumOffset]));
     }
 
+    // value * 2^20 / scale, rounded toward zero, for |value| <= scale < 2^62: a floating-point estimate that
+    // is off by one at most, corrected by its remainder. The product may wrap; the remainder cannot.
+    private static long AxisShare(long value, long scale)
+    {
+        var magnitude = Math.Abs(value);
+        var share = (long)((double)magnitude * (1 << 20) / scale);
+        var remainder = unchecked((magnitude << 20) - share * scale);
+        if (remainder < 0) --share;
+        else if (remainder >= scale) ++share;
+        return value < 0 ? -share : share;
+    }
+
     private static void EncodeAlphaBlock(ReadOnlySpan<byte> bgra, Span<byte> output)
     {
         byte minimum = 255, maximum = 0;
@@ -1157,6 +1358,11 @@ internal static class RuntimeTextureCodec
         }
         output[0] = maximum;
         output[1] = minimum;
+        if (minimum == maximum)
+        {
+            output.Slice(2, 6).Clear();   // every palette entry is this alpha, and the first one wins
+            return;
+        }
         Span<byte> palette = stackalloc byte[8];
         palette[0] = maximum;
         palette[1] = minimum;

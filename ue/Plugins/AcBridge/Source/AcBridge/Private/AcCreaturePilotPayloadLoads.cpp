@@ -433,6 +433,12 @@ void FAcCreaturePilotPayloadLoads::NoteNearWanted(const FString& Directory, doub
 	Wish.Frame = GFrameCounter;
 }
 
+void FAcCreaturePilotPayloadLoads::HoldNear(const FString& Directory, double UntilSeconds)
+{
+	FNearWish& Wish = NearWishes.FindOrAdd(Directory);
+	Wish.HeldUntilSeconds = FMath::Max(Wish.HeldUntilSeconds, UntilSeconds);
+}
+
 EAcCreaturePayloadTier FAcCreaturePilotPayloadLoads::WantedTier(const FString& Directory) const
 {
 	return NearGranted.Contains(Directory) ? EAcCreaturePayloadTier::Near : EAcCreaturePayloadTier::Far;
@@ -471,25 +477,30 @@ void FAcCreaturePilotPayloadLoads::Update(double NowSeconds, int64 NearBudgetByt
 	{
 		FString Directory;
 		double Rank = 0.0;
+		bool bHeld = false;
 	};
 	TArray<FCandidate> Candidates;
 	for (auto It = NearWishes.CreateIterator(); It; ++It)
 	{
-		if (NowSeconds - It.Value().Seconds > NearHoldSeconds) { It.RemoveCurrent(); continue; }
+		const bool bHeld = NowSeconds < It.Value().HeldUntilSeconds;
+		if (!bHeld && NowSeconds - It.Value().Seconds > NearHoldSeconds) { It.RemoveCurrent(); continue; }
 		// One whose Near load failed draws Far whatever it is granted, so it takes no room.
 		if (Failed.Contains(LoadKey(It.Key(), EAcCreaturePayloadTier::Near))) { continue; }
-		Candidates.Add({It.Key(), It.Value().Prominence * (NearGranted.Contains(It.Key()) ? GrantKeepFactor : 1.0)});
+		Candidates.Add({It.Key(), It.Value().Prominence * (NearGranted.Contains(It.Key()) ? GrantKeepFactor : 1.0), bHeld});
 	}
-	Candidates.StableSort([](const FCandidate& A, const FCandidate& B) { return A.Rank > B.Rank; });
+	Candidates.StableSort([](const FCandidate& A, const FCandidate& B)
+	{
+		return A.bHeld != B.bHeld ? A.bHeld : A.Rank > B.Rank;
+	});
 	// The payloads that should be Near: the least prominent go Far first, and once one does not fit, none after it does.
-	TArray<FString> Wanted;
+	TArray<const FCandidate*> Wanted;
 	int64 WantedBytes = 0;
 	for (const FCandidate& Candidate : Candidates)
 	{
 		const int64 Cost = NearBytes(Candidate.Directory);
-		if (WantedBytes + Cost > NearBudgetBytes) { break; }
+		if (!Candidate.bHeld && WantedBytes + Cost > NearBudgetBytes) { break; }
 		WantedBytes += Cost;
-		Wanted.Add(Candidate.Directory);
+		Wanted.Add(&Candidate);
 	}
 	// A payload that loses its grant stays loaded until its creatures have their Far load, so every Near load still held
 	// counts against the budget: one that is resident keeps its grant, and a new one is granted only into the room the
@@ -498,12 +509,13 @@ void FAcCreaturePilotPayloadLoads::Update(double NowSeconds, int64 NearBudgetByt
 	int64 Occupied = 0;
 	for (const TPair<FString,int64>& Entry : Resident) { Occupied += Entry.Value; }
 	TSet<FString> Granted;
-	for (const FString& Directory : Wanted)
+	for (const FCandidate* Candidate : Wanted)
 	{
+		const FString& Directory = Candidate->Directory;
 		if (!Resident.Contains(Directory))
 		{
 			const int64 Cost = NearBytes(Directory);
-			if (Occupied + Cost > NearBudgetBytes) { break; }
+			if (!Candidate->bHeld && Occupied + Cost > NearBudgetBytes) { break; }
 			Occupied += Cost;
 		}
 		Granted.Add(Directory);

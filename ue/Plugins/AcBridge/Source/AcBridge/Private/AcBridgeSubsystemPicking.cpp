@@ -6,6 +6,7 @@
 #include "AcBridgeInput.h"
 #include "AcBridgeLog.h"
 #include "AcCharacterPresentationDomain.h"
+#include "AcCreaturePilotComponent.h"
 #include "AcLegacyViewDomain.h"
 #include "AcObjectMirror.h"
 #include "AcOriginalViewProjection.h"
@@ -14,7 +15,7 @@
 #include "AcRuntimeSkeletalCacheDomain.h"
 #include "AcRuntimeSkeletalMesh.h"
 #include "AcTargetedUseDomain.h"
-#include "AcWorldPick.h"
+#include "AcWorldPickShapes.h"
 #include "Util/AcMeshCollision.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -34,7 +35,10 @@
 
 using AcWorldPick::EShapeSource;
 using AcWorldPick::EVerdict;
+using AcWorldPick::FDrawnBody;
+using AcWorldPick::FObjectGeometry;
 using AcWorldPick::FPickBox;
+using AcWorldPick::FSkinnedBasisSources;
 
 static TAutoConsoleVariable<float> CVarPickNearMissPixels(
 	TEXT("ac.Pick.NearMissPixels"), 14.0f,
@@ -58,20 +62,6 @@ static constexpr double MinReportPixels = 48.0;
 
 namespace
 {
-	/** One object's pick geometry against the ray. */
-	struct FObjectGeometry
-	{
-		EShapeSource Source = EShapeSource::None;
-		TArray<FPickBox, TInlineAllocator<8>> Boxes;
-		/** Parallel to Boxes; see AddBox. */
-		TArray<bool, TInlineAllocator<8>> BoxIsProxy;
-		bool bExactHit = false;
-		double HitDistance = 0.0;
-		bool bHaveTriangle = false;
-		FVector Triangle[3] = {FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector};
-		FString MeshName;
-	};
-
 	struct FScoredObject
 	{
 		uint32 Id = 0;
@@ -84,20 +74,12 @@ namespace
 		FString OccluderName;
 		double OccluderDistance = 0.0;
 	};
+}
 
-	/** Where the per-bone boxes of a runtime mesh live: a Classic rig's in the skeletal cache, a Restored
-	 *  outfit's with the outfits. Their bounds cover every pose ever measured, far too big to pick by. */
-	struct FSkinnedBasisSources
-	{
-		const UAcRuntimeSkeletalCacheDomain* SkeletalCache = nullptr;
-		const UAcCharacterPresentationDomain* Characters = nullptr;
-
-		const FAcRuntimeSkeletalBoundsBasis* Find(const USkeletalMesh& Mesh) const
-		{
-			const FAcRuntimeSkeletalBoundsBasis* Basis = SkeletalCache ? SkeletalCache->FindBoundsBasis(Mesh) : nullptr;
-			return Basis || !Characters ? Basis : Characters->FindRestoredBoundsBasis(Mesh);
-		}
-	};
+const FAcRuntimeSkeletalBoundsBasis* AcWorldPick::FSkinnedBasisSources::Find(const USkeletalMesh& Mesh) const
+{
+	const FAcRuntimeSkeletalBoundsBasis* Basis = SkeletalCache ? SkeletalCache->FindBoundsBasis(Mesh) : nullptr;
+	return Basis || !Characters ? Basis : Characters->FindRestoredBoundsBasis(Mesh);
 }
 
 static FPickBox MakePickBox(const FBox& LocalBox, const FTransform& Transform)
@@ -286,6 +268,33 @@ static void AddStaticMeshShapes(UStaticMeshComponent& Component, const FVector& 
 	}
 }
 
+/** One box per bone at the pose drawn now, from boxes each in its bone's space. False when they are another rig's. */
+static bool AddPosedBoxes(const USkinnedMeshComponent& Component, const TArray<FBox3f>& BoneBoxes,
+	const FVector& Origin, const FVector& Direction, FObjectGeometry& Geometry)
+{
+	if (BoneBoxes.IsEmpty() || BoneBoxes.Num() != Component.GetNumBones())
+	{
+		return false;
+	}
+	NoteSource(Geometry, EShapeSource::BoneBoxes);
+	for (int32 Bone = 0; Bone < BoneBoxes.Num(); ++Bone)
+	{
+		const FBox3f& BoneBox = BoneBoxes[Bone];
+		if (!BoneBox.IsValid)
+		{
+			continue;
+		}
+		const FPickBox Box = MakePickBox(FBox(BoneBox), Component.GetBoneTransform(Bone));
+		AddBox(Geometry, Box, /*bProxy*/ false);
+		double T = 0.0;
+		if (AcWorldPick::IntersectRayBounds(Origin, Direction, Box, T) && T <= MaxPickDistanceCm)
+		{
+			NoteExactHit(Geometry, T, EShapeSource::BoneBoxes);
+		}
+	}
+	return true;
+}
+
 static void AddSkinnedShapes(const USkinnedMeshComponent& Component, const FSkinnedBasisSources& BasisSources,
 	const FVector& Origin, const FVector& Direction, FObjectGeometry& Geometry)
 {
@@ -297,24 +306,8 @@ static void AddSkinnedShapes(const USkinnedMeshComponent& Component, const FSkin
 	// A runtime rig is rigid: every AC part rides one bone, so the part's box at this frame's bone
 	// pose is a tight per-part pick shape (head, torso, a door leaf).
 	const FAcRuntimeSkeletalBoundsBasis* Basis = Mesh ? BasisSources.Find(*Mesh) : nullptr;
-	if (Basis && Basis->BoneBoxes.Num() == Mesh->GetRefSkeleton().GetNum())
+	if (Basis && AddPosedBoxes(Component, Basis->BoneBoxes, Origin, Direction, Geometry))
 	{
-		NoteSource(Geometry, EShapeSource::BoneBoxes);
-		for (int32 Bone = 0; Bone < Basis->BoneBoxes.Num(); ++Bone)
-		{
-			const FBox3f& BoneBox = Basis->BoneBoxes[Bone];
-			if (!BoneBox.IsValid)
-			{
-				continue;
-			}
-			const FPickBox Box = MakePickBox(FBox(BoneBox), Component.GetBoneTransform(Bone));
-			AddBox(Geometry, Box, /*bProxy*/ false);
-			double T = 0.0;
-			if (AcWorldPick::IntersectRayBounds(Origin, Direction, Box, T) && T <= MaxPickDistanceCm)
-			{
-				NoteExactHit(Geometry, T, EShapeSource::BoneBoxes);
-			}
-		}
 		return;
 	}
 	// An imported rig (authored creature, Restored skin): its own bounds, never the actor's, which
@@ -343,12 +336,16 @@ bool AcWorldPick::IsPickEffect(const USceneComponent& Component)
 	return false;
 }
 
-/** The pick geometry of every rendered mesh on the actor. Particle emitters and other effects (NoPickTag)
- *  never count: a spell aura, a lifestone's glow, a portal's swirl bound or a forge's smoke volume would
- *  otherwise swallow clicks meant for its neighbours. */
-static void GatherObjectGeometry(const AActor& Actor, const FSkinnedBasisSources& BasisSources,
+void AcWorldPick::GatherObjectGeometry(const AActor& Actor, const FDrawnBody& Body, const FSkinnedBasisSources& BasisSources,
 	const FVector& Origin, const FVector& Direction, FObjectGeometry& Geometry)
 {
+	// Each vertex once, with the bone that moves it most: a skirt that follows several bones is not whole on each.
+	const bool bBodyShapes = Body.Component && Body.Basis && Body.Component->bRenderInMainPass &&
+		AddPosedBoxes(*Body.Component, Body.Basis->GetFigureBoxes(), Origin, Direction, Geometry);
+	if (bBodyShapes)
+	{
+		Geometry.MeshName = GetNameSafe(Body.Component->GetSkinnedAsset());
+	}
 	TInlineComponentArray<UPrimitiveComponent*> Primitives(&Actor);
 	for (UPrimitiveComponent* Primitive : Primitives)
 	{
@@ -359,6 +356,10 @@ static void GatherObjectGeometry(const AActor& Actor, const FSkinnedBasisSources
 		}
 		if (const USkinnedMeshComponent* Skinned = Cast<USkinnedMeshComponent>(Primitive))
 		{
+			if (bBodyShapes && !Skinned->bRenderInMainPass)
+			{
+				continue; // the rig the body is drawn in place of; one that still draws worn layers stays
+			}
 			AddSkinnedShapes(*Skinned, BasisSources, Origin, Direction, Geometry);
 		}
 		else if (UStaticMeshComponent* StaticMesh = Cast<UStaticMeshComponent>(Primitive))
@@ -569,6 +570,8 @@ uint32 UAcBridgeSubsystem::PickTargetUnderCursor(uint32 PlayerObjectId, AcWorldP
 	// mirror's actors -- exactly the usable set: doors, NPCs, items, never terrain or scenery -- are
 	// tested against their own geometry instead.
 	const FSkinnedBasisSources BasisSources{RuntimeSkeletalCache, CharacterPresentation};
+	TMap<uint32, const UAcCreaturePilotComponent*> Bodies;
+	UAcCreaturePilotComponent::GetPresenting(*World, Bodies);
 	TArray<FScoredObject, TInlineAllocator<8>> Scored;
 	int32 Considered = 0;
 	for (const TPair<uint32, TWeakObjectPtr<AActor>>& Pair : Mirror->GetMirroredActors())
@@ -590,6 +593,13 @@ uint32 UAcBridgeSubsystem::PickTargetUnderCursor(uint32 PlayerObjectId, AcWorldP
 		// its bounding sphere within the kept pixel band of the ray.
 		FVector Center, Extent;
 		Actor->GetActorBounds(/*bOnlyCollidingComponents*/ false, Center, Extent);
+		FDrawnBody Body;
+		if (const UAcCreaturePilotComponent* Pilot = Bodies.FindRef(Pair.Key))
+		{
+			Body.Component = Pilot;
+			Body.Basis = Pilot->GetBoundsBasis();
+			(FBox::BuildAABB(Center, Extent) + Pilot->Bounds.GetBox()).GetCenterAndExtents(Center, Extent);
+		}
 		const double Radius = Extent.Size();
 		const FVector ToCenter = Center - ObjectRayOrigin;
 		const double AlongRay = FVector::DotProduct(ToCenter, RayDir);
@@ -608,7 +618,7 @@ uint32 UAcBridgeSubsystem::PickTargetUnderCursor(uint32 PlayerObjectId, AcWorldP
 		Object.Id = Pair.Key;
 		Object.Actor = Actor;
 		Object.bCharacter = bCharacter;
-		GatherObjectGeometry(*Actor, BasisSources, ObjectRayOrigin, RayDir, Object.Geometry);
+		AcWorldPick::GatherObjectGeometry(*Actor, Body, BasisSources, ObjectRayOrigin, RayDir, Object.Geometry);
 		Object.Result.bSelf = Pair.Key == PlayerObjectId;
 		Object.Result.bExactHit = Object.Geometry.bExactHit;
 		Object.Result.HitDistance = Object.Geometry.HitDistance;

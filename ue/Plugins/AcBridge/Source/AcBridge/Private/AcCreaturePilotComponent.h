@@ -88,6 +88,12 @@ public:
 	 *  the hysteresis band (15% above it to go Near, 15% below it to leave), or not measured lately (the crowd LOD is off),
 	 *  so it never stays coarse for want of a measure. */
 	bool WantsNearPayload(bool bNearNow, double NowSeconds) const;
+	/** Hold its payload Near until UntilSeconds (FPlatformTime::Seconds), whatever its size on screen: a review capture
+	 *  frames it closer than play does (#10272). */
+	void HoldNearPayload(double UntilSeconds) { NearHeldUntilSeconds = UntilSeconds; }
+	double GetNearPayloadHeldUntil() const { return NearHeldUntilSeconds; }
+	/** Whether it draws its payload's Far load now: only the coarsest level, with small maps (ADR 0057). */
+	bool IsFarPayload() const { return bFarPayload; }
 	/** Its last measured screen size (0 when not drawn lately or never measured): how its payload ranks for the Near
 	 *  budget (ADR 0057 phase 3). */
 	double GetDetailScreenSize() const { return DetailScreenSize; }
@@ -105,6 +111,8 @@ public:
 	 * so a view of the mirrored actor alone misses it (#3180).
 	 */
 	static UAcCreaturePilotComponent* FindPresenting(const UWorld& World, uint32 ObjectId);
+	/** Every pilot FindPresenting would find in World, by object: one walk for a caller that asks about many. */
+	static void GetPresenting(const UWorld& World, TMap<uint32, const UAcCreaturePilotComponent*>& OutByObject);
 	/** Whether the accepted authored pose uses the current mirrored source bones. */
 	bool HasPresentedSourcePose() const;
 	bool HasFrozenReviewPose() const { return bReviewFrozen && !ReviewFrozenPose.IsEmpty(); }
@@ -116,6 +124,8 @@ public:
 	void BindWaterAuraComponent(UNiagaraComponent& Component);
 
 private:
+	/** Drawn in World in place of its source: AdoptDriver shows the pilot only then. */
+	bool IsPresentingIn(const UWorld& World) const;
 	friend class FAcCreatureReviewSession;
 	friend class UAcCreaturePilotSetComponent;
 	FString AuthoredDirectory;
@@ -216,6 +226,8 @@ private:
 	double DetailScreenSize = 0.0;
 	double DetailCoarsestBelow = 0.0;
 	double DetailMeasuredSeconds = -1.0e9;
+	/** HoldNearPayload's end. */
+	double NearHeldUntilSeconds = 0.0;
 	FAcCharacterLodRule LodRule;
 	FAcCreaturePilotGrips Grips;
 	TSet<uint32> SeatedChildren;

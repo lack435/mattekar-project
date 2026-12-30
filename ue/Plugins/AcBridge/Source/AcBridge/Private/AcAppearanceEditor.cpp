@@ -124,6 +124,8 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 	{
 		return;
 	}
+	// A move not passed on yet was of the rows as they were: another page or heritage never takes it.
+	HeldSlider.Reset();
 	// The rows are pooled by field: re-added (in order) only when the row set changes, else rebound in place, so
 	// a stepper clicked now keeps its place and its Slate.
 	TArray<int32> Keys;
@@ -366,6 +368,7 @@ void UAcAppearanceEditor::ShowAppearance(const FAcPreWorldCreationCatalogState& 
 
 void UAcAppearanceEditor::ClearPanel()
 {
+	HeldSlider.Reset();
 	if (Panel && !LaidOutKeys.IsEmpty())
 	{
 		Panel->ClearChildren();
@@ -702,6 +705,7 @@ void UAcAppearanceEditor::HandleSliderChanged(float Value)
 	{
 		return;
 	}
+	HeldSlider.Reset();
 	const int32 Wanted = FMath::RoundToInt(Value);
 	for (const TPair<int32, TObjectPtr<UAcUiSlider>>& Entry : Sliders)
 	{
@@ -709,10 +713,21 @@ void UAcAppearanceEditor::HandleSliderChanged(float Value)
 		const UAcUiStepper* Stepper = Steppers.FindRef(Entry.Key);
 		if (Entry.Value && Stepper && Shown && FMath::RoundToInt(Entry.Value->GetValue()) == Wanted && Wanted != *Shown)
 		{
-			const FAcUiPayload& Payload = Stepper->GetPayload();
-			RequestNumber(static_cast<EAcPreWorldCreationField>(Payload.Id), static_cast<int32>(Payload.Aux), Wanted);
+			HeldSlider = Entry.Key;
+			HeldSliderValue = Wanted;
 			return;
 		}
+	}
+}
+
+void UAcAppearanceEditor::ApplyHeldSlider()
+{
+	const UAcUiStepper* Stepper = HeldSlider ? Steppers.FindRef(*HeldSlider) : nullptr;
+	HeldSlider.Reset();
+	if (Stepper)
+	{
+		const FAcUiPayload& Payload = Stepper->GetPayload();
+		RequestNumber(static_cast<EAcPreWorldCreationField>(Payload.Id), static_cast<int32>(Payload.Aux), HeldSliderValue);
 	}
 }
 

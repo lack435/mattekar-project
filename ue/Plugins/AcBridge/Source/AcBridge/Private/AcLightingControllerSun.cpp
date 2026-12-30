@@ -21,7 +21,7 @@
 //                        flat ambient RGB
 // Defaults are the Lumen remaster values (ADR 0041; matched by UAcBridgeSettings, which owns
 // these two). Raster diagnostic: 40 / 24 by console.
-static TAutoConsoleVariable<float> CVarSunLux(TEXT("ac.SunLux"), 400.0f,
+TAutoConsoleVariable<float> AcLightingRig::CVarSunLux(TEXT("ac.SunLux"), 400.0f,
 	TEXT("Geometry sun brightness (lux) at full client sun intensity (day/night scales it)."));
 
 // 0.012 (#1468 night pass): with the sky light now following the visible moon (higher than
@@ -80,40 +80,37 @@ static void TurnShadowLight(ADirectionalLight& Light, const FRotator& Target)
 	}
 }
 
-void UAcLightingController::ApplyGeometrySunLights(const FVector& GeomToLight, const FLinearColor& MoonTint,
-	const FRotator& SunRot, const FLinearColor& WeatherSunColor, float SunScale, float MoonLux, float MoonBlend,
-	bool bHasSunDirection, const FAcWeatherLightingOverlay& WeatherOverlay)
+void UAcLightingController::ApplyGeometrySunLights(const FLinearColor& WeatherSunColor, float SunScale,
+	float MoonLux, float MoonBlend, bool bHasSunDirection, const FAcWeatherLightingOverlay& WeatherOverlay)
 {
 	for (const TObjectPtr<ADirectionalLight>& Sun : SunLights)
 	{
 		if (Sun)
 		{
-			if (MoonLux > 0.0f)
+			if (MoonLux > 0.0f || bHasSunDirection)
 			{
-				// Moon mode: one continuous formula -- the client direction while the sun is
-				// up, the moon (or the night-elevated azimuth) once it sets, so geometry
-				// shadows agree with the visible sky to within ac.ShadowLightStepDeg (exactly
-				// at 0; the sky-only atmosphere light below follows every frame).
-				TurnShadowLight(*Sun, (-GeomToLight).Rotation());
-			}
-			else if (bHasSunDirection)
-			{
-				TurnShadowLight(*Sun, SunRot);
+				// A directional light points along the light's travel direction (away from the sun).
+				// Moon mode: the client direction while the sun is up, the moon (or the night-elevated
+				// azimuth) once it is the stronger, so geometry shadows agree with the visible sky to
+				// within ac.ShadowLightStepDeg (exactly at 0; the sky-only atmosphere light below
+				// follows every frame). Between two bodies the light is dark while it turns (#10291).
+				TurnShadowLight(*Sun, (-GroundLight.Body.Dir).Rotation());
 			}
 			if (ULightComponent* Light = Sun->GetLightComponent())
 			{
 				Light->SetLightColor(MoonLux > 0.0f
-					? FMath::Lerp(WeatherSunColor, MoonTint, MoonBlend)
+					? FMath::Lerp(WeatherSunColor, GroundLight.Body.Tint, MoonBlend)
 					: WeatherSunColor);
 				// Zero-length sunlight is authoritative night, not an invalid direction;
 				// the moon term is what keeps night geometry directional when enabled.
 				// In moon mode the residual sun term fades out by MoonBlend (the client
 				// still publishes ~0.215 sun scale at authored night, ~54 lux otherwise).
-				// The moon term carries the slot's elevation normalisation (#1476).
+				// The moon term carries the moon's elevation normalisation (#1476).
 				Light->SetIntensity(
-					(FMath::Max(0.0f, CVarSunLux.GetValueOnGameThread()) * SunScale *
-							(1.0f - MoonBlend) +
-						MoonLux * MoonBlend * PrimaryMoonSlot.Scale) *
+					(FMath::Max(0.0f, AcLightingRig::CVarSunLux.GetValueOnGameThread()) * SunScale *
+							(1.0f - MoonBlend) * GroundLight.Body.SunScale +
+						MoonLux * MoonBlend * GroundLight.Body.MoonScale) *
+					GroundLight.GetStrength() *
 					(1.0f - WeatherOverlay.CloudShadow) *
 					FMath::Max(0.0f, WeatherOverlay.SunIntensityMultiplier));
 				// Moon-glade tame (see CVarMoonSpecularScale): sanitize the cvar (a
@@ -136,7 +133,7 @@ void UAcLightingController::ApplyGeometrySunLights(const FVector& GeomToLight, c
 	}
 }
 
-void UAcLightingController::ApplyAtmosphereSunLight(const FVector& GeomToLight, const FVector* RealToSun,
+void UAcLightingController::ApplyAtmosphereSunLight(const FVector& ToSkyLight, const FVector* RealToSun,
 	const FLinearColor& AmbSourceColor, const FLinearColor& SunColor, float DayBlend, bool bSecondMoonLit)
 {
 	if (AtmosphereSun)
@@ -148,9 +145,9 @@ void UAcLightingController::ApplyAtmosphereSunLight(const FVector& GeomToLight, 
 		// never geometry (all channels are off). It follows the same moon-driven
 		// direction as the geometry light (#1468): otherwise the clouds were lit from the
 		// old due-east azimuth while the shadows came from the visible moon, a second
-		// light source with nothing in the sky to explain it. By day GeomToLight is the
+		// light source with nothing in the sky to explain it. By day ToSkyLight is the
 		// exact client sun direction, so the daytime sky is unchanged.
-		AtmosphereSun->SetActorRotation((-GeomToLight).Rotation());
+		AtmosphereSun->SetActorRotation((-ToSkyLight).Rotation());
 		if (SecondMoonAtmosphereSun && bSecondMoonLit)
 		{
 			// The second moon's sky/cloud light: same authored ambient-source tint as the
@@ -186,7 +183,7 @@ void UAcLightingController::ApplyAtmosphereSunLight(const FVector& GeomToLight, 
 				float RealSun = 0.0f;
 				if (RealToSun)
 				{
-					const float CosDeviation = FVector::DotProduct(GeomToLight.GetSafeNormal(), RealToSun->GetSafeNormal());
+					const float CosDeviation = FVector::DotProduct(ToSkyLight.GetSafeNormal(), RealToSun->GetSafeNormal());
 					const float DeviationDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(CosDeviation, -1.0f, 1.0f)));
 					RealSun = 1.0f - FMath::SmoothStep(AcLightingMoon::AcSunBaseDiscAngleDeg,
 						4.0f * AcLightingMoon::AcSunBaseDiscAngleDeg, DeviationDeg);
@@ -305,7 +302,7 @@ void UAcLightingController::RestoreSunBaseline()
 				if (ULightComponent* Light = Sun->GetLightComponent())
 				{
 					Light->SetLightColor(LastBaseSunColor);
-					Light->SetIntensity(FMath::Max(0.0f, CVarSunLux.GetValueOnGameThread()) * LastBaseSunScale);
+					Light->SetIntensity(FMath::Max(0.0f, AcLightingRig::CVarSunLux.GetValueOnGameThread()) * LastBaseSunScale);
 				}
 			}
 		}
@@ -327,7 +324,7 @@ void UAcLightingController::RestoreSunBaseline()
 	}
 }
 
-void UAcLightingController::UpdateCloudShadows(const FVector& GeomToLight, float MoonBlend, bool bIndoors)
+void UAcLightingController::UpdateCloudShadows(const FVector& ToGroundLight, float MoonBlend, bool bIndoors)
 {
 	if (SunLights.IsEmpty())
 	{
@@ -356,7 +353,7 @@ void UAcLightingController::UpdateCloudShadows(const FVector& GeomToLight, float
 	const UAcWeatherDomain* Weather = Subsystem ? Subsystem->GetDomain<UAcWeatherDomain>() : nullptr;
 	const bool bEnabled = !bIndoors && Weather && CVarCloudShadows.GetValueOnGameThread() != 0;
 	const FAcCloudFieldState* FieldPtr = bEnabled ? &Weather->GetCloudFieldState() : nullptr;
-	const FVector SunDir = GeomToLight.GetSafeNormal();
+	const FVector SunDir = ToGroundLight.GetSafeNormal();
 	const float UserScale = FMath::Clamp(CVarCloudShadowStrength.GetValueOnGameThread(), 0.0f, 1.0f);
 	const float Strength = FieldPtr
 		? AcLightingMath::CloudShadowStrength(

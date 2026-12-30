@@ -458,10 +458,11 @@ bool FAcPreWorldTypedAttributeTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("over 10 to 100"), Slider->GetMinValue() == 10.0f && Slider->GetMaxValue() == 100.0f);
 	TestEqual(TEXT("at the attribute's value"), FMath::RoundToInt(Slider->GetValue()), 10);
-	const auto Drag = [Slider](float Value)
+	const auto Drag = [Slider, Screen](float Value)
 	{
 		Slider->SetValue(Value);
 		Slider->OnValueChanged.Broadcast(Value);
+		FAcPreWorldScreenTestAccess::Tick(*Screen);
 	};
 	Drag(81.0f);
 	ExpectAttributes(TEXT("Strength dragged to 81 spends exactly the credits left"), {81, 24, 38, 59, 79, 99});
@@ -524,8 +525,125 @@ bool FAcPreWorldTypedAttributeTest::RunTest(const FString& Parameters)
 	}
 	RefitSlider->SetValue(static_cast<float>(BeforeRefit + 5));
 	RefitSlider->OnValueChanged.Broadcast(static_cast<float>(BeforeRefit + 5));
+	FAcPreWorldScreenTestAccess::Tick(*Screen);
 	TestEqual(TEXT("nor is a drag"), static_cast<int32>(Domain->GetPresentedCreation().attributes[1]), BeforeRefit);
 	TestEqual(TEXT("whose slider goes back"), FMath::RoundToInt(RefitSlider->GetValue()), BeforeRefit);
+	return true;
+}
+
+// #10297: a drag of an attribute's slider costs the frame one change however often the mouse moves in it. The page shows
+// its numbers and points at once, the rest of the page stands, and the figure, which no attribute changes, is not
+// composed again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldAttributeDragTest,
+	"Mattekar.UI.PreWorld.AttributeDragRefreshesItsNumbers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldAttributeDragTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcPreWorldScreenTests;
+	const FOldScreens Old;
+	ExpectNoPlayerFocus(*this);
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+	if (!Screen)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Screen->RemoveFromParent(); };
+
+	TSharedRef<FAcPreWorldNativeCreation> Creator = MakeShared<FAcPreWorldNativeCreation>();
+	Creator->Generation = 1;
+	AcCore::FCreationGender Gender{};
+	Gender.Eyes.resize(1);
+	Gender.Noses.resize(2);
+	Gender.Mouths.resize(1);
+	Gender.HairPaletteSetIds.resize(1);
+	Gender.EyePaletteIds.resize(1);
+	Gender.HairStyles.resize(1);
+	AcCore::FCreationHeritage Heritage{};
+	Heritage.AttributeCredits = 330;
+	Heritage.SkillCredits = 52;
+	Heritage.Genders = {{1, Gender}};
+	Heritage.Templates = {{"Custom", 0, 0, {55, 55, 55, 55, 55, 55}, {}, {}}};
+	Creator->Tables.CharacterGeneration.Heritages.emplace(1u, Heritage);
+	Creator->Tables.CharacterGeneration.StartingAreas = {{"Holtburg", {}}};
+	Creator->Tables.Skills[1].Costs = {4, 8};
+	Creator->Choice.Heritage = 1;
+	Creator->Choice.Gender = 1;
+	Creator->Choice.Template = 0;
+	if (!TestTrue(TEXT("the creator opens"), Creator->Refit(Creator->Choice, true, true)))
+	{
+		return false;
+	}
+	Creator->BuildCatalog();
+	// A composed figure, as the DATs would give it: composing another without them leaves none.
+	Creator->Figure.bPreviewValid = true;
+	Creator->Figure.PreviewSetupId = 0x02000001;
+	Creator->FigureChoice = Creator->Choice;
+
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	OpenCreation(*Domain->GetModel());
+	Domain->NativeCreation = Creator;
+	Domain->PublishNativeCreation();
+	// The session's part (SubmitNativeCreationOperation): the native creator takes the draft and it is published.
+	int32 Sent = 0;
+	FAcUiModelTestAccess::SetPreWorldOperationSender(*Domain, [&Sent, Domain, Creator](uint32 Operation)
+	{
+		++Sent;
+		Domain->bCreationDraftAppliedThisTick = Operation == AC_PREWORLD_OPERATION_APPLY_PROPOSAL &&
+			Creator->Apply(Domain->GetPresentedCreation(), false);
+		return Domain->bCreationDraftAppliedThisTick;
+	});
+	Screen->SetPreWorldDomain(Domain);
+	Click(*Screen, PageButtons[1]);
+	UAcUiSlider* Slider = Find<UAcUiSlider>(*Screen, TEXT("CreationAttribute0Slider"));
+	const UAcUiStepper* Strength = Find<UAcUiStepper>(*Screen, TEXT("CreationAttribute0"));
+	const UTextBlock* Points = Find<UTextBlock>(*Screen, TEXT("PreWorldCreationPointsValue"));
+	UTextBlock* Title = Find<UTextBlock>(*Screen, TEXT("PreWorldTitle"));
+	if (!TestTrue(TEXT("the page has its controls"), Slider && Strength && Points && Title))
+	{
+		return false;
+	}
+	// Whatever writes the title again refreshes the whole screen.
+	const FText Untouched = FText::FromString(TEXT("untouched"));
+	Title->SetText(Untouched);
+	const auto Move = [Slider](float Value)
+	{
+		Slider->SetValue(Value);
+		Slider->OnValueChanged.Broadcast(Value);
+	};
+	for (const float Value : {50.0f, 40.0f, 30.0f})
+	{
+		Move(Value);
+	}
+	TestEqual(TEXT("the moves of one frame wait for its end"), Sent, 0);
+	FAcPreWorldScreenTestAccess::Tick(*Screen);
+	TestEqual(TEXT("and go as one"), Sent, 1);
+	TestEqual(TEXT("the last"), Domain->GetPresentedCreation().attributes[0], 30u);
+	TestEqual(TEXT("its number shows it"), Strength->GetValue(), 30);
+	TestEqual(TEXT("with the points it gave back"), Points->GetText().ToString(), FString(TEXT("25")));
+	TestTrue(TEXT("the draft is settled in the same frame"), Domain->IsCreationSettled());
+	TestTrue(TEXT("the rest of the screen stands"), Title->GetText().EqualTo(Untouched));
+	TestTrue(TEXT("and the figure is the one composed before"),
+		Domain->GetModel()->GetCreationState().bPreviewValid);
+
+	// The native creator answers at once: no operation of the mailbox stays open.
+	Domain->PendingOperation = {};
+	Move(60.0f);
+	Move(30.0f);
+	FAcPreWorldScreenTestAccess::Tick(*Screen);
+	TestEqual(TEXT("a drag back to where it was in one frame changes nothing"), Sent, 1);
+
+	TestTrue(TEXT("a nose is chosen"), Domain->StepCreation(EAcPreWorldCreationField::Nose, 0, 1));
+	TestFalse(TEXT("which refreshes the page"), Title->GetText().EqualTo(Untouched));
+	TestFalse(TEXT("and asks for its own figure"),
+		Domain->GetModel()->GetCreationState().bPreviewValid);
+
+	Move(80.0f);
+	Click(*Screen, PageButtons[0]);
+	FAcPreWorldScreenTestAccess::Tick(*Screen);
+	TestEqual(TEXT("a move the page was left on is dropped"), Domain->GetPresentedCreation().attributes[0], 30u);
 	return true;
 }
 

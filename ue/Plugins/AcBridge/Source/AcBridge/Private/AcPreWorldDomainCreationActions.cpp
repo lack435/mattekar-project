@@ -255,7 +255,7 @@ bool UAcPreWorldDomain::DragCreationAttribute(int32 Attribute, int32 Wanted, boo
 	AcPreWorldCreationProposal Draft = GetPresentedCreation();
 	int32 Next = CreationBalanceNext;
 	if (!AcPreWorldCreationCredits::DragAttribute(Draft, GetPresentedTotalAttributeCredits(), Attribute, Wanted, Locks,
-		Next) || !RequestApplyCreation(Draft))
+		Next) || !ApplyCreationDraft(Draft, true))
 	{
 		return false;
 	}

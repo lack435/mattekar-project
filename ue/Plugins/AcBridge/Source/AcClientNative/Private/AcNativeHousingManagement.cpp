@@ -154,6 +154,67 @@ void FAcNativeHousing::FinishManagement(uint32 State, uint32 Error)
 	}
 }
 
+TArray<FAcNativeHousingManagement> FAcNativeHousing::GetManagementSteps() const
+{
+	TArray<FAcNativeHousingManagement> Steps;
+	if (!Management)
+	{
+		return Steps;
+	}
+	const EHousingActionType Action = Management->Action;
+	const bool bRemovesGuests = Action == EHousingActionType::RemoveGuest || Action == EHousingActionType::RemoveAllGuests;
+	if (!bAccessFromChat || !Access || (!bRemovesGuests && Action != EHousingActionType::RemoveAllStorage))
+	{
+		Steps.Add(*Management);
+		return Steps;
+	}
+	// Classic GDL keeps storage guests on a list of their own, and its clear-all actions leave the names on either list.
+	for (const AcCore::FHouseGuest& Guest : Access->Guests)
+	{
+		if (Action == EHousingActionType::RemoveGuest &&
+			FCStringAnsi::Stricmp(Guest.Name.c_str(), Management->Name.c_str()) != 0)
+		{
+			continue;
+		}
+		FAcNativeHousingManagement Step = *Management;
+		Step.Name = Guest.Name;
+		Step.bValue = false;
+		if (bRemovesGuests)
+		{
+			Step.Action = EHousingActionType::RemoveGuest;
+			Steps.Add(Step);
+		}
+		if (Guest.StoragePermission)
+		{
+			Step.Action = EHousingActionType::SetGuestStorage;
+			Steps.Add(Step);
+		}
+	}
+	if (Steps.IsEmpty())
+	{
+		Steps.Add(*Management);
+	}
+	return Steps;
+}
+
+bool FAcNativeHousing::ObserveChatLine(const std::string& Line, double Now)
+{
+	const bool bReply = HousePosition && ChatReply.Read(Line, Now);
+	const bool bOwnRead = AccessQueryHouseGeneration && Now >= TypedAccessReadDeadline;
+	TakeChatReply(Now);
+	return bReply && bOwnRead;
+}
+
+void FAcNativeHousing::TakeChatReply(double Now)
+{
+	if (const std::optional<AcCore::FHouseAccessRestrictions> Reply = ChatReply.Take(Now))
+	{
+		TypedAccessReadDeadline = 0.0;
+		bAccessFromChat = true;
+		ObserveAccess(*Reply, Now);
+	}
+}
+
 void FAcNativeHousing::ObserveAccess(const AcCore::FHouseAccessRestrictions& Restrictions, double Now)
 {
 	if (ExpireAccessQuery(Now))

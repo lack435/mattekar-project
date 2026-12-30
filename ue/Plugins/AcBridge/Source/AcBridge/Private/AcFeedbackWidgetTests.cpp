@@ -110,7 +110,7 @@ namespace AcFeedbackWidgetTests
 }
 
 // Send is off, with the reason on its tooltip, until a message is long enough; while the player must wait; and in
-// a build with no key. A bug report attaches the log by default, an idea does not.
+// a build with no key. Either kind attaches the log by default.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackWidgetSendStatesTest,
 	"Mattekar.UI.Feedback.SendStates",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -139,10 +139,16 @@ bool FAcFeedbackWidgetSendStatesTest::RunTest(const FString& Parameters)
 		Fixture.Window->Refresh();
 		TestTrue(TEXT("today's reports spent"), Fixture.SendReason().Contains(TEXT("tomorrow")));
 
-		TestFalse(TEXT("an idea leaves the log out"), Fixture.Window->IsLogAttached());
+		TestTrue(TEXT("an idea attaches the log"), Fixture.Window->IsLogAttached());
 		Fixture.Window->GetKindStrip()->OnTabSelected.Broadcast(1);
 		TestEqual(TEXT("the second tab is a bug report"), Fixture.Window->GetKind(), EAcFeedbackKind::Bug);
 		TestTrue(TEXT("a bug report attaches the log"), Fixture.Window->IsLogAttached());
+		// #10299: what the player unticked stays unticked, whichever way they switch.
+		Fixture.SetCheck(*Fixture.Window->GetLogCheck(), false);
+		Fixture.Window->GetKindStrip()->OnTabSelected.Broadcast(0);
+		TestFalse(TEXT("unticked, the log stays out of an idea"), Fixture.Window->IsLogAttached());
+		Fixture.Window->GetKindStrip()->OnTabSelected.Broadcast(1);
+		TestFalse(TEXT("and out of a bug report"), Fixture.Window->IsLogAttached());
 		Fixture.Window->Begin(EAcFeedbackKind::Feedback, TEXT("A second message"));
 		TestEqual(TEXT("Begin keeps the message it is given"), Fixture.Window->GetMessage(), FString(TEXT("A second message")));
 
@@ -158,8 +164,8 @@ bool FAcFeedbackWidgetSendStatesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// The screenshot check is off with no picture; with one it shows its preview while ticked. It starts ticked for a bug
-// report and unticked for an idea, in every new window, whatever the player chose last time.
+// The screenshot check is off with no picture; with one it shows its preview while ticked. It starts ticked for
+// either kind in every new window, whatever the player chose last time.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFeedbackWidgetScreenshotTest,
 	"Mattekar.UI.Feedback.ScreenshotPreview",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -181,16 +187,16 @@ bool FAcFeedbackWidgetScreenshotTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("a picture enables the check"), Check.GetIsEnabled());
-	TestFalse(TEXT("an idea starts without it"), Fixture.Window->IsScreenshotAttached());
-	TestFalse(TEXT("the preview waits for the tick"), Preview->IsVisible());
-	Fixture.SetCheck(Check, true);
-	TestTrue(TEXT("ticked, it is attached"), Fixture.Window->IsScreenshotAttached());
+	TestTrue(TEXT("an idea starts with it"), Fixture.Window->IsScreenshotAttached());
 	TestTrue(TEXT("and previewed"), Preview->IsVisible());
 	Fixture.SetCheck(Check, false);
 	TestFalse(TEXT("unticked, the preview goes"), Preview->IsVisible());
 	Fixture.Window->GetKindStrip()->OnTabSelected.Broadcast(1);
-	TestTrue(TEXT("a bug report ticks it"), Fixture.Window->IsScreenshotAttached());
+	TestFalse(TEXT("a switch to a bug report leaves it unticked"), Fixture.Window->IsScreenshotAttached());
+	Fixture.SetCheck(Check, true);
+	TestTrue(TEXT("ticked again, it is attached"), Fixture.Window->IsScreenshotAttached());
 	TestTrue(TEXT("and shows its preview"), Preview->IsVisible());
+	Fixture.SetCheck(Check, false);
 	{
 		// A new bug report starts ticked even though the player unticked it last time.
 		UAcFeedbackWidget* Next = CreateWidget<UAcFeedbackWidget>(Fixture.Viewport.World, UAcFeedbackWidget::StaticClass());

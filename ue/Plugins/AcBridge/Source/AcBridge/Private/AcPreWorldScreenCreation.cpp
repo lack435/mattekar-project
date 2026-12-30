@@ -76,15 +76,7 @@ void UAcPreWorldScreen::RefreshCreation()
 	AcPreWorldScreenPrivate::SetPreWorldAccessibleText(
 		StatusText, FText::FromString(Status));
 	AnnounceStatusIfChanged(Status);
-	// The credits follow the presented draft (predicted from the catalog's costs) until the echo confirms them.
-	const int32 RemainingAttributeCredits = Model->HasCreationState()
-		? Domain->GetPresentedRemainingAttributeCredits() : 0;
-	CapacityText->SetText(FText::FromString(FString::Printf(
-		TEXT("Attributes: %d remaining of %u. Skills: %d remaining of %u."),
-		RemainingAttributeCredits,
-		State.TotalAttributeCredits,
-		Model->HasCreationState() ? Domain->GetPresentedRemainingSkillCredits() : 0,
-		State.TotalSkillCredits)));
+	RefreshCreationCredits();
 
 	if (Domain->NativeCreation && Domain->NativeCreationName.IsSet())
 	{
@@ -173,17 +165,7 @@ void UAcPreWorldScreen::RefreshCreation()
 	CancelCreateButton->SetIsEnabled(!bPending);
 	const bool bNameReady =
 		!DraftName.TrimStartAndEnd().IsEmpty();
-	const bool bNeedsAttributeConfirmation =
-		RemainingAttributeCredits > 0;
-	SubmitCreateButton->SetVisibility(
-		bNeedsAttributeConfirmation
-			? ESlateVisibility::Collapsed
-			: ESlateVisibility::Visible);
 	SubmitCreateButton->SetIsEnabled(bReady && bNameReady);
-	ConfirmAttributesButton->SetVisibility(
-		bNeedsAttributeConfirmation
-			? ESlateVisibility::Visible
-			: ESlateVisibility::Collapsed);
 	ConfirmAttributesButton->SetIsEnabled(
 		bReady && bNameReady);
 	// #2248: a disabled create action says why on its tooltip; an enabled one has none.
@@ -218,9 +200,32 @@ void UAcPreWorldScreen::RefreshCreation()
 	RefreshCreationTabs();
 }
 
+void UAcPreWorldScreen::RefreshCreationCredits()
+{
+	const UAcPreWorldModel* Model = Domain ? Domain->GetModel() : nullptr;
+	if (!Model || !CapacityText || !SubmitCreateButton || !ConfirmAttributesButton)
+	{
+		return;
+	}
+	// The credits follow the presented draft (predicted from the catalog's costs) until the echo confirms them.
+	const FAcPreWorldCreationStateState& State = Model->GetCreationState();
+	const int32 AttributeCredits = Model->HasCreationState() ? Domain->GetPresentedRemainingAttributeCredits() : 0;
+	const int32 SkillCredits = Model->HasCreationState() ? Domain->GetPresentedRemainingSkillCredits() : 0;
+	CapacityText->SetText(FText::FromString(FString::Printf(
+		TEXT("Attributes: %d remaining of %u. Skills: %d remaining of %u."),
+		AttributeCredits, State.TotalAttributeCredits, SkillCredits, State.TotalSkillCredits)));
+	SubmitCreateButton->SetVisibility(AttributeCredits > 0 ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	ConfirmAttributesButton->SetVisibility(AttributeCredits > 0 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+}
+
 void UAcPreWorldScreen::RebuildCreationControls()
 {
 	RequestLayoutSettle();
+	ShowCreationControls();
+}
+
+void UAcPreWorldScreen::ShowCreationControls()
+{
 	if (Domain == nullptr || Domain->GetModel() == nullptr ||
 		CreationStepsBox == nullptr || CreationNoteText == nullptr || WidgetTree == nullptr || AppearanceEditor == nullptr)
 	{

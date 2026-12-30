@@ -586,13 +586,13 @@ FSoftObjectPath UAcRegionalScenerySubsystem::FindGround(uint32 Landblock, const 
 }
 
 FGraphEventArray UAcRegionalScenerySubsystem::RequestGroundPipelines(UMaterialInterface& Material,
-	const UStaticMeshComponent& Surface, EPSOPrecachePriority Priority, bool bLumenCards)
+	const UStaticMeshComponent* Surface, EPSOPrecachePriority Priority, bool bLumenCards)
 {
 	FPSOPrecacheParams Params;
-	Params.bCastShadow = Surface.CastShadow;
-	Params.bCastShadowAsTwoSided = Surface.bCastShadowAsTwoSided;
+	Params.bCastShadow = !Surface || Surface->CastShadow;
+	Params.bCastShadowAsTwoSided = !Surface || Surface->bCastShadowAsTwoSided;
 	Params.bAffectDynamicIndirectLighting = bLumenCards;
-	Params.SetMobility(Surface.Mobility);
+	Params.SetMobility(Surface ? Surface->Mobility.GetValue() : EComponentMobility::Static);
 	return AcUtil::RequestMeshPipelines(Material, Params, Priority);
 }
 
@@ -625,7 +625,7 @@ static bool IsGroundMaterialReady(UMaterialInterface& Material, const UStaticMes
 	{
 		return true;
 	}
-	const FGraphEventArray Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(Material, Surface, EPSOPrecachePriority::High,
+	const FGraphEventArray Compiling = UAcRegionalScenerySubsystem::RequestGroundPipelines(Material, &Surface, EPSOPrecachePriority::High,
 		/*bLumenCards=*/!FAcGroundCards::IsNearOnly());
 	return Compiling.IsEmpty() && UAcRegionalScenerySubsystem::HasGroundShaders(Material);
 #else
@@ -733,7 +733,7 @@ void UAcRegionalScenerySubsystem::RequestGroundEarly(const UAcWorldStreamer& Str
 			UMaterialInterface* Material = Cast<UMaterialInterface>(Path.ResolveObject());
 			if (Material && WeakSurface.IsValid())
 			{
-				RequestGroundPipelines(*Material, *WeakSurface, EPSOPrecachePriority::Medium, /*bLumenCards=*/!FAcGroundCards::IsNearOnly());
+				RequestGroundPipelines(*Material, WeakSurface.Get(), EPSOPrecachePriority::Medium, /*bLumenCards=*/!FAcGroundCards::IsNearOnly());
 				EarlyGround.Add(Material);
 			}
 		}

@@ -15,6 +15,9 @@ public partial class MainWindow
         int MissingLandblocks,
         string? DatError);
 
+    /// <summary>One content pass: a DAT folder, or a DAT folder with one server's patches.</summary>
+    private sealed record ContentPass(string StageLabel, string DatPath, bool IsDefault, string? Overlay = null);
+
     private void LogBufferedBlock(string label, IReadOnlyList<(DateTime Timestamp, string Line)> lines)
     {
         lock (_logBlockGate)
@@ -55,21 +58,17 @@ public partial class MainWindow
         return dash > 0 && WorldSetManifest.IsSourceIdentity(slotKey[..dash]) ? slotKey[..dash] : null;
     }
 
-    /// <summary>Runs configured DAT folders in parallel up to <paramref name="budget"/>, buffering
-    /// each folder's processor output into a contiguous timestamped block in <c>MattekarSetup.log</c>.</summary>
+    /// <summary>Runs configured DAT folders in parallel up to <paramref name="budget"/>.</summary>
     private async Task<FolderPassResult> RunConfiguredDatFoldersParallelAsync(
         string tools, string cache, string defaultDat, string? installedDat,
         IReadOnlyList<PlayerDatFolder> extraFolders, string? previousLocal, bool isRepair,
         FolderParallelBudget budget, SetupStageTimer stages, CancellationToken ct,
         bool lowPriority = false, Action<int, int>? onFolderCompleted = null)
     {
-        var folders = new List<(string StageLabel, string DatPath, bool IsDefault)>(1 + extraFolders.Count)
-        {
-            ("default DAT folder", defaultDat, true),
-        };
+        List<ContentPass> folders = [new("default DAT folder", defaultDat, IsDefault: true)];
         for (int index = 0; index < extraFolders.Count; index++)
         {
-            folders.Add(($"DAT folder {index + 2} ({extraFolders[index].Name})", extraFolders[index].Path, false));
+            folders.Add(new($"DAT folder {index + 2} ({extraFolders[index].Name})", extraFolders[index].Path, IsDefault: false));
         }
 
         Dispatcher.Invoke(() => BeginProcessing(
@@ -78,18 +77,51 @@ public partial class MainWindow
         Log($"[wizard] preparing {folders.Count} DAT folders in parallel (max {budget.MaxParallelFolders}, "
             + $"{budget.ExportWorkersPerFolder} export worker(s) per folder)");
 
+        FolderPassResult[] results = await RunPassesSideBySideAsync(tools, cache, folders, previousLocal,
+            isRepair, budget, stages, stopAtFailure: true, ct, lowPriority, (done, count) =>
+            {
+                Dispatcher.Invoke(() => ShowPassesDone(
+                    $"Refreshing {count} game data folders ({done} ready)", done, count));
+                onFolderCompleted?.Invoke(done, count);
+            });
+        ct.ThrowIfCancellationRequested();
+
+        // Prefer the first concrete non-zero failure over sibling cancellations (-1).
+        FolderPassResult? failure = results.FirstOrDefault(r => r is not null && r.ExitCode is not (0 or -1))
+            ?? results.FirstOrDefault(r => r is not null && r.ExitCode != 0);
+        if (failure is not null)
+        {
+            return failure;
+        }
+        FolderPassResult defaultResult = results[0];
+        if (defaultResult.SourceSlotKey is not string defaultKey)
+        {
+            return defaultResult with { ExitCode = 1 };
+        }
+        DatFolderSlots.ImportLegacyOverlays(cache, defaultDat, installedDat, defaultKey);
+        return defaultResult;
+    }
+
+    /// <summary>Runs content passes side by side up to <paramref name="budget"/>, in any order, buffering each
+    /// pass's processor output into a contiguous timestamped block in <c>MattekarSetup.log</c>. A failed pass
+    /// stops the others only with <paramref name="stopAtFailure"/>.</summary>
+    private async Task<FolderPassResult[]> RunPassesSideBySideAsync(
+        string tools, string cache, IReadOnlyList<ContentPass> passes, string? previousLocal, bool isRepair,
+        FolderParallelBudget budget, SetupStageTimer stages, bool stopAtFailure, CancellationToken ct,
+        bool lowPriority = false, Action<int, int>? onPassCompleted = null)
+    {
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using SemaphoreSlim slotGate = new(budget.MaxParallelFolders, budget.MaxParallelFolders);
         using SemaphoreSlim promptGate = new(1, 1);
         using SemaphoreSlim gameWaitGate = new(1, 1);
-        // Serialize folders already known to share a source key so identical DAT folders never
+        // Serialize passes already known to share a source key so identical inputs never
         // mutate the same dat-sources/<slot> cache concurrently (slot-work.lock also serializes
         // newly discovered duplicates inside the Python processor).
         Dictionary<string, SemaphoreSlim> sharedSlotGates = new(StringComparer.Ordinal);
-        string?[] knownSlotKeys = new string?[folders.Count];
-        for (int index = 0; index < folders.Count; index++)
+        string?[] knownSlotKeys = new string?[passes.Count];
+        for (int index = 0; index < passes.Count; index++)
         {
-            string? knownKey = DatFolderSlots.PreparedSlotKey(tools, folders[index].DatPath, null);
+            string? knownKey = DatFolderSlots.PreparedSlotKey(tools, passes[index].DatPath, passes[index].Overlay);
             knownSlotKeys[index] = knownKey;
             if (knownKey is not null && !sharedSlotGates.ContainsKey(knownKey))
             {
@@ -97,16 +129,16 @@ public partial class MainWindow
             }
         }
         int activePasses = 0;
-        int completedFolders = 0;
-        var results = new FolderPassResult[folders.Count];
+        int completedPasses = 0;
+        var results = new FolderPassResult[passes.Count];
 
-        Task[] tasks = new Task[folders.Count];
+        Task[] tasks = new Task[passes.Count];
         try
         {
-            for (int index = 0; index < folders.Count; index++)
+            for (int index = 0; index < passes.Count; index++)
             {
-                int folderIndex = index;
-                var folder = folders[index];
+                int passIndex = index;
+                ContentPass pass = passes[index];
                 SemaphoreSlim? sameSourceGate = knownSlotKeys[index] is string key ? sharedSlotGates[key] : null;
                 tasks[index] = Task.Run(async () =>
                 {
@@ -164,13 +196,13 @@ public partial class MainWindow
                         PackRunner runner = new();
                         runner.Line += RecordLine;
                         DatSlotRequest request = new(
-                            folder.IsDefault, null, previousLocal, isRepair, budget.ExportWorkersPerFolder, lowPriority);
+                            pass.IsDefault, pass.Overlay, previousLocal, isRepair, budget.ExportWorkersPerFolder, lowPriority);
                         int code = -1;
                         bool retriedSiblingLock = false;
                         for (int attempt = 1; ; attempt++)
                         {
                             code = await runner.RunInPlaceAsync(
-                                ResolvePython(tools), tools, folder.DatPath, cache, linked.Token,
+                                ResolvePython(tools), tools, pass.DatPath, cache, linked.Token,
                                 Headless ? null : ConfirmOnce, request);
                             if (code is 0 or -1 || runner.InstallInUse is not string heldLock)
                             {
@@ -179,7 +211,7 @@ public partial class MainWindow
                             if (!retriedSiblingLock && Volatile.Read(ref activePasses) > 1)
                             {
                                 retriedSiblingLock = true;
-                                RecordLine("[wizard] waiting for sibling folder pass on shared slot lock");
+                                RecordLine("[wizard] waiting for sibling pass on shared slot lock");
                                 await Task.Delay(500, linked.Token);
                                 continue;
                             }
@@ -187,6 +219,7 @@ public partial class MainWindow
                             try
                             {
                                 await WaitForGameAsync(heldLock, RunningGame.ProgramFor(tools), linked.Token);
+                                Dispatcher.Invoke(ResumeProcessing);
                             }
                             finally
                             {
@@ -199,21 +232,21 @@ public partial class MainWindow
                             RecordLine("[wizard] Mattekar has closed; going on");
                         }
                         completed = code == 0;
-                        results[folderIndex] = new(
+                        results[passIndex] = new(
                             code, runner.SourceSlotKey, runner.InputFingerprint,
                             runner.MissingLandblocks, runner.DatError);
                         if (code == 0)
                         {
-                            onFolderCompleted?.Invoke(Interlocked.Increment(ref completedFolders), folders.Count);
+                            onPassCompleted?.Invoke(Interlocked.Increment(ref completedPasses), passes.Count);
                         }
-                        else
+                        else if (stopAtFailure)
                         {
                             linked.Cancel();
                         }
                     }
                     catch (OperationCanceledException)
                     {
-                        results[folderIndex] = new(-1, null, null, 0, null);
+                        results[passIndex] = new(-1, null, null, 0, null);
                     }
                     finally
                     {
@@ -233,11 +266,11 @@ public partial class MainWindow
                             {
                                 snapshot = [.. buffer];
                             }
-                            LogBufferedBlock(folder.StageLabel, snapshot);
+                            LogBufferedBlock(pass.StageLabel, snapshot);
                         }
                         if (watch is not null)
                         {
-                            stages.Record(folder.StageLabel, watch.Elapsed,
+                            stages.Record(pass.StageLabel, watch.Elapsed,
                                 line => Dispatcher.Invoke(() => Log(line)), completed);
                         }
                     }
@@ -253,22 +286,27 @@ public partial class MainWindow
                 gate.Dispose();
             }
         }
-        ct.ThrowIfCancellationRequested();
+        return results;
+    }
 
-        // Prefer the first concrete non-zero failure over sibling cancellations (-1).
-        FolderPassResult? failure = results.FirstOrDefault(r => r is not null && r.ExitCode is not (0 or -1))
-            ?? results.FirstOrDefault(r => r is not null && r.ExitCode != 0);
-        if (failure is not null)
-        {
-            return failure;
-        }
-        FolderPassResult defaultResult = results[0];
-        if (defaultResult.SourceSlotKey is not string defaultKey)
-        {
-            return defaultResult with { ExitCode = 1 };
-        }
-        DatFolderSlots.ImportLegacyOverlays(cache, defaultDat, installedDat, defaultKey);
-        return defaultResult;
+    /// <summary>The bar and label of passes that run side by side, whose own steps are not shown.</summary>
+    internal void ShowPassesDone(string passLabel, int done, int count)
+    {
+        double share = (_totalSeconds - (_includesMap ? MapExpectedSeconds : 0)) * done / count;
+        if (share <= _doneSeconds) return;   // a pass that ended later was shown first
+        _doneSeconds = share;
+        _passLabel = passLabel;
+        SetPassText("Building your content");
+        UpdateBar();
+    }
+
+    /// <summary>Back to the passes' progress where it was before <see cref="ShowWaitingForGame"/>.</summary>
+    private void ResumeProcessing()
+    {
+        _processing = true;
+        SetPassText("Building your content");
+        UpdateBar();
+        _tick?.Start();
     }
 
     private async Task StageLocalWorldMapsAsync(string tools, string game, string cache, CancellationToken ct)
@@ -303,34 +341,76 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Prepares the servers that patch the DATs, side by side where the PC has room for it. A server
+    /// that fails keeps its folder's content, so the others go on.</summary>
+    private async Task PrepareServerOverlaysAsync(string tools, string cache, IReadOnlyList<ContentPass> servers,
+        string? previousLocal, bool isRepair, SetupStageTimer stages, CancellationToken ct, bool lowPriority)
+    {
+        FolderParallelBudget budget = PassBudget(
+            servers.Count, lowPriority, ParallelFolderBudget.HasNoSeekPenalty(cache));
+        int[] exitCodes = new int[servers.Count];
+        if (budget.MaxParallelFolders > 1)
+        {
+            string Label(int done) => $"Server overlays ({done} of {servers.Count} ready)";
+            Dispatcher.Invoke(() => BeginProcessing(Label(0),
+                slot: new(false, servers[0].Overlay, previousLocal, isRepair, budget.ExportWorkersPerFolder)));
+            Log($"[wizard] preparing {servers.Count} server overlays in parallel (max {budget.MaxParallelFolders}, "
+                + $"{budget.ExportWorkersPerFolder} export worker(s) each)");
+            FolderPassResult[] results = await RunPassesSideBySideAsync(tools, cache, servers, previousLocal,
+                isRepair, budget, stages, stopAtFailure: false, ct, lowPriority,
+                (done, count) => Dispatcher.Invoke(() => ShowPassesDone(Label(done), done, count)));
+            exitCodes = results.Select(result => result.ExitCode).ToArray();
+        }
+        else
+        {
+            for (int index = 0; index < servers.Count; index++)
+            {
+                ContentPass server = servers[index];
+                string label = $"Server overlay {index + 1} of {servers.Count}";
+                exitCodes[index] = await stages.TimeAsync(server.StageLabel, () =>
+                    RunContentPassAsync(tools, cache, server.DatPath, ct,
+                        new(false, server.Overlay, previousLocal, isRepair, budget.ExportWorkersPerFolder, lowPriority),
+                        label), Log);
+                ct.ThrowIfCancellationRequested();
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+        for (int index = 0; index < servers.Count; index++)
+        {
+            if (exitCodes[index] != 0)
+            {
+                Log($"[wizard] could not refresh patched Local content in {servers[index].Overlay}; the base slot is ready");
+            }
+        }
+    }
+
+    private static FolderParallelBudget PassBudget(int passes, bool lowPriority, bool noSeekPenalty) => lowPriority
+        ? BackgroundEnvironment.BackgroundPrepareBudget(
+            passes, Environment.ProcessorCount, ParallelFolderBudget.AvailableMemoryBytes(), noSeekPenalty)
+        : ParallelFolderBudget.Compute(
+            passes, Environment.ProcessorCount, ParallelFolderBudget.AvailableMemoryBytes(), noSeekPenalty);
+
     private async Task StageExtraDatWorldsAsync(ChannelInstaller installer, Uri baseUri,
         IReadOnlyList<WorldComponentEntry> catalog, string tools, string game, string? previousGame,
         string cacheDirectory, string? previousLocal, bool isRepair, FolderParallelBudget budget,
         PlayerLayout.UpdateSettings? settings, string dat, string? defaultSource,
-        SetupStageTimer? stages, CancellationToken ct, bool lowPriority = false)
+        SetupStageTimer stages, CancellationToken ct, bool lowPriority = false)
     {
         DatWorldInput[] inputs = DatFolderSlots.ExtraInputs(Root, tools, settings?.DatFolders, dat);
-        int overlayCount = inputs.Count(input => input.Overlay is not null);
+        ContentPass[] servers = inputs.Where(input => input.Overlay is not null)
+            .Select((input, index) => new ContentPass(
+                $"server overlay {index + 1}", input.DatDirectory, IsDefault: false, input.Overlay)).ToArray();
+        await PrepareServerOverlaysAsync(
+            tools, cacheDirectory, servers, previousLocal, isRepair, stages, ct, lowPriority);
         int overlayNumber = 0;
         var labeled = new List<(DatWorldInput Input, string Label)>(inputs.Length);
         foreach (DatWorldInput input in inputs)
         {
             if (input.Overlay is string overlay)
             {
-                int currentOverlay = ++overlayNumber;
-                string label = $"server overlay {currentOverlay}";
-                int result = await TimeOptionalAsync(stages, label, () =>
-                    RunContentPassAsync(tools, cacheDirectory, input.DatDirectory, ct,
-                        new(false, overlay, previousLocal, isRepair, budget.ExportWorkersPerFolder, lowPriority),
-                        $"Server overlay {currentOverlay} of {overlayCount}"), Log);
-                ct.ThrowIfCancellationRequested();
-                if (result != 0)
-                {
-                    Log($"[wizard] could not refresh patched Local content in {input.Overlay}; the base slot is ready");
-                }
                 string? overlaySource = isRepair ? null : SourceIdentityFromSlotKey(
                     DatFolderSlots.PreparedSlotKey(tools, input.DatDirectory, overlay));
-                labeled.Add((input with { PreparedSourceIdentity = overlaySource }, label));
+                labeled.Add((input with { PreparedSourceIdentity = overlaySource }, servers[overlayNumber++].StageLabel));
             }
             else
             {

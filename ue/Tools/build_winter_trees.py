@@ -20,7 +20,9 @@ import seasonal_vegetation_material as seasonal
 WETLAND_TREES = (
     'temperate-swamp-yellow-tree', 'temperate-compact-yellow-wetland', 'temperate-compact-yellow-wetland-v1',
     'temperate-swamp-large-green-tree', 'temperate-swamp-large-green-tree-v1',
-    'temperate-short-green-wetland', 'temperate-low-green-wetland', 'forked-water-tree')
+    'temperate-short-green-wetland', 'temperate-low-green-wetland',
+    'forked-water-tree', 'forked-water-tree-v1',
+    'split-fan-water-tree', 'high-fan-water-tree', 'red-bole-fork-tree')
 
 # Minimum swap distances (cm) at High (foliage.LODDistanceScale = 1.0); lod_budget pushes any
 # swap farther out when its surface move exceeds WINTER_TREE_BUDGET_PX (leaving margin under the
@@ -68,12 +70,21 @@ def apply_audit_screen_sizes(bare):
 SWAMP_BVH_SEATED_TREES = (
     'temperate-swamp-yellow-tree', 'temperate-compact-yellow-wetland', 'temperate-compact-yellow-wetland-v1',
     'temperate-swamp-large-green-tree', 'temperate-swamp-large-green-tree-v1',
-    'temperate-short-green-wetland', 'temperate-low-green-wetland')
+    'temperate-short-green-wetland', 'temperate-low-green-wetland',
+    'forked-water-tree', 'forked-water-tree-v1',
+    'split-fan-water-tree', 'high-fan-water-tree', 'red-bole-fork-tree')
+
+TALL_FORK_TREES = ('split-fan-water-tree', 'high-fan-water-tree', 'red-bole-fork-tree')
 
 
 def build(name):
     oak = name in ('temperate-wind-broadleaf', 'temperate-wind-broadleaf-west')
-    family = 'TemperateBroadleaf' if oak else 'TemperateCorner'
+    if oak:
+        family = 'TemperateBroadleaf'
+    elif name in TALL_FORK_TREES:
+        family = 'TallForks'
+    else:
+        family = 'TemperateCorner'
     source = unreal.load_asset(f'/Game/Mattekar/Rendition/WorldArt/{family}/{name}/StaticMeshes/{name}')
     if not isinstance(source, unreal.StaticMesh):
         raise RuntimeError('Missing source tree ' + name)

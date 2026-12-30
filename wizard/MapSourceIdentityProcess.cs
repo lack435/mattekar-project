@@ -110,10 +110,10 @@ public sealed class MapSourceIdentityProcess : IMapSourceIdentityProvider
         && observation.World.ValueKind == JsonValueKind.Object;
 
     internal async Task<string> ComputeWorldSourceAsync(string datDirectory, string? overlayDirectory,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, TimeSpan? maximumDuration = null)
     {
         string identity = (await ObserveAsync(datDirectory, "world-source-identity",
-            TimeSpan.FromSeconds(60), cancellationToken, overlayDirectory)).Trim();
+            maximumDuration ?? MaximumDuration, cancellationToken, overlayDirectory)).Trim();
         if (!WorldSetManifest.IsSourceIdentity(identity))
         {
             throw new InvalidDataException("world source identity returned invalid DAT iterations");
@@ -159,8 +159,17 @@ public sealed class MapSourceIdentityProcess : IMapSourceIdentityProvider
         }
         start.ArgumentList.Add(command);
 
-        BoundedProcessResult result = await BoundedProcessRunner.RunAsync(start, MaximumObservationCharacters,
-            MaximumDiagnosticCharacters, timeout, command, cancellationToken);
+        BoundedProcessResult result;
+        try
+        {
+            result = await BoundedProcessRunner.RunAsync(start, MaximumObservationCharacters,
+                MaximumDiagnosticCharacters, timeout, command, cancellationToken);
+        }
+        catch (TimeoutException exception)
+        {
+            throw new TimeoutException("Your Asheron's Call files could not be read in time. Check that their "
+                + "drive is connected and not busy, then try again.", exception);
+        }
         if (result.ExitCode != 0)
         {
             string diagnostic = string.IsNullOrWhiteSpace(result.StandardError)

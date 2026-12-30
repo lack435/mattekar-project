@@ -1,4 +1,5 @@
 #include "AcPreWorldNativeCreation.h"
+#include "AcPreWorldMatchedLook.h"
 
 #include "AcBookCodePage.h"
 #include "AcCore/AcStartingGear.h"
@@ -165,13 +166,26 @@ bool FAcPreWorldNativeCreation::OffersOlderWeaponSkills() const
 }
 
 void FAcPreWorldNativeCreation::CopyPresentation(FAcPreWorldCreationCatalogState& OutCatalog,
-	FAcPreWorldCreationStateState& OutState) const
+	FAcPreWorldCreationStateState& OutState)
 {
 	OutCatalog = Catalog;
-	OutState = {};
+	CopyState(OutState);
+}
+
+void FAcPreWorldNativeCreation::CopyState(FAcPreWorldCreationStateState& OutState)
+{
+	if (!Figure.bPreviewValid || FigureChoice.Heritage != Choice.Heritage || FigureChoice.Gender != Choice.Gender ||
+		!AcPreWorldMatchedLook::IsSame(FigureChoice, Choice))
+	{
+		Figure = {};
+		BuildPreview(Choice, Figure);
+		FigureChoice = Choice;
+		++StateGeneration;
+	}
+	OutState = Figure;
 	OutState.bValid = true;
 	OutState.bComplete = true;
-	OutState.Flags = AC_PREWORLD_CREATION_STATE_VALID | AC_PREWORLD_CREATION_STATE_COMPLETE;
+	OutState.Flags |= AC_PREWORLD_CREATION_STATE_VALID | AC_PREWORLD_CREATION_STATE_COMPLETE;
 	OutState.CatalogGeneration = Generation;
 	OutState.StateGeneration = StateGeneration;
 	const AcCore::FCreationHeritage& Heritage = *Tables.FindHeritage(Choice.Heritage);
@@ -226,5 +240,4 @@ void FAcPreWorldNativeCreation::CopyPresentation(FAcPreWorldCreationCatalogState
 	{
 		Echo.skill_levels[Index] = static_cast<uint32>(Choice.Skills[Index]);
 	}
-	BuildPreview(Choice, OutState);
 }

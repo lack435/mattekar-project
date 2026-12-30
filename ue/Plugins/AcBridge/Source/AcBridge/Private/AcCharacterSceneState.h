@@ -74,6 +74,8 @@ struct FAcCharacterSceneState : IAcPresentationFrameProvider
 	/** The place left goes, and its memory with it, before the one shown is built. */
 	bool bClearing = false;
 	FAcCharacterScenePipelines Pipelines;
+	/** What stands out of the shown place's view still compiles: before the places nobody asked for yet. */
+	bool bRestCompiles = false;
 	FAcOtherPipelinesHold OtherPipelines;
 	FAcHeldView HeldView;
 	FAcHoldAssetPacer AssetPacer;

@@ -179,6 +179,8 @@ private:
 	void BeginChange(bool bSettled);
 	/** The player waits for a place: none stands yet, or the one asked for is still to be built. */
 	bool IsPlaceAwaited() const;
+	/** While the place shown is still built: has the graphics driver compile its own grounds. */
+	void CompileOwnGrounds();
 	/** While the place shown stands: has the graphics driver compile the grounds the player may go to next. */
 	void CompileGroundsAhead();
 	/** Standing with nowhere to go: makes the places wanted ready, or lets one go when memory is short. */

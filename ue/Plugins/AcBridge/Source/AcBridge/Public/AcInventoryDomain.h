@@ -296,6 +296,8 @@ private:
 	uint32 PreviewBridgeEpoch = 0u;
 	uint32 PreviewPlayerEpoch = 0u;
 	uint32 ActiveSourceIid = 0u;
+	/** The active step joins a stack in the destination (#10294): its source goes away when it is done. */
+	bool bActiveJoins = false;
 	/** ADR 0017 s20 (2026-09-28): the destination is the open external container's root (each step a store). */
 	bool bExternalDestination = false;
 	/** A store's container session, and the external generations a step waits for (the store changes both sides). */
@@ -325,6 +327,7 @@ private:
 		PreviewBridgeEpoch = 0u;
 		PreviewPlayerEpoch = 0u;
 		ActiveSourceIid = 0u;
+		bActiveJoins = false;
 		bExternalDestination = false;
 		ExternalSession = 0;
 		PreviewExternalGeneration = 0u;

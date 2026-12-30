@@ -509,6 +509,7 @@ bool FAcCharacterSceneViewTest::RunTest(const FString&)
 	};
 	AcGroundWindow::ClearScene();
 	TestTrue(TEXT("the player's window keeps every block"), AcGroundWindow::WantsLandblock(0x1010));
+	TestTrue(TEXT("in the world everything may show"), AcGroundWindow::MayShow(FBox(FVector::ZeroVector, FVector(100.0)), {}));
 	TestTrue(TEXT("and room"), AcGroundWindow::WantsRoom(0x1010, FVector2D(5.0, 5.0)));
 
 	// The middle of block 0x1010, the camera looking east (+X). North is -Y in Unreal, the low byte in a landblock.
@@ -529,6 +530,32 @@ bool FAcCharacterSceneViewTest::RunTest(const FString&)
 	TestTrue(TEXT("a room ahead"), AcGroundWindow::WantsRoom(0x1010, FVector2D(150.0, 96.0)));
 	TestFalse(TEXT("a room behind"), AcGroundWindow::WantsRoom(0x1010, FVector2D(20.0, 96.0)));
 	TestFalse(TEXT("a room far to the side"), AcGroundWindow::WantsRoom(0x1010, FVector2D(100.0, 185.0)));
+
+	// What the place waits for before it shows (#9989): metres ahead of the figure and to its south, 10 m high and wide.
+	const auto MayShow = [&Place](double Ahead, double South, const TArray<FVector>& Suns)
+	{
+		const FVector Foot = Place(0.0).FigureCm + FVector(Ahead, South, 0.0) * 100.0;
+		return AcGroundWindow::MayShow(FBox(Foot - FVector(500.0, 500.0, 0.0), Foot + FVector(500.0, 500.0, 1000.0)), Suns);
+	};
+	const FVector East45 = FVector(1.0, 0.0, -1.0).GetSafeNormal();
+	TestTrue(TEXT("a house ahead shows"), MayShow(100.0, 0.0, {East45}));
+	TestTrue(TEXT("one far ahead too"), MayShow(1500.0, 0.0, {}));
+	TestTrue(TEXT("one near the figure, behind the camera"), MayShow(-44.0, 0.0, {}));
+	TestFalse(TEXT("one farther behind does not"), MayShow(-60.0, 0.0, {}));
+	TestTrue(TEXT("but for its shadow, which falls ahead"), MayShow(-60.0, 0.0, {FVector(3.0, 0.0, -1.0).GetSafeNormal()}));
+	TestFalse(TEXT("away from the view it does not"), MayShow(-60.0, 0.0, {-FVector(3.0, 0.0, 1.0).GetSafeNormal()}));
+	TestTrue(TEXT("of two lights one is enough"),
+		MayShow(-60.0, 0.0, {-FVector(3.0, 0.0, 1.0).GetSafeNormal(), FVector(3.0, 0.0, -1.0).GetSafeNormal()}));
+	// A post 60 m behind the figure, and a lamp 70 m behind it.
+	const auto MayShowByLamp = [&Place](double ReachMetres)
+	{
+		const FVector Figure = Place(0.0).FigureCm;
+		const FVector Post = Figure - FVector(6000.0, 0.0, 0.0);
+		return AcGroundWindow::MayShow(FBox(Post - 50.0, Post + 50.0), {},
+			{FSphere(Figure - FVector(7000.0, 0.0, 0.0), ReachMetres * 100.0)});
+	};
+	TestTrue(TEXT("a lamp that lights the view throws its shadow there"), MayShowByLamp(80.0));
+	TestFalse(TEXT("one that does not reach the view does not"), MayShowByLamp(20.0));
 
 	// Looking north, what was to the side is ahead.
 	AcGroundWindow::SetScene(1, {Place(-90.0)});
@@ -851,12 +878,22 @@ bool FAcOtherPipelinesHoldTest::RunTest(const FString&)
 	};
 	const int32 Before = GetThreshold();
 	TestTrue(TEXT("the engine still has the threshold"), Before >= 0);
+	const auto GetShadowFrames = []
+	{
+		const IConsoleVariable* Frames = IConsoleManager::Get().FindConsoleVariable(
+			TEXT("r.Shadow.Virtual.Cache.FramesStaticThreshold"));
+		return Frames ? Frames->GetInt() : -1;
+	};
+	const int32 ShadowFramesBefore = GetShadowFrames();
+	TestTrue(TEXT("and the frames until new ground is in the static shadows"), ShadowFramesBefore > 4);
 	{
 		FAcOtherPipelinesHold Hold;
 		Hold.Update(true, false, 100.0);
 		TestTrue(TEXT("held while a place is awaited"), FAcOtherPipelinesHold::IsHeld() && GetThreshold() == 2);
+		TestTrue(TEXT("whose ground gets its shadow before it shows"), GetShadowFrames() < 4);
 		Hold.Update(false, false, 120.0);
 		TestTrue(TEXT("as before once it stands"), !FAcOtherPipelinesHold::IsHeld() && GetThreshold() == Before);
+		TestEqual(TEXT("the shadows too"), GetShadowFrames(), ShadowFramesBefore);
 		Hold.Update(true, false, 130.0);
 		TestTrue(TEXT("the next place holds them too"), FAcOtherPipelinesHold::IsHeld() && GetThreshold() == 2);
 		Hold.Update(false, false, 131.0);
@@ -864,6 +901,7 @@ bool FAcOtherPipelinesHoldTest::RunTest(const FString&)
 
 		Hold.Update(false, true, 140.0);
 		TestTrue(TEXT("held on the way in"), FAcOtherPipelinesHold::IsHeld());
+		TestEqual(TEXT("which has shadows of its own"), GetShadowFrames(), ShadowFramesBefore);
 		Hold.Update(false, false, 141.0);
 		TestTrue(TEXT("and until portal space has drawn"), FAcOtherPipelinesHold::IsHeld());
 		Hold.Update(false, false, 145.0);
@@ -889,6 +927,7 @@ bool FAcOtherPipelinesHoldTest::RunTest(const FString&)
 		Hold.Update(true, false, 400.0);
 	}
 	TestTrue(TEXT("nor a scene that ends"), !FAcOtherPipelinesHold::IsHeld() && GetThreshold() == Before);
+	TestEqual(TEXT("with its shadows"), GetShadowFrames(), ShadowFramesBefore);
 	return true;
 }
 
@@ -1087,17 +1126,21 @@ bool FAcCharacterSceneGroundsTest::RunTest(const FString&)
 		UAcWorldStreamer* Streamer = NewObject<UAcWorldStreamer>();
 		UStaticMeshComponent* Surface = NewObject<UStaticMeshComponent>(World->SpawnActor<AActor>());
 		Grounds.Begin({GroundPath, true}, Entry);
-		Grounds.Update(*Streamer, *Scenery, *Surface, {}, /*bOneAtATime=*/false);
+		Grounds.Update(*Streamer, *Scenery, Surface, {}, FAcCharacterSceneGrounds::EPace::SideBySide);
 		TestTrue(TEXT("and so does an empty plan"), Grounds.Jobs.IsEmpty() && !Grounds.Asked.Contains(GroundPath));
+		// What the player waits for does not queue behind what compiles for later (#9989).
+		Grounds.Begin({GroundPath, true}, Entry);
+		TestTrue(TEXT("a place waited for always has room"), Grounds.HasRoom(FAcCharacterSceneGrounds::EPace::Awaited));
+		Grounds.CancelLoads();
 
 		// They leave threads for a place asked for, and for entering the world.
 		int32 Begun = 0;
-		TestTrue(TEXT("one at a time, the first has room"), Grounds.HasRoom(/*bOneAtATime=*/true));
-		while (Grounds.HasRoom(/*bOneAtATime=*/false) && Begun < 1000)
+		TestTrue(TEXT("one at a time, the first has room"), Grounds.HasRoom(FAcCharacterSceneGrounds::EPace::OneAtATime));
+		while (Grounds.HasRoom(FAcCharacterSceneGrounds::EPace::SideBySide) && Begun < 1000)
 		{
 			Grounds.Begin({GroundPath, true}, Entry);
 			++Begun;
-			TestFalse(TEXT("one at a time, the next has none"), Grounds.HasRoom(/*bOneAtATime=*/true));
+			TestFalse(TEXT("one at a time, the next has none"), Grounds.HasRoom(FAcCharacterSceneGrounds::EPace::OneAtATime));
 		}
 		TestTrue(TEXT("only so many at once"), Begun >= 1 && Begun <= FPlatformMisc::NumberOfCoresIncludingHyperthreads() / 2 + 1);
 	}

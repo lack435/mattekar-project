@@ -3,6 +3,7 @@
 #include "AcEscapeDismissable.h"
 #include "AcGamepadWindow.h"
 #include "AcTargetHud.h"
+#include "Templates/Function.h"
 #include "Types/SlateEnums.h"
 
 #include "AcMapWindow.generated.h"
@@ -103,6 +104,9 @@ public:
 	bool OpenMarkerMenuForTooling(const FString& MarkerId, double EastWest, double NorthSouth, FString& OutResult);
 #endif
 
+	/** Tests: the menu's copies go here instead of the player's clipboard. */
+	void SetClipboardForTesting(TFunction<void(const FString&)> InClipboard) { ClipboardForTesting = MoveTemp(InClipboard); }
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
@@ -166,7 +170,7 @@ private:
 	void HandleMarkerFieldCommitted(const FText& Text, ETextCommit::Type CommitMethod);
 	void HandleMarkerPromptConfirmed(UAcUiConfirmation& Prompt, const FAcUiPayload& Payload);
 	void HandleMarkerPromptDismissed(UAcUiConfirmation& Prompt, const FAcUiPayload& Payload);
-	/** Put Text on the clipboard and say so on the status line ("Copied 12.3N, 45.6E."). */
+	/** Put Text on the clipboard (or the test's, SetClipboardForTesting) and say so on the status line ("Copied 12.3N, 45.6E."). */
 	void CopyToClipboard(const FString& Text);
 
 	// ADR 0058 section 6, the dungeon view (AcMapWindowDungeon.cpp): a "Dereth" / dungeon tab strip while the
@@ -283,6 +287,8 @@ private:
 	FText DungeonTabTitle;
 	/** What the open (or last) menu was opened on. */
 	FAcMapMenuContext MenuContext;
+	/** Tests: SetClipboardForTesting. */
+	TFunction<void(const FString&)> ClipboardForTesting;
 	/** The dialog: adding at MarkerTarget, editing or removing MarkerDialogId, or closed. */
 	EAcMapMarkerDialog MarkerDialog = EAcMapMarkerDialog::Closed;
 	FAcMapMenuContext MarkerTarget;

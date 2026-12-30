@@ -63,11 +63,11 @@ namespace
 			return Combat.ApplyInput({Kind, AC_ATK_HEIGHT_LOW}, World, Motion, Selection, Now);
 		}
 
-		double AttackPause = 0.0;
+		AcCore::FClientRuleProfile Rules;
 
 		FAcNativeCombatStep Advance(double Now, uint64 Options = 0)
 		{
-			return Combat.Advance(World, Motion, Selection, Options, Sequence, Now, AttackPause);
+			return Combat.Advance(World, Motion, Selection, Options, Sequence, Now, Rules);
 		}
 
 		bool SendMeleeAttack()
@@ -912,7 +912,7 @@ bool FAcNativeClassicAttackPauseTest::RunTest(const FString&)
 	for (const ECombatMode Mode : {ECombatMode::Melee, ECombatMode::Missile})
 	{
 		FStanceAttackFixture Fixture;
-		Fixture.AttackPause = 1.1;
+		Fixture.Rules.AttackPause = 1.1;
 		if (!TestTrue(TEXT("physical stance is ready"), Fixture.Initialize(Mode) && Fixture.Confirm(Mode)))
 		{
 			return false;
@@ -1002,7 +1002,7 @@ bool FAcNativeClassicAttackPauseTest::RunTest(const FString&)
 	constexpr uint64 Advanced = uint64{1} << AcCore::AdvancedCombatInterfaceOptionId;
 	constexpr uint32 OtherTarget = 0x80004323u;
 	FStanceAttackFixture Fixture;
-	Fixture.AttackPause = 1.1;
+	Fixture.Rules.AttackPause = 1.1;
 	if (!TestTrue(TEXT("a second enemy is known"), Fixture.Initialize() &&
 		Fixture.Apply({0xF745, OtherTarget, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x14}) &&
 		Fixture.Confirm(ECombatMode::Melee)))
@@ -1084,6 +1084,111 @@ bool FAcNativeGdleHoldChargeTest::RunTest(const FString&)
 		TestTrue(TEXT("auto-repeat returns to the slider after completion"), Fixture.Advance(11.3, Repeat).Bytes ==
 			AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, {Fixture.Target, AC_ATK_HEIGHT_LOW, 0.5f}));
 		TestTrue(TEXT("the slider is restored once"), Fixture.Advance(11.4, Repeat).Bytes.empty());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeGdleHeldAttackRepeatTest, "Mattekar.NativeCore.Combat.GdleHeldAttackRepeats",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// GDLE starts its next swing right behind each AttackDone, and a request that arrives then ends the fight (#10255).
+bool FAcNativeGdleHeldAttackRepeatTest::RunTest(const FString&)
+{
+	using AcCore::ECombatMode;
+	using EInput = EAcNativeCombatInputKind;
+	constexpr uint64 Repeat = uint64{1} << AC_PLAYER_OPTION_AUTO_REPEAT_ATTACK;
+	for (const ECombatMode Mode : {ECombatMode::Melee, ECombatMode::Missile})
+	{
+		FStanceAttackFixture Fixture;
+		Fixture.Rules = AcCore::MakeGdleRules(AcCore::RetailClientRules);
+		if (!TestTrue(TEXT("physical stance is ready"), Fixture.Initialize(Mode) && Fixture.Confirm(Mode)))
+		{
+			return false;
+		}
+		Fixture.Motion.PendingActionCount = 0;
+		uint32 EventSequence = 2;
+		const auto Expected = [&Fixture, Mode](float Power)
+		{
+			const AcCore::FTargetedAttack Attack{Fixture.Target, AC_ATK_HEIGHT_LOW, Power};
+			return Mode == ECombatMode::Melee ? AcCore::EncodeTargetedMeleeAttack(Fixture.Sequence, Attack) :
+				AcCore::EncodeTargetedMissileAttack(Fixture.Sequence, Attack);
+		};
+		const auto Cancel = [&Fixture]() { return AcCore::EncodeCancelAttack(Fixture.Sequence); };
+		const auto Complete = [&Fixture, &EventSequence]()
+		{
+			return Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, ++EventSequence, 0x01A7, 0});
+		};
+		const auto Commence = [&Fixture, &EventSequence]()
+		{
+			return Fixture.ObserveCombatEvent({0xF7B0, Fixture.Player, ++EventSequence, 0x01B8});
+		};
+		const auto SetPower = [&Fixture](float Power, double Now)
+		{
+			Fixture.Combat.ApplyInput({EInput::Power, 0, Power}, Fixture.World, Fixture.Motion, Fixture.Selection, Now);
+		};
+		Fixture.Advance(10.0, Repeat);
+		TestNull(TEXT("the press is accepted"), Fixture.Input(EInput::Press, 10.0));
+		Fixture.Advance(10.0, Repeat);
+		Fixture.Input(EInput::Release, 10.7);
+		TestTrue(TEXT("the charged attack goes first"), Fixture.Advance(10.7, Repeat).Bytes == Expected(0.7f));
+		TestTrue(TEXT("its swing starts"), Commence());
+		TestTrue(TEXT("nothing interrupts it"), Fixture.Advance(10.8, Repeat).Bytes.empty());
+		TestTrue(TEXT("it completes and the next one starts"), Complete() && Commence());
+		TestTrue(TEXT("the server's repeat is cancelled"), Fixture.Advance(12.0, Repeat).Bytes == Cancel());
+		TestTrue(TEXT("the fight still shows as going on"), Fixture.Combat.IsRepeatingAttack());
+		TestTrue(TEXT("nothing goes before the cancel is answered"), Fixture.Advance(12.6, Repeat).Bytes.empty());
+		TestTrue(TEXT("the cancelled swing ends"), Complete());
+		TestTrue(TEXT("the slider's power goes, charged since the completion"),
+			Fixture.Advance(12.65, Repeat).Bytes == Expected(0.5f));
+		TestTrue(TEXT("it goes once"), Commence() && Fixture.Advance(12.7, Repeat).Bytes.empty());
+
+		SetPower(0.25f, 13.0);
+		TestTrue(TEXT("a slider moved during a swing waits"), Fixture.Advance(13.0, Repeat).Bytes.empty());
+		TestTrue(TEXT("that swing completes"), Complete() && Commence());
+		TestTrue(TEXT("then the repeat is cancelled"), Fixture.Advance(14.0, Repeat).Bytes == Cancel());
+		TestTrue(TEXT("a cancel with no answer holds nothing back for long"), Fixture.Advance(14.9, Repeat).Bytes.empty());
+		TestTrue(TEXT("the new power goes"), Fixture.Advance(15.0, Repeat).Bytes.empty() == false);
+		TestTrue(TEXT("the next swing completes"), Commence() && Complete() && Commence());
+		TestTrue(TEXT("an unchanged power sends nothing"), Fixture.Advance(16.0, Repeat).Bytes.empty());
+
+		TestNull(TEXT("a press during the repeat is accepted"), Fixture.Input(EInput::Press, 16.1));
+		TestTrue(TEXT("it cancels the repeat first"), Fixture.Advance(16.1, Repeat).Bytes == Cancel());
+		TestTrue(TEXT("that ends the repeat's swing"), Complete());
+		TestTrue(TEXT("then it charges"), Fixture.Advance(16.2, Repeat).Bytes.empty());
+		Fixture.Input(EInput::Release, 16.8);
+		TestTrue(TEXT("and goes at the charge held"), Fixture.Advance(16.8, Repeat).Bytes == Expected(0.6f));
+
+		TestTrue(TEXT("its swing completes"), Commence() && Complete() && Commence());
+		TestTrue(TEXT("the repeat is cancelled for the slider's power"), Fixture.Advance(18.0, Repeat).Bytes == Cancel());
+		Fixture.Combat.AbortAutomaticAttack(TEXT("movement"));
+		TestTrue(TEXT("moving away ends the fight"), Complete() && !Fixture.Combat.IsRepeatingAttack());
+		Fixture.Advance(18.1, Repeat);
+		TestTrue(TEXT("with no attack after it"), Fixture.Advance(20.0, Repeat).Bytes.empty());
+
+		TestNull(TEXT("a new fight starts"), Fixture.Input(EInput::Press, 21.0));
+		Fixture.Advance(21.0, Repeat);
+		Fixture.Input(EInput::Release, 21.7);
+		TestTrue(TEXT("its charged attack goes"), Fixture.Advance(21.7, Repeat).Bytes == Expected(0.7f));
+		TestTrue(TEXT("its swing completes"), Commence() && Complete() && Commence());
+		TestTrue(TEXT("its repeat is cancelled"), Fixture.Advance(23.0, Repeat).Bytes == Cancel());
+		TestTrue(TEXT("auto-repeat turned off drops the restart"),
+			Fixture.Advance(23.1).Bytes.empty() && !Fixture.Combat.IsRepeatingAttack());
+		TestTrue(TEXT("the cancelled swing ends"), Complete());
+		TestTrue(TEXT("and nothing follows"), Fixture.Advance(25.0).Bytes.empty());
+
+		TestNull(TEXT("another fight starts"), Fixture.Input(EInput::Press, 26.0));
+		Fixture.Advance(26.0, Repeat);
+		Fixture.Input(EInput::Release, 26.1);
+		TestFalse(TEXT("its attack goes"), Fixture.Advance(26.6, Repeat).Bytes.empty());
+		TestTrue(TEXT("its repeat goes on"), Commence() && Complete() && Commence());
+		Fixture.Advance(27.0, Repeat);
+		Fixture.Advance(27.1);
+		TestNull(TEXT("a press during the last swing, auto-repeat now off, is kept"), Fixture.Input(EInput::Press, 27.2));
+		Fixture.Input(EInput::Release, 27.3);
+		TestTrue(TEXT("it leaves that swing alone"), Fixture.Advance(28.0).Bytes.empty());
+		TestTrue(TEXT("the last swing ends"), Complete());
+		Fixture.Advance(28.1);
+		TestFalse(TEXT("then the press goes"), Fixture.Advance(28.7).Bytes.empty());
 	}
 	return true;
 }

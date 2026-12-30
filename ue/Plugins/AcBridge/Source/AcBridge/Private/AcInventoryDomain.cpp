@@ -986,7 +986,7 @@ void UAcInventoryDomain::AdvanceBulkMoveAfterSnapshots()
 				AcInventoryResolveBulkMoveTimeout(
 					true, bSourcePresent,
 					bSourcePresent ? static_cast<uint32>(ActiveItem.ParentIid) : 0u,
-					static_cast<uint32>(BulkMove.Status.DestinationIid));
+					static_cast<uint32>(BulkMove.Status.DestinationIid), BulkMove.bActiveJoins);
 			BulkMove.bTimeoutReconciliation = false;
 			if (Resolution == AcInventoryBulkMoveTimeoutResolution::moved)
 			{

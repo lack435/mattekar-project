@@ -101,6 +101,9 @@ public:
 	 * fist, with the grips.json position that would seat it (#4386; AcCreatureReviewMeasure.cpp).
 	 */
 	FString Measure() const;
+	/** The edited grips and fit as JSON, ready to paste into the payload. */
+	FString FormatEdits() const;
+	/** Puts FormatEdits on the clipboard. */
 	FString CopyEdits();
 	bool GetHandle(FTransform& OutFrame) const;
 	bool GetHandFrame(FTransform& OutFrame) const;

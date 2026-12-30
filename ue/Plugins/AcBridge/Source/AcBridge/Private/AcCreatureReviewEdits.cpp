@@ -177,7 +177,7 @@ FString FAcCreatureReviewSession::GetLabel() const
 		HandSide ? TEXT("RIGHT") : TEXT("LEFT"), ItemId, ItemId ? TEXT("") : TEXT(" (empty)"));
 }
 
-FString FAcCreatureReviewSession::CopyEdits()
+FString FAcCreatureReviewSession::FormatEdits() const
 {
 	auto Root = MakeShared<FJsonObject>();
 	Root->SetStringField(TEXT("kind"), TEXT("authored-creature-review-parameters"));
@@ -195,7 +195,12 @@ FString FAcCreatureReviewSession::CopyEdits()
 	Fit->SetNumberField(TEXT("left_elbow_degrees"), Edit.Fit.ElbowSwivelDegrees[0]);
 	Fit->SetNumberField(TEXT("right_elbow_degrees"), Edit.Fit.ElbowSwivelDegrees[1]);
 	Root->SetObjectField(TEXT("fit"), Fit);
-	const FString Json = WriteJson(Root);
+	return WriteJson(Root);
+}
+
+FString FAcCreatureReviewSession::CopyEdits()
+{
+	const FString Json = FormatEdits();
 	FPlatformApplicationMisc::ClipboardCopy(*Json);
 	Message = TEXT("Copied authored parameters. Paste to save; no sampled pose or Local attachment frame is included.");
 	return Json;

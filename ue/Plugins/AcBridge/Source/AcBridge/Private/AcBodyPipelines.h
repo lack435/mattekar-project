@@ -17,7 +17,8 @@ class USkinnedMeshComponent;
  */
 namespace AcBodyPipelines
 {
-	/** Request what Body wears, and the masters every body and its fades share, for how Body's mesh is skinned. The first
+	/** Request what Body wears, and the masters every body and its fades share, for how Body's mesh is skinned. While other
+	 *  pipelines are held back (FAcOtherPipelinesHold) the masters nobody wears yet wait with them (#9989). The first
 	 *  call also asks for the joints of constructs (#9454). Call when a body gets its mesh,
 	 *  and again when how it is skinned or what it wears changes before it is drawn. Each material is asked for once per kind of skinning; asking again is cheap. */
 	void Request(USkinnedMeshComponent& Body, const UAcAssetLibrary* Assets);
@@ -26,6 +27,9 @@ namespace AcBodyPipelines
 	 *  (FAcOtherPipelinesHold) a body does not: the end of the hold does. */
 	void RequestJoints();
 
-	/** How many of those requests still compile, of every body: no component knows of them. */
+	/** How many of the requests for what bodies wear still compile, of every body: no component knows of them. */
 	uint32 CountCompiling();
+
+	/** The same for the masters nobody wore. Those that waited are held back no longer. */
+	uint32 CountCompilingMasters();
 }

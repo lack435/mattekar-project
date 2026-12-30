@@ -190,6 +190,41 @@ bool AcGroundWindow::MaySee(const FBox2D& AbsoluteCm)
 	return !IsScene() || AnyPlaceMaySee(AbsoluteCm, 0.0);
 }
 
+bool AcGroundWindow::MayShow(const FBox& AbsoluteCm, TConstArrayView<FVector> Suns, TConstArrayView<FSphere> Lamps)
+{
+	if (!IsScene())
+	{
+		return true;
+	}
+	/** Beside the view: most lamps' shadows reach no farther, nor does what sways or turns. */
+	constexpr double BesideCm = 1000.0;
+	/** Round the figure, behind its camera too: what bounces light onto it, or shows in what it wears. */
+	constexpr double NearCm = 3000.0;
+	/** How far the ground may fall away below what stands on it, and take its shadow farther. */
+	constexpr double FallCm = 1000.0;
+	const FBox2D Flat(FVector2D(AbsoluteCm.Min) - BesideCm, FVector2D(AbsoluteCm.Max) + BesideCm);
+	if (AnyPlaceMaySee(Flat, NearCm))
+	{
+		return true;
+	}
+	// A shadow ends where its lamp's light does: one of a lamp that reaches no farther than BesideCm is in Flat already.
+	if (Lamps.ContainsByPredicate([&AbsoluteCm](const FSphere& Lamp)
+		{
+			const FVector2D Centre(Lamp.Center);
+			return Lamp.W > BesideCm && AbsoluteCm.ComputeSquaredDistanceToPoint(Lamp.Center) <= FMath::Square(Lamp.W) &&
+				AnyPlaceMaySee(FBox2D(Centre - Lamp.W, Centre + Lamp.W), 0.0);
+		}))
+	{
+		return true;
+	}
+	return Suns.ContainsByPredicate([&AbsoluteCm, &Flat](const FVector& Sun)
+	{
+		// Of a low sun, no more than ten times the height.
+		const FVector2D Throw = FVector2D(Sun) / FMath::Max(-Sun.Z, 0.1) * (AbsoluteCm.GetSize().Z + FallCm);
+		return AnyPlaceMaySee(Flat + FBox2D(Flat.Min + Throw, Flat.Max + Throw), 0.0);
+	});
+}
+
 bool AcGroundWindow::MaySeeBlocks(const FScenePlace& Place, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
 {
 	constexpr double BlockCm = static_cast<double>(AcUtil::AcLandblockMeters) * AcUtil::AcToUe;

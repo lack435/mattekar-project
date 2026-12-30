@@ -107,6 +107,9 @@ bool FAcNativeOldGdlCheckTest::RunTest(const FString&)
 	const TUniquePtr<FAcNativeSessionWorker> Gdle = Login(TArray<uint8>(LaterBytes.data(), static_cast<int32>(LaterBytes.size())));
 	TestTrue(TEXT("The later GDLE keeps the retail rules"), Gdle->GetClientRules().GetCreationRules(true).IsHeritageOffered(4));
 
+	TestTrue(TEXT("A request ends a swing on the later GDLE only"), Gdle->GetClientRules().bRequestEndsSwing &&
+		!Classic->GetClientRules().bRequestEndsSwing && !AcCore::RetailClientRules.bRequestEndsSwing);
+
 	const TUniquePtr<FAcNativeSessionWorker> Silent = Login({});
 	TestTrue(TEXT("A silent server keeps the retail rules"), Silent->GetClientRules().GetCreationRules(true).IsHeritageOffered(4));
 
@@ -137,6 +140,7 @@ bool FAcNativeOldGdlCheckTest::RunTest(const FString&)
 		Access::Pump(*Late, Start + 0.2);
 		TestTrue(TEXT("A late answer changes nothing in the world"),
 			Late->GetClientRules().GetCreationRules(true).IsHeritageOffered(4));
+		TestTrue(TEXT("It counts as the later GDLE"), Late->GetClientRules().bRequestEndsSwing);
 	}
 	return true;
 }
