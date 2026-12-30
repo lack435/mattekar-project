@@ -376,6 +376,86 @@ namespace AcCore::Tests
 		assert((StateOf(Child) & NoDraw) == 0); // Retail's unset_parent: leaving a hidden parent shows it again.
 	}
 
+	static void TestDeathTakesHeldItemOffTheArm()
+	{
+		// GDLE's death puts a held shield in the corpse with PutInContainer only; the corpse isn't known yet.
+		constexpr uint32_t Player = 0x50000001;
+		constexpr uint32_t Corpse = 0x80000009;
+		constexpr uint32_t Shield = 0x80000003;
+		constexpr uint32_t Weapon = 0x80000004;
+		FShadowState State;
+		const auto ParentOf = [&State](uint32_t Id)
+		{
+			return State.GetObjects().at(Id).Description.Physics.Parent.ObjectId;
+		};
+		ConsumePhysics(State, {0xF7B0, Player, 1, 0x0013, 0, 1, 0, Player, 0, 0, 0, 0, 0});
+		CreatePlaced(State, Player, 12);
+		CreatePlaced(State, Shield, 3);
+		CreatePlaced(State, Weapon, 3);
+		ConsumePhysics(State, {ParentEventMessageType, Player, Shield, 3, 1, 12 | (4u << 16)});
+		ConsumePhysics(State, {ParentEventMessageType, Player, Weapon, 1, 1, 12 | (4u << 16)});
+		assert(ParentOf(Shield) == Player && ParentOf(Weapon) == Player);
+		ConsumePhysics(State, {0xF7B0, Player, 2, 0x0022, Weapon, Player, 0, 0});
+		assert(ParentOf(Weapon) == Player); // Into the player's own pack: its PickupEvent takes it off.
+		ConsumePhysics(State, {0xF7B0, Player, 3, 0x0022, Shield, Corpse, 0, 0});
+		assert(!ParentOf(Shield) && !State.IsItemOwned(Shield));
+		assert((State.GetObjects().at(Shield).Description.Physics.Flags & PhysicsDescFlags::HasPosition) == 0);
+		// Taken back and wielded again.
+		ConsumePhysics(State, {0xF7B0, Player, 4, 0x0022, Shield, Player, 0, 0});
+		ConsumePhysics(State, {ParentEventMessageType, Player, Shield, 3, 1, 12 | (6u << 16)});
+		assert(ParentOf(Shield) == Player);
+	}
+
+	static void TestKnownItemKeepsItsState()
+	{
+		// #10343: GDLE leaves NoDraw on the item a player held at login, and says so again each time it is wielded, with
+		// no later state stamp. Retail's HandleCreateObject takes a known object's state only with a later stamp.
+		constexpr uint32_t Player = 0x50000001;
+		constexpr uint32_t Weapon = 0x80000003;
+		constexpr uint32_t Hidden = 0x4000;
+		constexpr uint32_t NoDraw = 0x20;
+		FShadowState State;
+		const auto StateOf = [&State](uint32_t Id) { return State.GetObjects().at(Id).Description.Physics.State; };
+		const auto ParentOf = [&]() { return State.GetObjects().at(Weapon).Description.Physics.Parent.ObjectId; };
+		const auto DescribeWeapon = [&](uint32_t Parent, uint32_t PositionStamp, uint32_t StateStamp, uint32_t Bits)
+		{
+			if (Parent)
+			{
+				ConsumePhysics(State, {CreateObjectMessageType, Weapon, 0x11, PhysicsDescFlags::HasParent, Bits,
+					Parent, 1, PositionStamp, StateStamp, 0, 0, 3, 0, 0, 1, 0x10, 0});
+			}
+			else
+			{
+				ConsumePhysics(State, {CreateObjectMessageType, Weapon, 0x11, 0, Bits,
+					PositionStamp, StateStamp, 0, 0, 3, 0, 0, 1, 0x10, 0});
+			}
+		};
+		CreatePlaced(State, Player, 12);
+		ConsumePhysics(State, {SetStateMessageType, Player, Hidden, 12 | (1u << 16)});
+		DescribeWeapon(Player, 1, 0, NoDraw);
+		assert((StateOf(Weapon) & NoDraw) != 0); // Held by a player who is entering.
+		ConsumePhysics(State, {SetStateMessageType, Player, 0, 12 | (2u << 16)});
+		assert((StateOf(Weapon) & NoDraw) == 0);
+
+		for (uint32_t Stamp = 2; Stamp < 10; Stamp += 2)
+		{
+			ConsumePhysics(State, {PickupEventMessageType, Weapon, 3 | (Stamp << 16)});
+			assert(!ParentOf());
+			DescribeWeapon(Player, Stamp, 0, NoDraw);
+			ConsumePhysics(State, {ParentEventMessageType, Player, Weapon, 1, 1, 12 | ((Stamp + 1) << 16)});
+			assert(ParentOf() == Player && (StateOf(Weapon) & NoDraw) == 0); // Drawn at every change.
+		}
+		DescribeWeapon(Player, 9, 1, NoDraw);
+		assert((StateOf(Weapon) & NoDraw) != 0); // A later stamp is news.
+		DescribeWeapon(Player, 9, 0, 0);
+		assert((StateOf(Weapon) & NoDraw) != 0); // An earlier one is not.
+
+		// Put away while the player is hidden, by a description alone: retail's unset_parent shows it again.
+		ConsumePhysics(State, {SetStateMessageType, Player, Hidden, 12 | (3u << 16)});
+		DescribeWeapon(0, 10, 1, NoDraw);
+		assert(!ParentOf() && (StateOf(Weapon) & NoDraw) == 0);
+	}
+
 	static void TestDeferredPhysicsInstances()
 	{
 		constexpr uint32_t Item = 0x80000001;
@@ -956,6 +1036,8 @@ int main()
 	AcCore::Tests::TestDeferredPickup();
 	AcCore::Tests::TestDeferredParent();
 	AcCore::Tests::TestHiddenParentDrawsChildren();
+	AcCore::Tests::TestDeathTakesHeldItemOffTheArm();
+	AcCore::Tests::TestKnownItemKeepsItsState();
 	AcCore::Tests::TestDeferredPhysicsInstances();
 	AcCore::Tests::TestDeferredPhysicsHalfRange();
 	AcCore::Tests::TestRadarEnvironment();

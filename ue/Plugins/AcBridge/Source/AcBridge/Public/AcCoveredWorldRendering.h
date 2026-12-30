@@ -1,6 +1,6 @@
 #pragma once
 
-#include "UObject/WeakObjectPtrTemplates.h"
+#include "UObject/WeakObjectPtr.h"
 
 class UGameViewportClient;
 

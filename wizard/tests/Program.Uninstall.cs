@@ -44,6 +44,7 @@ internal static partial class Program
         File.WriteAllText(Path.Combine(root, PlayerLayout.PreviousLogFileName), "previous log");
         File.WriteAllText(Path.Combine(root, "update-check.log"), "log");
         File.WriteAllText(Path.Combine(root, "frontdoor.log"), "log");
+        File.WriteAllText(Path.Combine(root, SystemCheck.CacheFileName), "{}");   // #10397
         Directory.CreateDirectory(Path.Combine(root, "Saved", "Config"));
         File.WriteAllText(Path.Combine(root, "Saved", "Config", "Game.ini"), "[settings]");
         File.WriteAllText(Path.Combine(root, PlayerLayout.HostConfigName), "hide=1\n");
@@ -382,8 +383,18 @@ internal static partial class Program
                                      $@"versions\{NewVersion}", $@"versions\{NewVersion}\setup",
                                      $@"versions\{NewVersion}\setup\MattekarSetup.exe"]),
                   string.Join("|", Everything(root.Path)), "only its own folder and the settings are left");
-            cleanup = Uninstaller.RemoveAfterExit(setup, root.Path);
-            True(cleanup is not null, "the removal is scheduled");
+            // The removal gives up after a minute, so it starts only when the player has closed the last window.
+            List<string> order = new();
+            ProcessStartInfo? removal = null;
+            Equal(UninstallCommand.Removed, UninstallCommand.Finish(result, root.Path, left => order.Add($"window, {left.Count} left"),
+                  start => { order.Add("removal"); removal = start; }, _ => { }), "everything is removed");
+            Equal("window, 0 left|removal", string.Join("|", order), "the last window comes before the removal");
+            order.Clear();
+            Equal(UninstallCommand.PartlyRemoved, UninstallCommand.Finish(result, root.Path,
+                  left => order.Add($"window, {left.Count} left"), _ => throw new System.ComponentModel.Win32Exception(5),
+                  _ => { }), "a removal that cannot start leaves the folder");
+            Equal("window, 0 left|window, 1 left", string.Join("|", order), "and the player is told");
+            cleanup = Process.Start(removal!);
             await Task.Delay(TimeSpan.FromSeconds(2));
             True(File.Exists(Path.Combine(setup, "MattekarSetup.exe")), "not while it runs");
         }
@@ -399,12 +410,12 @@ internal static partial class Program
         Directory.Delete(Path.Combine(root.Path, "Saved"), recursive: true);
         Directory.CreateDirectory(setup);
         File.WriteAllBytes(Path.Combine(setup, "MattekarSetup.exe"), [1]);
-        using (Process last = Uninstaller.RemoveAfterExit(setup, root.Path)!)
+        using (Process last = Process.Start(Uninstaller.RemovalAfterExit(setup, root.Path)!)!)
         {
             True(last.WaitForExit(TimeSpan.FromSeconds(90)), "the cleanup finishes");
         }
         False(Directory.Exists(root.Path), "the root is gone");
-        Equal(null, Uninstaller.RemoveAfterExit(Path.Combine(root.Path, "100%", "setup"), root.Path),
+        Equal(null, Uninstaller.RemovalAfterExit(Path.Combine(root.Path, "100%", "setup"), root.Path),
               "a path cmd would expand is left alone");
     }
 }

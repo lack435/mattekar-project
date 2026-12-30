@@ -8,6 +8,8 @@
 
 #include "AcBridgeInputWriter.h"
 
+#include "HAL/PlatformTime.h"
+
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <windows.h>

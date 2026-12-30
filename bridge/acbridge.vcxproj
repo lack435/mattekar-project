@@ -16,6 +16,8 @@
     <RootNamespace>acbridge</RootNamespace>
     <!-- x86 only: this DLL is injected into the 32-bit acclient.exe. -->
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <!-- Compile files side by side: the build is CI's longest Windows job, and local ones wait on it too. -->
+    <UseMultiToolTask>true</UseMultiToolTask>
   </PropertyGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />

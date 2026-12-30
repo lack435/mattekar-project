@@ -78,6 +78,8 @@ TALL_FORK_TREES = ('split-fan-water-tree', 'high-fan-water-tree', 'red-bole-fork
 
 
 def build(name):
+    from painted_broadleaf import FORMS, verify_bark_channels
+    painted = name in FORMS or name in FORMS.values()
     oak = name in ('temperate-wind-broadleaf', 'temperate-wind-broadleaf-west')
     if oak:
         family = 'TemperateBroadleaf'
@@ -88,35 +90,37 @@ def build(name):
     source = unreal.load_asset(f'/Game/Mattekar/Rendition/WorldArt/{family}/{name}/StaticMeshes/{name}')
     if not isinstance(source, unreal.StaticMesh):
         raise RuntimeError('Missing source tree ' + name)
-    # The wind oak carries its complete winter twig structure on the second
-    # distance mesh. The willow keeps its attached shoots at level zero.
+    # For authored chains the interim shell supplies material bindings and collision.
+    # The first authored winter mesh replaces it with the complete bare geometry.
     level = 0
-    if oak:
+    if oak or painted:
         level = 2
     elif name in seasonal.UV_LEAF_BROADLEAF and name != 'temperate-forked-weeping-tree':
         level = 1
-    # Keep the twin family's fine shoots legible once their leaf clusters fall; the #9856 swamp trees
-    # already have real physical tapered 3D wood twigs (down to 1.4-2.4 mm radius), so heavy 8.5 mm
-    # uniform inflation turns nearby tips into blunt 2.2 cm rods -- keep thickening subtle (1.5 mm).
-    if oak:
+    # Authored chains retain their own taper. Swamp and water trees need
+    # only slight thickening to keep the fine twigs visible at distance.
+    if oak or painted:
         # Do not offset the thin two-sided twig tips away from their parent.
         radius_cm = 0.0
     elif name in SWAMP_BVH_SEATED_TREES:
         radius_cm = 0.15
     else:
         radius_cm = 2.5 if '-twin-' in name else 0.85
-    # The orchard shader (ORCHARD_CODE) seats its chord-rooted twigs at runtime, and the #9856 swamp
-    # trees already pass exact triangle-triangle BVH attachment checks on export; every other bare
-    # crown prunes wood shells that do not meet the trunk within 8 cm (#8230).
-    attachment_cm = 0.0 if (name == 'yaraq-apple-tree' or name in SWAMP_BVH_SEATED_TREES) else 8.0
+    # Orchard twigs are seated in the shader. Authored and BVH-seated
+    # trees already preserve attachment, including across bark charts.
+    seated = oak or painted or name == 'yaraq-apple-tree' or name in SWAMP_BVH_SEATED_TREES
+    attachment_cm = 0.0 if seated else 8.0
     bare = unreal.AcHoltburgPreviewLibrary.build_bare_tree(
-        source, level, name in seasonal.UV_LEAF_BROADLEAF, name in WETLAND_TREES, radius_cm, attachment_cm)
+        source, level, painted or name in seasonal.UV_LEAF_BROADLEAF, name in WETLAND_TREES, radius_cm, attachment_cm)
     if not bare:
         raise RuntimeError('No wood for ' + name)
-    if oak:
+    if oak or painted:
         # Preserve the parent stems when thinning the crown from the tips in.
         from temperate_conifer_authored_lods import install
-        install(bare, bare_oak=name)
+        install(bare, winter=name)
+        if painted:
+            owner = next((base for base in FORMS if FORMS[base] == name), name)
+            verify_bark_channels(bare, owner)
     counts = [bare.get_num_triangles(i) for i in range(bare.get_num_lods())]
     if not counts or min(counts) <= 0 or max(counts) >= source.get_num_triangles(0):
         raise RuntimeError(f'Check Winter LODs for {name}: {counts}')
@@ -130,7 +134,8 @@ def build(name):
 def main():
     if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world() is not None:
         raise RuntimeError('Stop PIE before rebuilding trees')
-    names = seasonal.VERTEX_LEAF_BROADLEAF + seasonal.UV_LEAF_BROADLEAF + WETLAND_TREES + (
+    from painted_broadleaf import FORMS
+    names = tuple(FORMS.values()) + seasonal.VERTEX_LEAF_BROADLEAF + seasonal.UV_LEAF_BROADLEAF + WETLAND_TREES + (
         'temperate-wind-broadleaf-west',)
     for name in sys.argv[1:] or names:
         if name not in names:

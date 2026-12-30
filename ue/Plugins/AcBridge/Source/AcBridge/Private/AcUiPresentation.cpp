@@ -5,6 +5,8 @@
 #include "AcUiTheme.h"
 #include "MattekarPlayerSettings.h"
 
+#include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "Misc/AutomationTest.h"
 
@@ -14,8 +16,12 @@ namespace
 	TOptional<float> GTextScaleOverride;
 	TOptional<float> GUiScaleOverride;
 	TOptional<EAcUiStyle> GUiStyleOverride;
-	/** The developer's saved theme while the running automation test is held on the default (InstallTestThemeHold). */
+	/** The developer's theme while a run of automation tests is held on the default (HoldThemeForTest). */
 	TOptional<EAcUiStyle> GTestHeldStyle;
+	/** The release a test's end asks for, which the next test's start takes back. */
+	FTSTicker::FDelegateHandle TestThemeReleaseHandle;
+	/** Longer than the gap between two tests of a run. */
+	constexpr float TestThemeReleaseSeconds = 2.0f;
 	/** The UI Scale in effect when the running automation test started. */
 	float GUiScaleBeforeTest = 1.0f;
 	FDelegateHandle TestStartHandle;
@@ -171,6 +177,45 @@ namespace AcUiPresentation
 		RefreshIfChanged(Previous);
 	}
 
+	void HoldThemeForTest()
+	{
+#if WITH_DEV_AUTOMATION_TESTS
+		FTSTicker::RemoveTicker(TestThemeReleaseHandle);
+		TestThemeReleaseHandle.Reset();
+		UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
+		if (!GTestHeldStyle.IsSet())
+		{
+			GTestHeldStyle = Settings->GetUiStyle();
+		}
+		if (Settings->GetUiStyle() != EAcUiStyle::Mattekar)
+		{
+			const FSnapshot Previous = Capture();
+			// In memory only: the saved file keeps the developer's theme.
+			Settings->SetUiStyle(EAcUiStyle::Mattekar);
+			RefreshIfChanged(Previous);
+		}
+#endif
+	}
+
+	void ReleaseTestThemeHold()
+	{
+#if WITH_DEV_AUTOMATION_TESTS
+		FTSTicker::RemoveTicker(TestThemeReleaseHandle);
+		TestThemeReleaseHandle.Reset();
+		if (!GTestHeldStyle.IsSet())
+		{
+			return;
+		}
+		const FSnapshot Previous = Capture();
+		UMattekarPlayerSettings::Get()->SetUiStyle(GTestHeldStyle.GetValue());
+		GTestHeldStyle.Reset();
+		if (!IsEngineExitRequested())
+		{
+			RefreshIfChanged(Previous);
+		}
+#endif
+	}
+
 	void InstallTestThemeHold()
 	{
 #if WITH_DEV_AUTOMATION_TESTS
@@ -183,26 +228,19 @@ namespace AcUiPresentation
 		TestStartHandle = Framework.OnTestStartEvent.AddLambda([](FAutomationTestBase*)
 		{
 			GUiScaleBeforeTest = GetUiScale();
-			UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
-			if (Settings->GetUiStyle() != EAcUiStyle::Mattekar)
-			{
-				const FSnapshot Previous = Capture();
-				GTestHeldStyle = Settings->GetUiStyle();
-				// In memory only: the saved file keeps the developer's theme.
-				Settings->SetUiStyle(EAcUiStyle::Mattekar);
-				RefreshIfChanged(Previous);
-			}
+			HoldThemeForTest();
 		});
 		TestEndHandle = Framework.OnTestEndEvent.AddLambda([](FAutomationTestBase*)
 		{
 			GetMutableDefault<UUserInterfaceSettings>()->ApplicationScale = GUiScaleBeforeTest;
-			if (GTestHeldStyle.IsSet())
+			// Not at once: a theme switch repaints every widget alive, and two per test made a full run on a developer's
+			// Classic theme take half as long again.
+			FTSTicker::RemoveTicker(TestThemeReleaseHandle);
+			TestThemeReleaseHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
 			{
-				const FSnapshot Previous = Capture();
-				UMattekarPlayerSettings::Get()->SetUiStyle(GTestHeldStyle.GetValue());
-				GTestHeldStyle.Reset();
-				RefreshIfChanged(Previous);
-			}
+				ReleaseTestThemeHold();
+				return false;
+			}), TestThemeReleaseSeconds);
 		});
 #endif
 	}
@@ -213,6 +251,8 @@ namespace AcUiPresentation
 		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
 		Framework.OnTestStartEvent.Remove(TestStartHandle);
 		Framework.OnTestEndEvent.Remove(TestEndHandle);
+		FTSTicker::RemoveTicker(TestThemeReleaseHandle);
+		TestThemeReleaseHandle.Reset();
 #endif
 	}
 }

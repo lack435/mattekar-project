@@ -553,6 +553,13 @@ private:
 	void FocusPadStep();
 	/** Over to the left or the right panel, level with where the pad is. */
 	void FocusPadPanel(bool bRight);
+	/** A row of values is held whole by the pad, and by one of its controls for the keyboard: moves the focus from one to the other. */
+	void SettlePadRow();
+	/** The pad's focus is on a whole row (UAcPadRow). */
+	bool IsPadRowHeld() const;
+	/** Both of the step's panels have something to change, so the triggers lead from one to the other. */
+	bool CanCrossPadPanels() const;
+	void RememberPadPanel();
 	bool HandlePadKey(const FKeyEvent& KeyEvent);
 	TSharedPtr<class IAcGamepadShell> PadShell;
 

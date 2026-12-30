@@ -1,5 +1,6 @@
 #include "AcQuietVolcanicGround.h"
 
+#include "AcDryGround.h"
 #include "AcGroundCards.h"
 #include "AcRegionalScenery.h"
 #include "Components/MeshComponent.h"
@@ -85,7 +86,8 @@ FSoftObjectPath AcQuietVolcanicGround::FindVariantPath(const FSoftObjectPath& Fu
 
 void AcQuietVolcanicGround::SetMaterial(UMeshComponent& Surface, UMaterialInstanceDynamic& Full)
 {
-	const bool bHasQuiet = Surface.GetNumMaterials() > QuietSlot;
+	const bool bHasQuiet = Surface.GetNumMaterials() > QuietSlot && FAcDryGround::DrawsSlot(Surface, QuietSlot);
+	const bool bHasDrawnSlot = Surface.GetNumMaterials() > FAcDryGround::DrawnSlot;
 	UMaterialInstanceDynamic* Quiet = &Full;
 	const FSoftObjectPath Path = bHasQuiet && Full.Parent ? FindVariantPath(FSoftObjectPath(Full.Parent)) : FSoftObjectPath();
 	if (UMaterialInterface* Variant = Path.IsValid()
@@ -94,15 +96,31 @@ void AcQuietVolcanicGround::SetMaterial(UMeshComponent& Surface, UMaterialInstan
 		Quiet = UMaterialInstanceDynamic::Create(Variant, Full.GetOuter());
 		Quiet->CopyMaterialUniformParameters(&Full);
 	}
+	// Null to leave what it draws with as it is.
+	UMaterialInstanceDynamic* Drawn = &Full;
 	const UWorld* World = Surface.GetWorld();
 	if (UAcRegionalScenerySubsystem* Scenery = World ? World->GetSubsystem<UAcRegionalScenerySubsystem>() : nullptr)
 	{
-		Scenery->GetGroundCards().PrepareChange(Surface, {Full.Parent.Get(), Quiet->Parent.Get()});
+		UMaterialInterface* const DrawnParent = bHasDrawnSlot ? Scenery->GetDryGround().Choose(Surface, Full) : Full.Parent.Get();
+		if (DrawnParent && DrawnParent != Full.Parent)
+		{
+			Drawn = UMaterialInstanceDynamic::Create(DrawnParent, Full.GetOuter());
+			Drawn->CopyMaterialUniformParameters(&Full);
+		}
+		else if (!DrawnParent)
+		{
+			Drawn = nullptr;
+		}
+		Scenery->GetGroundCards().PrepareChange(Surface, {Drawn ? Drawn->Parent.Get() : Full.Parent.Get(), Quiet->Parent.Get()});
 	}
 	Surface.SetMaterial(FullSlot, &Full);
 	if (bHasQuiet)
 	{
 		Surface.SetMaterial(QuietSlot, Quiet);
+	}
+	if (bHasDrawnSlot && Drawn)
+	{
+		Surface.SetMaterial(FAcDryGround::DrawnSlot, Drawn);
 	}
 }
 

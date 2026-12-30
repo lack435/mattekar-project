@@ -25,6 +25,7 @@ class UAcUiWindowFrame;
 class UBorder;
 class UMattekarMapSubsystem;
 class USizeBox;
+class UHorizontalBox;
 class UTextBlock;
 struct FAcUiPayload;
 
@@ -90,6 +91,7 @@ public:
 #endif
 	/** Follows the player's area for the dungeon tab. */
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual bool NativeSettleMeasure() override;
 	/** Escape cancels the marker dialog (a pending Remove question is answered no before this). */
 	bool DismissForEscape() override;
 	/** The marker dialog is open (Add, Edit or Remove). */
@@ -126,6 +128,8 @@ private:
 	UWidget* BuildHeaderActions();
 	/** The settings menu's options: "Zoom in when I click a location". */
 	UWidget* BuildSettingsMenuItems();
+	/** Dereth's date beside the position (#10340), as much of it as the line has room for: the position goes first. */
+	bool SyncDerethTime();
 	/** Follow's accessible label (its tooltip too): what a press does now, or why it can't. */
 	FText FollowLabel() const;
 
@@ -215,6 +219,12 @@ private:
 	TObjectPtr<UAcUiStateBlock> MapState = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> MapCoordinates = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MapDate = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> MapLineRow = nullptr;
+	/** How wide the line under the map was when it was last laid out; 0 before that. */
+	float MapLineWidth = 0.0f;
 	UPROPERTY(Transient)
 	TObjectPtr<UAcUiTextField> MapPoiSearch = nullptr;
 	UPROPERTY(Transient)

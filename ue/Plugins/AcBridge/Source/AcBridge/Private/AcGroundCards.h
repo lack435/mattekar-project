@@ -4,6 +4,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "PipelineStateCache.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UMaterialInterface;
@@ -35,6 +36,8 @@ public:
 	void Update(TConstArrayView<UStaticMeshComponent*> Blocks, const FVector& Camera);
 	/** Whether Block could join Lumen now. */
 	bool IsReady(const UStaticMeshComponent& Block) const;
+	/** Whether Block may change to a ground with this parent and stay in Lumen; asks for what that needs. */
+	bool Prepare(UMaterialInterface& Parent, const UStaticMeshComponent& Block);
 	/** Before Surface gets materials with these parents: it leaves Lumen where their pipelines are still to compile. */
 	void PrepareChange(UMeshComponent& Surface, TConstArrayView<const UMaterialInterface*> Parents) const;
 

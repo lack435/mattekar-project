@@ -60,7 +60,7 @@ bool UAcWorldStreamer::ReadSeasonCoveragePlane(uint32 Word, bool bWinter, TArray
 	}
 	if (bWinter)
 	{
-		ReleaseBareCrownShelter(Word, Plane);
+		ReleaseWinterCrownShelter(Word, Plane);
 	}
 	return true;
 }
@@ -73,12 +73,12 @@ bool UAcWorldStreamer::SetWinterDriftShelter(uint32 Word, int32 CellX, int32 Cel
 	if (!Tile || !Tile->bValid) { return false; }
 	if (!Tile->bCoverageRecordPresent) { return true; }
 	TArray<uint8> Plane = Tile->CoveragePlane;
-	ReleaseBareCrownShelter(Word, Plane);
+	ReleaseWinterCrownShelter(Word, Plane);
 	Patch.SetShelter(Plane, BakedTerrain->GetCoverageResolution(), CellX, CellY);
 	return true;
 }
 
-void UAcWorldStreamer::ReleaseBareCrownShelter(uint32 Word, TArray<uint8>& Plane)
+void UAcWorldStreamer::ReleaseWinterCrownShelter(uint32 Word, TArray<uint8>& Plane)
 {
 	const FAcBakedTerrainReader::FAcCoverageEntry* Entry = BakedTerrain->FindCoverage(Word);
 	if (!Entry || !Entry->bHasHeight)
@@ -108,10 +108,11 @@ void UAcWorldStreamer::ReleaseBareCrownShelter(uint32 Word, TArray<uint8>& Plane
 	TArray<AcBareCrownShelter::FCrown> Crowns;
 	for (const FAcScenePlacement& Placement : *Placements)
 	{
-		if (AcBareCrownShelter::HasBareWinterCrown(Placement.ModelId))
+		const float EvergreenRadiusM = AcBareCrownShelter::EvergreenRadius(Placement.ModelId);
+		if (EvergreenRadiusM > 0.0f || AcBareCrownShelter::HasBareWinterCrown(Placement.ModelId))
 		{
 			Crowns.Add({static_cast<float>(Placement.AcPos.X), static_cast<float>(Placement.AcPos.Y),
-				static_cast<float>(Placement.AcPos.Z), Placement.Scale});
+				static_cast<float>(Placement.AcPos.Z), Placement.Scale, EvergreenRadiusM});
 		}
 	}
 	AcBareCrownShelter::Release(Plane, BakedTerrain->GetCoverageResolution(), Entry->RoofBaseM, Entry->RoofRangeM,
@@ -146,7 +147,7 @@ void UAcWorldStreamer::SyncCoverageSeason()
 		if (!Texture || Resolution <= 0 || !ReadCoveragePlane(Word, Baked) ||
 			!ReadSeasonCoveragePlane(Word, true, Plane) || Plane == Baked)
 		{
-			continue; // gone, or no bare crown here: the texture already holds both seasons' plane
+			continue; // gone, or no crown here: the texture already holds both seasons' plane
 		}
 		const TArray<uint8>& Upload = bWinter ? Plane : Baked;
 		uint8* Data = new uint8[Upload.Num()];

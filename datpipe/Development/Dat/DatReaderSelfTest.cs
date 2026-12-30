@@ -53,6 +53,26 @@ internal static partial class DatReaderSelfTest
                 Check(!dat.Contains(0x06000012) && Throws(() => dat.ReadBytes(0x06000012)), "a missing id is reported");
             }
 
+            // A chain whose blocks lie in another order in the file reads the same: here all but the first are
+            // stored back to front, then only the last two are swapped.
+            foreach (var order in new[] { new[] { 0, 8, 7, 6, 5, 4, 3, 2, 1 }, new[] { 0, 1, 2, 3, 4, 5, 6, 8, 7 } })
+            {
+                var scattered = new SyntheticDat();
+                var entry = scattered.Entry(0x06000030, large);
+                var original = scattered.Build(scattered.Node(entries: new[] { entry }));
+                var moved = original.ToArray();
+                for (var block = 0; block < order.Length; ++block)
+                {
+                    var target = moved.AsSpan((int)entry.Offset + order[block] * BlockSize, BlockSize);
+                    original.AsSpan((int)entry.Offset + block * BlockSize, BlockSize).CopyTo(target);
+                    BinaryPrimitives.WriteUInt32LittleEndian(target,
+                        block + 1 < order.Length ? entry.Offset + (uint)(order[block + 1] * BlockSize) : 0u);
+                }
+                File.WriteAllBytes(path, moved);
+                using var dat = DatContainer.Open(path);
+                Check(dat.ReadBytes(0x06000030).SequenceEqual(large), "a chain scattered over the file reads in order");
+            }
+
             // A free block (bit 31) inside a chain is corruption, as in retail CLBlockAllocator_Load_Data.
             var corrupt = new SyntheticDat();
             var bad = corrupt.Entry(0x06000020, large);

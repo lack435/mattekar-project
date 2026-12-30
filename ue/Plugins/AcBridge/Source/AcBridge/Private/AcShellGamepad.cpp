@@ -38,6 +38,13 @@ static void SetPadLeads(bool bLeads)
 	{
 		bGPadLeads = bLeads;
 		GLeadingChanged.Broadcast();
+		// Its mark depends on it (ShowsFocus).
+		const TSharedPtr<SWidget> Focused = FSlateApplication::IsInitialized()
+			? FSlateApplication::Get().GetKeyboardFocusedWidget() : nullptr;
+		if (Focused)
+		{
+			Focused->Invalidate(EInvalidateWidgetReason::Paint);
+		}
 	}
 }
 
@@ -55,6 +62,12 @@ void AcShellGamepad::Unregister(IAcGamepadShell& Shell)
 bool AcShellGamepad::IsLeading()
 {
 	return bGPadLeads && AcGamepad::IsEnabled();
+}
+
+bool AcShellGamepad::ShowsFocus(const SWidget& Widget)
+{
+	const TOptional<EFocusCause> Focus = Widget.HasAnyUserFocus();
+	return Focus && (IsLeading() || *Focus == EFocusCause::Navigation);
 }
 
 FText AcShellGamepad::ForDevice(const FText& Mouse, const FText& Pad)
@@ -293,11 +306,12 @@ void FAcShellGamepad::NoteFocusChanging(EFocusCause Cause)
 	bFocusFromPointer = Cause == EFocusCause::Mouse;
 }
 
-bool FAcShellGamepad::FocusLast(FSlateApplication& Slate, const SWidget& Root)
+bool FAcShellGamepad::FocusLast(FSlateApplication& Slate, const SWidget& Root, int32 Page)
 {
 	while (!LastFocuses.IsEmpty())
 	{
-		const TSharedPtr<SWidget> Last = LastFocuses.Pop().Pin();
+		const FLastFocus Popped = LastFocuses.Pop();
+		const TSharedPtr<SWidget> Last = Popped.Page == Page ? Popped.Widget.Pin() : nullptr;
 		if (Last && AcGamepadStops::IsShownUnder(Last, Root) && AcGamepadStops::IsEnabledUnder(Last, Root))
 		{
 			Slate.SetUserFocus(Slate.GetUserIndexForKeyboard(), Last, EFocusCause::Navigation);
@@ -325,13 +339,14 @@ bool FAcShellGamepad::RevealFocus(FSlateApplication& Slate, IAcGamepadShell& She
 		{
 			return false;
 		}
+		Shell.NotePadTakesOver();
 		// Slate leaves a control that already has the focus alone, whatever the new cause.
 		const uint32 User = Slate.GetUserIndexForKeyboard();
 		Slate.ClearUserFocus(User, EFocusCause::SetDirectly);
 		Slate.SetUserFocus(User, Focused, EFocusCause::Navigation);
 		return true;
 	}
-	if (!FocusLast(Slate, *Root))
+	if (!FocusLast(Slate, *Root, Shell.GetGamepadPage()))
 	{
 		Shell.RestoreGamepadFocus();
 	}
@@ -357,10 +372,11 @@ void FAcShellGamepad::KeepFocus(FSlateApplication& Slate, IAcGamepadShell& Shell
 	if (AcGamepadStops::IsEnabledUnder(Focused, *Root))
 	{
 		SecondsDisabled = 0.0f;
-		if (LastFocuses.IsEmpty() || LastFocuses.Last() != Focused)
+		const int32 Page = Shell.GetGamepadPage();
+		if (LastFocuses.IsEmpty() || LastFocuses.Last().Widget != Focused || LastFocuses.Last().Page != Page)
 		{
-			LastFocuses.RemoveAll([&Focused](const TWeakPtr<SWidget>& Each) { return !Each.IsValid() || Each == Focused; });
-			LastFocuses.Add(Focused);
+			LastFocuses.RemoveAll([&Focused](const FLastFocus& Each) { return !Each.Widget.IsValid() || Each.Widget == Focused; });
+			LastFocuses.Add({Focused, Page});
 			if (LastFocuses.Num() > KeptFocuses)
 			{
 				LastFocuses.RemoveAt(0);
@@ -372,7 +388,7 @@ void FAcShellGamepad::KeepFocus(FSlateApplication& Slate, IAcGamepadShell& Shell
 	if (SecondsDisabled > DisabledSeconds && MayTakeFocus())
 	{
 		SecondsDisabled = 0.0f;
-		if (!FocusLast(Slate, *Root))
+		if (!FocusLast(Slate, *Root, Shell.GetGamepadPage()))
 		{
 			Slate.ClearUserFocus(Slate.GetUserIndexForKeyboard(), EFocusCause::SetDirectly);
 			Shell.RestoreGamepadFocus();

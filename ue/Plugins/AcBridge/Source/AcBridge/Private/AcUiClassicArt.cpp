@@ -7,6 +7,7 @@
 #include "AcOriginalViewRetailArt.h"
 #include "AcUiSkin.h"
 #include "AcUiTheme.h"
+#include "TextureResource.h"
 #include "Components/ProgressBar.h"
 
 #include "Engine/GameInstance.h"

@@ -1,6 +1,7 @@
 #include "AcGroundCards.h"
 
 #include "AcBridgeLog.h"
+#include "AcDryGround.h"
 #include "AcRegionalScenery.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -20,7 +21,7 @@ static FGroundParents FindParents(const UStaticMeshComponent& Block)
 	for (int32 Slot = 0; Slot < Block.GetNumMaterials(); ++Slot)
 	{
 		const UMaterialInstance* Material = Cast<UMaterialInstance>(Block.GetMaterial(Slot));
-		if (Material && Material->Parent)
+		if (Material && Material->Parent && FAcDryGround::DrawsSlot(Block, Slot))
 		{
 			Parents.AddUnique(Material->Parent);
 		}
@@ -134,6 +135,19 @@ bool FAcGroundCards::IsReady(const UStaticMeshComponent& Block) const
 {
 	const FGroundParents Parents = FindParents(Block);
 	return !Parents.IsEmpty() && AreReady(TArray<const UMaterialInterface*, TInlineAllocator<2>>(Parents));
+}
+
+bool FAcGroundCards::Prepare(UMaterialInterface& Parent, const UStaticMeshComponent& Block)
+{
+	if (!IsNearOnly() || !UsesLumen())
+	{
+		return true;
+	}
+	if (!Grounds.Contains(&Parent))
+	{
+		Ask(Parent, Block);
+	}
+	return AreReady({&Parent});
 }
 
 void FAcGroundCards::PrepareChange(UMeshComponent& Surface, TConstArrayView<const UMaterialInterface*> Parents) const

@@ -17,6 +17,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "ImageCore.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/Package.h"
 #include "TextureResource.h"
 
 UAcRuntimeContentCacheDomain* AcStudioContentCache(UWorld& World)

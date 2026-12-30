@@ -25,6 +25,8 @@ struct FAcComposedLook
 	FAcNativeObjectAppearance Body;
 	float Scale = 1.0f;
 	TArray<FAcComposedHeldItem> Held;
+	/** Nobody this PC has seen: one dark cloaked shape (AcCharacterSceneCloak), nothing else here set. */
+	bool bUnknown = false;
 
 	static FAcComposedLook Make(FAcNativeCharacterAppearance&& Appearance);
 };

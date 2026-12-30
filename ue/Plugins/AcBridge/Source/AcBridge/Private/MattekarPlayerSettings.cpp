@@ -2,11 +2,13 @@
 
 #include "AcBridgeLog.h"
 #include "AcSettingsModel.h"
+#include "AcUiPresentation.h"
 #include "MattekarGameUserSettings.h"
 #include "MattekarPlayerSettingsMigration.h"
 #include "MattekarSeasonChoice.h"
 #include "MattekarSettingsBootstrap.h"
 
+#include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Scalability.h"
 #include "Misc/ConfigCacheIni.h"
@@ -511,6 +513,11 @@ bool UMattekarPlayerSettings::CommitCurrentPair(
 		return false;
 	}
 
+	if (!GIsAutomationTesting)
+	{
+		// Between two automation tests the theme in memory is the tests' own, not the developer's.
+		AcUiPresentation::ReleaseTestThemeHold();
+	}
 	FConfigCacheIni CandidateCache(EConfigCacheType::Temporary);
 	CandidateCache.DisableFileOperations();
 	ON_SCOPE_EXIT

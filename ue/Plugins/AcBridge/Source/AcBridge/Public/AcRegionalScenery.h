@@ -2,6 +2,7 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "PipelineStateCache.h"
+#include "PSOPrecache.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/SoftObjectPath.h"
 #include "AcRegionalScenery.generated.h"
@@ -14,6 +15,7 @@ class UMaterialInstanceDynamic;
 struct FAcPlacedContentCount;
 struct FAcRegionalSceneryCell;
 class FAcCanyonStream;
+class FAcDryGround;
 class FAcGroundCards;
 class FAcTundraStream;
 class FAcObsidianStream;
@@ -54,6 +56,8 @@ public:
 	static bool HasGroundShaders(const UMaterialInterface& Material);
 	/** Which landblocks' ground is part of Lumen's bounced light. */
 	FAcGroundCards& GetGroundCards();
+	/** Which landblocks draw their ground without its water code. */
+	FAcDryGround& GetDryGround();
 	void BindObsidianSurface(UMaterialInstanceDynamic& Material);
 	/** How many of the first view's early requests (RequestFirstViewPipelines) still load or compile. */
 	uint32 CountFirstViewPipelines();
@@ -77,6 +81,7 @@ private:
 	TSharedPtr<FAcObsidianStream> Obsidian;
 	TSharedPtr<class FAcQuietGroundLoads> QuietGround;
 	TSharedPtr<FAcGroundCards> GroundCards;
+	TSharedPtr<FAcDryGround> DryGround;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> ObsidianSurface = nullptr;
 	friend class FAcTundraStream;
 	friend class FAcWetlandStream;
@@ -134,6 +139,8 @@ private:
 	void RequestFirstViewPipelines();
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> EarlySurfaces;
 	FGraphEventArray FirstViewPipelines;
+	/** What FirstViewPipelines were asked for with. */
+	TArray<TPair<TWeakObjectPtr<UMaterialInterface>, FPSOPrecacheParams>> FirstViewMaterials;
 	/** Whether Region's canyon relief can be drawn at once. A procedural mesh does not ask for its own pipelines either:
 	 *  the frame that first drew the cliffs by the Mana Siphon waited 1.7 s (#9989). Asks for them until it can. */
 	bool IsReliefReady(const UAcRegionalSceneryData& Region);

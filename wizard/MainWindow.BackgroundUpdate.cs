@@ -512,7 +512,7 @@ public partial class MainWindow
             return;
         }
 
-        using FileStream? setupLock = PlayerLayout.TryLock(state.Root);
+        using FileStream? setupLock = await LockAfterFoldersWorkerAsync(state);
         if (setupLock is null)
         {
             state.LogBg("setup.lock is held by another Setup instance; skipping preparation");
@@ -593,6 +593,22 @@ public partial class MainWindow
         PreparedUpdate.Write(state.Root, receipt);
         state.LogBg($"prepared Mattekar {version} for all {totalFolders} DAT folder(s); next launch will switch over");
         state.Stages.WriteSummary(line => state.LogBg(line));
+    }
+
+    /// <summary>Setup's lock. The worker that prepares waiting folders holds it for a while at a time, so an
+    /// update waits for that instead of giving up; the worker then leaves the rest to it.</summary>
+    private static async Task<FileStream?> LockAfterFoldersWorkerAsync(BackgroundRunState state)
+    {
+        while (true)
+        {
+            FileStream? held = PlayerLayout.TryLock(state.Root);
+            using FileStream? idle = held is null ? PlayerLayout.TryFoldersLock(state.Root) : null;
+            if (held is not null || idle is not null || BackgroundEnvironment.IsAnyGameRunning(state.Root, null))
+            {
+                return held;
+            }
+            await Task.Delay(500, state.HardCts.Token);
+        }
     }
 
     /// <summary>Watches for what ends a preparation early: the setting turned off, battery saver, a game starting.</summary>

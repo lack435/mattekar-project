@@ -4,6 +4,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Templates/Function.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class AActor;

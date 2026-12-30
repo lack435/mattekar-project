@@ -12,6 +12,7 @@
 #include "AcUiSettleTestHelpers.h"
 #include "AcUiSlateTestHost.h"
 #include "AcUiTextCheck.h"
+#include "AcUiTheme.h"
 #include "Util/AcConsoleVariableOverride.h"
 
 #include "Components/ScrollBox.h"
@@ -90,8 +91,8 @@ bool FAcPreWorldSceneLayoutRosterTest::RunTest(const FString&)
 	TestEqual(TEXT("the slots used"), TextOf(*Screen, TEXT("PreWorldSelectListHeadingNote")), FString(TEXT("1 of 5")));
 	TestEqual(TEXT("the selected character's name"), TextOf(*Screen, TEXT("PreWorldSelectName")), FString(TEXT("Aldric")));
 	TestEqual(TEXT("one never seen here says so"), TextOf(*Screen, TEXT("PreWorldSelectDetail")),
-		FString(TEXT("Enter the world once to see them here.")));
-	TestEqual(TEXT("in the row too"), TextOf(*Screen, TEXT("PreWorldRosterRow0Status")), FString(TEXT("New to this PC")));
+		FString(TEXT("We'll show this character here once you've played them on this PC.")));
+	TestEqual(TEXT("in the row too"), TextOf(*Screen, TEXT("PreWorldRosterRow0Status")), FString(TEXT("Not played on this PC yet")));
 	TestEqual(TEXT("a deleted one's row"), TextOf(*Screen, TEXT("PreWorldRosterRow1Status")), FString(TEXT("Deleted")));
 	TestFalse(TEXT("one to choose from: no arrows"), IsShown(*Screen, TEXT("PreWorldNext")));
 	const UAcUiButton* Enter = Find<UAcUiButton>(*Screen, TEXT("PreWorldEnter"));
@@ -242,6 +243,70 @@ bool FAcPreWorldSceneLayoutKeyboardTest::RunTest(const FString&)
 	Expect(TEXT("and down again"), EKeys::Gamepad_DPad_Down, TEXT("PreWorldProjectWebsite"));
 	Expect(TEXT("Right: Discord"), EKeys::Gamepad_DPad_Right, TEXT("PreWorldProjectDiscord"));
 	Expect(TEXT("a new press goes round to the first character"), EKeys::Gamepad_DPad_Down, TEXT("PreWorldRosterRow0"));
+	return true;
+}
+
+// #10350: a click on a character, then the pad: the same row, with the kit's edge and never Slate's box.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldPadAfterClickTest,
+	"Mattekar.UI.PreWorld.SceneLayout.GamepadAfterClick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldPadAfterClickTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldSceneLayoutTests;
+	using namespace AcShellGamepadTests;
+	ExpectNoPlayerFocus(*this);
+	const FScopedPad Pad(true);
+	FAcConsoleVariableOverride Switch;
+	const TOptional<EAcUiStyle> PriorStyle = AcUiPresentation::GetUiStyleOverride();
+	ON_SCOPE_EXIT
+	{
+		AcUiPresentation::SetUiStyleOverride(PriorStyle);
+		Switch.Restore();
+	};
+	FSlateApplication& Slate = FSlateApplication::Get();
+	for (const TCHAR* Screens : {TEXT("1"), TEXT("0")})
+	{
+		Switch.Apply(TEXT("ac.CharacterScreens"), Screens);
+		for (const EAcUiStyle Style : {EAcUiStyle::Mattekar, EAcUiStyle::Classic, EAcUiStyle::Acui})
+		{
+			AcUiPresentation::SetUiStyleOverride(Style);
+			FHudLayoutTestViewport Viewport;
+			UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+			if (!Screen)
+			{
+				return false;
+			}
+			ON_SCOPE_EXIT { Screen->RemoveFromParent(); };
+			UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+			PublishMany(*Domain->GetModel(), 3);
+			Screen->SetPreWorldDomain(Domain);
+			FAcUiSlateTestHost Host(Screen->TakeWidget(), FVector2D(1920.0, 1080.0));
+			FTestLayer Layer;
+			for (const TCHAR* Control : {TEXT("PreWorldRosterRow0"), TEXT("PreWorldRosterRow1"), TEXT("PreWorldCreate"), TEXT("PreWorldEnter")})
+			{
+				UWidget* const Widget = Find<UWidget>(*Screen, Control);
+				const FString Name = FString::Printf(TEXT("ac.CharacterScreens %s, style %d, %s: "), Screens, static_cast<int32>(Style), Control);
+				if (!TestNotNull(Name + TEXT("is there"), Widget))
+				{
+					continue;
+				}
+				const TSharedRef<SWidget> Shown = Widget->TakeWidget();
+				Slate.ClearKeyboardFocus(EFocusCause::SetDirectly);
+				FAcPreWorldScreenTestAccess::PressScene(*Screen);
+				Slate.SetKeyboardFocus(Shown, EFocusCause::Mouse);
+				Layer.NoteClick();
+				TestFalse(Name + TEXT("Slate's box after the click"), FFocusMark::Has(*Shown));
+				Layer.Press(EKeys::Gamepad_DPad_Down);
+				Layer.NoteFocusChanging(EFocusCause::Navigation);
+				Layer.Device = EAcInputDevice::Gamepad;
+				Layer.Frame();
+				TestTrue(Name + TEXT("the first press stays on it"), Widget->HasKeyboardFocus());
+				TestFalse(Name + TEXT("Slate's box after the press"), FFocusMark::Has(*Shown));
+				TestTrue(Name + TEXT("the kit's edge"), FFocusMark::DrawsEdge(*Shown, Host.Window));
+			}
+		}
+	}
 	return true;
 }
 

@@ -6,8 +6,10 @@
 #include "AcChatStartKeys.h"
 #include "AcChatTestFixture.h"
 #include "AcInputActionCatalog.h"
+#include "AcNotificationsDomain.h"
 #include "Kit/AcUiButton.h"
 
+#include "Components/ScrollBox.h"
 #include "HAL/FileManager.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
@@ -277,6 +279,90 @@ bool FAcChatHistoryTest::RunTest(const FString& Parameters)
 			Recalled == TEXT("after"));
 		Next->OnBridgeLost();
 	}
+	return true;
+}
+
+// #10364: a refusal of the player's own action shows centre-screen while no chat window shows it, and a log scrolled
+// up says how many lines came below.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcChatHiddenRefusalTest,
+	"Mattekar.UI.Chat.HiddenRefusal", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcChatHiddenRefusalTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the painted chat is skipped"));
+		return true;
+	}
+	AcChatDragTests::FDragFixture Fixture;
+	UAcChatWidget& Chat = *Fixture.Chat();
+	UAcNotificationsDomain* Notifications = NewObject<UAcNotificationsDomain>();
+	Fixture.Domain->BindNotifications(Notifications);
+	ON_SCOPE_EXIT { Fixture.Domain->BindNotifications(nullptr); };
+	const auto Say = [&Fixture](const TCHAR* Text, bool bRefusal)
+	{
+		FAcUiSystemMessage Message;
+		Message.Text = Text;
+		Message.bRefusal = bRefusal;
+		Fixture.Model->OnSystemMessage.Broadcast(Message);
+	};
+	const auto CountShown = [Notifications]()
+	{
+		const int32 Count = Notifications->GetStack().GetLines().Num();
+		Notifications->AdvanceForTesting(60.0f);
+		return Count;
+	};
+	Say(TEXT("The key doesn't fit this lock.\n"), true);
+	TestEqual(TEXT("Chat shows the refusal, so nothing comes centre-screen"), CountShown(), 0);
+
+	Fixture.Domain->SelectTab(TEXT("Combat"));
+	Say(TEXT("Welcome to Dereth!"), false);
+	TestEqual(TEXT("with another tab open, an ordinary line stays in Chat"), CountShown(), 0);
+	Say(TEXT("The key doesn't fit this lock.\n"), true);
+	Say(TEXT("The key doesn't fit this lock.\n"), true);
+	TestTrue(TEXT("a refusal shows centre-screen, once, as Chat words it"), Notifications->GetStack().GetLines().Num() == 1 &&
+		Notifications->GetStack().GetLines()[0].Text.ToString() == TEXT("The key doesn't fit this lock."));
+	TestEqual(TEXT("and Chat has each once"), Fixture.Domain->GetChatLog().GetLines().Num(), 4);
+	CountShown();
+
+	Fixture.Domain->SelectTab(TEXT("Main"));
+	for (int32 Index = 0; Index < 60; ++Index)
+	{
+		Say(*FString::Printf(TEXT("Line %d"), Index), false);
+	}
+	Fixture.Settle(&Chat);
+	UScrollBox* Scroll = Chat.WidgetTree->FindWidget<UScrollBox>(TEXT("ChatScroll"));
+	UAcUiButton* Sign = Chat.WidgetTree->FindWidget<UAcUiButton>(TEXT("ChatNewLines"));
+	if (!TestTrue(TEXT("the log and its sign"), Scroll && Sign))
+	{
+		return false;
+	}
+	TestFalse(TEXT("no sign at the end of the log"), Sign->IsVisible());
+	Scroll->SetScrollOffset(0.0f);
+	Scroll->OnUserScrolled.Broadcast(0.0f);
+	TestFalse(TEXT("nor while nothing new has come"), Sign->IsVisible());
+	Say(TEXT("The key doesn't fit this lock.\n"), true);
+	TestEqual(TEXT("scrolled up, a refusal shows centre-screen"), CountShown(), 1);
+	TestTrue(TEXT("and the sign counts it"), Sign->IsVisible() && Sign->GetLabel().ToString() == TEXT("1 New Line"));
+	Say(TEXT("Another"), false);
+	TestEqual(TEXT("and the next"), Sign->GetLabel().ToString(), FString(TEXT("2 New Lines")));
+	Fixture.Domain->SetTabFilter(TEXT("Main"), EAcChatKind::System, false);
+	TestFalse(TEXT("lines the tab no longer shows are not counted"), Sign->IsVisible());
+	Fixture.Domain->SetTabFilter(TEXT("Main"), EAcChatKind::System, true);
+	TestTrue(TEXT("shown again, they are"), Sign->IsVisible() && Sign->GetLabel().ToString() == TEXT("2 New Lines"));
+	Fixture.Settle(&Chat);
+	Sign->OnClicked.Broadcast();
+	Fixture.Settle(&Chat);
+	TestTrue(TEXT("a click goes to the newest line"), Scroll->GetScrollOffset() >= Scroll->GetScrollOffsetOfEnd() - 2.0f);
+	TestFalse(TEXT("where the sign goes away"), Sign->IsVisible());
+	Say(TEXT("The key doesn't fit this lock.\n"), true);
+	TestEqual(TEXT("and Chat shows a refusal by itself again"), CountShown(), 0);
+
+	TestTrue(TEXT("Chat hides"), Fixture.Domain->ToggleChatWindowShown());
+	Fixture.Settle(&Chat);
+	Say(TEXT("The key doesn't fit this lock.\n"), true);
+	TestEqual(TEXT("hidden, a refusal shows centre-screen"), CountShown(), 1);
 	return true;
 }
 

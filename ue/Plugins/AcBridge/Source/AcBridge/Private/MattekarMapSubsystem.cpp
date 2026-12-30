@@ -1,5 +1,6 @@
 #include "MattekarMapSubsystem.h"
 #include "AcRuntimeTexture.h"
+#include "TextureResource.h"
 
 #include "AcDungeonMapService.h"
 #include "AcMapAtlas.h"
@@ -10,6 +11,7 @@
 #include "AcWorldSet.h"
 
 #include "Async/Async.h"
+#include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"

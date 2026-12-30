@@ -40,11 +40,12 @@ namespace AcMegaLightsPolicy
 	constexpr int32 MinShadowQuality = 2;
 
 	/**
-	 * Ray tracing adds acceleration structures for every mesh in view. An 8 GB GPU (RTX 5050
-	 * Laptop) already ran out of video memory outdoors at 4K without it, so MegaLights needs
-	 * more than 8 GB.
+	 * Every 8 GB GPU qualifies: they report a little less than 8 GB (an RTX 5050 Laptop 7910 MB). Measured there at High
+	 * (#10347): dungeon frames at 1080p went from a median of 25-29 ms to 14 ms, with slightly less video memory in use
+	 * than the shadow maps they replace. Outdoors at 4K the acceleration structures added up to about 310 MB at the peak:
+	 * 6792 MB of the 7142 MB Windows allowed the game, with no change in frame time. Smaller cards are not measured.
 	 */
-	constexpr uint64 MinDedicatedVideoMemoryBytes = 9ull * 1024 * 1024 * 1024;
+	constexpr uint64 MinDedicatedVideoMemoryBytes = 7ull * 1024 * 1024 * 1024;
 
 	/** Reads the GPU's capabilities. Requires the RHI to be initialised. */
 	FAvailability Query();
@@ -57,6 +58,16 @@ namespace AcMegaLightsPolicy
 
 	/** Whether a dungeon view should render its local lights with MegaLights: the decision is on and ray tracing is running. */
 	bool IsActive();
+
+	/**
+	 * Whether it is time to compile MegaLights' pipelines before the rest of the engine's start-up queue (#10390). Not while
+	 * the player waits for a place that draws without them (the character screens' or the world's): there they would take the
+	 * processor from the pipelines it waits for. In a dungeon at once, as its first frames need them.
+	 */
+	bool ShouldPreparePipelines(bool bInDungeon, bool bPlaceOnTheWay);
+
+	/** Asks for them the first time ShouldPreparePipelines says so with MegaLights active. Cheap to call every tick. */
+	void PreparePipelines(bool bInDungeon, bool bPlaceOnTheWay);
 
 	/**
 	 * Whether local lights in this view should fall back to hard virtual-shadow-map shadows

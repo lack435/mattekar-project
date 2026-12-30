@@ -25,12 +25,10 @@ public partial class MainWindow : Window
     private const string DefaultDatDir = @"C:\Turbine\Asheron's Call";
     private static readonly TimeSpan MapStageTimeout = TimeSpan.FromHours(2);
     /// <summary>The welcome page's download line in "You will need" (MainWindow.xaml NeedsList).</summary>
-    private const int DownloadNeedIndex = 2;
-    /// <summary>The welcome page's disk line, set from DiskSpace.</summary>
-    private const int DiskNeedIndex = 1;
+    private const int DownloadNeedIndex = 1;
 
     private const int WelcomeStep = 0, DatsStep = 1, RunStep = 2, DoneStep = 3, ModsStep = 4, DatFoldersStep = 5,
-        ClosingGameStep = 6, UpdatesStep = 7;
+        ClosingGameStep = 6, UpdatesStep = 7, FolderStep = 8;
 
     private readonly StartOptions _opts;
     private readonly string? _fixedRoot;
@@ -64,9 +62,11 @@ public partial class MainWindow : Window
     private UpdateOffer? _updating;      // the launch-time update being installed (else a setup run)
     private StreamWriter? _checkLog;     // update-check.log while a launch-time check runs
     private string? _refusal;            // why the last run could not install here, for the player
+    private NotEnoughSpaceException? _outOfRoom;   // _refusal is a drive with too little room
     private bool _gameRunning;           // _refusal is a game that has to close first
     private bool _securityBlocked;       // the last run failed because Windows Security stopped a file
     private string? _datRefusal;         // a DAT validation failure after the release download
+    private bool _isOutOfMemory;         // _datRefusal is a memory shortage: the DAT files are fine
     private int _modsReturn = WelcomeStep;   // the page Back leaves the Mods page for
     private bool _showingMods;           // filling the Mods page: its toggle is not the player's change
     private bool _canPlay;               // the done page follows a finished install: it offers Play now
@@ -93,14 +93,13 @@ public partial class MainWindow : Window
         }
         InitializeComponent();
         _steps.AddRange(new[] { StepWelcome, StepDats, StepRun, StepDone, StepMods, StepDatFolders,
-                                StepClosingGame, StepUpdates });
+                                StepClosingGame, StepUpdates, StepFolder });
         // An existing install's mods and update settings are one link away (ADR 0050 / #9913).
         WelcomeModsLink.Visibility = PlayerLayout.CurrentVersion(Root) is null ? Visibility.Collapsed : Visibility.Visible;
         WelcomeDatFoldersLink.Visibility = WelcomeModsLink.Visibility;
         UpdateSettingsLink.Visibility = WelcomeModsLink.Visibility;
         DatBox.Text = opts.DatDir ?? DatDirectoryFor(Root);
-        TypicalHint.Text = $"Install uses the game files in {DatBox.Text} and installs "
-                         + $"Mattekar ({PlayerRelease.ChannelTitle(_startingChannel)}) in {Root}.";
+        ShowInstallPlace();
         // setup-package measures the release its channel names, so the figure follows the release.
         if (ChannelInstaller.PackagedDownloadGigabytes() is int gigabytes)
         {
@@ -132,7 +131,7 @@ public partial class MainWindow : Window
     /// <summary>Why the last run could not go on, for the player; or null.</summary>
     internal string? Refusal => _refusal;
 
-    private string Root => _installRoot ?? _fixedRoot ?? PlayerLayout.DefaultRootFor(_startingChannel);
+    private string Root => RootOf(_startingChannel);
 
     private static string DatDirectoryFor(string root) =>
         PlayerLayout.ReadUpdateSettings(root)?.DatDirectory ?? DefaultDatDir;
@@ -154,12 +153,17 @@ public partial class MainWindow : Window
             Application.Current.Shutdown(2);
             return;
         }
+        if (_opts.MoveTo is not null)
+        {
+            PrepareMove(Root, _opts.MoveTo);
+        }
         // Headless installs report the check in the run log and go on; nobody is there to decide.
         _systemCheck = SystemCheck.IsSettled(Root) ? null : await SystemCheck.RunAsync(Root, CancellationToken.None);
         int rc;
         try
         {
             rc = await InstallAsync(CancellationToken.None);
+            StartFolderWorker(rc);
         }
         catch (Exception ex)
         {
@@ -407,6 +411,10 @@ public partial class MainWindow : Window
         {
             return UpdateCheck.UpdatedExitCode;
         }
+        if (_outOfRoom is not null && !Headless && await OfferMoveAsync(offer, root, held))
+        {
+            return UpdateCheck.PlayCurrentExitCode;
+        }
         await ReportUpdateNotAppliedAsync(offer, installed == -1 ? "it was cancelled."
                                                  : _refusal ?? $"it did not finish (code {installed}).",
                                           securityBlocked: installed != -1 && _securityBlocked);
@@ -483,7 +491,7 @@ public partial class MainWindow : Window
         _step = step;
         for (int i = 0; i < _steps.Count; i++)
             _steps[i].Visibility = i == step ? Visibility.Visible : Visibility.Collapsed;
-        BackBtn.Visibility = step is DatsStep or ModsStep or DatFoldersStep or UpdatesStep
+        BackBtn.Visibility = step is DatsStep or ModsStep or DatFoldersStep or UpdatesStep or FolderStep
             ? Visibility.Visible : Visibility.Collapsed;
         CloseBtn.Visibility = step == DoneStep && _canPlay ? Visibility.Visible : Visibility.Collapsed;
         AgreeRow.Visibility = IsInstallStep ? Visibility.Visible : Visibility.Collapsed;
@@ -491,6 +499,7 @@ public partial class MainWindow : Window
         {
             RunStep or ClosingGameStep => "Cancel",
             DoneStep when _canPlay => "Play now",
+            FolderStep => _moveSource is null ? "Use this folder" : "Move",
             DoneStep or ModsStep or DatFoldersStep or UpdatesStep => "Close",
             _ => "Install",
         };
@@ -511,7 +520,7 @@ public partial class MainWindow : Window
     /// page, a valid game folder.</summary>
     private void UpdateInstallEnabled()
     {
-        NextBtn.IsEnabled = !IsInstallStep
+        NextBtn.IsEnabled = _step == FolderStep ? FolderBoxProblem() is null : !IsInstallStep
             || (AgreeBox.IsChecked == true && (_step != DatsStep || ValidateDat(DatBox.Text) is null));
     }
 
@@ -522,6 +531,7 @@ public partial class MainWindow : Window
         ModsStep => _modsReturn,
         DatFoldersStep => _datFoldersReturn,
         UpdatesStep => _updatesReturn,
+        FolderStep => _folderReturn,
         _ => WelcomeStep,
     });
 
@@ -545,6 +555,7 @@ public partial class MainWindow : Window
                 break;
             case RunStep or ClosingGameStep: CancelRun(); break;
             case DoneStep when _canPlay: PlayNow(); break;
+            case FolderStep: await OnFolderChosen(); break;
             case DoneStep: Close(); break;
             case ModsStep: Close(); break;
             case DatFoldersStep: Close(); break;
@@ -757,14 +768,14 @@ public partial class MainWindow : Window
     }
 
     // ---- step 2: install ----
-    private async Task StartRun()
+    private async Task StartRun(FileStream? heldLock = null)
     {
         _running = true;
         _cts = new CancellationTokenSource();
         int rc;
         try
         {
-            rc = await InstallAsync(_cts.Token);
+            rc = await InstallAsync(_cts.Token, heldLock);
         }
         catch (Exception ex)
         {
@@ -774,6 +785,7 @@ public partial class MainWindow : Window
             rc = 1;
         }
         _running = false;
+        StartFolderWorker(rc);
         FinishRun(rc, _refusal);
     }
 
@@ -783,26 +795,38 @@ public partial class MainWindow : Window
     internal async Task<int> InstallAsync(CancellationToken ct, FileStream? heldLock = null)
     {
         _refusal = null;
+        _outOfRoom = null;
         _gameRunning = false;
         _securityBlocked = false;
         _datRefusal = null;
+        _isOutOfMemory = false;
         try
         {
             string selected = _channelChoice ?? _startingChannel;
-            string channelUrl = ChannelInstaller.ResolveChannelUrl(_opts.ChannelUrl, _packagedChannel, Root, selected);
+            string channelUrl = ChannelInstaller.ResolveChannelUrl(_opts.ChannelUrl, _packagedChannel, _moveFrom ?? Root, selected);
             (string channel, Uri baseUri) = ChannelInstaller.ParseChannelUrl(channelUrl);
-            string root = _installRoot ?? _fixedRoot ?? PlayerLayout.DefaultRootFor(channel);
+            string root = RootOf(channel);
             _installRoot = root;
             PlayerLayout.RequireChannel(root, channel);
-            using FileStream? rootLock = heldLock is null ? PlayerLayout.Lock(root) : null;
+            if (InstallFolder.InstallProblem(root, channel, DriveOf) is string unusable)   // before the lock, the first thing written
+            {
+                throw new SetupRefusalException(unusable);
+            }
+            using FileStream? oldLock = LockMoveSource(root, heldLock);   // a move works on two installs
+            using FileStream? rootLock = heldLock is null || _moveFrom is not null ? PlayerLayout.Lock(root) : null;
             PlayerLayout.RequireChannel(root, channel);
             OpenRunLog(root);
+            if (_moveFrom is not null)
+            {
+                InstallMove.Begin(_moveFrom, root);
+            }
             return await InstallLockedAsync(root, channelUrl, baseUri, ct);
         }
         catch (Exception exception)
         {
             Log($"[wizard] install failed: {exception.Message}");
             _refusal = exception is SetupRefusalException ? exception.Message : null;
+            _outOfRoom = exception as NotEnoughSpaceException;
             _gameRunning = exception is GameRunningException;
             _securityBlocked = !ct.IsCancellationRequested && WindowsSecurityBlock.Caused(exception);
             return MapStageFailurePolicy.ExitCode(exception, ct.IsCancellationRequested);
@@ -858,18 +882,25 @@ public partial class MainWindow : Window
             {
                 installer.RequireInstallPathFits(plan, versionDir);
                 // A newer release hardlinks every file the installed version already has.
-                seed = current is not null && current != version
-                    ? ChannelInstaller.LoadSeed(root, current) : null;
+                // A move takes them from the install it moves, on what is usually another drive.
+                string? held = _moveFrom is null ? current : PlayerLayout.CurrentVersion(_moveFrom);
+                seed = held is not null && (held != version || _moveFrom is not null)
+                    ? ChannelInstaller.LoadSeed(_moveFrom ?? root, held) : null;
                 // A new version always generates its own Local set and map, even when every release file
                 // is hardlinked; only a re-run on a complete version (a repair) needs nothing new.
-                long missing = ChannelInstaller.MissingBytes(plan.Release, versionDir, seed);
+                long missing = ChannelInstaller.MissingBytes(plan.Release, versionDir, _moveFrom is null ? seed : null);
                 installedSettings = PlayerLayout.ReadUpdateSettings(root);
                 if (missing > 0 || current != version)
                 {
                     // The new version is not on disk yet, so the installed one says which sources are prepared.
-                    string installedTools = Path.Combine(PlayerLayout.VersionDirectory(root, current ?? version), "tools");
+                    string installedTools = Path.Combine(PlayerLayout.VersionDirectory(_moveFrom ?? root, held ?? version), "tools");
                     int extraSources = DatFolderSlots.ExtraInputs(root, installedTools, installedSettings?.DatFolders, dat).Length;
-                    DiskSpace.Require(root, missing + DiskSpace.AllowanceBytes(update: seed is not null, extraSources));
+                    long needed = missing + DiskSpace.AllowanceBytes(seed is not null && _moveFrom is null, extraSources)
+                                  + (_moveFrom is null ? 0 : InstallMove.PlayerBytes(_moveFrom));
+                    // A whole release is refused with the figure Setup's pages give for an install or an update.
+                    int stated = current is null || _moveFrom is not null ? DiskSpace.InstallGigabytes : DiskSpace.UpdateGigabytes;
+                    DiskSpace.Require(root, needed, missing < plan.Release.SizeBytes ? needed
+                                      : Math.Max(needed, (long)stated << 30));
                 }
             }, Log);
             DownloadSummary summary = await stages.TimeAsync("download release", async () =>
@@ -889,13 +920,16 @@ public partial class MainWindow : Window
             }, Log);
 
             bool isRepair = current is not null && current == version;
+            (PlayerLayout.UpdateSettings? firstSettings, string firstDat, string[] waiting) =
+                ChooseFoldersToWait(root, versionDir, plan.Pointer.Channel, dat, isRepair, installedSettings);
             (int contentRc, string? overlay, string? source) = await PrepareVersionContentWithResultAsync(
                 root, versionDir, version, current, plan, installer, publicKey,
-                installedSettings, dat, seed, isRepair, stages, ct, lowPriority: false, onFolderProgress: null);
+                firstSettings, firstDat, seed, isRepair, stages, ct, lowPriority: false, onFolderProgress: null);
             if (contentRc != 0)
             {
                 return contentRc;
             }
+            if (waiting.Length > 0) RequireSpaceForExtras(root);
 
             // Where updates come from (and the DAT folder they rebuild from) is required for the
             // launch-time check, so it is written before the commit: if it cannot be, the install
@@ -903,7 +937,7 @@ public partial class MainWindow : Window
             await stages.TimeAsync("commit install", async () =>
             {
                 string tools = Path.Combine(versionDir, "tools");
-                string? unpatchedSource = overlay is null ? source : null;
+                string? unpatchedSource = overlay is null && firstDat == dat ? source : null;
                 if (overlay is not null && installedSettings?.DatFolders is null)
                 {
                     try
@@ -926,6 +960,11 @@ public partial class MainWindow : Window
                 string? earlierFrontDoor = PlayerLayout.PlaceFrontDoor(root, versionDir, Log);
                 try
                 {
+                    if (_moveFrom is not null)
+                    {
+                        InstallMove.CopyPlayerState(_moveFrom, root, Log);
+                    }
+                    WaitingFolders.Installed(root, plan.Pointer.Channel, version, waiting);
                     PlayerLayout.WriteCurrent(root, plan.Pointer.Channel, version, previous);
                     PreparedUpdate.Clear(root);
                 }
@@ -953,28 +992,7 @@ public partial class MainWindow : Window
                 Log(entry.TryRegister(root, version, plan.Release.SizeBytes) is string unregistered
                     ? $"[wizard] the Apps & Features entry was not written: {unregistered} (the next install retries)"
                     : $"[wizard] Apps & Features lists Mattekar {version} ({UninstallEntry.KeyName(root)})");
-                // Reserve the player's Start-menu entries for the standard install roots. A scratch install
-                // elsewhere (--root, the release rehearsal) must not repoint a channel's shortcuts.
-                if (PlayerLayout.IsLegacyRoot(root) || PlayerLayout.DefaultRootChannel(root) is not null)
-                {
-                    StartMenuShortcut shortcut = StartMenuShortcut.ForThisUser(plan.Pointer.Channel);
-                    Log(shortcut.TryWrite(root) is string unwritten
-                        ? $"[wizard] the Start-menu shortcut was not written: {unwritten} (the next install retries)"
-                        : $"[wizard] the Start menu starts Mattekar ({shortcut.LinkPath})");
-                    StartMenuShortcut setupShortcut = PlayerLayout.IsLegacyRoot(root) ? StartMenuShortcut.ForThisUser() : shortcut;
-                    Log(setupShortcut.TryWriteSetup(root) is string setupUnwritten
-                        ? $"[wizard] the Setup shortcut was not written: {setupUnwritten} (the next install retries)"
-                        : $"[wizard] the Start menu opens Setup ({setupShortcut.SetupLinkPath})");
-                    Log(shortcut.TryWriteSupport(root, version) is string supportUnwritten
-                        ? $"[wizard] the support shortcut was not written: {supportUnwritten} (the next install retries)"
-                        : $"[wizard] the Start menu can save logs for support ({shortcut.SupportLinkPath})");
-                    // Keep any existing support shortcut to this root working when its old setup retires.
-                    if (PlayerLayout.IsLegacyRoot(root)
-                        && StartMenuShortcut.ForThisUser().TryWriteSupport(root, version, onlyIfOwned: true) is string staleSupport)
-                    {
-                        Log($"[wizard] the legacy support shortcut was not refreshed: {staleSupport}");
-                    }
-                }
+                _startMenuStartsThis = StartMenuShortcut.WriteFor(root, plan.Pointer.Channel, version, _moveFrom, Log);
             }, Log);
             // Housekeeping after the commit never fails an install that already happened.
             stages.Time("retire old versions", () =>
@@ -982,9 +1000,10 @@ public partial class MainWindow : Window
                 try
                 {
                     PlayerLayout.CommitFrontDoor(root);
-                    // Only this version stays (#8797). A version still in use -- the setup that handed this
+                    // Only this version stays (#8797), and one a waiting game data folder still needs. A version still in use -- the setup that handed this
                     // update over runs from the one replaced -- is skipped; the next launch's check retires it.
-                    IReadOnlyList<string> retired = PlayerLayout.RetireVersions(root, [version], Log);
+                    IReadOnlyList<string> retired = PlayerLayout.RetireVersions(
+                        root, [version, .. WaitingFolders.VersionsInUse(root)], Log);
                     if (retired.Count > 0)
                     {
                         Log($"[wizard] retired {string.Join(", ", retired)}");
@@ -1188,7 +1207,7 @@ public partial class MainWindow : Window
         int folderCount = 1 + extraFolders.Length;
         string gameDirectory = Path.Combine(versionDir, "game");
         string? previousGame = seed is null ? null : Path.Combine(seed.VersionDirectory, "game");
-        string? previousLocal = previousGame is null || isRepair
+        string? previousLocal = previousGame is null || isRepair || _moveFrom is not null
             ? null
             : Path.Combine(previousGame, "Mattekar", "Content", "Mattekar", "Rendition", "Local");
         bool noSeekPenalty = ParallelFolderBudget.HasNoSeekPenalty(cacheDirectory);
@@ -1225,6 +1244,7 @@ public partial class MainWindow : Window
             if (rc != 0)
             {
                 _datRefusal = pass.DatError;
+                _isOutOfMemory = pass.IsOutOfMemory;
                 return (rc, null, null);
             }
             ranExtraFolders = true;
@@ -1260,10 +1280,11 @@ public partial class MainWindow : Window
         if (rc != 0)
         {
             _datRefusal = _runner.DatError;
+            _isOutOfMemory = _runner.IsOutOfMemory;
             return (rc, null, null);
         }
         string? preparedDefaultSource = isRepair ? null : SourceIdentityFromSlotKey(defaultSlotKey);
-        var (source, catalog) = await StageWorldSetAsync(installer, plan, publicKey, tools, overlay,
+        var (source, catalog) = await StageWorldSetAsync(installer, plan, publicKey, tools, dat, overlay,
             gameDirectory, previousGame, stages, ct, preparedDefaultSource, prefetchedCatalog);
         if (!ranExtraFolders)
         {
@@ -1279,6 +1300,7 @@ public partial class MainWindow : Window
                 if (rc != 0)
                 {
                     _datRefusal = _runner.DatError;
+                    _isOutOfMemory = _runner.IsOutOfMemory;
                     return (rc, null, null);
                 }
                 onFolderProgress?.Invoke(passIndex + 2, folderCount);
@@ -1300,7 +1322,7 @@ public partial class MainWindow : Window
             // Distinct worlds write disjoint WorldSets/<source> and WorldMaps/<source> folders,
             // so default map staging overlaps safely with extra folders' world components.
             Task defaultMapTask = StageMapAsync(
-                tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay,
+                tools, dat, gameDirectory, previousGame, plan.BaseUri, plan.Release.MapManifest, installer, source, catalog, overlay,
                 cacheDirectory, mapInputs, stages, ct,
                 defaultMissingLandblocks, defaultInputFingerprint, isRepair);
             Task extraWorldsTask = StageExtraDatWorldsAsync(
@@ -1312,7 +1334,7 @@ public partial class MainWindow : Window
         else
         {
             await StageMapAsync(
-                tools, gameDirectory, previousGame, plan, installer, source, catalog, overlay,
+                tools, dat, gameDirectory, previousGame, plan.BaseUri, plan.Release.MapManifest, installer, source, catalog, overlay,
                 cacheDirectory, mapInputs, stages, ct,
                 defaultMissingLandblocks, defaultInputFingerprint, isRepair);
             if (keyed)
@@ -1366,75 +1388,6 @@ public partial class MainWindow : Window
         UpdateBar();   // cheap; keeps the in-phase ETA moving during long phases
     }
 
-    /// <summary>The done page for exit code rc; refusal is why setup could not install here, which
-    /// the player can act on (it replaces the generic failure text).</summary>
-    internal void FinishRun(int rc, string? refusal = null)
-    {
-        _canPlay = rc == 0;
-        _tick?.Stop();
-        _processing = false;
-        EtaText.Text = "";
-        if (_canPlay)
-            Bar.Value = Bar.Maximum;
-        Show(DoneStep);
-        FrontDoorRow.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
-        DoneModsLink.Visibility = rc == 0 ? Visibility.Visible : Visibility.Collapsed;
-        DoneDatFoldersLink.Visibility = DoneModsLink.Visibility;
-        UpdateSettingsLink.Visibility = PlayerLayout.CurrentVersion(Root) is null ? Visibility.Collapsed : Visibility.Visible;
-        SaveLogsBtn.Visibility = rc is 0 or -1 ? Visibility.Collapsed : Visibility.Visible;
-        SupportLogsLink.Visibility = rc is 0 or -1 ? Visibility.Visible : Visibility.Collapsed;
-        if (rc == 0)
-        {
-            DoneTitle.Text = "Ready to play";
-            string channel = PlayerLayout.CurrentChannel(Root) ?? _startingChannel;
-            DoneText.Text = $"Mattekar ({PlayerRelease.ChannelTitle(channel)}) is installed. Play now opens "
-                          + "a list of servers to play on. A launcher (ThwargLauncher, for example) can still start it; set "
-                          + "its game client to this program:";
-            FrontDoorBox.Text = Path.Combine(Root, PlayerLayout.FrontDoorName);
-            DoneNote.Text = "When Mattekar starts, it can offer a new version or updated world content. "
-                           + "Offline, it just starts.";
-        }
-        else if (rc == -1)
-        {
-            DoneTitle.Text = "Setup stopped";
-            DoneText.Text = "Setup was cancelled. Run it again any time: the work already done is reused, so "
-                          + "it picks up where it left off.";
-            DoneNote.Text = "";
-        }
-        else if (_datRefusal is not null)
-        {
-            DoneTitle.Text = "Setup cannot use your Asheron's Call files";
-            DoneText.Text = _datRefusal;
-            DoneNote.Text = "If you contact support, send them the saved logs.";
-        }
-        else if (refusal is not null && _gameRunning)
-        {
-            DoneTitle.Text = "Mattekar is still running";
-            DoneText.Text = refusal;
-            DoneNote.Text = "Your installed Mattekar was not changed. If you contact support, send them the saved logs.";
-        }
-        else if (refusal is not null)
-        {
-            DoneTitle.Text = "Setup cannot install here";
-            DoneText.Text = refusal;
-            DoneNote.Text = "Nothing was downloaded. If you contact support, send them the saved logs.";
-        }
-        else if (_securityBlocked)
-        {
-            DoneTitle.Text = "Windows Security stopped setup";
-            DoneText.Text = $"{WindowsSecurityBlock.Stopped} {WindowsSecurityBlock.HowToAllow} Then run setup "
-                          + "again: the work already done is reused.";
-            DoneNote.Text = "If you contact support, send them the saved logs.";
-        }
-        else
-        {
-            DoneTitle.Text = "Something went wrong";
-            DoneText.Text = $"Setup did not finish (code {rc}). Running it again is safe: the work already "
-                          + "done is reused.";
-            DoneNote.Text = "If you contact support, send them the saved logs.";
-        }
-    }
-
     private void OnDetails(object sender, RoutedEventArgs e)
     {
         bool show = LogBox.Visibility != Visibility.Visible;
@@ -1467,7 +1420,7 @@ public partial class MainWindow : Window
         try
         {
             string channel = _step == DatsStep ? SelectedChannel : _channelChoice ?? _startingChannel;
-            string root = _installRoot ?? _fixedRoot ?? PlayerLayout.DefaultRootFor(channel);
+            string root = RootOf(channel);
             await SupportLogs.SaveAndShowAsync(root, PlayerLayout.CurrentChannel(root) ?? channel, this);
         }
         finally

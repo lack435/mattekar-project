@@ -2,6 +2,7 @@
 
 #include "AcDriftGround.h"
 #include "Containers/Array.h"
+#include "Math/Vector.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 

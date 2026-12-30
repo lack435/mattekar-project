@@ -140,7 +140,7 @@ namespace AcInventoryHelpers
 		}
 	}
 
-	FText InventoryRefusalText(int32 Action, int32 Error)
+	static FText FormatRefusal(int32 Action, const FString& Reason)
 	{
 		// What the player tried, in their words; nothing for an action that is not the window's.
 		FText Tried;
@@ -162,7 +162,31 @@ namespace AcInventoryHelpers
 		default: return FText::GetEmpty();
 		}
 		return FText::Format(NSLOCTEXT("MattekarInventory", "ActionRefused", "Couldn't {0}: {1}"), Tried,
-			FText::FromString(InventoryOperationErrorText(Error)));
+			FText::FromString(Reason));
+	}
+
+	FText InventoryRefusalText(int32 Action, int32 Error)
+	{
+		return FormatRefusal(Action, InventoryOperationErrorText(Error));
+	}
+
+	/** Why the server refused, where its code says so; else empty. */
+	static FString ServerRefusalReason(int32 Action, int32 Code)
+	{
+		constexpr int32 TooBusy = 0x001D;
+		constexpr int32 TooFar = 0x003D;
+		constexpr int32 GiveNotAllowed = 0x03EF;
+		constexpr int32 DoesNotWantIt = 0x046A;
+		switch (Code)
+		{
+		case TooBusy: return TEXT("you're too busy. Try again.");
+		// GDLE does not walk the player to whoever gets a gift, as ACE does.
+		case TooFar: return TEXT("you're too far away.");
+		// Someone not accepting gifts, or an NPC that has no use for this item.
+		case GiveNotAllowed:
+		case DoesNotWantIt: return Action == AC_INVENTORY_ACTION_GIVE ? TEXT("they won't take it.") : TEXT("");
+		default: return FString();
+		}
 	}
 
 	FString EquipBlockerName(const UAcUiInventoryModel& Model, int64 Iid)
@@ -235,6 +259,11 @@ namespace AcInventoryHelpers
 		const bool bDollEquip = Result.Action == AC_INVENTORY_ACTION_EQUIP_SLOT || Result.Action == AC_INVENTORY_ACTION_EQUIP_AUTOMATIC;
 		const FString Blocker = bDollEquip && Result.Error == AC_INVENTORY_ERROR_NATIVE_REJECTED
 			? EquipBlockerName(Model, Result.SourceIid) : FString();
+		if (const FString Reason = Result.Error == AC_INVENTORY_ERROR_SERVER_REFUSED
+			? ServerRefusalReason(Result.Action, Result.NativeError) : FString(); !Reason.IsEmpty())
+		{
+			return FormatRefusal(Result.Action, Reason);
+		}
 		return Blocker.IsEmpty() ? InventoryRefusalText(Result.Action, Result.Error)
 			: FText::Format(NSLOCTEXT("MattekarInventory", "EquipBlocked", "Couldn't equip that: remove your {0} first."),
 				FText::FromString(Blocker));

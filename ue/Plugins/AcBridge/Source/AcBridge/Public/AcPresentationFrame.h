@@ -125,6 +125,8 @@ struct FWorldPresentationContextV1
 	bool bInWorld = false;
 	bool bSuppressOverworld = false;
 	bool bEnclosedInteriorKnown = false;
+	/** No sky can show from the player's cell or the follow camera's (AcEnvCellEnclosure::IsSkyOutOfSight). */
+	bool bSkyOutOfSight = false;
 	bool bInEnvCell = false;
 	bool bHavePlayerLandblock = false;
 	uint32 PlayerLandblock = 0;

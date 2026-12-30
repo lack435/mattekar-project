@@ -2,6 +2,7 @@
 #include "AcDrudgeHall.h"
 #include "AcDrudgeHallInternal.h"
 
+#include "AcDungeonFrame.h"
 #include "AcEnvCellPatch.h"
 #include "Algo/AnyOf.h"
 #include "AcWallTorchComponent.h"
@@ -566,4 +567,33 @@ void AcDrudgeHall::DoorwayTorchMounts(const FAcEnvCell& Cell, TFunctionRef<const
 int32 AcDrudgeHall::DoorwayCount(const FAcEnvCell& Cell, uint32 Mask)
 {
 	return AcDrudgeHallPrivate::FindDoorways(Cell, Mask).Num();
+}
+
+bool AcDrudgeHallPrivate::IsDoorwayLintelBlocked(const FAcEnvCell& Cell, const FHallDoorway& Doorway)
+{
+	const FAcEnvCellPatch& Plane = Cell.Patches[Doorway.Patch];
+	const FVector Along = AcEnvCellPatch::Along(Plane.Normal);
+	const FVector Up = FVector::CrossProduct(Plane.Normal, Along);
+	const FVector Middle = Plane.Distance * Plane.Normal + Doorway.Middle * Along + Doorway.Sill * Up;
+	const double HeadZ = Middle.Z + DoorwayHeight * Up.Z;
+	return AcDungeonFrame::DoorwayLintelDepth(Cell, Middle, Along, Plane.Normal,
+		DoorwayWidth * 0.5 + DoorwayLintelBearing, HeadZ, DoorwayLintelProud) < DoorwayLintelProud - 0.01;
+}
+
+uint32 AcDrudgeHall::BlockedDoorwayMask(const FAcEnvCell& Cell, uint32 Mask)
+{
+	if (Cell.Statics.IsEmpty())
+	{
+		return 0u;
+	}
+	uint32 Blocked = 0u;
+	const TArray<AcDrudgeHallPrivate::FHallDoorway> Doorways = AcDrudgeHallPrivate::FindDoorways(Cell, Mask);
+	for (int32 Index = 0; Index < Doorways.Num() && Index < 32; ++Index)
+	{
+		if (AcDrudgeHallPrivate::IsDoorwayLintelBlocked(Cell, Doorways[Index]))
+		{
+			Blocked |= (1u << Index);
+		}
+	}
+	return Blocked;
 }

@@ -11,7 +11,6 @@
 #include "AcCharacterSceneLights.h"
 #include "AcCharacterSceneSpots.h"
 #include "AcCharacterSceneState.h"
-#include "AcCharacterSceneStranger.h"
 #include "AcCharacterSceneVeil.h"
 #include "AcCharacterScreens.h"
 #include "AcCore/AcDatContainer.h"
@@ -668,7 +667,9 @@ bool UAcCharacterSceneDomain::ComposeFigure(int64 Gid, FAcComposedLook& OutLook,
 		return true;
 	}
 	OutStance.bShadowed = true;
-	return Gid != 0 && Looks && Looks->ComposeLook(AcCharacterSceneStranger::GetLook(), OutLook);
+	OutLook = FAcComposedLook();
+	OutLook.bUnknown = true;
+	return Gid != 0;
 }
 
 void UAcCharacterSceneDomain::MakeFiguresReady()

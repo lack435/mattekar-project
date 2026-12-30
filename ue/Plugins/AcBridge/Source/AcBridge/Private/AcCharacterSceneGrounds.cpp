@@ -7,6 +7,7 @@
 #include "AcCharacterSceneDomain.h"
 #include "AcCharacterSceneSpots.h"
 #include "AcCharacterSceneState.h"
+#include "AcDryGround.h"
 #include "AcGroundCards.h"
 #include "AcLobbyDomain.h"
 #include "AcNativeDatDirectory.h"
@@ -103,6 +104,8 @@ TArray<FAcCharacterSceneGrounds::FGround> FAcCharacterSceneGrounds::FindGrounds(
 	}
 	Algo::StableSortBy(Blocks, Distance);
 	TArray<FGround> Grounds;
+	const bool bDryGrounds = FAcDryGround::IsEnabled();
+	TSet<FSoftObjectPath> NeedWater;
 	const auto AddOne = [&Grounds](const FSoftObjectPath& Path, bool bNear, bool bKept)
 	{
 		FGround* Ground = Grounds.FindByPredicate([&Path](const FGround& Other) { return Other.Path == Path; });
@@ -130,10 +133,24 @@ TArray<FAcCharacterSceneGrounds::FGround> FAcCharacterSceneGrounds::FindGrounds(
 			// Lumen reaches about one landblock (FAcGroundCards::RangeCm).
 			const bool bNear = !FAcGroundCards::IsNearOnly() || Distance(Block) <= 1;
 			Add(FSoftObjectPath(Native), bNear && !Ground.IsValid(), !Ground.IsValid());
+			if (bDryGrounds && Streamer.HasGroundWater(Word))
+			{
+				NeedWater.Add(Ground.IsValid() ? Ground : FSoftObjectPath(Native));
+			}
 			if (Ground.IsValid())
 			{
 				Add(Ground, bNear, true);
 			}
+		}
+	}
+	// The dry version alone where no block needs the other, as FAcDryGround chooses.
+	for (FGround& Ground : Grounds)
+	{
+		const FSoftObjectPath Dry = bDryGrounds && !NeedWater.Contains(Ground.Path) ? FAcDryGround::FindVariantPath(Ground.Path) : FSoftObjectPath();
+		if (Dry.IsValid())
+		{
+			Ground.Water = Ground.Path;
+			Ground.Path = Dry;
 		}
 	}
 	return Grounds;
@@ -161,22 +178,32 @@ void FAcCharacterSceneGrounds::Update(const UAcWorldStreamer& Streamer, const UA
 	{
 		return;
 	}
-	for (const FArea& Area : Areas)
+	// The water versions that no place here draws come after all else: the first shore in the world would wait for them.
+	// Not while the player waits: every compile beside those of the place slows them down.
+	const bool bWaterVersionsToo = FAcDryGround::IsEnabled() && !bAwaited;
+	for (int32 Pass = 0; Pass < (bWaterVersionsToo ? 2 : 1); ++Pass)
 	{
-		for (FGround& Next : FindGrounds(Streamer, Scenery, Area))
+		for (const FArea& Area : Areas)
 		{
-			// Each ground's cards for Lumen are one more compile of up to 20 s, which slows down those a place waits for.
-			Next.bNear &= !bAwaited || (Area.bGroundWorn && !Next.bQuiet);
-			const FAsked* Before = Asked.Find(Next.Path);
-			if ((Before && (Before->bNear || !Next.bNear)) || (bAwaited && !Next.bKept))
+			for (FGround& Next : FindGrounds(Streamer, Scenery, Area))
 			{
-				continue;
+				if (Pass == 1)
+				{
+					Next.Path = Next.Water;
+				}
+				// Each ground's cards for Lumen are one more compile of up to 20 s, which slows down those a place waits for.
+				Next.bNear &= !bAwaited || (Area.bGroundWorn && !Next.bQuiet);
+				const FAsked* Before = Asked.Find(Next.Path);
+				if (!Next.Path.IsValid() || (Before && (Before->bNear || !Next.bNear)) || (bAwaited && !Next.bKept))
+				{
+					continue;
+				}
+				if (!HasRoom(Pace))
+				{
+					return;
+				}
+				Begin(Next, Area, Pace);
 			}
-			if (!HasRoom(Pace))
-			{
-				return;
-			}
-			Begin(Next, Area, Pace);
 		}
 	}
 	DoneAreas = Areas;

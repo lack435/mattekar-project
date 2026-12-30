@@ -3,6 +3,7 @@
 #include "Algo/Sort.h"
 #include "Containers/Array.h"
 #include "Math/UnrealMathUtility.h"
+#include "Templates/Greater.h"
 
 static float MeanSquareToDb(double MeanSquare)
 {

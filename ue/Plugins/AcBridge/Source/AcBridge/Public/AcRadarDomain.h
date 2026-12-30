@@ -5,6 +5,7 @@
 #include "AcCompassLand.h"
 #include "AcCompassNavigation.h"
 #include "AcCompassView.h"
+#include "Templates/SubclassOf.h"
 #include "AcRadarDomain.generated.h"
 
 class UAcBridgeInput;

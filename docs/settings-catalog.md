@@ -547,7 +547,7 @@ On, `AcGamepad::DefaultButtons` (`AcGamepad.cpp`, the one table to edit) gives u
 | Y | Jump; hold to charge |
 | LB / RB | Previous / next target: hostile ones in a combat stance, people (other players too), corpses and things to use in peace |
 | LT / RT, held | A set of eight item shortcuts (`gamepad.cross_left`, `gamepad.cross_right`), below |
-| D-pad up / down | Nearest target (in peace another player only when there is nothing to use) / toggle combat. In the magic stance up is the spell tabs', below |
+| D-pad up / down | Nearest target (in peace another player only when there is nothing to use) / toggle combat. In the magic stance up held opens the spell tabs, below |
 | L3 / R3 | Autorun / lock on to the target, or recenter the camera with none (`camera.recenter`), below |
 | D-pad left | Back into an open window, else the free cursor on or off (`gamepad.cursor`), below. In the magic stance the previous spell |
 | D-pad right | Inventory. In the magic stance the next spell |
@@ -569,6 +569,11 @@ Before the press, thin pale corners mark what A will use, with A's picture, the 
 press makes (`FindUsePickLocked`), and it selects and sends nothing. When the target the player chose is what A uses, only
 the line shows. Nothing shows where A does nothing, while a window, cursor, prompt or held attack has the pad, in a portal,
 or in Original View.
+
+While an item waits for its target, the same prompt stands at the selected target if A would use the item on it or give it:
+"Use Sturdy Iron Key on Door", "Give Letter to Agent" (without the item's name where both are long). The other buttons
+stay in the line at the foot. With the setting off, or the target out of view, A is in that line too
+(`UAcTargetedUseDomain::DescribeGamepadAim` words both).
 
 With another player targeted, a tap of A acts as it is let go, and A held 0.25 s opens a wheel over that player
 (`HandleGamepadPlayerPress`, `UAcGamepadPlayerDomain`): the wheel of windows' look and handling, without its chat button.
@@ -651,15 +656,15 @@ In the magic stance the D-pad has the spell bar (`HandleGamepadSpellPress`, run 
 | Button | In the magic stance |
 |---|---|
 | D-pad left / right | The spell before / after the selected one (`gamepad.spell_previous`, `gamepad.spell_next`); held, repeats and speeds up. The bar scrolls to it |
-| D-pad up, tapped | Back to the spell tab used before this one, or with none on to the next that has a spell (`gamepad.spell_tabs`) |
-| D-pad up, held 0.25 s | The wheel of the eight tabs: the right stick marks one, letting go opens it; with nothing marked, or with B, nothing changes |
+| D-pad up, tapped | The nearest target (`gamepad.target_nearest`), as in any other stance, as the button is let go. With the spell tabs on another button, that button has no tap |
+| D-pad up, held 0.25 s | The wheel of the eight tabs (`gamepad.spell_tabs`): the right stick marks one, letting go opens it; with nothing marked, or with B, nothing changes |
 | D-pad down | Leave the stance, as in any other |
 | X | Cast the selected spell; a helpful item spell on yourself or on the friend targeted, and held to choose one piece of gear |
 
 Past a tab's last spell comes the first of the next tab that has any, and before its first the last of the previous one;
 that takes a press of its own, so a held button stops at the tab's end. A wielded caster's own spell is the place before
 the first. Every tab keeps its selected spell, and one that never had any opens on its first. A line at the foot of the
-screen names the selected spell, its tab and its place there. While the tab wheel is open the left stick goes on moving the
+screen names the selected spell and its tab. While the tab wheel is open the left stick goes on moving the
 character and the camera rests until the right stick is let go. With a split spell bar all this follows the window that
 shows the tab. The Inventory and the free cursor have no button of their own in this stance: held View opens any window,
 or goes back into an open one, and a tap of View goes to a question that waits on the HUD, else to the World Map.
@@ -711,7 +716,9 @@ chooses for it, above.
 While a pad is in use, a target in the world stays the target whatever is done to items in the windows
 (`UAcBridgeInput::KeepsGamepadTarget`): selecting, using, wearing or inspecting one does not take its place, so plugins that
 read the selection go on seeing the one in the world. With no such target, and always with the mouse, the item is selected as
-in retail.
+in retail. Inspect in an item's menu shows the item with its details open in the target panel either way
+(`UAcTargetHudWidget::Inspect`); over a target in the world it stays there until the pad goes back to the game, or the windows
+close, and the panel then shows the target again, its details open or folded as they were.
 
 Give in an item's menu names who gets it. With nobody suitable targeted it is "Give to...", and the target is chosen as
 above, among other players, vendors and those who can't be attacked (`AcCore::IsGiveTarget`); A gives, B goes back to the item.
@@ -739,7 +746,9 @@ character stands meanwhile, the entry keeps what was typed when the keyboard is 
 | B, View | Close |
 
 A window that opens while a pad is in use has the pad, with a mark on one item or control (`FAcGamepadFocus`, run by
-`UAcGamepadCursorDomain`; `FAcGamepadCursor` is the pointer under it). With a window open and the mouse used last, the
+`UAcGamepadCursorDomain`; `FAcGamepadCursor` is the pointer under it). The system's own pointer is away while
+the pad was used last and the game is in front, in the shells as in the world: not drawn, and over no button
+(`FAcGamepadPointer`); the mouse or a key brings it back where it was. With a window open and the mouse used last, the
 pad's first press only takes the window, whatever the button, and does nothing else. It opens on the first item, or where the window
 was last left. The character and the camera rest meanwhile, and a line along the foot of the screen names the buttons:
 
@@ -891,7 +900,8 @@ for button pictures. A pad is read through XInput; another make of pad works thr
 The same switch plays the screens before the world: the server lobby, character select, the character creator, and
 Settings and the System Menu opened from them. The pad's layer over them is `FAcShellGamepad` (`AcShellGamepad.h`); each
 screen's own part is in its `*Gamepad.cpp` or `*ShellPad.cpp`. While the pad was used last, the focused control always
-shows it and a line along the foot of the view names the buttons:
+shows it: a light stands around a button, while the chosen row dims and the main button's own glow goes out
+(`FAcUiPadLight`). A line along the foot of the view names the buttons:
 
 | Button | Before the world |
 |---|---|

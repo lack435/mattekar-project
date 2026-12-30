@@ -1,5 +1,6 @@
-#include "AcNativeInventory.h"
+#include "AcNativeInventoryStacks.h"
 
+#include "AcNativeInventory.h"
 #include "AcCore/AcInboundMessages.h"
 #include "AcCore/AcShadowState.h"
 #include "AcNativeSessionWorker.h"

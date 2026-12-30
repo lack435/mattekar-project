@@ -110,7 +110,7 @@ FString UAcPreWorldScreen::GetFocusedControlName() const
 	if (const UAcUiStepper* Stepper = FindFocusedCreationStepper(StepperDirection))
 	{
 		// The name tooling reaches the arrow by: CreationHeritage/Increase.
-		return Stepper->GetName() + (StepperDirection < 0 ? TEXT("/Decrease") : TEXT("/Increase"));
+		return Stepper->GetName() + (StepperDirection == 0 ? TEXT("") : StepperDirection < 0 ? TEXT("/Decrease") : TEXT("/Increase"));
 	}
 	for (const UAcAppearanceEditor* Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
 	{

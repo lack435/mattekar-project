@@ -8,6 +8,7 @@
 #include "Kit/AcUiKitSkin.h"
 #include "Kit/AcUiKitStyle.h"
 #include "Kit/AcUiListRow.h"
+#include "Kit/AcUiPadLight.h"
 #include "Kit/AcUiQuietRow.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/Input/SButton.h"
@@ -47,9 +48,14 @@ public:
 	{
 		bQuiet = bInQuiet;
 		bQuietChosen = bInChosen;
-		ForceVolatile(bQuiet);
+		UpdateVolatile();
 	}
 
+	void SetChosen(bool bInChosen)
+	{
+		bChosen = bInChosen;
+		UpdateVolatile();
+	}
 	void SetRow(UAcUiListRow* InRow) { Row = InRow; }
 	const UAcUiListRow* GetRow() const { return Row.Get(); }
 	/** Widget as a list row, when it is one. */
@@ -60,18 +66,19 @@ public:
 	}
 
 	/** #9506: the row takes the focus while a gamepad may play, and is the mouse's alone otherwise. */
-	void SetPadFocusable(bool bInPadFocusable) { bPadFocusable = bInPadFocusable; }
+	void SetPadFocusable(bool bInPadFocusable)
+	{
+		bPadFocusable = bInPadFocusable;
+		UpdateVolatile();
+	}
 
 	bool SupportsKeyboardFocus() const override
 	{
 		return SButton::SupportsKeyboardFocus() || (bPadFocusable && AcGamepad::IsEnabled());
 	}
 
-	/** Slate's own mark only where the edge below is not drawn (#9634): it is the pad's. */
-	const FSlateBrush* GetFocusBrush() const override
-	{
-		return AcShellGamepad::IsLeading() ? nullptr : SButton::GetFocusBrush();
-	}
+	/** The edge below is its only focus mark (#10350). */
+	const FSlateBrush* GetFocusBrush() const override { return nullptr; }
 
 	/** The skin's row piece for Interaction (selected keeps row_selected in every state); null when unskinned. */
 	const AcUiSkin::FPiece* FindSkinPiece(AcUiKitSkin::EInteraction Interaction) const
@@ -93,18 +100,22 @@ public:
 		{
 			const bool bEnabled = ShouldBeEnabled(bParentEnabled);
 			QuietLight.Paint(OutDrawElements, LayerId, AllottedGeometry, {bEnabled && IsHovered(), bEnabled && IsPressed(),
-				bQuietChosen, AcShellGamepad::IsLeading() && HasAnyUserFocus().IsSet()}, Args.GetCurrentTime(),
+				bQuietChosen, AcShellGamepad::ShowsFocus(*this), FAcUiPadLight::IsOn(*this), IsPadElsewhere()}, Args.GetCurrentTime(),
 				InWidgetStyle.GetColorAndOpacityTint().A);
 			return SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 2, InWidgetStyle,
 				bParentEnabled);
 		}
 		const int32 Layer = PaintRow(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
 			bParentEnabled);
-		if (!AcShellGamepad::IsLeading() || !HasAnyUserFocus().IsSet())
+		if (!AcShellGamepad::ShowsFocus(*this))
 		{
 			return Layer;
 		}
 		// A list keeps its selection plate while the pad is elsewhere, so the plate alone does not say where the pad is.
+		if (FAcUiPadLight::IsOn(*this))
+		{
+			return PadLight.PaintEdge(OutDrawElements, Layer + 1, AllottedGeometry, InWidgetStyle);
+		}
 		FocusOutline = AcUiKitStyle::MakeShellFocusOutline(AcUiPresentation::IsHighContrast());
 		FSlateDrawElement::MakeBox(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(), &FocusOutline,
 			ESlateDrawEffect::None, FocusOutline.GetTint(InWidgetStyle));
@@ -138,10 +149,22 @@ public:
 	}
 
 private:
+	/** A quiet row's light moves, and a shell's chosen row dims as the pad takes over, with no focus of its own to tell. */
+	void UpdateVolatile() { ForceVolatile(bQuiet || (bChosen && bPadFocusable)); }
+
+	/** In a shell alone: a window's list in the world keeps its choice lit, as the pad has a mark of its own there. */
+	bool IsPadElsewhere() const { return bPadFocusable && FAcUiPadLight::IsElsewhere(*this); }
+
 	int32 PaintRow(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const
 	{
+		if (bChosen && IsPadElsewhere())
+		{
+			PadLight.PaintChoice(OutDrawElements, LayerId, AllottedGeometry, InWidgetStyle);
+			return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 2,
+				InWidgetStyle, ShouldBeEnabled(bParentEnabled));
+		}
 		if (bSkinRow)
 		{
 			const bool bEnabled = ShouldBeEnabled(bParentEnabled);
@@ -166,6 +189,8 @@ private:
 	bool bSkinSelected = false;
 	bool bPadFocusable = false;
 	bool bQuiet = false;
+	bool bChosen = false;
+	FAcUiPadLight PadLight;
 	bool bQuietChosen = false;
 	FAcUiQuietRow QuietLight;
 	mutable FSlateBrush FocusOutline;

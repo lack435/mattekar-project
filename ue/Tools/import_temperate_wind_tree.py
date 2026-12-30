@@ -208,7 +208,10 @@ if 'needle_atlas' in record:
     assert mel.connect_material_property(opacity,'',unreal.MaterialProperty.MP_OPACITY_MASK)
     assert mel.connect_material_property(surface_color,'',unreal.MaterialProperty.MP_BASE_COLOR)
     assert mel.connect_material_property(surface_color,'',unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-if globals().get('TREE_BARK',True):
+if 'crown_atlas' in record:
+    from painted_broadleaf import surface
+    surface(material, color, record['crown_atlas'], source, root, asset)
+elif globals().get('TREE_BARK',True):
     from temperate_tree_bark_material import add_bark
     add_bark(material,surface_color,mask_color=color)
 if asset=='temperate-wind-broadleaf':
@@ -273,7 +276,13 @@ def finish_mesh(mesh, asset, record):
 
 if not material_only:
     finish_mesh(mesh, asset, record)
-    if asset == 'temperate-wind-broadleaf':
+    if 'crown_atlas' in record:
+        from painted_broadleaf import FORMS
+        variant = FORMS[asset]
+        variant_record, variant_glb = source_record(variant)
+        variant_mesh = import_mesh(root, variant, variant_glb, nanite_enabled=False)
+        finish_mesh(variant_mesh, variant, variant_record)
+    elif asset == 'temperate-wind-broadleaf':
         # Both forms share their seasonal response, atlas and wind graph.
         variant = asset + '-west'
         variant_record, variant_glb = source_record(variant)

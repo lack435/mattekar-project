@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AcDomain.h"
+#include "Templates/SubclassOf.h"
 #include "AcTargetHudDomain.generated.h"
 
 class UAcBridgeSubsystem;
@@ -33,6 +34,8 @@ public:
 	bool IsHudPresent() const { return HudWidget != nullptr; }
 	/** The live HUD widget (null while torn down): the examine preview draws into it (#8701). */
 	UAcTargetHudWidget* GetHudWidget() const { return HudWidget; }
+	/** #10361: shows an item's details in the panel until the player goes back to the game (UAcTargetHudWidget::Inspect). */
+	void Inspect(int64 Iid, const FString& Name);
 	/** Harness/editor introspection: the class actually instantiated after soft-class resolution. */
 	FString GetResolvedHudClassPath() const;
 
@@ -40,6 +43,8 @@ private:
 	/** Automation tests resolve the class seam without a bridge (Mattekar.UI.TargetHud.DefaultIsNative). */
 	friend struct FAcHudSkinTestAccess;
 
+	/** The player is in the windows: a gamepad's mark is, or with the mouse any is open. */
+	bool IsInWindows() const;
 	/** Create the HUD widget + add it to the viewport (lazy; no-op if present or no viewport yet). */
 	void EnsureHud();
 	/** Remove the HUD widget from the viewport and drop it. */

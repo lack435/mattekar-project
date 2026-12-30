@@ -1,5 +1,7 @@
 #include "AcWineCompat.h"
 
+#include "Containers/StringConv.h"
+
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <windows.h>

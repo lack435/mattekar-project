@@ -34,7 +34,7 @@ namespace AcCore
 		int32_t Result = 0;
 	};
 
-	// The inbound size includes its header. Wrong type or truncation clears the result.
+	// ACE's inbound size includes its header, GDLE's does not. Wrong type or truncation clears the result.
 	bool DecodeTurbineChatBlob(const uint8_t* Message, size_t Size, FTurbineChatBlob& OutBlob);
 	// The outbound size counts only the payload.
 	std::vector<uint8_t> EncodeTurbineChatBlob(const FTurbineChatBlob& Blob);

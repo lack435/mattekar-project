@@ -10,6 +10,7 @@
 // FSourceMeshDataForDerivedDataTask.
 
 #include "MattekarMeshRepresentation.h"
+#include "MkBrickTriangles.h"
 #include "MkEmbreeScene.h"
 
 #include "Async/ParallelFor.h"
@@ -21,6 +22,14 @@
 
 namespace MattekarMeshRep
 {
+
+// Both ways give the same field but for rounding, so the switch is no part of the cache key.
+static TAutoConsoleVariable<int32> CVarDirectTriangles(
+	TEXT("ac.MeshRepDirectTriangles"),
+	1024,
+	TEXT("#10415. The distance-field builder tests the triangles near a brick of voxels directly when there are at most\n")
+	TEXT("this many, and asks Embree otherwise. 0 = always Embree."),
+	ECVF_Default);
 
 class FEmbreePointQueryContext : public RTCPointQueryContext
 {
@@ -102,7 +111,7 @@ public:
 		FVector2f InDistanceFieldToVolumeScaleBias,
 		FInt32Vector InBrickCoordinate,
 		FInt32Vector InIndirectionSize,
-		bool bInUsePointQuery,
+		const FVoteTriangles* InVoteTriangles,
 		TConstArrayView<MattekarMeshRepresentation::FCarveBox> InCarveBoxes)
 		: EmbreeScene(InEmbreeScene)
 		, SampleDirections(InSampleDirections)
@@ -112,7 +121,7 @@ public:
 		, DistanceFieldToVolumeScaleBias(InDistanceFieldToVolumeScaleBias)
 		, BrickCoordinate(InBrickCoordinate)
 		, IndirectionSize(InIndirectionSize)
-		, bUsePointQuery(bInUsePointQuery)
+		, VoteTriangles(InVoteTriangles)
 		, CarveBoxes(InCarveBoxes)
 		, BrickMaxDistance(MIN_uint8)
 		, BrickMinDistance(MAX_uint8)
@@ -128,13 +137,100 @@ public:
 	FVector2D DistanceFieldToVolumeScaleBias;
 	FIntVector BrickCoordinate;
 	FIntVector IndirectionSize;
-	bool bUsePointQuery;
+	// Null when the mesh has too many triangles to look through for every brick.
+	const FVoteTriangles* VoteTriangles;
 	TConstArrayView<MattekarMeshRepresentation::FCarveBox> CarveBoxes;
 
 	uint8 BrickMaxDistance;
 	uint8 BrickMinDistance;
 	TArray<uint8> DistanceFieldVolume;
+
+private:
+	float FindClosestDistance(const FVector& VoxelPosition) const;
+	bool IsInside(const FVector& VoxelPosition, const FBrickTriangles* Direct) const;
 };
+
+// Rays start this fraction of the trace distance behind the voxel.
+static constexpr float PullbackEpsilon = 1.e-4f;
+// A voxel is inside an object when more than this share of its rays first hit a back face.
+static constexpr float InsideVoteShare = .25f;
+
+float FSparseMeshDistanceFieldAsyncTask::FindClosestDistance(const FVector& VoxelPosition) const
+{
+	RTCPointQuery PointQuery;
+	PointQuery.x = VoxelPosition.X;
+	PointQuery.y = VoxelPosition.Y;
+	PointQuery.z = VoxelPosition.Z;
+	PointQuery.time = 0;
+	PointQuery.radius = LocalSpaceTraceDistance;
+
+	FEmbreePointQueryContext QueryContext;
+	rtcInitPointQueryContext(&QueryContext);
+	QueryContext.Scene = &EmbreeScene;
+	float ClosestUnsignedDistanceSq = (LocalSpaceTraceDistance * 2.0f) * (LocalSpaceTraceDistance * 2.0f);
+	rtcPointQuery(EmbreeScene.Scene, &PointQuery, &QueryContext, EmbreePointQueryFunction, &ClosestUnsignedDistanceSq);
+	return FMath::Sqrt(ClosestUnsignedDistanceSq);
+}
+
+bool FSparseMeshDistanceFieldAsyncTask::IsInside(const FVector& VoxelPosition, const FBrickTriangles* Direct) const
+{
+	const float VotesNeeded = InsideVoteShare * SampleDirections->Num();
+	if (Direct)
+	{
+		if (const TOptional<bool> bInside = Direct->IsInside(VotesNeeded, PullbackEpsilon))
+		{
+			return bInside.GetValue();
+		}
+	}
+	int32 HitBack = 0;
+	for (int32 SampleIndex = 0; SampleIndex < SampleDirections->Num(); SampleIndex++)
+	{
+		const FVector UnitRayDirection = (FVector)(*SampleDirections)[SampleIndex];
+		const FVector StartPosition = VoxelPosition - PullbackEpsilon * LocalSpaceTraceDistance * UnitRayDirection;
+		const FVector EndPosition = VoxelPosition + UnitRayDirection * LocalSpaceTraceDistance;
+
+		if (FMath::LineBoxIntersection(VolumeBounds, VoxelPosition, EndPosition, UnitRayDirection))
+		{
+			FEmbreeRay EmbreeRay;
+
+			FVector RayDirection = EndPosition - VoxelPosition;
+			EmbreeRay.ray.org_x = StartPosition.X;
+			EmbreeRay.ray.org_y = StartPosition.Y;
+			EmbreeRay.ray.org_z = StartPosition.Z;
+			EmbreeRay.ray.dir_x = RayDirection.X;
+			EmbreeRay.ray.dir_y = RayDirection.Y;
+			EmbreeRay.ray.dir_z = RayDirection.Z;
+			EmbreeRay.ray.tnear = 0;
+			EmbreeRay.ray.tfar = 1.0f;
+			EmbreeRay.ray.mask = 0xFFFFFFFF;
+
+#if USE_EMBREE_MAJOR_VERSION >= 4
+			FEmbreeRayQueryContext EmbreeContext;
+			rtcInitRayQueryContext(&EmbreeContext);
+			RTCIntersectArguments args;
+			rtcInitIntersectArguments(&args);
+			args.context = &EmbreeContext;
+			rtcIntersect1(EmbreeScene.Scene, &EmbreeRay, &args);
+#else
+			FEmbreeIntersectionContext EmbreeContext;
+			rtcInitIntersectContext(&EmbreeContext);
+			rtcIntersect1(EmbreeScene.Scene, &EmbreeContext, &EmbreeRay);
+#endif
+
+			if (EmbreeRay.hit.geomID != RTC_INVALID_GEOMETRY_ID && EmbreeRay.hit.primID != RTC_INVALID_GEOMETRY_ID)
+			{
+				check(EmbreeContext.ElementIndex != -1);
+
+				const FVector HitNormal = (FVector)EmbreeRay.GetHitNormal();
+				if (FVector::DotProduct(UnitRayDirection, HitNormal) > 0 && !EmbreeContext.IsHitTwoSided())
+				{
+					HitBack++;
+				}
+			}
+		}
+	}
+	return HitBack > VotesNeeded;
+}
 
 void FSparseMeshDistanceFieldAsyncTask::DoWork()
 {
@@ -158,6 +254,21 @@ void FSparseMeshDistanceFieldAsyncTask::DoWork()
 		}
 	}
 
+	TOptional<FBrickTriangles> Direct;
+	if (VoteTriangles)
+	{
+		Direct.Emplace(*VoteTriangles, FBox3f(FVector3f(BrickMinPosition), FVector3f(BrickMinPosition + IndirectionVoxelSize)),
+			LocalSpaceTraceDistance);
+		if (Direct->Num() == 0)
+		{
+			return; // every voxel is out of reach, which BrickMinDistance says already: the brick is not stored
+		}
+		if (Direct->Num() > CVarDirectTriangles.GetValueOnAnyThread())
+		{
+			Direct.Reset();
+		}
+	}
+
 	DistanceFieldVolume.Empty(DistanceField::BrickSize * DistanceField::BrickSize * DistanceField::BrickSize);
 	DistanceFieldVolume.AddZeroed(DistanceField::BrickSize * DistanceField::BrickSize * DistanceField::BrickSize);
 
@@ -172,107 +283,31 @@ void FSparseMeshDistanceFieldAsyncTask::DoWork()
 
 				float MinLocalSpaceDistance = LocalSpaceTraceDistance;
 
-				bool bTraceRays = true;
-
-				if (bUsePointQuery)
+				// Carved space is open whatever the mesh says: max(distance, -distance to the box).
+				float CarvedDistance = -LocalSpaceTraceDistance;
+				for (const MattekarMeshRepresentation::FCarveBox* Box : BrickCarves)
 				{
-					RTCPointQuery PointQuery;
-					PointQuery.x = VoxelPosition.X;
-					PointQuery.y = VoxelPosition.Y;
-					PointQuery.z = VoxelPosition.Z;
-					PointQuery.time = 0;
-					PointQuery.radius = LocalSpaceTraceDistance;
-
-					FEmbreePointQueryContext QueryContext;
-					rtcInitPointQueryContext(&QueryContext);
-					QueryContext.Scene = &EmbreeScene;
-					float ClosestUnsignedDistanceSq = (LocalSpaceTraceDistance * 2.0f) * (LocalSpaceTraceDistance * 2.0f);
-					rtcPointQuery(EmbreeScene.Scene, &PointQuery, &QueryContext, EmbreePointQueryFunction, &ClosestUnsignedDistanceSq);
-
-					const float ClosestDistance = FMath::Sqrt(ClosestUnsignedDistanceSq);
-					bTraceRays = ClosestDistance <= LocalSpaceTraceDistance;
-					MinLocalSpaceDistance = FMath::Min(MinLocalSpaceDistance, ClosestDistance);
+					CarvedDistance = FMath::Max(CarvedDistance,
+						-MattekarMeshRepresentation::CarveBoxSignedDistance(*Box, FVector3f(VoxelPosition)));
 				}
 
-				if (bTraceRays)
+				if (CarvedDistance < LocalSpaceTraceDistance)
 				{
-					int32 Hit = 0;
-					int32 HitBack = 0;
-
-					for (int32 SampleIndex = 0; SampleIndex < SampleDirections->Num(); SampleIndex++)
+					if (Direct)
 					{
-						const FVector UnitRayDirection = (FVector)(*SampleDirections)[SampleIndex];
-						const float PullbackEpsilon = 1.e-4f;
-						const FVector StartPosition = VoxelPosition - PullbackEpsilon * LocalSpaceTraceDistance * UnitRayDirection;
-						const FVector EndPosition = VoxelPosition + UnitRayDirection * LocalSpaceTraceDistance;
-
-						if (FMath::LineBoxIntersection(VolumeBounds, VoxelPosition, EndPosition, UnitRayDirection))
-						{
-							FEmbreeRay EmbreeRay;
-
-							FVector RayDirection = EndPosition - VoxelPosition;
-							EmbreeRay.ray.org_x = StartPosition.X;
-							EmbreeRay.ray.org_y = StartPosition.Y;
-							EmbreeRay.ray.org_z = StartPosition.Z;
-							EmbreeRay.ray.dir_x = RayDirection.X;
-							EmbreeRay.ray.dir_y = RayDirection.Y;
-							EmbreeRay.ray.dir_z = RayDirection.Z;
-							EmbreeRay.ray.tnear = 0;
-							EmbreeRay.ray.tfar = 1.0f;
-							EmbreeRay.ray.mask = 0xFFFFFFFF;
-
-#if USE_EMBREE_MAJOR_VERSION >= 4
-							FEmbreeRayQueryContext EmbreeContext;
-							rtcInitRayQueryContext(&EmbreeContext);
-							RTCIntersectArguments args;
-							rtcInitIntersectArguments(&args);
-							args.context = &EmbreeContext;
-							rtcIntersect1(EmbreeScene.Scene, &EmbreeRay, &args);
-#else
-							FEmbreeIntersectionContext EmbreeContext;
-							rtcInitIntersectContext(&EmbreeContext);
-							rtcIntersect1(EmbreeScene.Scene, &EmbreeContext, &EmbreeRay);
-#endif
-
-							if (EmbreeRay.hit.geomID != RTC_INVALID_GEOMETRY_ID && EmbreeRay.hit.primID != RTC_INVALID_GEOMETRY_ID)
-							{
-								check(EmbreeContext.ElementIndex != -1);
-								Hit++;
-
-								const FVector HitNormal = (FVector)EmbreeRay.GetHitNormal();
-
-								if (FVector::DotProduct(UnitRayDirection, HitNormal) > 0 && !EmbreeContext.IsHitTwoSided())
-								{
-									HitBack++;
-								}
-
-								if (!bUsePointQuery)
-								{
-									const float CurrentDistance = EmbreeRay.ray.tfar * LocalSpaceTraceDistance;
-
-									if (CurrentDistance < MinLocalSpaceDistance)
-									{
-										MinLocalSpaceDistance = CurrentDistance;
-									}
-								}
-							}
-						}
+						Direct->MoveTo(FVector3f(VoxelPosition));
 					}
-
-					// Consider this voxel 'inside' an object if we hit a significant number of backfaces
-					if (Hit > 0 && HitBack > .25f * SampleDirections->Num())
+					const float ClosestDistance = Direct ? Direct->FindClosestDistance() : FindClosestDistance(VoxelPosition);
+					MinLocalSpaceDistance = FMath::Min(MinLocalSpaceDistance, ClosestDistance);
+					// A two-sided face never votes, and the sign is lost where the carved distance wins either way.
+					if (ClosestDistance <= LocalSpaceTraceDistance && !EmbreeScene.bGenerateAsIfTwoSided
+						&& MinLocalSpaceDistance > CarvedDistance
+						&& IsInside(VoxelPosition, Direct.GetPtrOrNull()))
 					{
 						MinLocalSpaceDistance *= -1;
 					}
+					MinLocalSpaceDistance = FMath::Min(FMath::Max(MinLocalSpaceDistance, CarvedDistance), LocalSpaceTraceDistance);
 				}
-
-				// Carved space is open whatever the mesh said: max(distance, -distance to the box).
-				for (const MattekarMeshRepresentation::FCarveBox* Box : BrickCarves)
-				{
-					MinLocalSpaceDistance = FMath::Max(MinLocalSpaceDistance,
-						-MattekarMeshRepresentation::CarveBoxSignedDistance(*Box, FVector3f(VoxelPosition)));
-				}
-				MinLocalSpaceDistance = FMath::Min(MinLocalSpaceDistance, LocalSpaceTraceDistance);
 
 				const float VolumeSpaceDistance = MinLocalSpaceDistance * LocalToVolumeScale;
 				const float RescaledDistance = (VolumeSpaceDistance - DistanceFieldToVolumeScaleBias.Y) / DistanceFieldToVolumeScaleBias.X;
@@ -297,12 +332,9 @@ static bool BuildSignedDistanceField(
 	TConstArrayView<MattekarMeshRepresentation::FCarveBox> CarveBoxes,
 	FDistanceFieldVolumeData& OutData)
 {
-	// Whether to use an Embree Point Query to compute the closest unsigned distance.
-	const bool bUsePointQuery = true;
-
 	TArray<FVector3f> SampleDirections;
 	{
-		const int32 NumVoxelDistanceSamples = bUsePointQuery ? 49 : 576;
+		const int32 NumVoxelDistanceSamples = 49;
 		FRandomStream RandomStream(0);
 		GenerateStratifiedUniformHemisphereSamples(NumVoxelDistanceSamples, RandomStream, SampleDirections);
 		TArray<FVector3f> OtherHemisphereSamples;
@@ -314,6 +346,18 @@ static bool BuildSignedDistanceField(
 			Sample.Z *= -1.0f;
 			SampleDirections.Add(Sample);
 		}
+	}
+
+	const FVoteDirections VoteDirections(SampleDirections);
+	TOptional<FVoteTriangles> VoteTriangles;
+	// Every brick looks through all of a mesh's triangles once, so a large mesh stays with Embree. So would one with
+	// some two-sided faces, which the direct vote does not know; no caller makes one.
+	constexpr int32 MaxVoteTriangles = 4096;
+	if (CVarDirectTriangles.GetValueOnAnyThread() > 0 && EmbreeScene.Geometries.Num() == 1
+		&& EmbreeScene.NumTrianglesTotal <= MaxVoteTriangles
+		&& (EmbreeScene.bGenerateAsIfTwoSided || EmbreeScene.Geometries[0].Asset->SectionNumTwoSidedTriangles == 0))
+	{
+		VoteTriangles.Emplace(*EmbreeScene.Geometries[0].Asset, VoteDirections);
 	}
 
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DistanceFields.MaxPerMeshResolution"));
@@ -397,7 +441,7 @@ static bool BuildSignedDistanceField(
 						DistanceFieldToVolumeScaleBias,
 						FInt32Vector(XIndex, YIndex, ZIndex),
 						IndirectionDimensions,
-						bUsePointQuery,
+						VoteTriangles.GetPtrOrNull(),
 						CarveBoxes);
 				}
 			}

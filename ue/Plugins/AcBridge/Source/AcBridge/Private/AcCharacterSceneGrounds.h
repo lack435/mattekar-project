@@ -90,6 +90,8 @@ public:
 		FSoftObjectPath Path;
 		/** A landblock that keeps it stands near enough for Lumen's bounced light, which takes one more slow pipeline (#10099). */
 		bool bNear = false;
+		/** Path's version with water code, where Path is the dry one (FAcDryGround). */
+		FSoftObjectPath Water;
 		/** Some landblock keeps it: else it only stands in until the region's own is there. */
 		bool bKept = false;
 		/** The variant for cells without a volcanic surface, which only the ground itself wears. */

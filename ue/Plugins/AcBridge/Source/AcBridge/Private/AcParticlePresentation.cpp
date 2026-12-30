@@ -124,8 +124,11 @@ void UAcParticlePrimitive::Present(const FTransform& UnfacedWorld, const FVector
 		PresentedDrawWorld.GetScale3D() != DrawWorld.GetScale3D();
 	if (bPoseMoved)
 	{
-		SetWorldTransform(DrawWorld, false, nullptr, ETeleportType::TeleportPhysics);
-		// Also refresh when only the pre-facing center changed (the final draw transform may match).
+		// A particle is absolute, collides with nothing and carries no children, so its pose is written straight
+		// through: SetWorldTransform's move worked the transform and the bounds out two or three times over (#10333).
+		// The bounds also follow a pre-facing center that changed alone (the final draw transform may match).
+		SetRelativeTransform_Direct(DrawWorld);
+		SetComponentToWorld(DrawWorld);
 		UpdateBounds();
 		MarkRenderTransformDirty();
 		PresentedDrawWorld = DrawWorld;

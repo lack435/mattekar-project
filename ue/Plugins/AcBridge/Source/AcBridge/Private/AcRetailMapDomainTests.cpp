@@ -8,7 +8,6 @@
 #include "AcMapRetailLayout.h"
 #include "AcOriginalViewRetailArt.h"
 #include "AcOriginalViewUiAppearance.h"
-#include "AcRegionCalendarSource.h"
 #include "AcRetailHouseReport.h"
 #include "AcRetailUiDomain.h"
 #include "AcUiModelTestAccess.h"
@@ -149,7 +148,7 @@ bool FAcRetailMapDomainTest::RunTest(const FString& Parameters)
 
 	// Outside: the coordinates and the marker at its place.
 	UAcHousingModel* Housing = NewObject<UAcHousingModel>();
-	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, {});
+	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, nullptr, {});
 	TestEqual(TEXT("Outside: the coordinates"), Window->Texts.FindRef(Retail::CoordinateLabel),
 		FString(TEXT("42.1N, 33.6E")));
 	TestTrue(TEXT("and the marker shows"), Window->Visible.FindRef(Retail::PlayerIcon));
@@ -168,21 +167,18 @@ bool FAcRetailMapDomainTest::RunTest(const FString& Parameters)
 	Calendar->YearSpec = "P.Y.";
 	Calendar->TimesOfDay = {{0.0f, "Night"}, {0.5f, "Day"}};
 	Calendar->Seasons = {{0, "Thaw"}, {3, "Sow"}};
-	FAcRegionCalendarSourceTestAccess::Set(Calendar);
-	ON_SCOPE_EXIT { FAcRegionCalendarSourceTestAccess::Reset(); };
-	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, 22.0);
+	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, &*Calendar, 22.0);
 	TestEqual(TEXT("The fourth day starts the second season, at night"), Window->Texts.FindRef(Retail::DateTimeLabel),
 		FString(TEXT("Date: Sow 1, 10 P.Y.\nTime: Night")));
-	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, 50.0);
+	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, &*Calendar, 50.0);
 	TestEqual(TEXT("A year on, half through the day"), Window->Texts.FindRef(Retail::DateTimeLabel),
 		FString(TEXT("Date: Thaw 1, 11 P.Y.\nTime: Day")));
-	FAcRegionCalendarSourceTestAccess::Set(nullptr);
-	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, 22.0);
+	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, nullptr, 22.0);
 	TestEqual(TEXT("No calendar: a space for each"), Window->Texts.FindRef(Retail::DateTimeLabel), NoDateTime);
 
 	// In an EnvCell the line is blank and the marker hides; the house marker does not depend on it.
 	FAcUiModelTestAccess::SetHousing(*Housing, true, 1, 0xA9B40019u, 0u, {}, {});
-	Domain->Refresh(MakeMapPlayer(false, 0.0, 0.0), Housing, {});
+	Domain->Refresh(MakeMapPlayer(false, 0.0, 0.0), Housing, nullptr, {});
 	TestTrue(TEXT("In an EnvCell the coordinates are blank"), Window->Texts.FindRef(Retail::CoordinateLabel).IsEmpty());
 	TestFalse(TEXT("and the player's marker hides"), Window->Visible.FindRef(Retail::PlayerIcon));
 	// The fixture's origin (12.5, 34.25) stands in the cell west and north of the house's: 33.3E 42.2N.
@@ -190,10 +186,10 @@ bool FAcRetailMapDomainTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("at its outside cell"), Window->Positions.FindRef(Retail::HouseIcon),
 		Retail::PlaceMarker(33.3, 42.2, Retail::HouseIconSize));
 	FAcUiModelTestAccess::SetHousing(*Housing, true, Retail::UnmarkedHouseType, 0xA9B40019u, 0u, {}, {});
-	Domain->Refresh(MakeMapPlayer(false, 0.0, 0.0), Housing, {});
+	Domain->Refresh(MakeMapPlayer(false, 0.0, 0.0), Housing, nullptr, {});
 	TestFalse(TEXT("A house of type 4 is not marked"), Window->Visible.FindRef(Retail::HouseIcon));
 	FAcUiModelTestAccess::SetHousing(*Housing, false, 0, 0u, 0u, {}, {});
-	Domain->Refresh(MakeMapPlayer(true, 0.0, 0.0), Housing, {});
+	Domain->Refresh(MakeMapPlayer(true, 0.0, 0.0), Housing, nullptr, {});
 	TestFalse(TEXT("No house: no marker"), Window->Visible.FindRef(Retail::HouseIcon));
 	TestEqual(TEXT("Back outside at the centre"), Window->Texts.FindRef(Retail::CoordinateLabel),
 		FString(TEXT("0.0, 0.0")));
@@ -229,7 +225,7 @@ bool FAcRetailMapWorldPageTest::RunTest(const FString& Parameters)
 	Domain->InitializeWorldPage();
 	UAcHousingModel* Housing = NewObject<UAcHousingModel>();
 	FAcUiModelTestAccess::SetHousing(*Housing, true, 1, 0xA9B40019u, 0u, {}, {});
-	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, {});
+	Domain->Refresh(MakeMapPlayer(true, 33.6, 42.1), Housing, nullptr, {});
 	// The panels window's page container at its default size (re/wire/ui-panels.md), as the host fits a page into it.
 	Window->ResizeRoot(FIntPoint(300, 362));
 	TestEqual(TEXT("The page fills the panels window's container"), FVector2D(Window->GetBrush().ImageSize),
@@ -361,7 +357,7 @@ bool FAcRetailMapWorldPageTest::RunTest(const FString& Parameters)
 	Window->MovePointer(Grown.Min + FIntPoint(120, 200));
 
 	// In an EnvCell the player's marker hides.
-	Domain->Refresh(MakeMapPlayer(false, 0.0, 0.0), Housing, {});
+	Domain->Refresh(MakeMapPlayer(false, 0.0, 0.0), Housing, nullptr, {});
 	TestFalse(TEXT("In an EnvCell the player's marker is not shown"), Window->FindElementRect(Retail::PlayerIcon, Rect));
 
 	// The close button is a button: a press and release over it clicks it.

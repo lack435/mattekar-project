@@ -276,6 +276,103 @@ bool FAcNativeOwnedHousingTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeHouseHooksTest,
+	"Mattekar.NativeCore.Gameplay.Housing.HookVisibility",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeHouseHooksTest::RunTest(const FString&)
+{
+	constexpr uint32 Player = 0x50001234u;
+	static constexpr uint32 Hook = 0x70001001u;
+	constexpr uint32 OtherHook = 0x70001002u;
+	constexpr uint32 Cell = 0xA9B4001Fu;
+	constexpr uint32 NoDraw = 0x20u;
+	AcCore::FShadowState World;
+	FAcNativeHousing Session;
+	AcCore::FInboundMessage Message;
+	double Now = 1.0;
+	uint32 Instance = 1;
+	const auto Apply = [&](const TArray<uint32>& Words)
+	{
+		TestTrue(TEXT("the fixture decodes"), World.Consume(reinterpret_cast<const uint8*>(Words.GetData()),
+			Words.Num() * sizeof(uint32), Message, Now, [&](const AcCore::FInboundMessage& Applied)
+			{
+				Session.Observe(World, Applied, Now);
+			}) == AcCore::EInboundDecode::Decoded);
+	};
+	const auto Place = [&](uint32 State, uint32 Id = Hook)
+	{
+		Apply({AcCore::CreateObjectMessageType, Id, 0x11, AcCore::PhysicsDescFlags::HasPosition,
+			AcCore::ObjectPhysics::Ethereal | State, Cell, 0, 0, 0, 0x3F800000u, 0, 0, 0, 0, 0, 0, 0, Instance,
+			(1u << 25) | (1u << 28) | (1u << 29), 0, 1, 0x200, 0, Player, 0xFFFFu, 1});
+	};
+	const auto Remove = [&](uint32 Id = Hook) { Apply({AcCore::DeleteObjectMessageType, Id, Instance}); };
+	AcCore::FPlayerMovement PlayerMovement;
+	FAcNativeHousingState Owned;
+	const auto Visibility = [&]()
+	{
+		Now += 1.0;
+		Session.Tick(World, PlayerMovement, {}, Now);
+		uint32 Revision = 0;
+		Session.CopyState(World, Revision, Owned);
+		return Owned.HookVisibility;
+	};
+	FAcNativeHousingManagement Request;
+	FAcNativeHousingResult Result;
+	const auto Ask = [&](bool bShow)
+	{
+		++Request.RequestId;
+		Request.PlayerId = Player;
+		Request.HouseGeneration = Owned.Generation;
+		Request.HookGeneration = Owned.HookGeneration;
+		Request.Action = AcCore::EHousingActionType::SetHooksVisible;
+		Request.bValue = bShow;
+		const bool bBegun = Session.BeginManagement(Request, Player);
+		Session.MarkManagementDispatched(Now);
+		return bBegun;
+	};
+	const auto Succeeded = [&]()
+	{
+		return Session.TakeResult(Request.RequestId, Result) && Result.State == AC_HOUSING_ACTION_STATE_SUCCEEDED;
+	};
+	Apply({AcCore::CreatePlayerMessageType, Player});
+	Apply({0xF7B0, Player, 1, 0x0225, 10, 20, 4, 0, 0, 0, Cell, 0, 0, 0, 0x3F800000, 0, 0, 0});
+
+	TestEqual(TEXT("no hook in sight tells nothing"), Visibility(), uint32(AC_HOUSING_HOOK_VISIBILITY_UNKNOWN));
+	TestTrue(TEXT("hooks a server removed before the login can be shown"), Ask(true));
+	TestEqual(TEXT("which stays open until one comes"), Visibility(), uint32(AC_HOUSING_HOOK_VISIBILITY_UNKNOWN));
+	TestFalse(TEXT("as does the request"), Succeeded());
+	Place(0);
+	TestEqual(TEXT("a hook drawn is shown"), Visibility(), uint32(AC_HOUSING_HOOK_VISIBILITY_VISIBLE));
+	TestTrue(TEXT("and settles the request"), Succeeded());
+
+	Place(0, OtherHook);
+	TestTrue(TEXT("shown hooks can be hidden"), Ask(false));
+	TestEqual(TEXT("a request alone hides nothing"), Visibility(), uint32(AC_HOUSING_HOOK_VISIBILITY_VISIBLE));
+	Remove(OtherHook);
+	TestEqual(TEXT("with one of two hooks gone they are still shown"), Visibility(),
+		uint32(AC_HOUSING_HOOK_VISIBILITY_VISIBLE));
+	TestFalse(TEXT("and the request stays open"), Succeeded());
+	Remove();
+	TestEqual(TEXT("the last one removed hides them"), Visibility(), uint32(AC_HOUSING_HOOK_VISIBILITY_HIDDEN));
+	TestTrue(TEXT("which settles it"), Succeeded());
+	TestEqual(TEXT("and stays hidden afterwards"), Visibility(), uint32(AC_HOUSING_HOOK_VISIBILITY_HIDDEN));
+
+	TestTrue(TEXT("hidden hooks can be shown again"), Ask(true));
+	++Instance;
+	Place(0);
+	TestEqual(TEXT("and come back"), Visibility(), uint32(AC_HOUSING_HOOK_VISIBILITY_VISIBLE));
+	TestTrue(TEXT("as asked"), Succeeded());
+	Remove();
+	TestEqual(TEXT("walking away from shown hooks hides none"), Visibility(),
+		uint32(AC_HOUSING_HOOK_VISIBILITY_UNKNOWN));
+	++Instance;
+	Place(NoDraw);
+	TestEqual(TEXT("a server that keeps them undrawn has them hidden"), Visibility(),
+		uint32(AC_HOUSING_HOOK_VISIBILITY_HIDDEN));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeTypedHouseActionReadTest,
 	"Mattekar.NativeCore.Gameplay.Housing.TypedActionRead",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

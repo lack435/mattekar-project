@@ -3,6 +3,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UPrimitiveComponent;

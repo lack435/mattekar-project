@@ -137,6 +137,12 @@ ROW_CALLS = {
         "call_tool", _console("ac.Lobby.Preview status"), "ok",
         (_console("ac.Lobby.Preview off"),), "ok"),
     **{
+        ("Lobby", state): RowCall(
+            "call_tool", _console(f"ac.Lobby.Preview {pose}"), "ok",
+            (_console("ac.Lobby.Preview off"),), "ok")
+        for state, pose in (("folders", "folders"), ("folder_wait", "wait"), ("folder_wait_failed", "waitfailed"))
+    },
+    **{
         ("MusicLab", pose): RowCall(
             "call_tool", _console(f"ac.music.Lab.Pose {pose}"), "ok",
             (_console("ac.music.Lab.Pose clear"),), "ok")

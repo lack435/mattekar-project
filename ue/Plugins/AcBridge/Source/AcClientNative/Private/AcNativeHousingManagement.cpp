@@ -94,7 +94,7 @@ bool FAcNativeHousing::BeginManagement(const FAcNativeHousingManagement& Request
 	}
 	if (!HouseGeneration || Request.HouseGeneration != HouseGeneration ||
 		(bAccessAction && (!Access || Request.AccessGeneration != AccessGeneration)) ||
-		(bHooks && (HookVisibility == AC_HOUSING_HOOK_VISIBILITY_UNKNOWN || Request.HookGeneration != HookGeneration)))
+		(bHooks && Request.HookGeneration != HookGeneration))
 	{
 		FinishManagement(AC_HOUSING_ACTION_STATE_FAILED, AC_HOUSING_ACTION_ERROR_STALE_PROFILE);
 		return false;
@@ -272,8 +272,13 @@ void FAcNativeHousing::UpdateHooks(const AcCore::FShadowState& World, double Now
 			bHidden |= (Record.Physics.State & HookNoDrawState) != 0;
 		}
 	}
+	// GDLE hides empty hooks by removing them, where ACE keeps them undrawn. No hook in sight then means
+	// hidden once a request to hide them is out, and stays so until one is seen again.
+	const bool bHideRequested = Management && ManagementDeadline &&
+		Management->Action == EHousingActionType::SetHooksVisible && !Management->bValue;
+	const bool bRemoved = bHideRequested || HookVisibility == AC_HOUSING_HOOK_VISIBILITY_HIDDEN;
 	const uint32 Visibility = bVisible && bHidden ? AC_HOUSING_HOOK_VISIBILITY_MIXED : bVisible
-		? AC_HOUSING_HOOK_VISIBILITY_VISIBLE : bHidden ? AC_HOUSING_HOOK_VISIBILITY_HIDDEN
+		? AC_HOUSING_HOOK_VISIBILITY_VISIBLE : bHidden || bRemoved ? AC_HOUSING_HOOK_VISIBILITY_HIDDEN
 		: AC_HOUSING_HOOK_VISIBILITY_UNKNOWN;
 	if (HookVisibility != Visibility)
 	{

@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "Algo/Find.h"
 #include "HAL/PlatformTime.h"
+#include "Kit/AcOnScreenKeyboard.h"
 
 UAcTargetedUseDomain* UAcBridgeInput::FindGamepadAim() const
 {
@@ -38,7 +39,7 @@ uint32 UAcBridgeInput::GetGamepadAimTarget() const
 
 bool UAcBridgeInput::OffersGamepadUse() const
 {
-	return GamepadSettings.bShowUse && CanUseGamepadLockOn() && CanUseGamepadCursor() &&
+	return ShowsGamepadUseInWorld() && CanUseGamepadCursor() &&
 		GetLastInputDevice() == EAcInputDevice::Gamepad && !GamepadCursor.IsOn() && !IsAnyGamepadWheelOpen() &&
 		!GamepadCrosses.IsAsking() && GamepadCrosses.GetSet() == EAcGamepadCrossSet::None && !GamepadFocus.GetQuestion() &&
 		!GamepadSpellPlacer.IsOn() && !GamepadSpellAim.IsChoosing() && !IsGamepadAttackHeld() && !FindGamepadAim() &&

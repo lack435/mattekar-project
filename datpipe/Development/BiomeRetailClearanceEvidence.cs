@@ -293,9 +293,9 @@ internal static class BiomeRetailClearanceEvidence
         }
         var placement = new ScenePlacement
         {
-            model = "0x02000001",
-            pos = new[] { 1.0f, 2.0f, 3.0f },
-            rot = new[] { 1.0f, 0.0f, 0.0f, 0.0f },
+            ModelId = 0x02000001,
+            Position = new Vector3(1.0f, 2.0f, 3.0f),
+            Rotation = Quaternion.Identity,
             scale = 1.0f,
             SourceKind = 1,
             SourceOrdinal = 2,
@@ -303,7 +303,7 @@ internal static class BiomeRetailClearanceEvidence
         byte[] sourceHash = Enumerable.Repeat((byte)0x5A, 32).ToArray();
         byte[] first = BiomeProductionSource.HashPlacementSource(0x0101, placement, sourceHash);
         byte[] second = BiomeProductionSource.HashPlacementSource(0x0101, placement, sourceHash);
-        placement.pos[0] = 1.5f;
+        placement.Position = placement.Position with { X = 1.5f };
         byte[] changed = BiomeProductionSource.HashPlacementSource(0x0101, placement, sourceHash);
         if (!first.SequenceEqual(second) || first.SequenceEqual(changed))
         {
@@ -311,7 +311,7 @@ internal static class BiomeRetailClearanceEvidence
         }
         BiomeProductionSource.ValidateStaticPlacement(
             placement, 1.0f, BiomeProductionSource.ClearanceMaximumXYReachMeters);
-        placement.pos[0] = float.NaN;
+        placement.Position = placement.Position with { X = float.NaN };
         bool rejectedTransform = false;
         try
         {
@@ -326,7 +326,7 @@ internal static class BiomeRetailClearanceEvidence
         {
             throw new InvalidDataException("retail clearance nonfinite transform was accepted");
         }
-        placement.pos[0] = 1.0f;
+        placement.Position = placement.Position with { X = 1.0f };
         bool rejectedReach = false;
         try
         {

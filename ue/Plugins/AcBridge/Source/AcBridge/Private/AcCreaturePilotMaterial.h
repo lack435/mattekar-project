@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/Texture.h"
 #include "ImageCore.h"
 #include "PixelFormat.h"
 #include "Templates/UniquePtr.h"

@@ -9,6 +9,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "MaterialDomain.h"
 #include "ReferenceSkeleton.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"

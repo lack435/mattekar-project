@@ -263,6 +263,11 @@ bool UAcBridgeInput::HandleNumPadKeyDown(const FKeyEvent& Event)
 	return bHandled;
 }
 
+FString UAcBridgeInput::DescribeLastPress() const
+{
+	return LastPress.Describe(FPlatformTime::Seconds());
+}
+
 void UAcBridgeInput::NotifyPhysicalKeyPressed(const FKey& Key, bool bIsRepeat)
 {
 	static const FName Options(TEXT("ui.options"));

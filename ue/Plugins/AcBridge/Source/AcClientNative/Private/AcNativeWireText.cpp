@@ -1,6 +1,7 @@
 #include "AcNativeWireText.h"
 
 #include "combat_text_wire.h"
+#include "Misc/Optional.h"
 
 /** Character's Windows-1252 byte; unset for one the code page cannot carry. */
 static TOptional<uint8> FindWireByte(TCHAR Character)

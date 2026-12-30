@@ -23,6 +23,8 @@
 #include "Util/AcManifest.h"
 #include "Util/AcSurfaceMath.h"
 
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetCommon.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"

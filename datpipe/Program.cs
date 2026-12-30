@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 using DatPipe.Dat;
@@ -16,6 +18,32 @@ internal static partial class Program
     private const string DefaultDatDir = @"C:\Turbine\Asheron's Call";
 
 
+    /// <summary>Setup reads this exit code as "not enough memory" (tools/rendition/export_memory_v1.py).</summary>
+    private const int OutOfMemoryExitCode = 12;
+
+    /// <summary>
+    /// End the process as soon as an allocation fails (#8044). Many exporters skip a record they cannot read,
+    /// and one skipped for want of memory would leave an incomplete file that looks finished.
+    /// </summary>
+    private static void EndWhenOutOfMemory(object? sender, FirstChanceExceptionEventArgs thrown)
+    {
+        if (thrown.Exception is OutOfMemoryException)
+        {
+            if (!IsOutOfMemory)
+            {
+                IsOutOfMemory = true;  // writing the line can fail the same way, and comes back here
+                Console.Error.WriteLine("error: not enough memory");
+            }
+            TerminateProcess(-1, OutOfMemoryExitCode);
+        }
+    }
+
+    private static volatile bool IsOutOfMemory;
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TerminateProcess(nint process, uint exitCode);
+
     private static int Main(string[] args)
     {
         // The DAT reader decodes Windows-1252 strings; register legacy code pages.
@@ -23,8 +51,13 @@ internal static partial class Program
 
         CommandLine commandLine = ParseCommandLine(args);
         DatOverlayDir = commandLine.DatOverlayDir;
+        RuntimeContentSpool.Directory = commandLine.OutDir;
         List<string> rest = commandLine.Rest;
         if (rest.Count == 0) { Usage(); return 1; }
+        if (rest[0].StartsWith("export-", StringComparison.Ordinal))
+        {
+            AppDomain.CurrentDomain.FirstChanceException += EndWhenOutOfMemory;
+        }
 
         try
         {

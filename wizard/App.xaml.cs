@@ -40,6 +40,10 @@ namespace ACSetupWizard;
 ///                      files could not be removed, 2 refused, 3 cancelled.
 ///   --quiet            with --uninstall: ask nothing, keep the player's settings
 ///   --remove-settings  with --uninstall --quiet: remove Saved\ and MattekarHost.cfg too
+///   --move-to &lt;dir&gt;    with --auto: move the install to this folder (#10392), as the Move page does. The old copy
+///                      stays until the moved one has been played.
+///   --finish-move      what the front door runs once a moved install's game has closed normally: remove the copy it
+///                      was moved from. No window. Exits 0 when nothing is left to do, else 1 (tried again next time).
 ///   --save-logs        save a support zip for this install, then show it in Explorer
 ///   --game-data-folders  open the installed Setup to Game data folders (run by the front door)
 ///   --prepare-dat-folder &lt;dir&gt;  the lobby's Prepare now (#8020): open Game data folders and prepare that
@@ -72,6 +76,7 @@ public partial class App : Application
 
         var opts = new StartOptions();
         bool saveLogs = false;
+        bool finishMove = false;
         string? refreshDatStamps = null;
         for (int i = 0; i < e.Args.Length; i++)
         {
@@ -107,10 +112,13 @@ public partial class App : Application
                     opts.BackgroundRateBytesPerSecond = rateBps;
                     break;
                 case "--uninstall": opts.Uninstall = true; break;
+                case "--move-to" when i + 1 < e.Args.Length: opts.MoveTo = e.Args[++i]; break;
+                case InstallMove.FinishOption: finishMove = true; break;
                 case "--quiet": opts.Quiet = true; break;
                 case "--remove-settings": opts.RemoveSettings = true; break;
                 case "--game-data-folders": opts.GameDataFolders = true; break;
                 case "--prepare-dat-folder" when i + 1 < e.Args.Length: opts.PrepareDatFolder = e.Args[++i]; break;
+                case "--prepare-folders": opts.BackgroundUpdate = opts.PrepareFolders = true; break;
                 case "--refresh-dat-stamps" when i + 1 < e.Args.Length: refreshDatStamps = e.Args[++i]; break;
                 case SupportLogs.Command: saveLogs = true; break;
             }
@@ -128,6 +136,12 @@ public partial class App : Application
             string root = PlayerLayout.RootForInstalledCommand(opts.Root);
             bool saved = await SupportLogs.SaveAndShowAsync(root, null, null);
             Shutdown(saved ? 0 : 1);
+            return;
+        }
+        if (finishMove)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Shutdown(InstallMove.RunFinish(PlayerLayout.RootForInstalledCommand(opts.Root)));
             return;
         }
         if (opts.Uninstall)
@@ -158,7 +172,14 @@ public partial class App : Application
         if (opts.BackgroundUpdate)
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            win.RunBackgroundUpdate();
+            if (opts.PrepareFolders)
+            {
+                win.RunPrepareFolders();
+            }
+            else
+            {
+                win.RunBackgroundUpdate();
+            }
         }
         else if (opts.CheckUpdate || opts.ApplyUpdate is not null)
         {
@@ -197,6 +218,7 @@ public sealed class StartOptions
     public string? MapManifestPathOrUrl; // --map-manifest: world-map transport manifest
     public string? MapCatalogPathOrUrl;  // --map-catalog: supported-source manifest catalog
     public string? MapImportDir;         // --map-import: fixed-name offline volume directory
+    public string? MoveTo;              // --move-to: with --auto, move the install to this folder
     public bool Auto;
     public bool AcceptTerms;            // --accept-terms: the player terms, agreed for a headless install
     public bool CheckUpdate;
@@ -204,6 +226,7 @@ public sealed class StartOptions
     public string? ApplyUpdate;         // --apply-update: the version a handed-over update applies
     public bool BackgroundUpdate;       // --background-update / --background-apply: quiet download + post-quit prepare
     public string? BackgroundApply;     // --background-apply: the version a handed-over background run prepares
+    public bool PrepareFolders;         // --prepare-folders: prepare the waiting game data folders without a window
     public int? WatchPid;               // --watch-pid: host PID to wait on before preparing
     public int? BackgroundSettleMs;     // --settle-ms: override the 30s startup settle delay (testing)
     public long? BackgroundRateBytesPerSecond; // --rate-bps: override the 1 MB/s default cap (testing)

@@ -6,6 +6,7 @@
 // and camera proxies on animated (skeletal) fixtures.
 
 #include "AcObjectMirror.h"
+#include "AcBridgeLog.h"
 #include "AcFixtureSmokeComponent.h"
 #include "AcChestFinish.h"
 #include "AcFrameContext.h"

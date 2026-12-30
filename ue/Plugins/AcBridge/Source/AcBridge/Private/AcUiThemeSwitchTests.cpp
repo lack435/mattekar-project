@@ -78,6 +78,47 @@ bool FAcUiThemePlayerChoiceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// The hold every automation test runs under: a run of tests repaints once at its start and once after it, a test that
+// leaves another theme hands the default on, and the developer's theme comes back.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcUiThemeTestHoldTest,
+	"Mattekar.UI.Theme.TestHold",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcUiThemeTestHoldTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UMattekarPlayerSettings* Settings = UMattekarPlayerSettings::Get();
+	// This test's own hold ends here, and starts again with the developer's theme under it.
+	AcUiPresentation::ReleaseTestThemeHold();
+	const EAcUiStyle Developers = Settings->GetUiStyle();
+	ON_SCOPE_EXIT
+	{
+		AcUiPresentation::ReleaseTestThemeHold();
+		const AcUiPresentation::FSnapshot Previous = AcUiPresentation::Capture();
+		Settings->SetUiStyle(Developers);
+		AcUiPresentation::RefreshIfChanged(Previous);
+		AcUiPresentation::HoldThemeForTest();
+	};
+	// In memory only: the saved settings file is never written.
+	AcUiPresentation::ApplyPlayerSettings([Settings]() { Settings->SetUiStyle(EAcUiStyle::Classic); });
+
+	AcUiPresentation::HoldThemeForTest();
+	TestEqual(TEXT("the first test starts on the default theme"), AcUiTheme::GetStyle(), EAcUiStyle::Mattekar);
+	const TSharedRef<const FAcUiResolvedTheme> Held = AcUiTheme::GetShared();
+	AcUiPresentation::HoldThemeForTest();
+	TestTrue(TEXT("the next one loads and repaints nothing"), Held == AcUiTheme::GetShared());
+
+	AcUiPresentation::ApplyPlayerSettings([Settings]() { Settings->SetUiStyle(EAcUiStyle::Acui); });
+	AcUiPresentation::HoldThemeForTest();
+	TestEqual(TEXT("a test that leaves its own theme hands the default on"), AcUiTheme::GetStyle(), EAcUiStyle::Mattekar);
+
+	AcUiPresentation::ReleaseTestThemeHold();
+	TestEqual(TEXT("the developer's theme is back after the run"), Settings->GetUiStyle(), EAcUiStyle::Classic);
+	TestTrue(TEXT("and painted"), AcUiTheme::Get().Get(TEXT("color.accent"), false) !=
+		Held->Get(TEXT("color.accent"), false));
+	return true;
+}
+
 // #8689: theme.acui.json loads whole (no rejected value, its face Quattrocento in every slot, its `skin` and `grounds`
 // keys read as no colour), each Background Color changes the ground, and every ground passes the legibility rules in
 // both variants.

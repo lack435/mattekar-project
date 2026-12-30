@@ -58,9 +58,8 @@ struct FAcWorldTooltipPose
  * #2290: the query also keeps the selection's count when it is an item on the ground, which the target
  * frame's Take reads (FindGroundStackCount); the ack carries the weenie's stack beside its name.
  *
- * Registered after UAcSelectionIndicatorDomain (and so after the cursor, the UI model, the Inventory,
- * the radar and the window manager it reads) and after UAcNameplateDomain (#2345: its estimated effects
- * and their icon rows); no domain reads it (the target frame's widget does).
+ * Registered after the cursor, the UI model, the Inventory, the radar and the window manager it reads, and after
+ * UAcNameplateDomain (#2345: its estimated effects and their icon rows); no domain reads it (the target frame's widget does).
  */
 UCLASS()
 class ACBRIDGE_API UAcWorldTooltipDomain final : public UAcDomain

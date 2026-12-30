@@ -3,12 +3,15 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcAuthoredPropComponent.h"
 #include "AcGroundItemSettle.h"
+#include "AcPrefabLightSlots.h"
 #include "AcRuntimeStaticMesh.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
+#include "MattekarRenditionSubsystem.h"
 #include "Misc/AutomationTest.h"
 #include "Util/AcMeshCollision.h"
 #include "Util/AcMeshGeometry.h"
@@ -476,6 +479,142 @@ bool FAcRestingPropSettleTest::RunTest(const FString& Parameters)
 			TestNearlyEqual(TEXT("Feet straddle the ridge"), Settle->MeasureLargeGapCm().Get(-1.0), 25.0, 0.05);
 			TestNull(TEXT("No contact in open space"), Settle->LargeSkipReason);
 		}
+	}
+	World->DestroyWorld(false);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLanternSettleTest,
+	"Mattekar.Rendering.Presentation.LanternSettle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcLanternSettleTest::RunTest(const FString& Parameters)
+{
+	// #10305: WallLantern (60.4 cm, hidden root, visible CastShadow=false MattekarLampHousing parts)
+	// settles onto a barrel or table with its attached point light, while high hanging copies (> 12 cm),
+	// ironwork-held copies (HoldLantern), and non-lantern wall sconces (0x020001EB) stay put.
+	UStaticMesh* BarrelMesh = CreateSettleTestBox(FVector3f(-35, -35, 0), FVector3f(35, 35, 102.4f));
+	UStaticMesh* LanternMesh = CreateSettleTestBox(FVector3f(-17, -19, -55.9f), FVector3f(17, 19, 4.5f));
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	if (!TestNotNull(TEXT("Test meshes build"), BarrelMesh) || !LanternMesh || !TestNotNull(TEXT("Test world"), World))
+	{
+		return false;
+	}
+	UStaticMeshComponent* Barrel = SpawnSettleTestMesh(*World, *BarrelMesh, FVector(2400, 0, 0));
+	AActor* ShellActor = Barrel->GetOwner();
+	// Standing lantern 4.6 cm above barrel (mirrors cell 0x01F701F0)
+	UStaticMeshComponent* StandingRoot = SpawnSettleTestMesh(*World, *LanternMesh, FVector(2400, 0, 162.9));
+	AActor* StandingActor = StandingRoot->GetOwner();
+	UAcAuthoredPropComponent::Attach(*StandingRoot, 0x020001BC);
+	StandingRoot->SetVisibility(false);
+	UStaticMeshComponent* Housing = NewObject<UStaticMeshComponent>(StandingActor);
+	Housing->SetupAttachment(StandingRoot);
+	Housing->SetStaticMesh(LanternMesh);
+	Housing->SetCastShadow(false);
+	Housing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Housing->ComponentTags.Add(TEXT("MattekarAuthoredProp"));
+	Housing->ComponentTags.Add(TEXT("MattekarLampGlow"));
+	Housing->ComponentTags.Add(TEXT("MattekarLampHousing"));
+	Housing->RegisterComponent();
+	UPointLightComponent* Light = NewObject<UPointLightComponent>(StandingActor);
+	Light->SetupAttachment(StandingRoot);
+	Light->SetRelativeLocation(FVector(0, 0, -25.0));
+	Light->RegisterComponent();
+
+	// Held lantern on a wall bracket (must NOT attach or drop)
+	UStaticMeshComponent* HeldRoot = SpawnSettleTestMesh(*World, *LanternMesh, FVector(2600, 0, 162.9));
+	AActor* HeldActor = HeldRoot->GetOwner();
+	UAcAuthoredPropComponent::Attach(*HeldRoot, 0x020001BC);
+	UAcAuthoredPropComponent::HoldLantern(*HeldRoot, EAcLanternFixing::Bracket, HeldRoot->GetComponentTransform());
+
+	// Hanging unheld lantern 80 cm above floor (no support within drop/report limit -> stays put)
+	UStaticMeshComponent* HighRoot = SpawnSettleTestMesh(*World, *LanternMesh, FVector(2800, 0, 180.0));
+	AActor* HighActor = HighRoot->GetOwner();
+	UAcAuthoredPropComponent::Attach(*HighRoot, 0x020001BD);
+
+	// Wall sconce of the same 60.4 cm height (not ERole::WallLantern -> must NOT attach)
+	UStaticMeshComponent* SconceRoot = SpawnSettleTestMesh(*World, *LanternMesh, FVector(3000, 0, 162.9));
+	AActor* SconceActor = SconceRoot->GetOwner();
+	UAcAuthoredPropComponent::Attach(*SconceRoot, 0x020001EB);
+
+	const TArray<TWeakObjectPtr<AActor>> LanternActors = {StandingActor, HeldActor, HighActor, SconceActor};
+	UAcRestingPropSettleComponent::AttachCell(*ShellActor, LanternActors);
+
+	UAcRestingPropSettleComponent* StandingSettle = StandingActor->FindComponentByClass<UAcRestingPropSettleComponent>();
+	if (TestNotNull(TEXT("Unheld WallLantern attaches past 50 cm cap (#10305)"), StandingSettle))
+	{
+		TestNearlyEqual(TEXT("Standing WallLantern measures gap from MattekarLampHousing parts"),
+			StandingSettle->MeasureGapCm().Get(-1.0), 4.6, 0.05);
+		StandingSettle->Apply(-4.6);
+		TestNearlyEqual(TEXT("Standing WallLantern settles onto barrel"),
+			StandingRoot->GetComponentLocation().Z, 158.3, 0.05);
+		TestNearlyEqual(TEXT("Lantern point light moves with its housing"),
+			Light->GetComponentLocation().Z, 133.3, 0.05);
+	}
+	TestNull(TEXT("Bracket-held WallLantern never attaches to prop settle"),
+		HeldActor->FindComponentByClass<UAcRestingPropSettleComponent>());
+	if (UAcRestingPropSettleComponent* HighSettle = HighActor->FindComponentByClass<UAcRestingPropSettleComponent>())
+	{
+		TestFalse(TEXT("High hanging WallLantern with no support below stays put"),
+			HighSettle->MeasureGapCm().IsSet());
+	}
+	TestNull(TEXT("Non-lantern wall sconce 0x020001EB stays excluded"),
+		SconceActor->FindComponentByClass<UAcRestingPropSettleComponent>());
+
+	// Late authored-part load & wake path (#10305): expire the settle window BEFORE the saved 0x020001BC
+	// WallLantern parts load, then drive the real UAcAuthoredPropComponent::Present() -> LoadParts()
+	// (which tags MattekarLampHousing) -> WakeOwner() -> StepSettle() end-to-end.
+	SpawnSettleTestMesh(*World, *BarrelMesh, FVector(2400, 140, 0));
+	UStaticMeshComponent* LateRoot = SpawnSettleTestMesh(*World, *LanternMesh, FVector(2400, 140, 162.9));
+	AActor* LateActor = LateRoot->GetOwner();
+	UPointLightComponent* LateLight = NewObject<UPointLightComponent>(LateActor);
+	LateLight->SetupAttachment(LateRoot);
+	LateLight->SetRelativeLocation(FVector(0, 0, -25.0));
+	LateLight->RegisterComponent();
+	UAcAuthoredPropComponent::Attach(*LateRoot, 0x020001BC);
+	UAcRestingPropSettleComponent::AttachCell(*ShellActor, {LateActor});
+	UAcAuthoredPropComponent* LateProp = LateActor->FindComponentByClass<UAcAuthoredPropComponent>();
+	UAcRestingPropSettleComponent* LateSettle = LateActor->FindComponentByClass<UAcRestingPropSettleComponent>();
+	if (TestNotNull(TEXT("Late WallLantern carries authored prop"), LateProp) &&
+		TestNotNull(TEXT("Late WallLantern attaches prop settle"), LateSettle))
+	{
+		constexpr uint8 Remastered = static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered);
+		LateSettle->bObserved = true;
+		LateSettle->ObservedWorldArt = Remastered;
+		LateSettle->SettleUntilSeconds = World->GetTimeSeconds() - 1.0;
+		LateSettle->StepSettle(Remastered);
+		TestNearlyEqual(TEXT("Expired settle window leaves late lantern unmoved before Present"),
+			LateRoot->GetComponentLocation().Z, 162.9, 0.05);
+
+		LateProp->PrepareAssets();
+		FlushAsyncLoading();
+		LateProp->Present(0.016f, true, false);
+
+		int32 HousingTagged = 0;
+		for (const UStaticMeshComponent* Part : LateProp->Parts)
+		{
+			if (Part && Part->ComponentHasTag(TEXT("MattekarLampHousing")))
+			{
+				++HousingTagged;
+			}
+		}
+		TestTrue(TEXT("Production LoadParts tags WallLantern housing parts with MattekarLampHousing"),
+			HousingTagged > 0);
+		TestFalse(TEXT("Production Present hides the retail root mesh"), LateRoot->IsVisible());
+		TestTrue(TEXT("First WallLantern Present wakes an expired settle window"),
+			LateSettle->SettleUntilSeconds > World->GetTimeSeconds());
+
+		const double LightZBeforeSettle = LateLight->GetComponentLocation().Z;
+		LateSettle->StepSettle(Remastered);
+		TestTrue(TEXT("Woken settle remeasures from production MattekarLampHousing parts"),
+			LateSettle->LastGapCm.IsSet());
+		const double ExpectedGap = LateSettle->LastGapCm.Get(0.0);
+		TestTrue(TEXT("Late WallLantern drops onto the barrel after Present wakes settle"),
+			ExpectedGap > 0.5 && LateSettle->AppliedLiftCm < -0.5);
+		TestNearlyEqual(TEXT("Late WallLantern root moves by the measured gap"),
+			LateRoot->GetComponentLocation().Z, 162.9 - ExpectedGap, 0.1);
+		TestNearlyEqual(TEXT("Late WallLantern light follows its housing"),
+			LateLight->GetComponentLocation().Z, LightZBeforeSettle - ExpectedGap, 0.1);
 	}
 	World->DestroyWorld(false);
 	return !HasAnyErrors();

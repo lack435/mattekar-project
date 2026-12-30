@@ -6,6 +6,7 @@
 #include "Containers/StringConv.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformTime.h"
+#include "Math/Quat.h"
 #include "Misc/ScopeLock.h"
 
 #include <atomic>

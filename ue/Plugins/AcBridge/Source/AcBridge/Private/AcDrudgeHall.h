@@ -87,6 +87,8 @@ FSoftObjectPath CeilingDonorPath();
 FSoftObjectPath DoorwayDonorPath();
 /** How many doorways of the surround's size the cell's masked hall walls have. */
 int32 DoorwayCount(const FAcEnvCell& Cell, uint32 Mask);
+/** Bitmask of doorway indices (matching FindDoorways order) whose lintel is crossed by a retail wall hanging (#10303). */
+uint32 BlockedDoorwayMask(const FAcEnvCell& Cell, uint32 Mask);
 /**
  * The tunable part of the hall's torch rule (a recipe's lighting, docs/dungeon-lighting-rules.md); the hall's own
  * geometry (its storeys, finishes and grid) is not. Metres. The defaults are the rule the Hideout was reviewed with.
@@ -121,6 +123,8 @@ struct FHangingRule
 	/** Where four cells of one hall meet; and over each whole open ceiling bay down a diagonal hall. */
 	bool bMeetings = true;
 	bool bOpenBays = true;
+	/** Minimum horizontal spacing (metres) between rule chandeliers and retail chandeliers in one connected hall; 0 disables. */
+	double MinSpacing = 8.0;
 };
 /** The tunable part of the tall-bay rule: a hall floor open several storeys up takes a fixture hung from the ceiling far
  *  above. Metres. */

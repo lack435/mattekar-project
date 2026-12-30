@@ -377,6 +377,7 @@ void UAcEffectsDomain::OnBridgeLost()
 	ActiveDissolves.Reset();
 	ActorDissolveHold.Reset();
 	CameraDissolveHold.Reset();
+	CameraFadedHeldItems.Reset();
 	TranslucencyHold.Reset();
 	PartDissolveHold.Reset();
 	HiddenDissolveSections.Reset();

@@ -94,6 +94,7 @@ protected:
 
 private:
 	friend class FAcLobbyPadShell;
+	friend class FAcLobbyFolderDialogTest;
 	friend class FAcLobbyScreenLayoutTest;
 	friend class FAcLobbyScreenBrowseOrderTest;
 	friend class FAcLobbyScreenRulesTest;
@@ -104,7 +105,8 @@ private:
 	/** Gamepad play (#9506): the pad's layer asks this shell through PadShell, and its keys come here before the keyboard's. */
 	void StartPad();
 	void StopPad();
-	void FocusPadPage();
+	/** The page's selected row; without rows the tab when the pad came along the tabs, else what FocusPage gives. */
+	void FocusPadPage(bool bAlongTabs = false);
 	void TickPad(float DeltaSeconds);
 	bool HandlePadKey(const FKeyEvent& KeyEvent);
 	TSharedPtr<class IAcGamepadShell> PadShell;
@@ -145,6 +147,8 @@ private:
 	/** Ends a drag under way and lets the pointer go: the page or the scene it began on is no longer there. */
 	void StopTurningFigure();
 	void TickScene(const FVector2D& ViewSize, float DeltaSeconds);
+	/** Shows the stage's part for the page: at once, as a control not shown takes no focus. */
+	void ShowStagePage();
 	/** The pages' inner panels, flat on Stage's one panel; again after a presentation change. */
 	void PaintStagePanels();
 	/** Structured status block on Stage (#9910): compact centered <= 2 lines, left-aligned scrolling panel past that. */
@@ -159,6 +163,20 @@ private:
 	/** Back to Play once a first launch's step, Before, is done. */
 	void FinishPlayStep(EAcLobbyPlayStep Before);
 
+	/** #10296: the dialog over everything while a login waits for its server's folder (AcLobbyScreenFolderWait.cpp). */
+	void BuildFolderWait();
+	void PaintFolderWait();
+	void PresentFolderWait(float ViewWidth);
+	/** The keyboard on the dialog's button; false when it is not up. */
+	bool FocusFolderWait(EFocusCause Cause = EFocusCause::SetDirectly);
+	bool HandleFolderWaitKey(const FKeyEvent& KeyEvent);
+	/** What Setup still has to do for a server, after its emulator in the list. */
+	void PresentFolderNote(UAcUiListRow& Row, const struct FAcLobbyServer& Server) const;
+	UFUNCTION()
+	void HandleFolderWaitClose();
+	UFUNCTION()
+	void HandleFolderWaitRetry();
+
 	void Refresh();
 	void RefreshPlay();
 	void RefreshBrowse();
@@ -171,8 +189,9 @@ private:
 	/** Fill the server form from a saved server (an empty id: a new one). */
 	void LoadServerForm(const FString& ServerId);
 	void LoadAccountForm(const FString& AccountId);
-	void FocusControl(UWidget* Widget);
-	void FocusPage();
+	/** Navigation, from a key: the control marks the focus, where after a click or on opening it may not. */
+	void FocusControl(UWidget* Widget, EFocusCause Cause = EFocusCause::SetDirectly);
+	void FocusPage(EFocusCause Cause = EFocusCause::SetDirectly);
 	/** Move the shown list's selection by Direction rows; false when the page has no list or it is empty. */
 	bool MoveSelection(int32 Direction);
 	bool IsTextFieldFocused() const;
@@ -345,6 +364,20 @@ private:
 	FString EditAccountId;
 	UPROPERTY(Transient) TArray<TObjectPtr<UScrollBox>> LobbyScrolls;
 	UPROPERTY(Transient) TArray<TObjectPtr<UBorder>> LobbyRules;
+	UPROPERTY(Transient) TObjectPtr<UWidget> FolderWaitLayer = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UBorder> FolderWaitPanel = nullptr;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> FolderWaitWidth = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FolderWaitTitle = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FolderWaitText = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UWidget> FolderWaitProgress = nullptr;
+	UPROPERTY(Transient) TObjectPtr<class UProgressBar> FolderWaitBar = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FolderWaitStep = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FolderWaitPercent = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> FolderWaitClose = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UWidget> FolderWaitRetryBox = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> FolderWaitRetry = nullptr;
+	/** What the dialog shows; null while it is not up. */
+	TSharedPtr<struct FAcFolderWait> FolderWaitShown;
 	FString ShownStatus;
 	bool bFocusPending = true;
 	bool bScrollBarsSkinned = false;

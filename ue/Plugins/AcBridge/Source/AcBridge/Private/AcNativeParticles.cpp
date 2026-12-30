@@ -32,6 +32,7 @@
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "RenderingThread.h"
 #include "Serialization/JsonSerializer.h"
 #include "Util/AcFrameMath.h"
 #include "Util/AcParticleDegradeMath.h"
@@ -364,6 +365,10 @@ void UAcEffectsDomain::TickNativeParticles(const FAcFrameContextV2& Ctx, bool bV
 	NextKey.bVisible = bVisible;
 	NextKey.bAccepted = bAccepted;
 	NextKey.bValid = true;
+	// Each opacity change sends the renderer a command: record them all, in order, and send them once, not one task each
+	// (#10333).
+	const FRenderCommandList::FRecordScope RecordScope(FRenderCommandList::Create(ERenderCommandListFlags::CloseOnSubmit),
+		FRenderCommandList::EStopRecordingAction::Submit);
 	bSteady = NativePresentationKey.Matches(NextKey) && NativePendingRows == 0 &&
 		(NativeParticlePrimitives.IsEmpty() || IsValid(NativeParticlePoolActor));
 	if (bSteady)

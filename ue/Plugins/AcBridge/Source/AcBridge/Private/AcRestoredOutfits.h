@@ -6,6 +6,7 @@
 #include "AcRuntimeSkeletalAssembly.h"
 #include "AcRuntimeSkeletalMesh.h"
 #include "AcWornGarments.h"
+#include "ReferenceSkeleton.h"
 #include "Tasks/Task.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectKey.h"

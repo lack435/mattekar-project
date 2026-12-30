@@ -5,23 +5,19 @@
 #include "Math/UnrealMathUtility.h"
 #include "Util/AcSeasonVegetation.h"
 
-// ADR 0062 / #7962: snow under bare winter trees. The baked sky coverage (ACCV v3, datpipe Coverage.cs) records a
-// placed tree's canopy as overhead shelter with no model identity, so settled snow stopped in the summer-crown
-// shape under broadleaf trees whose crowns are bare in Winter. In Winter the streamer rewrites that canopy in the
-// decoded plane to light shelter, found from the landblock's placed bare-crown trees: each layer's covered texels
-// on a surface continuous in height from a trunk, when every texel of that surface lies inside some bare crown's
-// reach and below its top. A surface that runs on past them is a joined roof and is left alone, so a roof keeps
-// its shelter unless it is small, joined to a crown at crown height and wholly inside the crowns' reach. Default
-// never calls this.
+// ACCV v3 records canopy as a roof without model identity. In winter, limit the shelter of a connected
+// surface seeded at a placed tree only when all of it fits under the crowns. A joined porch extending
+// beyond the trees stays covered. A small roof wholly inside a crown at the same height is ambiguous.
 namespace AcBareCrownShelter
 {
-	/** One placed bare-crown tree, in the coverage block's AC landblock-local metres (Z absolute). */
+	/** One placed tree, in the coverage block's AC landblock-local metres (Z absolute). */
 	struct FCrown
 	{
 		float X = 0.0f;
 		float Y = 0.0f;
 		float BaseZ = 0.0f;
 		float Scale = 1.0f;
+		float EvergreenRadiusM = 0.0f; // Unscaled. Zero keeps the bare crown's uniform light shelter.
 	};
 
 	/** The winter-responsive models that keep their cover in Winter: the conifers' needles and the flowering
@@ -48,10 +44,31 @@ namespace AcBareCrownShelter
 			!AcSeasonVegetation::IsGroundFlower(ModelId);
 	}
 
+	/** Approximate skirt radius including the edge of a coverage texel. The permanently snowy models
+	 *  share their green counterparts' crowns but do not need the seasonal needle dusting. */
+	inline float EvergreenRadius(uint32 ModelId)
+	{
+		switch (ModelId)
+		{
+		case 0x02000257: case 0x020003A2:
+			return 2.25f;
+		case 0x02000256: case 0x020003A3:
+			return 4.0f;
+		case 0x020002DA: case 0x020003A1:
+			return 14.0f;
+		case 0x020003A4: case 0x020003A7: case 0x020012FB:
+			return 9.0f;
+		default:
+			return AcSeasonVegetation::IsDustedConifer(ModelId) ? 9.0f : 0.0f;
+		}
+	}
+
 	/** The SDF byte a released canopy texel keeps: smoothstep(0.35, 0.65, 114 / 255) is 0.25 shelter, a light
 	 *  dusting under the branches rather than bare ground or full cover. */
 	inline constexpr uint8 ReleasedSdf = 114;
-	/** The tallest unscaled crown top above the trunk base, and the widest unscaled crown reach from the trunk. */
+	inline constexpr uint8 EvergreenEdgeSdf = 90;
+	inline constexpr uint8 EvergreenTrunkSdf = 134;
+	/** Bare-crown height and reach before placement scale. */
 	inline constexpr float MaxHeightM = 20.0f;
 	inline constexpr float MaxReachM = 9.0f;
 	/** Neighbouring canopy texels differ in height by less than this; a larger step is another surface. */
@@ -76,7 +93,7 @@ namespace AcBareCrownShelter
 		const float TexelM = LandblockM / static_cast<float>(Resolution);
 		const int32 Texels = Resolution * Resolution;
 		bool bChanged = false;
-		TArray<uint8> Released;
+		TArray<uint8> Limits[2];
 		// 0 unvisited, else the component (index + 1) a texel was labelled into.
 		TArray<int32> Component;
 		TArray<int32> Stack;
@@ -89,27 +106,45 @@ namespace AcBareCrownShelter
 				return RoofBaseM + static_cast<float>(Plane[Texel * 4 + SdfChannel + 1]) / 255.0f * RoofRangeM;
 			};
 			auto IsCovered = [&Plane, SdfChannel](int32 Texel) { return Plane[Texel * 4 + SdfChannel] >= 128; };
-			auto CrownHigh = [](const FCrown& Crown) { return Crown.BaseZ + MaxHeightM * FMath::Max(Crown.Scale, 0.01f); };
-			// A texel a bare crown can own: inside some crown's reach and no higher than that crown's top. The bake
-			// keeps only surfaces at least 0.6 m above the terrain, and a texel's lowest one: under a crown that is
-			// its lowest branches, so the band has no lower bound.
-			auto IsCrownTexel = [&](int32 Texel)
+			auto CrownHigh = [](const FCrown& Crown)
+			{
+				const float HeightM = Crown.EvergreenRadiusM > 0.0f ? 3.5f * Crown.EvergreenRadiusM : MaxHeightM;
+				return Crown.BaseZ + HeightM * FMath::Max(Crown.Scale, 0.01f);
+			};
+			// Zero means no crown can own this texel. Keep the denser shelter where crowns overlap.
+			auto ShelterLimit = [&](int32 Texel)
 			{
 				const float CX = (static_cast<float>(Texel % Resolution) + 0.5f) * TexelM;
 				const float CY = (static_cast<float>(Texel / Resolution) + 0.5f) * TexelM;
 				const float Z = Height(Texel);
+				uint8 Limit = 0;
 				for (const FCrown& Crown : Crowns)
 				{
-					const float Reach = MaxReachM * FMath::Max(Crown.Scale, 0.01f);
+					const bool bEvergreen = Crown.EvergreenRadiusM > 0.0f;
+					const float Reach = (bEvergreen ? Crown.EvergreenRadiusM : MaxReachM) * FMath::Max(Crown.Scale, 0.01f);
 					const float DX = CX - Crown.X;
 					const float DY = CY - Crown.Y;
-					if (DX * DX + DY * DY <= Reach * Reach && Z <= CrownHigh(Crown))
+					const float DistanceSquared = DX * DX + DY * DY;
+					if (DistanceSquared > Reach * Reach || Z > CrownHigh(Crown))
 					{
-						return true;
+						continue;
 					}
+					if (!bEvergreen)
+					{
+						Limit = FMath::Max(Limit, ReleasedSdf);
+						continue;
+					}
+					// Vary the drip line gently with the placement and the sample, in metres, without
+					// moving the trunk. SDF 134 is about 63% shelter, 90 is open sky.
+					const float Radius = Reach * (0.90f + 0.10f * FMath::Sin(CX + 1.7f * CY));
+					const float Falloff = FMath::SmoothStep(0.0f, Radius, FMath::Sqrt(DistanceSquared));
+					const float Target = FMath::Lerp(static_cast<float>(EvergreenTrunkSdf),
+						static_cast<float>(EvergreenEdgeSdf), Falloff);
+					Limit = FMath::Max(Limit, static_cast<uint8>(FMath::RoundToInt(Target)));
 				}
-				return false;
+				return Limit;
 			};
+			TArray<uint8>& Released = Limits[Layer];
 			Released.Init(0, Texels);
 			Component.Init(0, Texels);
 			int32 Components = 0;
@@ -117,19 +152,23 @@ namespace AcBareCrownShelter
 			for (const FCrown& Crown : Crowns)
 			{
 				const float High = CrownHigh(Crown);
-				// A crown is seeded at the trunk's texel and its eight neighbours (a crown can leave a gap straight
-				// over its trunk). When none is covered the coverage near the trunk is not this tree's: leave it.
 				const int32 TrunkX = FMath::FloorToInt32(Crown.X / TexelM);
 				const int32 TrunkY = FMath::FloorToInt32(Crown.Y / TexelM);
-				for (int32 SeedY = TrunkY - 1; SeedY <= TrunkY + 1; ++SeedY)
+				// Start a solid evergreen skirt at the trunk only, never at an unrelated roof beside it.
+				// The upper layer can jump several metres at the leader. Include its neighbours, as
+				// for a broadleaf with a gap over its trunk, only where the skirt was identified below.
+				const bool bEvergreen = Crown.EvergreenRadiusM > 0.0f;
+				const int32 SeedRadius = bEvergreen && Layer == 0 ? 0 : 1;
+				for (int32 SeedY = TrunkY - SeedRadius; SeedY <= TrunkY + SeedRadius; ++SeedY)
 				{
-					for (int32 SeedX = TrunkX - 1; SeedX <= TrunkX + 1; ++SeedX)
+					for (int32 SeedX = TrunkX - SeedRadius; SeedX <= TrunkX + SeedRadius; ++SeedX)
 					{
 						if (SeedX < 0 || SeedY < 0 || SeedX >= Resolution || SeedY >= Resolution) { continue; }
 						const int32 Seed = SeedY * Resolution + SeedX;
 						if (Component[Seed] != 0 || !IsCovered(Seed) || Height(Seed) > High) { continue; }
+						if (bEvergreen && Layer == 1 && !Limits[0][Seed]) { continue; }
 						// Label the whole surface the seed is on: covered texels joined to it by continuous height.
-						// It is a bare canopy, and released, only if every texel of it is one a bare crown here can
+						// It is a canopy, and released, only if every texel of it is one a crown here can
 						// own. Cover that runs on past every crown's reach or above every crown's top is a roof
 						// joined to it (eaves over the trunk, a porch at crown height): it keeps its baked shelter.
 						const int32 Label = ++Components;
@@ -142,7 +181,11 @@ namespace AcBareCrownShelter
 						{
 							const int32 Texel = Stack.Pop(EAllowShrinking::No);
 							Members.Add(Texel);
-							bCanopy = bCanopy && IsCrownTexel(Texel);
+							if (bCanopy)
+							{
+								Released[Texel] = ShelterLimit(Texel);
+								bCanopy = Released[Texel] != 0;
+							}
 							const int32 TexelX = Texel % Resolution;
 							const int32 TexelY = Texel / Resolution;
 							const float Z = Height(Texel);
@@ -161,14 +204,14 @@ namespace AcBareCrownShelter
 								Stack.Add(Next);
 							}
 						}
-						if (bCanopy)
+						if (!bCanopy)
 						{
 							for (const int32 Texel : Members)
 							{
-								Released[Texel] = 1;
+								Released[Texel] = 0;
 							}
-							bLayerReleased = true;
 						}
+						bLayerReleased = bLayerReleased || bCanopy;
 					}
 				}
 			}
@@ -179,23 +222,23 @@ namespace AcBareCrownShelter
 				{
 					const int32 Texel = TexelY * Resolution + TexelX;
 					uint8& Sdf = Plane[Texel * 4 + SdfChannel];
-					if (Sdf <= ReleasedSdf) { continue; }
-					bool bClamp = Released[Texel] != 0;
+					if (Sdf <= EvergreenEdgeSdf) { continue; }
+					uint8 Limit = Released[Texel];
 					// An uncovered texel near a released one carries the crown's soft edge: clamp it too.
-					for (int32 Y = TexelY - EdgeTexels; !bClamp && Sdf < 128 && Y <= TexelY + EdgeTexels; ++Y)
+					for (int32 Y = TexelY - EdgeTexels; !Released[Texel] && Sdf < 128 && Y <= TexelY + EdgeTexels; ++Y)
 					{
 						for (int32 X = TexelX - EdgeTexels; X <= TexelX + EdgeTexels; ++X)
 						{
 							if (X >= 0 && Y >= 0 && X < Resolution && Y < Resolution && Released[Y * Resolution + X])
 							{
-								bClamp = true;
-								break;
+								const uint8 Edge = FMath::Min(ReleasedSdf, Released[Y * Resolution + X]);
+								Limit = Limit ? FMath::Min(Limit, Edge) : Edge;
 							}
 						}
 					}
-					if (bClamp)
+					if (Limit && Sdf > Limit)
 					{
-						Sdf = ReleasedSdf;
+						Sdf = Limit;
 						bChanged = true;
 					}
 				}

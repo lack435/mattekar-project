@@ -205,30 +205,6 @@ bool AcDungeonFrame::MatchesStack(const FAcDungeonRecipeKit& Kit, const FAcEnvCe
 	return Bay->bUpper && Bay->bFlatRoof && AcMineShaft::Measure(Kit.FrameBays, Cell, FindCell) == AcMineShaft::EPart::Cap;
 }
 
-// The placement origin of a wall hanging sits at its back. Fit behind the
-// nearest mount over this opening, even before the prop mesh streams in.
-double AcDungeonFrame::LintelDepth(const FAcEnvCell& Cell, const AcDungeonFeatures::FOpening& Door, double FullDepth)
-{
-	const FVector In(Door.Inward, 0.);
-	const FVector Along = (Door.JambB - Door.JambA).GetSafeNormal();
-	const FVector Middle = (Door.JambA + Door.JambB) * .5;
-	const double HalfSpan = Door.Width() * .5;
-	double Depth = FullDepth;
-	for (const FAcScenePlacement& Item : Cell.Statics)
-	{
-		const FVector Local = Cell.AcRot.UnrotateVector(Item.AcPos - Cell.AcPos);
-		const FVector Offset = Local - Middle;
-		const double Projection = Offset.Dot(In);
-		if (Projection >= -.01 && FMath::Abs(Offset.Dot(Along)) <= HalfSpan &&
-			FMath::Abs(Local.Z - (Door.Head() + .23)) <= .45)
-		{
-			// Place embeds the back centimetre in the wall. Omit a flush sliver.
-			Depth = FMath::Min(Depth, Projection);
-		}
-	}
-	return Depth > .03 ? Depth : 0.;
-}
-
 // Only parallel timbers compete for a seat. A post can meet a plate or a
 // lintel without replacing it. Work in AC metres in the placement's frame.
 static bool OverlapsPlacedTimber(const FAcEnvCell& Cell, const FVector& Start, const FVector& End,

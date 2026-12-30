@@ -1,6 +1,7 @@
 #include "AcWeatherExemptionAudit.h"
 
 #include "AcSetupLightService.h"
+#include "MaterialDomain.h"
 
 #include "Components/MeshComponent.h"
 #include "Engine/World.h"

@@ -13,6 +13,7 @@
 #include "AcWorldSet.h"
 #include "AcPrefabLightService.h"
 #include "AcDomainProfile.h"
+#include "AcDryGround.h"
 #include "AcDungeonDressing.h"
 #include "AcTombRoomKit.h"
 #include "AcHoldPacing.h"
@@ -533,6 +534,10 @@ void UAcWorldStreamer::TickTerrainSystem(FAcWorldStreamerTickState& Tick)
 	}
 	Tick.EndStage(EStg::TerrainPrepare);
 	PrefetchMissingTerrainControl(Tick);
+	if (Tick.bHavePlayerLandblock)
+	{
+		FAcDryGround::UpdateWindow(*this, Tick.PlayerLandblock);
+	}
 	const auto TerrainSnap = Tick.ProfBegin(State().TerrainActors.Num());
 	// Player destination first, then the rest of the window under the current movement/portal budget.
 	{

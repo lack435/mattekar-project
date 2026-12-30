@@ -2,6 +2,7 @@
 
 #include "AcBridgeLog.h"
 #include "AcLobbyScreen.h"
+#include "AcWaitingFolders.h"
 #include "Async/Async.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
@@ -158,6 +159,12 @@ bool UAcLobbyDomain::RefreshDatStamps(const FString& DatDirectory, const FString
 					}
 					else if (bVerified)
 					{
+						Lobby->SetStatus(FText::GetEmpty(), EAcUiTone::Normal);
+						Lobby->RequestPlayInternal(ServerId, AccountId, false);
+					}
+					else if (Lobby->UseFolders().IsOn())
+					{
+						// The login goes on to wait for the folder, or says why it cannot.
 						Lobby->SetStatus(FText::GetEmpty(), EAcUiTone::Normal);
 						Lobby->RequestPlayInternal(ServerId, AccountId, false);
 					}

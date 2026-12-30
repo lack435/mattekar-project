@@ -1,5 +1,6 @@
 #include "AcChat.h"
 
+#include "AcBridgeLog.h"
 #include "AcChatColors.h"
 #include "AcChatLineText.h"
 #include "AcChatDomain.h"
@@ -8,8 +9,10 @@
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
+#include "Kit/AcUiButton.h"
 #include "Kit/AcUiTextWrap.h"
 
+#include "Algo/Count.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/EditableTextBox.h"
 #include "Components/ScrollBox.h"
@@ -17,6 +20,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "HAL/PlatformTime.h"
 #include "Layout/ArrangedChildren.h"
 
 // ADR 0046 P3-27c: Chat's log, each line in its kind's colour (retail's chat colours, the theme's
@@ -83,6 +87,12 @@ void UAcChatWidget::RefreshText(bool bScrollToEnd)
 	const TArray<FString> Filters = GetShownFilters();
 	TArray<FAcChatLogLine> Lines = OwnerDomain != nullptr ? OwnerDomain->SelectChatLines(GetShownTabId(), Filters)
 		: TArray<FAcChatLogLine>();
+	// Counted again on every refresh, as a changed filter shows other lines.
+	LinesBelowView = bLogFollowsEnd ? 0 : Algo::CountIf(Lines, [this](const FAcChatLogLine& Line)
+	{
+		return Line.Serial >= ScrolledUpSerial;
+	});
+	UpdateNewLinesSign();
 	const FText Empty = AcChatEmptyLogText(Filters);
 	if (ChatLogLines != nullptr)
 	{
@@ -137,7 +147,7 @@ void UAcChatWidget::RefreshText(bool bScrollToEnd)
 	}
 	if (bScrollToEnd && ChatScroll != nullptr)
 	{
-		bLogFollowsEnd = true;
+		SetLogFollowsEnd(true);
 		ChatScroll->ScrollToEnd();
 	}
 }
@@ -152,7 +162,60 @@ void UAcChatWidget::FollowLogEnd()
 
 void UAcChatWidget::HandleLogScrolled(float CurrentOffset)
 {
-	bLogFollowsEnd = ChatScroll == nullptr || CurrentOffset >= ChatScroll->GetScrollOffsetOfEnd() - 2.0f;
+	SetLogFollowsEnd(ChatScroll == nullptr || CurrentOffset >= ChatScroll->GetScrollOffsetOfEnd() - 2.0f);
+}
+
+void UAcChatWidget::SetLogFollowsEnd(bool bFollows)
+{
+	if (bFollows == bLogFollowsEnd)
+	{
+		return;
+	}
+	// Lines that seem to come late, all at once, may have come while the log was scrolled up.
+	bLogFollowsEnd = bFollows;
+	const double Now = FPlatformTime::Seconds();
+	if (bFollows)
+	{
+		UE_LOG(LogAcUi, Log, TEXT("Chat shows its newest line again after %.1f s: %d lines came meanwhile"), Now - ScrolledUpSeconds,
+			LinesBelowView);
+	}
+	else
+	{
+		LinesBelowView = 0;
+		ScrolledUpSerial = OwnerDomain != nullptr ? OwnerDomain->GetChatLog().GetNextSerial() : 0;
+		ScrolledUpSeconds = Now;
+		UE_LOG(LogAcUi, Log, TEXT("Chat scrolled up: new lines stay below the view"));
+	}
+	UpdateNewLinesSign();
+}
+
+void UAcChatWidget::UpdateNewLinesSign()
+{
+	if (NewLinesSign == nullptr)
+	{
+		return;
+	}
+	const bool bShows = !bLogFollowsEnd && LinesBelowView > 0;
+	if (bShows)
+	{
+		NewLinesSign->SetLabel(FText::Format(LOCTEXT("NewLines", "{0} New {0}|plural(one=Line,other=Lines)"), LinesBelowView));
+	}
+	NewLinesSign->SetVisibility(bShows ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+}
+
+void UAcChatWidget::HandleNewLinesClicked(UAcUiButton& Button, const FAcUiPayload& Payload)
+{
+	RefreshText(true);
+}
+
+bool UAcChatWidget::IsNewestLineInView(const FAcChatLogLine& Line) const
+{
+	if (RetailWindow.IsValid())
+	{
+		return true;
+	}
+	return IsInViewport() && IsVisible() && (!IsElementHidden() || IsElementRevealed()) && bLogFollowsEnd &&
+		Line.ShowsIn(GetShownTabId(), GetShownFilters());
 }
 
 bool UAcChatWidget::NativeSettleMeasure()

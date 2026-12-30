@@ -407,7 +407,7 @@ void UAcPreWorldScreen::PresentSceneRow(int32 RowSlot, const FAcPreWorldIdentity
 	}
 	else if (!bLoading)
 	{
-		Row.Detail = LOCTEXT("RosterRowNoRecord", "New to this PC");
+		Row.Detail = LOCTEXT("RosterRowNotPlayedHere", "Not played on this PC yet");
 	}
 	SelectStage->PresentRow(RowSlot, Row);
 	RosterRowStatuses[RowSlot]->SetText(Row.Detail);
@@ -468,7 +468,7 @@ void UAcPreWorldScreen::PresentSceneSelection()
 		}
 		else if (!bLoading)
 		{
-			View.Detail = LOCTEXT("SelectNoRecord", "Enter the world once to see them here.");
+			View.Detail = LOCTEXT("SelectNotPlayedHere", "We'll show this character here once you've played them on this PC.");
 		}
 	}
 	else if (!View.bHasCharacters)

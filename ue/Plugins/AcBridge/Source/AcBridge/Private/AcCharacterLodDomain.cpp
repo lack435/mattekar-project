@@ -1,4 +1,5 @@
 #include "AcCharacterLodDomain.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "HAL/PlatformTime.h"
 #include "AcCharacterPresentationDomain.h"
 #include "AcBridgeLog.h"

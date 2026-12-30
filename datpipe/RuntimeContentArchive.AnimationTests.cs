@@ -70,7 +70,7 @@ internal static partial class RuntimeContentArchive
         var encodings = new RigidExportCache();
         var encoded = EncodeRigidClip(animationId, animation, encodings);
         var reused = EncodeRigidClip(animationId, animation, encodings);
-        if (!ReferenceEquals(encoded, reused) || !encoded.AsSpan().SequenceEqual(payload) ||
+        if (!ReferenceEquals(encoded, reused) || !encoded.Payload.Span.SequenceEqual(payload) ||
             encodings.Clips.Count != 1 || encodings.ClipReuses != 1 ||
             encodings.ReusedPayloadBytes != payload.Length)
             throw new InvalidOperationException("shared clip encoding was not reused intact");
@@ -87,7 +87,7 @@ internal static partial class RuntimeContentArchive
                 throw new InvalidOperationException("failed encoding poisoned the shared cache");
         }
         var recovered = EncodeRigidClip(failedId, animation, encodings);
-        if (!recovered.AsSpan().SequenceEqual(BuildRigidAnimationClipPayload(failedId, animation)))
+        if (!recovered.Payload.Span.SequenceEqual(BuildRigidAnimationClipPayload(failedId, animation)))
             throw new InvalidOperationException("a failed clip prevented later successful encoding");
     }
 

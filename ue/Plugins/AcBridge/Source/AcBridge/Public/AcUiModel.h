@@ -395,6 +395,8 @@ struct FAcUiSystemMessage
 	 * session; it is shown as a line of its chat type all the same.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|UI") bool bLocal = false;
+	/** #10364: why the player's own item action did not go through; centre-screen too while Chat does not show it. */
+	bool bRefusal = false;
 	/** Decal's chat target. Zero uses the Original View text-type filters. */
 	uint32 DecalChatTarget = 0;
 	/**

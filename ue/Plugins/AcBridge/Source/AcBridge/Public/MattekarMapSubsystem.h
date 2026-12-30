@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UObject/SoftObjectPtr.h"
+#include "AcMapDerethTime.h"
 #include "AcMapPoi.h"
 #include "AcMapMarker.h"
 #include "AcMapRecall.h"
@@ -253,6 +254,9 @@ public:
 	/** The recalls the character can be offered now; one asked for and not yet sent is dropped when it no longer is. */
 	void SetRecalls(TArray<EAcMapRecall> InRecalls);
 	const TArray<EAcMapRecall>& GetRecalls() const { return Recalls; }
+	/** Dereth's date and hour now by the server's clock; the map's bridge domain feeds it while the Map is open (#10340). */
+	void SetDerethTime(FAcMapDerethTime Time) { DerethTime = MoveTemp(Time); }
+	const FAcMapDerethTime& GetDerethTime() const { return DerethTime; }
 	/** Asks for one of them; false when it is not offered. */
 	bool RequestRecall(EAcMapRecall Recall);
 	/** The recall asked for, once. */
@@ -368,6 +372,7 @@ private:
 	double TeleportEastWest = 0.0;
 	double TeleportNorthSouth = 0.0;
 	TArray<EAcMapRecall> Recalls;
+	FAcMapDerethTime DerethTime;
 	TOptional<EAcMapRecall> PendingRecall;
 	/** Initialize bound the options to MattekarUser.ini (a test's subsystem never is). */
 	bool bUserOptionsBound = false;

@@ -2,6 +2,7 @@
 #include "AcBridgeLog.h"
 
 #include "AcMapCoordinates.h"
+#include "AcMapDerethTime.h"
 #include "AcMapInteraction.h"
 #include "AcMapLabels.h"
 #include "AcMapModel.h"
@@ -45,7 +46,9 @@
 #include "Components/WrapBoxSlot.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 #include "Templates/UnrealTemplate.h"
 
 #define LOCTEXT_NAMESPACE "MattekarMap"
@@ -62,6 +65,8 @@ static const FName GAcMapUserKey(TEXT("user"));
 static const FName GAcMapPersonalKey(TEXT("personal"));
 // The smallest the Map resizes to, in layout units.
 static const FVector2D GAcMapMinimumSize(640.0, 480.0);
+/** Between the position and Dereth's date under the map. */
+static constexpr float GAcMapDateGap = 16.0f;
 // The share of the viewport's layout units a first open takes.
 static constexpr double GAcMapFirstOpenShare = 0.85;
 
@@ -100,7 +105,7 @@ void UAcMapWindow::InitializeMap(UMattekarMapSubsystem* InOwner)
 
 bool UAcMapWindow::HasRequiredMapBindings() const
 {
-	return MapFrame && WindowChrome && MapSurface && MapState && MapCoordinates && MapPoiSearch && MapPoiReload &&
+	return MapFrame && WindowChrome && MapSurface && MapState && MapCoordinates && MapDate && MapPoiSearch && MapPoiReload &&
 		PoiFilters.Num() == 12 && MapPoiDetails && MapMarkerMenu && MapMarkerDialog && MapMarkerDialogTitle &&
 		MapMarkerName && MapMarkerNote && MapMarkerIcon && MapMarkerColor && MapMarkerPrompt && MapMarkerSave &&
 		MapMarkerCancel && MapZoomOut && MapZoomIn && MapFollow && MapRecall && MapRecallMenu && MapSettings && MapSettingsMenu && MapClickZoom;
@@ -619,9 +624,22 @@ TSharedRef<SWidget> UAcMapWindow::RebuildWidget()
 		}
 		MapCoordinates = AcTextStyle::MakeText(&Tree, TEXT("MapCoordinates"), FText::GetEmpty(),
 			AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Hud);
-		if (UVerticalBoxSlot* CoordinateSlot = Root->AddChildToVerticalBox(MapCoordinates))
+		MapLineRow = Tree.ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MapLineRow"));
+		if (UVerticalBoxSlot* LineSlot = Root->AddChildToVerticalBox(MapLineRow))
 		{
-			CoordinateSlot->SetPadding(FMargin(0.0f, 6.0f));
+			LineSlot->SetPadding(FMargin(0.0f, 6.0f));
+		}
+		if (UHorizontalBoxSlot* PositionSlot = MapLineRow->AddChildToHorizontalBox(MapCoordinates))
+		{
+			PositionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		}
+		MapDate = AcTextStyle::MakeText(&Tree, TEXT("MapDate"), FText::GetEmpty(),
+			AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Hud);
+		MapDate->SetAutoWrapText(false);
+		MapDate->SetVisibility(ESlateVisibility::Collapsed);
+		if (UHorizontalBoxSlot* DateSlot = MapLineRow->AddChildToHorizontalBox(MapDate))
+		{
+			DateSlot->SetPadding(FMargin(GAcMapDateGap, 0.0f, 0.0f, 0.0f));
 		}
 		// #4956: the marker dialog stands over the map (both tabs) while open.
 		if (UOverlaySlot* DialogSlot = MapViewport->AddChildToOverlay(BuildMarkerDialog()))
@@ -784,9 +802,55 @@ void UAcMapWindow::Refresh()
 	RefreshDungeonView();
 }
 
+/** Line's width in Block's font, up to a whole unit so that rounding never wraps it. */
+static float MeasureLine(const UTextBlock& Block, const FText& Line)
+{
+	return FMath::CeilToFloat(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Line, Block.GetFont()).X) + 1.0f;
+}
+
+bool UAcMapWindow::SyncDerethTime()
+{
+	FText Text;
+	if (Owner && MapLineWidth > 0.0f && FSlateApplication::IsInitialized())
+	{
+		const float Room = MapLineWidth - MeasureLine(*MapCoordinates, MapCoordinates->GetText()) - GAcMapDateGap;
+		for (const FText& Line : AcMapDerethTime::Lines(Owner->GetDerethTime()))
+		{
+			if (MeasureLine(*MapDate, Line) <= Room)
+			{
+				Text = Line;
+				break;
+			}
+		}
+	}
+	if (MapDate->GetText().EqualTo(Text))
+	{
+		return false;
+	}
+	MapDate->SetText(Text);
+	MapDate->SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	return true;
+}
+
+bool UAcMapWindow::NativeSettleMeasure()
+{
+	FGeometry Line;
+	if (!MapLineRow || !FindSettleGeometry(*MapLineRow, Line))
+	{
+		return false;
+	}
+	MapLineWidth = static_cast<float>(Line.GetLocalSize().X);
+	return SyncDerethTime();
+}
+
 void UAcMapWindow::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (SyncDerethTime())
+	{
+		// The tick comes after this frame's layout pass: without a settle the new words draw at the old ones' width.
+		RequestLayoutSettle();
+	}
 	SyncDungeonView();
 }
 

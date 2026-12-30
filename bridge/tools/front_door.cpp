@@ -432,6 +432,17 @@ int wmain(int argc, wchar_t** argv) {
     if (bHaveHostTimes) {
         RevealOrphanedClients(process.dwProcessId, hostCreated, hostExited);
     }
+    // The player has played a moved install and closed it: its setup removes the copy it was moved from (#10392).
+    if (front_door::ShouldFinishMove(exitCode, GetFileAttributesW(front_door::MoveRecordPath(root).c_str()))) {
+        DWORD error = ERROR_SUCCESS;
+        HANDLE setup = StartSetup(front_door::SetupPath(root, *version), root, L"--finish-move", error);
+        if (setup != nullptr) {
+            Log("[front door] setup removes the copy this install was moved from");
+            CloseHandle(setup);
+        } else {
+            Log("[front door] the move was not finished (error %lu); the next launch tries again", error);
+        }
+    }
     if (g_log != nullptr) {
         fclose(g_log);
     }

@@ -433,6 +433,13 @@ internal static class DatFolderSlots
         return new(assignments, lastEndpoint);
     }
 
+    /// <summary>The game data folder of the server the player last used, or null when it names none.</summary>
+    internal static string? LastUsedFolderId(string root)
+    {
+        Lobby lobby = ReadLobby(root);
+        return lobby.LastEndpoint is string endpoint ? lobby.Servers.GetValueOrDefault(endpoint)?.FolderId : null;
+    }
+
     private static string? ReadText(JsonElement row, string name) =>
         row.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
         && value.GetString() is { Length: > 0 } text ? text : null;

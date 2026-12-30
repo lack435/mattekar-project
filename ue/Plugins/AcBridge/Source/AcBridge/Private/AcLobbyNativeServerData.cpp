@@ -228,7 +228,7 @@ bool UAcLobbyDomain::BeginServerDataFetch()
 void UAcLobbyDomain::TickServerData()
 {
 	PostServerDataNotice();
-	if (!Native->PendingLogin)
+	if (!Native->PendingLogin || GetFolderWait())
 	{
 		return;
 	}

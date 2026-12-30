@@ -28,6 +28,7 @@ import preview_wall_lantern
 import authored_prop_materials
 import import_forged_chest
 import collision_lod
+import measured_lod_switches
 import section_preserving_lods
 
 # Auditions can keep an earlier module revision cached for the whole editor session.
@@ -152,6 +153,7 @@ def build(roles=None):
             section_preserving_lods.build(mesh, levels, preserve_surfaces=True)
             # A dense part answers the camera from a lighter LOD (#3510), as the save check expects.
             collision_lod.apply(mesh)
+            measured_lod_switches.fit(mesh)
             if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
                 raise RuntimeError('Could not save '+name)
             count += 1

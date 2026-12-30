@@ -20,6 +20,8 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBox.h"
@@ -200,12 +202,33 @@ void UAcChatWidget::BuildChatTree()
 	// A right-click on the log opens its menu (P3-27c): the scroll box must not take the right button.
 	ChatScroll->SetAllowRightClickDragScrolling(false);
 	ApplyScrollBarTheme();
-	if (UVerticalBoxSlot* ScrollSlot = BodyStack->AddChildToVerticalBox(ChatScroll))
+	UOverlay* LogArea = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("ChatLogArea"));
+	LogArea->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	if (UVerticalBoxSlot* AreaSlot = BodyStack->AddChildToVerticalBox(LogArea))
 	{
-		ScrollSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		AreaSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		AreaSlot->SetHorizontalAlignment(HAlign_Fill);
+		AreaSlot->SetVerticalAlignment(VAlign_Fill);
+		AreaSlot->SetPadding(FMargin(0.0f, 6.0f));
+	}
+	if (UOverlaySlot* ScrollSlot = LogArea->AddChildToOverlay(ChatScroll))
+	{
 		ScrollSlot->SetHorizontalAlignment(HAlign_Fill);
 		ScrollSlot->SetVerticalAlignment(VAlign_Fill);
-		ScrollSlot->SetPadding(FMargin(0.0f, 6.0f));
+	}
+	// #10364: over the log, so that nothing moves when it comes and goes; at the right, where a line's text seldom reaches,
+	// clear of the scroll bar.
+	NewLinesSign = WidgetTree->ConstructWidget<UAcUiButton>(UAcUiButton::StaticClass(), TEXT("ChatNewLines"));
+	NewLinesSign->SetRole(EAcUiButtonRole::Secondary);
+	NewLinesSign->SetLow(true);
+	NewLinesSign->SetTooltip(LOCTEXT("NewLinesTooltip", "Go to the newest line"), true);
+	NewLinesSign->SetVisibility(ESlateVisibility::Collapsed);
+	NewLinesSign->OnPayloadClicked().AddUObject(this, &UAcChatWidget::HandleNewLinesClicked);
+	if (UOverlaySlot* SignSlot = LogArea->AddChildToOverlay(NewLinesSign))
+	{
+		SignSlot->SetHorizontalAlignment(HAlign_Right);
+		SignSlot->SetVerticalAlignment(VAlign_Bottom);
+		SignSlot->SetPadding(FMargin(0.0f, 0.0f, 24.0f, 0.0f));
 	}
 	// The log: its empty state, then a pool of line blocks each in its kind's colour (AcChatLines.cpp).
 	ChatLogLines = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ChatLogLines"));

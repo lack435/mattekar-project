@@ -15,6 +15,7 @@
 #include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/Package.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 // Loot-material recolour of a Remastered item (ADR 0045): the region map that finds each payload texel's Classic

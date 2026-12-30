@@ -4,6 +4,7 @@
 #include "GenericPlatform/GenericWindow.h"
 #include "Math/IntRect.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class SWindow;

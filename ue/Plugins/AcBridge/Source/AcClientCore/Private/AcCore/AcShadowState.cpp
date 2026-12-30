@@ -318,9 +318,23 @@ namespace AcCore
 			}
 			if (!Message.bCreatedObjectInstance)
 			{
-				// Retail's HandleCreateObject sets a known object's state (DoSetState), which shows or hides its children.
-				ApplyHiddenToChildren(Id, Found->second.Description.Physics.State, Create->Physics.State);
-				const FPhysicsDesc& Known = Found->second.Description.Physics;
+				FPhysicsDesc& Known = Found->second.Description.Physics;
+				// Retail's HandleCreateObject sets a known object's state only when its stamp is later (DoSetState), which
+				// shows or hides its children. GDLE describes an item again each time it is wielded and leaves NoDraw on one
+				// a hidden player held, at login or in portal space, with no new stamp: the client keeps the state it has.
+				if (IsLaterPhysicsStamp(Create->Physics.Timestamps[StateTimestamp], Known.Timestamps[StateTimestamp]))
+				{
+					ApplyHiddenToChildren(Id, Known.State, Create->Physics.State);
+				}
+				else
+				{
+					if (Known.Parent.ObjectId != Create->Physics.Parent.ObjectId)
+					{
+						LeaveParent(Known);
+					}
+					Create->Physics.State = Known.State;
+					Create->Physics.Timestamps[StateTimestamp] = Known.Timestamps[StateTimestamp];
+				}
 				if ((Known.Flags & PhysicsDescFlags::HasPosition) != 0 && !IsFinitePlace(Create->Physics.Position.Origin))
 				{
 					// A new description without a usable place leaves the object where it is, as a position update does.
@@ -646,6 +660,14 @@ namespace AcCore
 				}
 			}
 			PlaceInInventory(Placement.ItemId, Placement.ContainerId, Put.ContainerProperties, Ordinal, Source);
+			// GDLE moves what a dying player held to the corpse with this event alone, no PickupEvent: it can't be on
+			// the player's arm any more. Retail left it there until the object was forgotten.
+			if (const auto Object = Objects.find(Placement.ItemId); Object != Objects.end() && PlayerId &&
+				Object->second.Description.Physics.Parent.ObjectId == PlayerId && !IsItemOwned(Placement.ItemId))
+			{
+				LeaveParent(Object->second.Description.Physics);
+				Object->second.Description.Physics.Flags &= ~PhysicsDescFlags::HasPosition;
+			}
 			break;
 		}
 		case Type::Wield:

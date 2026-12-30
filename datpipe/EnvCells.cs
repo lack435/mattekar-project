@@ -39,22 +39,30 @@ internal static class EnvCells
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    private sealed class Cell
+    // The packed cell is what every cell of the world is kept as; the text and arrays below are made from it,
+    // for a region's JSON only (issue #8044).
+    private sealed class Cell : PlacementBin.BinCell
     {
-        public string cell { get; set; } = "";           // cell index "0x0143" (low 16 of the cell id)
-        public string shape { get; set; } = "";          // shape key "0x{(envLow16<<16|cs):X8}" -> envcell mesh
-        public string[] surfaces { get; set; } = Array.Empty<string>(); // this cell's Surfaces ("0x{id:X8}")
-        public float[] pos { get; set; } = new float[3];  // EnvCell.Position.Origin, landblock-local meters
-        public float[] rot { get; set; } = new float[4];  // EnvCell.Position.Orientation (w, x, y, z)
-        public List<ScenePlacement> statics { get; set; } = new();
-        public int[] visible { get; set; } = Array.Empty<int>();  // VisibleCells: cell indices in this block's PVS
-        public bool seen_outside { get; set; }            // SeenOutside flag (EnvCellFlags 0x1): a surface-building
-                                                          // cell the outdoor world is visible from (and into) -- vs an
-                                                          // enclosed dungeon cell that hides the landscape (SmartBox
-                                                          // @0x453B40: landscape drawn iff cell<0x100 || seen_outside).
+        public string cell => $"0x{CellIdx:X4}";         // cell index "0x0143" (low 16 of the cell id)
+        public string shape => $"0x{ShapeKey:X8}";       // shape key "0x{(envLow16<<16|cs):X8}" -> envcell mesh
+        public string[] surfaces => Surfaces.Select(id => $"0x{id:X8}").ToArray(); // this cell's Surfaces
+        public float[] pos => [Position.X, Position.Y, Position.Z];               // EnvCell.Position.Origin, landblock-local meters
+        public float[] rot => [Rotation.W, Rotation.X, Rotation.Y, Rotation.Z];   // EnvCell.Position.Orientation (w, x, y, z)
+        public List<ScenePlacement> statics => Statics;
+        public ushort[] visible => Visible;              // VisibleCells: cell indices in this block's PVS
+        public bool seen_outside => SeenOutside;         // SeenOutside flag (EnvCellFlags 0x1): a surface-building
+                                                         // cell the outdoor world is visible from (and into) -- vs an
+                                                         // enclosed dungeon cell that hides the landscape (SmartBox
+                                                         // @0x453B40: landscape drawn iff cell<0x100 || seen_outside).
 
-        [JsonIgnore] public uint ShapeKey;
-        [JsonIgnore] public uint[] SurfaceIds = Array.Empty<uint>();
+        internal void AddStatic(ScenePlacement placement)
+        {
+            if (ReferenceEquals(Statics, NoStatics))
+            {
+                Statics = [];
+            }
+            Statics.Add(placement);
+        }
     }
 
     /// <summary>Per-shape scan record: the ids needed to read the geometry + the ordered list of
@@ -64,7 +72,7 @@ internal static class EnvCells
         public uint EnvironmentId;
         public ushort CellStructure;
         public readonly List<List<uint>> Variants = new();
-        public readonly HashSet<string> VariantKeys = new();
+        public readonly Dictionary<string, uint[]> VariantSurfaces = new();
     }
 
     /// <summary>True iff surface indices i and j resolve to the SAME id in every variant list.
@@ -246,11 +254,11 @@ internal static class EnvCells
             // C=(x,-y,z) / FQuat(x,-y,z,-w).
             var wp = s.Frame.Origin;
             var wr = s.Frame.Orientation;
-            cell.statics.Add(new ScenePlacement
+            cell.AddStatic(new ScenePlacement
             {
-                model = $"0x{s.Id:X8}",
-                pos = new[] { wp.X, wp.Y, wp.Z },
-                rot = new[] { wr.W, wr.X, wr.Y, wr.Z },
+                ModelId = s.Id,
+                Position = wp,
+                Rotation = wr,
                 SourceKind = 3,
                 SourceOrdinal = sourceOrdinal,
             });
@@ -642,22 +650,22 @@ internal static class EnvCells
                     CellStructure = ec.CellStructure,
                 };
             var surfacesJoined = string.Join(",", ec.Surfaces.Select(s => s.ToString("X8")));
-            if (si.VariantKeys.Add(surfacesJoined)) si.Variants.Add(new List<uint>(ec.Surfaces));
+            if (!si.VariantSurfaces.TryGetValue(surfacesJoined, out var surfaces))
+            {
+                si.VariantSurfaces[surfacesJoined] = surfaces = ec.Surfaces.ToArray();
+                si.Variants.Add(new List<uint>(surfaces));
+            }
             foreach (var s in ec.Surfaces) allSurfaces.Add(s);
 
-            var o = ec.Position.Origin;
-            var q = ec.Position.Orientation;
             var cell = new Cell
             {
-                cell = $"0x{idx:X4}",
-                shape = $"0x{shapeKey:X8}",
+                CellIdx = (ushort)idx,
                 ShapeKey = shapeKey,
-                surfaces = ec.Surfaces.Select(s => $"0x{s:X8}").ToArray(),
-                SurfaceIds = ec.Surfaces.ToArray(),
-                pos = new[] { o.X, o.Y, o.Z },
-                rot = new[] { q.W, q.X, q.Y, q.Z },
-                visible = ec.VisibleCells.Select(v => (int)v).ToArray(),
-                seen_outside = ec.SeenOutside,
+                Surfaces = surfaces,
+                Position = ec.Position.Origin,
+                Rotation = ec.Position.Orientation,
+                Visible = ec.VisibleCells.ToArray(),
+                SeenOutside = ec.SeenOutside,
             };
             staticCount += AppendCellStatics(ec, idx, cell, gfxObjIds, degradeCache, ref degradedSkipped);
             portals.Add(word, (ushort)idx, shapeKey, ec);
@@ -674,6 +682,23 @@ internal static class EnvCells
             if (!manifest.TryGetValue($"0x{word:X4}", out var list)) manifest[$"0x{word:X4}"] = list = new List<Cell>();
             list.Add(cell);
             cellCount++;
+        }
+
+        // Packed binary always (offset table per landblock word; the runtime seeks + parses only the
+        // player's block). JSON only for region runs -- ~2 GB at whole-world scale.
+        foreach (var cells in manifest.Values)
+            PlacementBin.AssignStableIds(cells.SelectMany(c => c.Statics));
+        var binPath = Path.Combine(outDir, "landblock_envcells.bin");
+        var binBytes = PlacementBin.WriteEnvCells(binPath, manifest);
+        var portalPath = Path.Combine(outDir, "landblock_envcell_portals.bin");
+        var portalBytes = portals.Write(portalPath);
+        int blockCount = manifest.Count;
+        if (all)
+        {
+            // Written before the textures below are encoded, so the whole world's cells are not kept
+            // through the step's other large use of memory (issue #8044).
+            manifest.Clear();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         }
 
         // Pass 2: per shape, compute the variant-aware slot classes over the surface indices the
@@ -781,28 +806,6 @@ internal static class EnvCells
         }
       }
 
-        // Packed binary always (offset table per landblock word; the runtime seeks + parses only the
-        // player's block). JSON only for region runs -- ~2 GB at whole-world scale.
-        foreach (var cells in manifest.Values)
-            PlacementBin.AssignStableIds(cells.SelectMany(c => c.statics));
-        var bin = new SortedDictionary<string, List<PlacementBin.BinCell>>();
-        foreach (var (blockKey, cells) in manifest)
-            bin[blockKey] = cells.Select(cl => new PlacementBin.BinCell
-            {
-                CellIdx = (ushort)Convert.ToUInt32(cl.cell.AsSpan(2).ToString(), 16),
-                ShapeKey = cl.ShapeKey,
-                Pos = cl.pos,
-                Rot = cl.rot,
-                Statics = cl.statics,
-                Visible = cl.visible.Select(v => (ushort)v).ToArray(),
-                Surfaces = cl.SurfaceIds,
-                SeenOutside = cl.seen_outside,
-            }).ToList();
-        var binPath = Path.Combine(outDir, "landblock_envcells.bin");
-        var binBytes = PlacementBin.WriteEnvCells(binPath, bin);
-        var portalPath = Path.Combine(outDir, "landblock_envcell_portals.bin");
-        var portalBytes = portals.Write(portalPath);
-
         // Terrain cutout blob (ADR 0003): for each surface-building block, clip the 8x8
         // heightmesh to the building floor outline (Clipper2 union of the coplanar floor polys, then the
         // terrain minus that, triangulated) and export the resulting 2D grass triangles. The runtime
@@ -836,7 +839,7 @@ internal static class EnvCells
             Console.WriteLine($"  -> {path}");
         }
 
-        Console.WriteLine($"export-envcells: {(all ? "WHOLE WORLD" : $"center 0x{c:X4} ({cx},{cy}) radius {radius}")} -> {manifest.Count:N0} blocks, " +
+        Console.WriteLine($"export-envcells: {(all ? "WHOLE WORLD" : $"center 0x{c:X4} ({cx},{cy}) radius {radius}")} -> {blockCount:N0} blocks, " +
                           $"{cellCount:N0} cells ({orphanSkipped:N0} orphan cells skipped -- unreferenced by any building), " +
                           $"{geomCount:N0} shape meshes, {staticCount:N0} static objects " +
                           $"({degradedSkipped:N0} collision-only statics skipped -- degrade chain selects nothing)");
@@ -859,7 +862,7 @@ internal static class EnvCells
         {
             Console.WriteLine("  --no-shapes: skipped shape meshes / envcell_shapes.json / surface carrier / GfxObj meshes (bin-only regen)");
         }
-        return manifest.Count > 0 ? 0 : 1;
+        return blockCount > 0 ? 0 : 1;
     }
 
     /// <summary>Audit for the per-shape mesh design (see docs/asset-pipeline.md): the exporter

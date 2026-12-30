@@ -50,6 +50,7 @@
 #include "AcWaterDomainInternal.h"
 #include "AcUploadedMeshComponent.h"
 #include "AcWaterTerrainGrid.h"
+#include "Engine/Texture2D.h"
 #include "Misc/ScopeExit.h"
 
 DEFINE_LOG_CATEGORY(LogAcWaterDomain);

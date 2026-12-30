@@ -65,6 +65,22 @@ bool FAcLobbyServerDataDefaultTest::RunTest(const FString&)
 	return true;
 }
 
+// Setup carries the saved passwords along when it moves an install (LoginCredentials.PrefixFor in wizard/, whose test
+// pins the same value), so both must make the same name from the install's folder.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyCredentialNameTest, "Mattekar.Lobby.Credentials.NameFollowsTheInstallFolder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcLobbyCredentialNameTest::RunTest(const FString&)
+{
+	const TCHAR* const RootName = TEXT("MATTEKAR_INSTALL_ROOT");
+	const FString PreviousRoot = FPlatformMisc::GetEnvironmentVariable(RootName);
+	FPlatformMisc::SetEnvironmentVar(RootName, TEXT("D:\\Games\\Mattekar-Beta"));
+	ON_SCOPE_EXIT { FPlatformMisc::SetEnvironmentVar(RootName, *PreviousRoot); };
+	TestEqual(TEXT("a chosen folder's name"), AcLobbyCredentials::TargetName(TEXT("account-1")),
+		FString(TEXT("Mattekar/Login/16ABA7C7F0B07176DBA35CB16C7B4F404F381B11/account-1")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyServerDataLoginTest, "Mattekar.Lobby.ServerData.Login",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

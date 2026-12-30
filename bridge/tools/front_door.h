@@ -273,6 +273,17 @@ inline std::wstring SetupCommandLine(const std::wstring& setup, const std::wstri
     return command;
 }
 
+// An install moved from another folder keeps this record until the copy there is removed (#10392).
+inline std::wstring MoveRecordPath(const std::wstring& root) {
+    return root + L"\\move.json";
+}
+
+// Only after a game that closed normally: until then the copy is what the player falls back on.
+inline bool ShouldFinishMove(DWORD hostExitCode, DWORD recordAttributes) {
+    return hostExitCode == 0 && recordAttributes != INVALID_FILE_ATTRIBUTES &&
+           (recordAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
 inline std::wstring BackgroundUpdateCommandLine(const std::wstring& setup, const std::wstring& root, DWORD hostPid) {
     std::wstring command = SetupCommandLine(setup, root, L"--background-update");
     command += L" --watch-pid ";

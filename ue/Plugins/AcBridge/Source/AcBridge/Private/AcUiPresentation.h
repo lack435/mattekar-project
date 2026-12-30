@@ -71,10 +71,15 @@ namespace AcUiPresentation
 
 	/**
 	 * #7636: every automation test starts on the default (Mattekar) theme, whatever theme the developer saved: the
-	 * player's setting reads Mattekar in memory for the test's length (never saved), and its end puts the saved theme
-	 * back. A test's end also puts back the UI Scale in effect when it started (#9577). Installed with the module; does
-	 * nothing without dev automation tests.
+	 * player's setting reads Mattekar in memory from the first test of a run until shortly after the last one, then the
+	 * developer's theme is back. A save outside a test puts it back first (ReleaseTestThemeHold), so the hold never
+	 * reaches the file. A test's end also puts back the UI Scale in effect when it started (#9577). Installed with the
+	 * module; does nothing without dev automation tests.
 	 */
 	void InstallTestThemeHold();
 	void UninstallTestThemeHold();
+	/** A test starts: the default theme, also after a test that left another; repaints only when that is a change. */
+	void HoldThemeForTest();
+	/** The developer's theme is back, repainted. Does nothing while no hold is on. */
+	void ReleaseTestThemeHold();
 }

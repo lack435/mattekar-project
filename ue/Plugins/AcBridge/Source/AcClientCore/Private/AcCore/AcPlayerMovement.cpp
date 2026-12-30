@@ -577,6 +577,7 @@ namespace AcCore
 			const FBurden Load = Derived.GetBurden();
 			Burden = Load.Load;
 			RunRate = CalculateRunRate(static_cast<int32_t>(Derived.GetSkill(24).value_or(0)), Burden);
+			bRunRateKnown = true;
 			JumpSkill = Derived.GetSkill(22).value_or(0);
 			bCanJump = Load.bCanJump;
 		}
@@ -586,7 +587,8 @@ namespace AcCore
 	{
 		FMotionMovement Motion = bServerControlled
 			? (ServerInterpreted ? *ServerInterpreted :
-				Interpreter.InterpretRawMovement(ServerMotion, FMotionWeenie{true, MoveToRunRate}))
+				Interpreter.InterpretRawMovement(ServerMotion,
+					FMotionWeenie{true, bRunRateKnown ? std::optional<float>(RunRate) : MoveToRunRate}))
 			: Interpreter.InterpretRawMovement(LocalMotion, FMotionWeenie{true, RunRate});
 		if (!IsGrounded() && (Object.PhysicsFlags & Gravity))
 		{
@@ -1275,8 +1277,8 @@ namespace AcCore
 			{
 				return;
 			}
-			// Capped at the rate the selection was interpreted with: a server MoveTo's own, else the local one.
-			const float CapRate = bServerControlled && !ServerInterpreted
+			// Capped at the rate the selection was interpreted with.
+			const float CapRate = bServerControlled && !ServerInterpreted && !bRunRateKnown
 				? MoveToRunRate.value_or(Interpreter.GetFallbackRunRate())
 				: RunRate;
 			const FVector3 Launch = GetGroundMotionVelocity(SelectedMotion, CapRate);

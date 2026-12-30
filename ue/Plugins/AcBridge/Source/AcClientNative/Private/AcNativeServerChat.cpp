@@ -17,6 +17,9 @@ void FAcNativeSessionWorker::HandleGameplayText(const uint8* Data, size_t Size)
 	{
 		return;
 	}
+	// An error's sentence refuses the player's item action only while one waits for its answer, and may be the spell's
+	// while one of those waits too.
+	Text.bRefusal &= PendingInventory.Type != AcCore::EInventoryActionType::None && !CastAwaitingDone && !SpellDeadline;
 	FScopeLock Lock(&UpdateMutex);
 	if (bCloseRequested.load() || (Text.Emote == EAcNativeEmote::Soul && Text.SpeakerId == PlayerId))
 	{

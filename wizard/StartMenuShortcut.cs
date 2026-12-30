@@ -66,6 +66,58 @@ public sealed class StartMenuShortcut
         }
     }
 
+    /// <summary>Write (or refresh) all of a committed install's shortcuts, in whatever folder it is (#10392). Another
+    /// install of the channel that the shortcut already starts keeps it, unless this one was moved from there. A
+    /// rehearsal's or scratch install never takes a player's shortcuts. Returns whether the Start menu starts this install now.</summary>
+    internal static bool WriteFor(string root, string channel, string version, string? movedFrom, Action<string> log) =>
+        !UninstallEntry.IsScratch && ForThisUser().Refresh(root, channel, version, movedFrom, log);
+
+    internal bool Refresh(string root, string channel, string version, string? movedFrom, Action<string> log)
+    {
+        if (InstallFolder.IsRehearsal(root))
+        {
+            return false;
+        }
+        StartMenuShortcut shortcut = ForChannel(channel);
+        if (shortcut.StartsAnotherInstall(root, channel) && (movedFrom is null || !shortcut.Starts(movedFrom)))
+        {
+            log($"[wizard] the Start menu keeps starting {shortcut.Target()}");
+            return false;
+        }
+        bool legacy = PlayerLayout.IsLegacyRoot(root);
+        bool written = shortcut.WriteAll(root, version, legacy ? this : shortcut, log);
+        // Keep any existing support shortcut to this root working when its old setup retires.
+        if (legacy && TryWriteSupport(root, version, onlyIfOwned: true) is string stale)
+        {
+            log($"[wizard] the legacy support shortcut was not refreshed: {stale}");
+        }
+        return written;
+    }
+
+    /// <summary>Whether the shortcut that plays was written; the others are extras.</summary>
+    private bool WriteAll(string root, string version, StartMenuShortcut setupShortcut, Action<string> log)
+    {
+        string? unwritten = TryWrite(root);
+        log(unwritten is not null
+            ? $"[wizard] the Start-menu shortcut was not written: {unwritten} (the next install retries)"
+            : $"[wizard] the Start menu starts Mattekar ({LinkPath})");
+        log(setupShortcut.TryWriteSetup(root) is string setupUnwritten
+            ? $"[wizard] the Setup shortcut was not written: {setupUnwritten} (the next install retries)"
+            : $"[wizard] the Start menu opens Setup ({setupShortcut.SetupLinkPath})");
+        log(TryWriteSupport(root, version) is string supportUnwritten
+            ? $"[wizard] the support shortcut was not written: {supportUnwritten} (the next install retries)"
+            : $"[wizard] the Start menu can save logs for support ({SupportLinkPath})");
+        return unwritten is null;
+    }
+
+    /// <summary>Whether the shortcut starts the install at root.</summary>
+    internal bool Starts(string root) => StartsFrontDoor(Target(), root);
+
+    /// <summary>Whether the shortcut starts an install of the channel in another folder that is still there.</summary>
+    internal bool StartsAnotherInstall(string root, string channel) =>
+        Target() is string target && !StartsFrontDoor(target, root)
+        && Path.GetDirectoryName(target) is string other && InstallFolder.IsInstallOf(other, channel);
+
     /// <summary>Write the shortcut; never fails the install (the next commit writes it again).
     /// Returns what went wrong, or null.</summary>
     public string? TryWrite(string root) => TryWriteLink(() => Write(root));

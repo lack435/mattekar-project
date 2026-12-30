@@ -4,6 +4,7 @@
 // ============================================================================
 
 #include "AcWorldStreamer.h"
+#include "AcDryGround.h"
 #include "AcGroundCards.h"
 #include "AcWorldStreamerState.h"
 #include "AcPendingTerrainBuild.h"
@@ -93,12 +94,8 @@ const FAcVolcanicGroundEnvelope* UAcWorldStreamer::FindVolcanicGroundEnvelope(ui
 	return State().VolcanicGroundEnvelopes.Find(LandblockWord);
 }
 
-UMaterialInterface* UAcWorldStreamer::FindNativeGround(uint32 LandblockWord) const
+TArray<uint8> UAcWorldStreamer::FindGroundTypes(uint32 LandblockWord) const
 {
-	if (!Assets || UsesDatOutdoorTerrain(LandblockWord))
-	{
-		return nullptr;
-	}
 	// The ground's control plane has a gutter of its neighbours' (SeasonControlPadding), 15 m of a 24 m cell: past the
 	// middle of the cell, so the types one vertex over the edge show in it too.
 	const int32 Dimension = State().WorldVertexDim > 1 ? State().WorldVertexDim : 9;
@@ -132,8 +129,22 @@ UMaterialInterface* UAcWorldStreamer::FindNativeGround(uint32 LandblockWord) con
 			AddTypes(BlockX, BlockY);
 		}
 	}
+	return Types;
+}
+
+bool UAcWorldStreamer::HasGroundWater(uint32 LandblockWord) const
+{
+	return FAcDryGround::HasWaterType(FindGroundTypes(LandblockWord));
+}
+
+UMaterialInterface* UAcWorldStreamer::FindNativeGround(uint32 LandblockWord) const
+{
+	if (!Assets || UsesDatOutdoorTerrain(LandblockWord))
+	{
+		return nullptr;
+	}
 	return Assets->ResolveSurfaceShaderVariant(Assets->SplatMaterial, FindVolcanicGroundEnvelope(LandblockWord) != nullptr,
-		AcWorldStreamerPrivate::ShowsObsidianGround(LandblockWord, Types));
+		AcWorldStreamerPrivate::ShowsObsidianGround(LandblockWord, FindGroundTypes(LandblockWord)));
 }
 
 bool UAcWorldStreamer::SampleTerrainType(uint32 LandblockWord, const FVector& AcLocalOrigin, uint8& OutType) const
@@ -818,6 +829,10 @@ AActor* UAcWorldStreamer::SpawnTerrainGenerated(uint32 LandblockWord, bool* bOut
 			LandblockWord, *MeshError);
 		return nullptr;
 	}
+	if (!bDat && bHasSplatControl && IdxTex && WtTex && FAcDryGround::IsEnabled())
+	{
+		FAcDryGround::MoveToDrawnSlot(*TerrainMesh);
+	}
 	Split.Mark(TEXT("mesh"));
 	// The render data owns the geometry now.
 	Build->Descriptions = AcTerrainMeshRep::FTerrainMeshDescriptions();
@@ -1035,6 +1050,7 @@ void UAcWorldStreamer::BindGeneratedTerrainSplatMaterial(uint32 LandblockWord, i
 				SampleWinterShelter(LbX * AridM, LbY * AridM), SampleWinterShelter((LbX + 1) * AridM, LbY * AridM),
 				SampleWinterShelter(LbX * AridM, (LbY + 1) * AridM),
 				SampleWinterShelter((LbX + 1) * AridM, (LbY + 1) * AridM)));
+			FAcDryGround::RegisterBlock(*this, *TerrainComponent, LandblockWord);
 			AcQuietVolcanicGround::SetMaterial(*TerrainComponent, *MID);
 			// Physical road paving is added by the near-player paving window (TickRoadPaving),
 			// not on stream-in, so a region crossing never instances a whole block at once.

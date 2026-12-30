@@ -33,6 +33,8 @@ namespace AcUiSoftLight
 		float Press = 0.0f;
 		/** The slow glow around it. */
 		float Glow = 0.5f;
+		/** How much of the glow around it shows: none while a gamepad is on another control (#10353). */
+		float Around = 1.0f;
 		bool bFocusEdge = false;
 	};
 	/** The gold plate, its inner light, the glow around it and the keyboard's edge. Returns the last layer drawn on. */

@@ -16,6 +16,7 @@
 #include "AcNativeSessionTypes.h"
 #include "AcPresentationFrame.h"
 #include "AcUiZBands.h"
+#include "AcWaitingFolders.h"
 #include "Async/Async.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -175,6 +176,7 @@ void UAcLobbyDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		return;
 	}
 	TickPrepareDatFolder();
+	TickFolders();
 	TickUpdateCheck();
 	if (IsNativeBackend())
 	{
@@ -1014,7 +1016,7 @@ bool UAcLobbyDomain::RequestPlayInternal(const FString& ServerId, const FString&
 	const bool bHasDatAssignment = !Server.DatFolderId.IsEmpty() || !AcConfiguredDatFolders().IsEmpty();
 	const FString DatDirectory = bNative || bHasDatAssignment ? AcResolveNativeDatDirectory(Server.DatFolderId) : FString();
 	bool bHasSourceIndex = false;
-	if (bRefreshDatStamps && Subsystem && !DatDirectory.IsEmpty() &&
+	if (bRefreshDatStamps && Subsystem && !DatDirectory.IsEmpty() && !UseFolders().IsListed(DatDirectory) &&
 		FMattekarContentBootstrap::FindPreparedBaseSourceKey(DatDirectory, bHasSourceIndex).IsEmpty() &&
 		bHasSourceIndex && DescribeLoginDatProblem(DatDirectory).IsEmpty() && RefreshDatStamps(DatDirectory, ServerId, AccountId))
 	{
@@ -1050,6 +1052,12 @@ bool UAcLobbyDomain::RequestPlayInternal(const FString& ServerId, const FString&
 	{
 		Request.DatDirectory = DatDirectory;
 		FAcLobbyStatusMessage DatProblem = DescribeLoginDatProblem(Request.DatDirectory);
+		if (DatProblem.IsEmpty() && UseFolders().FindStatus(Request.DatDirectory).State != EAcFolderState::Ready)
+		{
+			// Only the native backend waits for it.
+			DatProblem = FAcLobbyStatusMessage::MakePlain(NSLOCTEXT("MattekarLobby", "FolderNotReady",
+				"Mattekar Setup is still preparing this server's world data. Try again in a few minutes."));
+		}
 		FString ContentError;
 		if (DatProblem.IsEmpty() && Subsystem && !Subsystem->SelectSessionContent(
 			Request.DatDirectory, false, ContentError))
@@ -1157,6 +1165,7 @@ void UAcLobbyDomain::SetPreview(bool bOn, bool bSample, bool bStatusFixture)
 		return;
 	}
 	bServerStatusPreview = bOn && bStatusFixture;
+	ClearFolderPose();
 	if (!bOn)
 	{
 		bPreview = false;
@@ -1426,7 +1435,7 @@ static FAutoConsoleCommandWithWorldAndArgs GAcLobbyTypeCommand(
 static FAutoConsoleCommandWithWorldAndArgs GAcLobbyPreviewCommand(
 	TEXT("ac.Lobby.Preview"),
 	TEXT("Show the built-in server lobby without a host (ADR 0054). Args: on (the player's own lobby), sample ")
-	TEXT("(sample servers saved under Saved/), status (gallery fixture), busy, failed, idle, page <0-3>, off."),
+	TEXT("(sample servers saved under Saved/), status, folders, wait, waitfailed (gallery fixtures), busy, failed, idle, page <0-3>, off."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
 	{
 		UAcLobbyDomain* Lobby = AcFindLobbyDomain(World);
@@ -1435,12 +1444,17 @@ static FAutoConsoleCommandWithWorldAndArgs GAcLobbyPreviewCommand(
 			UE_LOG(LogAcUi, Warning, TEXT("ac.Lobby.Preview: no game world with the bridge subsystem (start PIE)"));
 			return;
 		}
-		if (Lobby->IsLobbyMode())
+		const FString Mode = Args.Num() > 0 ? Args[0].ToLower() : FString(TEXT("on"));
+		if (Mode == TEXT("folders") || Mode == TEXT("wait") || Mode == TEXT("waitfailed"))
 		{
-			UE_LOG(LogAcUi, Warning, TEXT("ac.Lobby.Preview: refused in lobby mode (a host is running)"));
+			Lobby->PoseFolders(Mode != TEXT("folders"), Mode == TEXT("waitfailed"));
 			return;
 		}
-		const FString Mode = Args.Num() > 0 ? Args[0].ToLower() : FString(TEXT("on"));
+		if (Lobby->IsLobbyMode())
+		{
+			UE_CLOG(!Lobby->ClearFolderPose(), LogAcUi, Warning, TEXT("ac.Lobby.Preview: refused in lobby mode (a host is running)"));
+			return;
+		}
 		if (Mode == TEXT("page"))
 		{
 			Lobby->ShowScreenPage(Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 0);

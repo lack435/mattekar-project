@@ -127,6 +127,11 @@ public:
 	int32 GetShownLineCount() const;
 	/** The Index'th line shown, oldest first: its text and the colour it is drawn in; false past the end. */
 	bool GetShownLine(int32 Index, FString& OutText, FLinearColor& OutColor) const;
+	/**
+	 * #10364: Line, the newest of the domain's log, is on the screen here: the window shows, its tab on view takes the
+	 * line, and the log is at its end. Retail's own window (Original View) always has it, as retail's does.
+	 */
+	bool IsNewestLineInView(const FAcChatLogLine& Line) const;
 	/** The log as shown: its lines joined by newlines, or its empty state's words. */
 	FString GetShownLogText() const;
 	/** TabId's tab's top-left on this window's strip (absolute); false before its first layout. */
@@ -320,6 +325,10 @@ private:
 	bool GiveLogLinesColumnWidth();
 	/** While the log follows its end, keep it there as new lines wrap to their height (AcChatLines.cpp). */
 	void FollowLogEnd();
+	void SetLogFollowsEnd(bool bFollows);
+	/** #10364: the sign over the log's bottom edge says how many lines came below the view, and goes with the last. */
+	void UpdateNewLinesSign();
+	void HandleNewLinesClicked(UAcUiButton& Button, const FAcUiPayload& Payload);
 	/** The player scrolled the log: it follows its end again once they reach it. */
 	UFUNCTION() void HandleLogScrolled(float CurrentOffset);
 	void UpdateChrome();
@@ -360,6 +369,13 @@ private:
 	 * line's block wraps to its height a frame late, so "at the end" cannot be read from the offsets alone.
 	 */
 	bool bLogFollowsEnd = true;
+	/**
+	 * The shown lines that came while the player had scrolled up (NewLinesSign counts them), the first serial that
+	 * is one of them, and since when: for the log.
+	 */
+	int32 LinesBelowView = 0;
+	uint64 ScrolledUpSerial = 0;
+	double ScrolledUpSeconds = 0.0;
 	/** The log's column width the last settle pass laid it out at, in layout units (0: not measured yet). */
 	float LogColumnWidth = 0.0f;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UEditableTextBox> ChatEntry;
@@ -369,6 +385,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiContextMenu> TalkFocusMenu = nullptr;
 	UPROPERTY(Transient) TArray<TObjectPtr<UAcUiButton>> TalkFocusRows;
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UScrollBox> ChatScroll;
+	/** #10364: "3 New Lines" over the log's bottom edge while it is scrolled up; a click goes to the newest line. */
+	UPROPERTY(Transient) TObjectPtr<UAcUiButton> NewLinesSign = nullptr;
 	/** The tabs (ADR 0046 P3; replaces the ChatTab and CombatTab buttons). */
 	UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UAcUiTabStrip> ChatTabs;
 	/** The window's panel, around the tabs, the log and the entry (its inset follows the theme). */

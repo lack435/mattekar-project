@@ -429,6 +429,7 @@ void FAcBridgeReader::ProjectNativeUiEvents(TArrayView<FAcNativeUiEvent> NativeE
 			Event.Kind = EAcUiEventKind::SystemText;
 			Event.SystemText.ChatType = Text.ChatType;
 			Event.SystemText.bScreen = Text.bScreen;
+			Event.SystemText.bRefusal = Text.bRefusal;
 			Event.SystemText.Text = MoveTemp(Text.Text);
 			Event.SystemText.DecalChatTarget = Text.DecalChatTarget;
 			Event.SystemText.bDecalPlugin = Text.bDecalPlugin;

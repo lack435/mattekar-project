@@ -23,7 +23,7 @@ public static class UpdateHandoff
     /// background after the installed setup staged the offered release's setup (#9913).</summary>
     public const string BackgroundApplyOption = "--background-apply";
     public const string UpdaterFileName = "updater.json";
-    private const string StagingFolderName = "updater";
+    internal const string StagingFolderName = "updater";
 
     /// <summary>&lt;root&gt;\updater\: where offered setups are staged; removed after each hand-off.</summary>
     public static string StagingRoot(string root) => Path.Combine(root, StagingFolderName);

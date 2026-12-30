@@ -4,37 +4,42 @@
 #include "AcCore/AcDatContainer.h"
 #include "AcCore/AcDatRegionCalendar.h"
 #include "AcFrameContext.h"
-#include "AcOriginalViewUiLayout.h"
+#include "AcOriginalViewDatSource.h"
 #include "ac_bridge_protocol.h"
-#include "Misc/Paths.h"
 #include "Templates/SharedPointer.h"
-#include <filesystem>
 
-static TSharedPtr<const AcCore::FRegionCalendar> GRegionCalendar;
-static bool GbRegionCalendarReadAttempted = false;
+#if WITH_DEV_AUTOMATION_TESTS
+static TSharedPtr<const AcCore::FRegionCalendar> GRegionCalendarFixture;
+static bool GbRegionCalendarFixture = false;
+#endif
 
-const AcCore::FRegionCalendar* AcRegionCalendarSource::Find()
+const AcCore::FRegionCalendar* AcRegionCalendarSource::FindForSession(const FAcBridgeReader* Reader)
 {
-	TSharedPtr<const AcCore::FRegionCalendar>& Calendar = GRegionCalendar;
-	bool& bReadAttempted = GbRegionCalendarReadAttempted;
-	if (!bReadAttempted)
+#if WITH_DEV_AUTOMATION_TESTS
+	if (GbRegionCalendarFixture)
 	{
-		bReadAttempted = true;
-		const FString Directory = FindOriginalViewDatDirectory(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+		return GRegionCalendarFixture.Get();
+	}
+#endif
+	return FindIn(AcOriginalView::FDatSource::Resolve(Reader));
+}
+
+const AcCore::FRegionCalendar* AcRegionCalendarSource::FindIn(const AcOriginalView::FDatSource& Source)
+{
+	static AcOriginalView::FDatSourceTracker Tracker;
+	static AcCore::FRegionCalendar Calendar;
+	static bool bRead = false;
+	if (Tracker.Refresh(Source))
+	{
 		AcCore::FDatContainer Portal;
-		const TSharedRef<AcCore::FRegionCalendar> Read = MakeShared<AcCore::FRegionCalendar>();
-		if (!Directory.IsEmpty() && Portal.Open(std::filesystem::path(*Directory) / "client_portal.dat") &&
-			AcCore::ReadDatRegionCalendar(Portal, *Read))
+		bRead = Source.Open(Portal, TEXT("client_portal.dat")) && AcCore::ReadDatRegionCalendar(Portal, Calendar);
+		if (!bRead && !Source.Directory.IsEmpty())
 		{
-			Calendar = Read;
-		}
-		else
-		{
-			UE_LOG(LogAcBridge, Warning, TEXT("No region calendar in the portal DAT in '%s'; no Dereth date."),
-				*Directory);
+			UE_LOG(LogAcBridge, Warning, TEXT("No region calendar in the session's portal DAT in '%s'; no Dereth date."),
+				*Source.Directory);
 		}
 	}
-	return Calendar.Get();
+	return bRead ? &Calendar : nullptr;
 }
 
 TOptional<double> AcRegionCalendarSource::ReadGameTime(const FAcFrameContextV2& Ctx)
@@ -52,13 +57,13 @@ TOptional<double> AcRegionCalendarSource::ReadGameTime(const FAcFrameContextV2& 
 #if WITH_DEV_AUTOMATION_TESTS
 void FAcRegionCalendarSourceTestAccess::Set(const TSharedPtr<const AcCore::FRegionCalendar>& Calendar)
 {
-	GRegionCalendar = Calendar;
-	GbRegionCalendarReadAttempted = true;
+	GRegionCalendarFixture = Calendar;
+	GbRegionCalendarFixture = true;
 }
 
 void FAcRegionCalendarSourceTestAccess::Reset()
 {
-	GRegionCalendar.Reset();
-	GbRegionCalendarReadAttempted = false;
+	GRegionCalendarFixture.Reset();
+	GbRegionCalendarFixture = false;
 }
 #endif

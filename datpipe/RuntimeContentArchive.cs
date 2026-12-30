@@ -56,12 +56,6 @@ internal enum RuntimeContentUnsupportedReason : uint
     MalformedSource = 3,
 }
 
-internal sealed record RuntimeContentRecord(
-    RuntimeContentKind Kind,
-    uint SourceId,
-    uint Variant,
-    ReadOnlyMemory<byte> Payload);
-
 internal sealed class EmptyRuntimeMeshException(string message) : Exception(message);
 
 /// <summary>
@@ -89,7 +83,6 @@ internal static partial class RuntimeContentArchive
         return new RuntimeContentRecord(RuntimeContentKind.Unsupported, sourceId, variant, payload);
     }
     internal const int MaxRecords = 2_000_000;
-    internal const ulong MaxRecordBytes = int.MaxValue;
     internal const ulong MaxArchiveBytes = 64UL * 1024UL * 1024UL * 1024UL;
     internal const float MinimumScaleMagnitude = 1.0e-8f;
     internal static readonly byte[] Magic = "ACARCH01"u8.ToArray();
@@ -120,10 +113,8 @@ internal static partial class RuntimeContentArchive
             var record = records[i];
             if (!Enum.IsDefined(record.Kind))
                 throw new ArgumentException($"unknown runtime content kind {(ushort)record.Kind}");
-            if (record.Payload.IsEmpty)
+            if (record.PayloadLength == 0)
                 throw new ArgumentException("archive records must have non-empty payloads");
-            if ((ulong)record.Payload.Length > MaxRecordBytes)
-                throw new ArgumentException("archive record exceeds the supported byte limit");
             if (i > 0 && records[i - 1].Kind == record.Kind &&
                 records[i - 1].SourceId == record.SourceId &&
                 records[i - 1].Variant == record.Variant)
@@ -139,7 +130,7 @@ internal static partial class RuntimeContentArchive
         {
             cursor = Align(cursor, RecordAlignment);
             offsets[i] = cursor;
-            cursor = checked(cursor + (ulong)records[i].Payload.Length);
+            cursor = checked(cursor + (ulong)records[i].PayloadLength);
         }
         var fileBytes = cursor;
         if (fileBytes > MaxArchiveBytes)
@@ -157,14 +148,13 @@ internal static partial class RuntimeContentArchive
             BinaryPrimitives.WriteUInt32LittleEndian(entry[8..12], record.Variant);
             BinaryPrimitives.WriteUInt32LittleEndian(entry[12..16], 0); // codec: none
             BinaryPrimitives.WriteUInt64LittleEndian(entry[16..24], offsets[i]);
-            BinaryPrimitives.WriteUInt64LittleEndian(entry[24..32], (ulong)record.Payload.Length);
-            BinaryPrimitives.WriteUInt64LittleEndian(entry[32..40], (ulong)record.Payload.Length);
+            BinaryPrimitives.WriteUInt64LittleEndian(entry[24..32], (ulong)record.PayloadLength);
+            BinaryPrimitives.WriteUInt64LittleEndian(entry[32..40], (ulong)record.PayloadLength);
             BinaryPrimitives.WriteUInt32LittleEndian(entry[40..44], RecordAlignment);
-            SHA256.HashData(record.Payload.Span).CopyTo(entry[48..80]);
+            record.PayloadSha256.CopyTo(entry[48..80]);
             // 44..48 and 80..96 are reserved zero bytes.
         }
 
-        var dataHash = HashDataRegion(records, offsets, dataOffset);
         var header = new byte[HeaderBytes];
         Magic.CopyTo(header, 0);
         BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(8, 2), 1);
@@ -181,9 +171,8 @@ internal static partial class RuntimeContentArchive
         sourceIdentity.CopyTo(header.AsSpan(72, 32));
         SHA256.HashData(Encoding.ASCII.GetBytes(GeneratorContract)).CopyTo(header.AsSpan(104, 32));
         SHA256.HashData(index).CopyTo(header.AsSpan(136, 32));
-        dataHash.CopyTo(header.AsSpan(168, 32));
-        SHA256.HashData(header.AsSpan(0, 200)).CopyTo(header.AsSpan(200, 32));
-        // 232..256 are reserved zero bytes.
+        // The payloads are read back once, for the file and the data hash together, so the header's data hash
+        // (168..200) and its own hash (200..232) follow them. 232..256 are reserved zero bytes.
 
         var fullPath = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(fullPath) ?? throw new ArgumentException("archive path has no directory");
@@ -197,13 +186,24 @@ internal static partial class RuntimeContentArchive
                 file.Write(header);
                 file.Write(index);
                 WriteZeros(file, checked((long)(dataOffset - (ulong)file.Position)));
-                for (var i = 0; i < records.Length; ++i)
+                using var dataHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                foreach (var (record, offset) in records.Zip(offsets))
                 {
-                    WriteZeros(file, checked((long)(offsets[i] - (ulong)file.Position)));
-                    file.Write(records[i].Payload.Span);
+                    var padding = checked((long)(offset - (ulong)file.Position));
+                    WriteZeros(file, padding);
+                    AppendZeros(dataHash, padding);
+                    record.ReadPayload((piece, _) =>
+                    {
+                        file.Write(piece);
+                        dataHash.AppendData(piece);
+                    });
                 }
                 if ((ulong)file.Position != fileBytes)
                     throw new InvalidOperationException("archive writer produced an unexpected size");
+                dataHash.GetHashAndReset(header.AsSpan(168, 32));
+                SHA256.HashData(header.AsSpan(0, 200)).CopyTo(header.AsSpan(200, 32));
+                file.Position = 0;
+                file.Write(header);
                 file.Flush(flushToDisk: true);
             }
             FileReplace.Move(tempPath, fullPath);
@@ -229,6 +229,7 @@ internal static partial class RuntimeContentArchive
             StaticMeshSurfaceId(alternateSurfaces, rootSurfaces, 2) != 0)
             throw new InvalidOperationException("particle degrade root surface-slot mapping changed");
         ParallelExport.SelfTest();
+        RuntimeContentRecord.SelfTest();
         RuntimeTextureCodec.OriginalViewCompressedSelfTest();
         var sourceIdentity = SHA256.HashData("mattekar.synthetic.source.v1"u8);
         var texturePayload = SyntheticTexturePayload();
@@ -614,22 +615,6 @@ internal static partial class RuntimeContentArchive
         BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(indices + 4, 4), 1);
         BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(indices + 8, 4), 2);
         return payload;
-    }
-
-    private static byte[] HashDataRegion(
-        IReadOnlyList<RuntimeContentRecord> records,
-        IReadOnlyList<ulong> offsets,
-        ulong dataOffset)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var cursor = dataOffset;
-        for (var i = 0; i < records.Count; ++i)
-        {
-            AppendZeros(hash, checked((long)(offsets[i] - cursor)));
-            hash.AppendData(records[i].Payload.Span);
-            cursor = checked(offsets[i] + (ulong)records[i].Payload.Length);
-        }
-        return hash.GetHashAndReset();
     }
 
     private static ulong Align(ulong value, ulong alignment) =>

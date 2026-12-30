@@ -235,7 +235,9 @@ private:
 	EAcTerrainClimate CurrentTerrainClimate = EAcTerrainClimate::None;
 	/** The area's terrain climate, held across a boundary until the area has moved on (#7158). */
 	EAcTerrainClimate SettledTerrainClimate = EAcTerrainClimate::None;
-	void ApplyClouds(float Coverage, bool bVisible);
+	/** bSkyOutOfSight only stops the clouds from being drawn: they would be traced, for over 1 ms where a sealed room's
+	 *  view has gaps, and never show. Their weather runs on, so they stand as they were when the sky is back. */
+	void ApplyClouds(float Coverage, bool bVisible, bool bSkyOutOfSight = false);
 	/** Write the smoothed cloud profile (AcSkyCharacter.h) to the cloud material and component. */
 	void ApplySkyLook();
 	/** Push world-space cloud advection velocity to the renderer for temporal upscaler motion vectors. */

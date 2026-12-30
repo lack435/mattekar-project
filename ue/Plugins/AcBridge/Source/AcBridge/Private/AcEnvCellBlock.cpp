@@ -2,6 +2,7 @@
 
 #include "AcEnvCellPortals.h"
 #include "Containers/Map.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 
 void AcEnvCellBlock::ParsePlacementRecords(const uint8* Records, uint32 Count, bool bHasPlacementIds, TArray<FAcScenePlacement>& Out)

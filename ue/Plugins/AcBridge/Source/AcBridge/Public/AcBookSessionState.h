@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CoreTypes.h"
+
 THIRD_PARTY_INCLUDES_START
 #include "ac_bridge_protocol.h" // the IPC contract (shared/include)
 THIRD_PARTY_INCLUDES_END

@@ -16,6 +16,7 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
+#include "Engine/Texture2D.h"
 #include "InputCoreTypes.h"
 #include "Materials/MaterialInterface.h"
 

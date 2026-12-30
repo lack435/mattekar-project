@@ -348,6 +348,21 @@ def register_slot(local_root: Path, source: dict, *, make_default: bool,
         strict_json.publish(index, state, label="Local DAT sources")
 
 
+def register_held_slot(local_root: Path, source: dict, *, make_default: bool) -> bool:
+    """Name another DAT folder for a slot a running game holds open. Only for a slot the index names already: it
+    is complete, and its key says that both folders have the same bytes. False when it is not."""
+    index = local_root / LOCAL_SOURCES_NAME
+    _reject_redirect(index)
+    try:
+        slots = strict_json.loads(index.read_bytes())["slots"]
+    except FileNotFoundError:
+        return False
+    if source["key"] not in [slot["key"] for slot in slots]:
+        return False
+    register_slot(local_root, source, make_default=make_default)
+    return True
+
+
 def remove_superseded_slots(local_root: Path, shared_cache: Path) -> list[str]:
     """Delete the Local slots and export caches whose key no index names any more, and return their names:
     a server's slot after its next patches were prepared, or one an interrupted run left. An index names a

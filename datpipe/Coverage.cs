@@ -120,11 +120,10 @@ internal static class Coverage
         using var envCaches = new ThreadLocal<Dictionary<uint, DatEnvironment?>>(() => new());
         var baked = ParallelExport.Map(infoWords.ToArray(), word =>
             BakeWord(word, heightTable, cellKeysByWord.GetValueOrDefault(word), envCaches.Value!));
-        var entries = new SortedDictionary<uint, (byte[] rgba, byte ur, byte ug, byte ub, byte ua,
-                                                   bool uniform, float roofBaseM, float roofRangeM)>();
+        var entries = new SortedDictionary<uint, BakedWord>();
         foreach (var entry in baked)
             if (entry is { } e)
-                entries[e.Word] = (e.Rgba, e.Ur, e.Ug, e.Ub, e.Ua, e.Uniform, e.RoofBaseM, e.RoofRangeM);
+                entries[e.Word] = e;
 
         var binPath = Path.Combine(outDir, "landblock_coverage.bin");
         long bytes = WriteBlob(binPath, entries);
@@ -156,8 +155,10 @@ internal static class Coverage
         return entries.Count > 0 ? 0 : 1;
     }
 
-    private readonly record struct BakedWord(uint Word, byte[] Rgba, byte Ur, byte Ug, byte Ub, byte Ua,
-                                             bool Uniform, float RoofBaseM, float RoofRangeM);
+    /// <summary>One entry of the blob. Payload is its zlib-compressed RGBA plane, or null when every texel
+    /// is (Ur, Ug, Ub, Ua).</summary>
+    private readonly record struct BakedWord(uint Word, byte[]? Payload, byte Ur, byte Ug, byte Ub, byte Ua,
+                                             float RoofBaseM, float RoofRangeM);
 
     /// <summary>One building block's coverage entry, or null when it has no roof footprint.</summary>
     private static BakedWord? BakeWord(uint word, IReadOnlyList<float> heightTable, List<uint>? cellKeys,
@@ -204,7 +205,7 @@ internal static class Coverage
         // uniform fully-open plane. Emitting it would bind a coverageRes^2 texture identical to no
         // entry -- so skip it: a missing entry already reads as open (R below the material's edge).
         if (uniform && ur < 128) return null;
-        return new BakedWord(word, rgba, ur, ug, ub, ua, uniform, roofBaseM, roofRangeM);
+        return new BakedWord(word, uniform ? null : ZlibPayload.Compress(rgba), ur, ug, ub, ua, roofBaseM, roofRangeM);
     }
 
     /// <summary>Keep the near-horizontal triangles of a posed shape that sit above the terrain roof band,
@@ -493,6 +494,48 @@ internal static class Coverage
         float SheetHeight(int texel) => oneSided.roofBaseM + oneSided.rgba[texel * 4 + 1] / 255f * oneSided.roofRangeM;
         if (oneSided.rgba[center * 4] < 128 || MathF.Abs(SheetHeight(center) - 4f) > oneSided.roofRangeM / 255f + 1e-4f)
             return Fail("a one-sided roof sheet lost its shelter");
+        // The distance field reads as the exact one once encoded, on scattered roofs that also touch the edges.
+        var random = new Random(8044);
+        var layer = new float[Fine * Fine];
+        for (int trial = 0; trial < 4; trial++)
+        {
+            Array.Fill(layer, float.NaN);
+            var covered = new List<(int X, int Y)>();
+            for (int roof = 0; roof < 3 + trial; roof++)
+            {
+                int left = random.Next(Fine), top = random.Next(Fine), size = 1 + random.Next(12);
+                for (int y = top; y < Math.Min(Fine, top + size); y++)
+                    for (int x = left; x < Math.Min(Fine, left + size); x++)
+                        if (random.Next(5) > 0) layer[y * Fine + x] = 1f;
+            }
+            for (int i = 0; i < layer.Length; i++) if (float.IsFinite(layer[i])) covered.Add((i % Fine, i / Fine));
+            var field = SignedDistanceTexels(layer, Fine, new BakeScratch());
+            for (int texel = 0; texel < field.Length; texel++)
+            {
+                float sum = 0f;
+                for (int sample = 0; sample < Super * Super; sample++)
+                {
+                    int x = texel % CoverageRes * Super + sample % Super, y = texel / CoverageRes * Super + sample / Super;
+                    int best = int.MaxValue;
+                    if (float.IsFinite(layer[y * Fine + x]))
+                    {
+                        for (int oy = Math.Max(0, y - 20); oy < Math.Min(Fine, y + 21); oy++)
+                            for (int ox = Math.Max(0, x - 20); ox < Math.Min(Fine, x + 21); ox++)
+                                if (!float.IsFinite(layer[oy * Fine + ox]))
+                                    best = Math.Min(best, (ox - x) * (ox - x) + (oy - y) * (oy - y));
+                        sum += MathF.Sqrt(best);
+                    }
+                    else
+                    {
+                        foreach (var (ox, oy) in covered)
+                            best = Math.Min(best, (ox - x) * (ox - x) + (oy - y) * (oy - y));
+                        sum -= MathF.Sqrt(best);
+                    }
+                }
+                if (EncodeSdf(sum * (1f / (Super * Super)) / Super) != EncodeSdf(field[texel]))
+                    return Fail($"the distance field differs from the exact one at texel {texel}");
+            }
+        }
         Console.WriteLine("coverage-self-test: ok (stacked tower keeps its roof over the deck; solids shelter below their underside)");
         return 0;
     }
@@ -548,6 +591,7 @@ internal static class Coverage
         foreach (var solid in solids)
         {
             crossings.Clear();
+            ShellProbe? shell = null;
             foreach (var tri in solid)
                 if (tri.CrossesVertical)
                     RasterTri(tri.A, tri.B, tri.C, res, scale, (idx, z) => crossings.Add((idx, z, tri.Down, tri.Roof)));
@@ -593,7 +637,8 @@ internal static class Coverage
                         // bottomless shell (most rocks and logs) when the ground under it lies inside
                         // the model's walls, else a one-sided sheet such as an eave.
                         float probeZ = MathF.Min(ground + ShellProbeRiseM, c.Z - ShellProbeRiseM);
-                        if (c.Roof && !IsInsideShell(solid, new Vector3(px, py, probeZ)))
+                        if (c.Roof && !(shell ??= new ShellProbe(solid, res)).IsInside(idx % res, idx / res,
+                                new Vector3(px, py, probeZ)))
                             Contribute(idx, c.Z);
                     }
                     else if (--depth == 0 && (entryRoof || (c.Roof && entryZ - ground > RoofMinDzM)))
@@ -637,41 +682,68 @@ internal static class Coverage
             }
     }
 
-    /// <summary>Whether a point lies inside a placed model's shell: along the four horizontal axes, most
-    /// of the first faces hit look away from the point (are met from their back). A bottomless shell has
-    /// no face under its top, but its walls still enclose the space beneath it.</summary>
-    private static bool IsInsideShell(List<SolidTri> solid, Vector3 point)
+    /// <summary>Tells whether a sample's probe point lies inside a placed model's shell: along the four
+    /// horizontal axes, most of the first faces hit look away from the point (are met from their back). A
+    /// bottomless shell has no face under its top, but its walls still enclose the space beneath it. A
+    /// dense model asks this at thousands of samples, and an axis line through a sample only meets faces
+    /// that span its row or its column, so each row and column finds its faces once (issue #8044).</summary>
+    private sealed class ShellProbe
     {
-        Span<float> nearest = stackalloc float[4];
-        Span<bool> back = stackalloc bool[4];
-        nearest.Fill(float.PositiveInfinity);
-        foreach (var tri in solid)
+        private readonly record struct Face(SolidTri Tri, float MinZ, float MaxZ);
+        private readonly List<SolidTri> _solid;
+        private readonly Face[]?[] _rows, _columns;   // by sample row and column, in the solid's face order
+
+        public ShellProbe(List<SolidTri> solid, int res)
         {
-            // Most faces of a model lie wholly above or below the probe, or off its four axis lines.
-            float minZ = MathF.Min(tri.A.Z, MathF.Min(tri.B.Z, tri.C.Z));
-            float maxZ = MathF.Max(tri.A.Z, MathF.Max(tri.B.Z, tri.C.Z));
-            if (point.Z < minZ || point.Z > maxZ) continue;
-            float minX = MathF.Min(tri.A.X, MathF.Min(tri.B.X, tri.C.X));
-            float maxX = MathF.Max(tri.A.X, MathF.Max(tri.B.X, tri.C.X));
-            float minY = MathF.Min(tri.A.Y, MathF.Min(tri.B.Y, tri.C.Y));
-            float maxY = MathF.Max(tri.A.Y, MathF.Max(tri.B.Y, tri.C.Y));
-            bool onXLine = point.Y >= minY && point.Y <= maxY;
-            bool onYLine = point.X >= minX && point.X <= maxX;
-            if (!onXLine && !onYLine) continue;
-            for (int d = 0; d < ShellProbeDirections.Length; d++)
+            _solid = solid;
+            _rows = new Face[res][];
+            _columns = new Face[res][];
+        }
+
+        public bool IsInside(int column, int row, Vector3 point)
+        {
+            Span<float> nearest = stackalloc float[4];
+            Span<bool> back = stackalloc bool[4];
+            nearest.Fill(float.PositiveInfinity);
+            Probe(_rows[row] ??= Spanning(point.Y, static v => v.Y), point, 0, nearest, back);
+            Probe(_columns[column] ??= Spanning(point.X, static v => v.X), point, 2, nearest, back);
+            int inside = 0, outside = 0;
+            for (int d = 0; d < nearest.Length; d++)
             {
-                if (d < 2 ? !onXLine : !onYLine) continue;
-                var dir = ShellProbeDirections[d];
-                float t = RayHit(point, dir, tri);
-                if (t < nearest[d]) { nearest[d] = t; back[d] = Vector3.Dot(tri.N, dir) > 0f; }
+                if (float.IsFinite(nearest[d])) { if (back[d]) inside++; else outside++; }
+            }
+            return inside > outside;
+        }
+
+        /// <summary>The faces whose extent on one axis holds a coordinate.</summary>
+        private Face[] Spanning(float at, Func<Vector3, float> axis)
+        {
+            var faces = new List<Face>();
+            foreach (var tri in _solid)
+            {
+                float a = axis(tri.A), b = axis(tri.B), c = axis(tri.C);
+                if (at < MathF.Min(a, MathF.Min(b, c)) || at > MathF.Max(a, MathF.Max(b, c))) continue;
+                faces.Add(new Face(tri, MathF.Min(tri.A.Z, MathF.Min(tri.B.Z, tri.C.Z)),
+                                   MathF.Max(tri.A.Z, MathF.Max(tri.B.Z, tri.C.Z))));
+            }
+            return faces.ToArray();
+        }
+
+        /// <summary>Look along a pair of opposite directions, from firstDirection on.</summary>
+        private static void Probe(Face[] faces, Vector3 point, int firstDirection,
+                                  Span<float> nearest, Span<bool> back)
+        {
+            foreach (ref readonly var face in faces.AsSpan())
+            {
+                if (point.Z < face.MinZ || point.Z > face.MaxZ) continue;   // wholly above or below
+                for (int d = firstDirection; d < firstDirection + 2; d++)
+                {
+                    var dir = ShellProbeDirections[d];
+                    float t = RayHit(point, dir, face.Tri);
+                    if (t < nearest[d]) { nearest[d] = t; back[d] = Vector3.Dot(face.Tri.N, dir) > 0f; }
+                }
             }
         }
-        int inside = 0, outside = 0;
-        for (int d = 0; d < nearest.Length; d++)
-        {
-            if (float.IsFinite(nearest[d])) { if (back[d]) inside++; else outside++; }
-        }
-        return inside > outside;
     }
 
     private static readonly Vector3[] ShellProbeDirections =
@@ -707,104 +779,119 @@ internal static class Coverage
     {
         public readonly float[] Lower = new float[Fine * Fine];
         public readonly float[] Upper = new float[Fine * Fine];
-        public readonly float[] DistOut = new float[Fine * Fine];
-        public readonly float[] DistIn = new float[Fine * Fine];
-        public readonly float[] Line = new float[Fine];
-        public readonly float[] LineOut = new float[Fine];
-        public readonly int[] Envelope = new int[Fine];
-        public readonly float[] Bounds = new float[Fine + 1];
+        public readonly int[] ToOpen = new int[Fine * Fine];
+        public readonly int[] ToCovered = new int[Fine * Fine];
+        public readonly int[] Nearest = new int[Fine * 2];
     }
 
     [ThreadStatic] private static BakeScratch? t_scratch;
 
+    // Distances are exact up to this many fine pixels and read as this many beyond it. The encoding
+    // saturates at SdfBandTexels, and one texel's samples lie within sqrt(2) * (Super - 1) of each other, so
+    // a texel with any sample past the reach saturates either way.
+    private const int SdfReach = 12;
+
     /// <summary>Signed distance (in COARSE coverage-texel units) at each coverage texel of a roof layer
     /// (a finite sample is inside): positive inside the footprint (distance to nearest open pixel),
     /// negative outside (distance to nearest covered pixel), or -SdfBandTexels everywhere when the layer
-    /// is empty. Two exact Euclidean distance transforms on the fine mask, downsampled by averaging each
-    /// Super x Super block and dividing by Super (fine pixels -> coarse texels).</summary>
+    /// is empty. Euclidean distances on the fine mask, exact within SdfReach, downsampled by averaging each
+    /// Super x Super block and dividing by Super (fine pixels -> coarse texels). Texels more than SdfReach
+    /// from the footprint's bounds are not measured (issue #8044).</summary>
     private static float[] SignedDistanceTexels(float[] layer, int fine, BakeScratch scratch)
     {
         var outp = new float[CoverageRes * CoverageRes];
-        if (Array.FindIndex(layer, float.IsFinite) < 0)
+        Array.Fill(outp, -SdfBandTexels);
+        int minX = fine, maxX = -1, minY = fine, maxY = -1;
+        for (int y = 0; y < fine; y++)
         {
-            Array.Fill(outp, -SdfBandTexels);
-            return outp;
+            var row = layer.AsSpan(y * fine, fine);
+            int first = 0;
+            while (first < fine && !float.IsFinite(row[first])) first++;
+            if (first == fine) continue;
+            int last = fine - 1;
+            while (!float.IsFinite(row[last])) last--;
+            minX = Math.Min(minX, first);
+            maxX = Math.Max(maxX, last);
+            minY = Math.Min(minY, y);
+            maxY = y;
         }
-        var distOut = Edt(layer, fine, seedWhenInside: false, scratch.DistOut, scratch);  // to nearest OPEN pixel
-        var distIn = Edt(layer, fine, seedWhenInside: true, scratch.DistIn, scratch);     // to nearest COVERED pixel
+        if (maxX < 0) return outp;
+
+        // Whole texels around the footprint, wide enough to hold every pixel within reach of it.
+        int tx0 = Math.Max(0, minX - SdfReach) / Super, tx1 = Math.Min(fine - 1, maxX + SdfReach) / Super;
+        int ty0 = Math.Max(0, minY - SdfReach) / Super, ty1 = Math.Min(fine - 1, maxY + SdfReach) / Super;
+        var toOpen = SquaredDistances(layer, fine, seedCovered: false, tx0, tx1, ty0, ty1, scratch.ToOpen, scratch);
+        var toCovered = SquaredDistances(layer, fine, seedCovered: true, tx0, tx1, ty0, ty1, scratch.ToCovered, scratch);
         float invCount = 1f / (Super * Super);
-        for (int ty = 0; ty < CoverageRes; ty++)
-            for (int tx = 0; tx < CoverageRes; tx++)
+        for (int ty = ty0; ty <= ty1; ty++)
+            for (int tx = tx0; tx <= tx1; tx++)
             {
                 float sum = 0f;
                 for (int sy = 0; sy < Super; sy++)
                     for (int sx = 0; sx < Super; sx++)
                     {
                         int i = (ty * Super + sy) * fine + (tx * Super + sx);
-                        sum += float.IsFinite(layer[i]) ? MathF.Sqrt(distOut[i]) : -MathF.Sqrt(distIn[i]);
+                        sum += float.IsFinite(layer[i]) ? MathF.Sqrt(toOpen[i]) : -MathF.Sqrt(toCovered[i]);
                     }
                 outp[ty * CoverageRes + tx] = (sum * invCount) / Super;   // fine pixels -> coarse texels
             }
         return outp;
     }
 
-    /// <summary>Exact squared Euclidean distance transform (Felzenszwalb-Huttenlocher) into f. Seeds
-    /// (distance 0) are the samples whose finiteness equals seedWhenInside; every other sample gets the
-    /// squared distance to the nearest seed, in fine-pixel units. Returns f.</summary>
-    private static float[] Edt(float[] layer, int fine, bool seedWhenInside, float[] f, BakeScratch scratch)
+    /// <summary>Squared distance in fine pixels from every sample of a texel range to the nearest seed, at
+    /// most SdfReach squared, into result (only that range is written). Seeds are the covered samples or
+    /// the open ones. First the distance along each column, then the best of the columns in reach.</summary>
+    private static int[] SquaredDistances(float[] layer, int fine, bool seedCovered,
+                                          int tx0, int tx1, int ty0, int ty1, int[] result, BakeScratch scratch)
     {
-        const float INF = 1e20f;
-        for (int i = 0; i < f.Length; i++) f[i] = (float.IsFinite(layer[i]) == seedWhenInside) ? 0f : INF;
+        int x0 = tx0 * Super, width = (tx1 - tx0 + 1) * Super;
+        int y0 = ty0 * Super, y1 = ty1 * Super + Super - 1;
+        for (int y = y0; y <= y1; y++)
+        {
+            var row = result.AsSpan(y * fine + x0, width);
+            var samples = layer.AsSpan(y * fine + x0, width);
+            var above = y > y0 ? result.AsSpan((y - 1) * fine + x0, width) : default;
+            for (int x = 0; x < width; x++)
+                row[x] = float.IsFinite(samples[x]) == seedCovered ? 0
+                    : above.IsEmpty ? SdfReach : Math.Min(SdfReach, above[x] + 1);
+        }
+        for (int y = y1 - 1; y >= y0; y--)
+        {
+            var row = result.AsSpan(y * fine + x0, width);
+            var below = result.AsSpan((y + 1) * fine + x0, width);
+            for (int x = 0; x < width; x++) row[x] = Math.Min(row[x], below[x] + 1);
+        }
 
-        // Transform along columns, then rows (1D lower-envelope DT on each).
-        var line = scratch.Line;
-        var dt = scratch.LineOut;
-        for (int x = 0; x < fine; x++)
+        var nearest = scratch.Nearest.AsSpan(0, width);
+        var column = scratch.Nearest.AsSpan(fine, width);
+        for (int y = y0; y <= y1; y++)
         {
-            for (int y = 0; y < fine; y++) line[y] = f[y * fine + x];
-            Dt1D(line, fine, dt, scratch.Envelope, scratch.Bounds);
-            for (int y = 0; y < fine; y++) f[y * fine + x] = dt[y];
+            var row = result.AsSpan(y * fine + x0, width);
+            for (int x = 0; x < width; x++) column[x] = row[x] * row[x];
+            column.CopyTo(nearest);
+            for (int step = 1; step < SdfReach && step < width; step++)
+            {
+                TakeCloser(nearest[step..], column[..^step], step * step);
+                TakeCloser(nearest[..^step], column[step..], step * step);
+            }
+            nearest.CopyTo(row);
         }
-        for (int y = 0; y < fine; y++)
-        {
-            for (int x = 0; x < fine; x++) line[x] = f[y * fine + x];
-            Dt1D(line, fine, dt, scratch.Envelope, scratch.Bounds);
-            for (int x = 0; x < fine; x++) f[y * fine + x] = dt[x];
-        }
-        return f;
+        return result;
     }
 
-    /// <summary>1D squared distance transform of a sampled function (Felzenszwalb-Huttenlocher) into d,
-    /// using v (n) and z (n + 1) as work space.</summary>
-    private static void Dt1D(float[] func, int n, float[] d, int[] v, float[] z)
+    /// <summary>Lower each value to the matching one of others plus offset, where that is less.</summary>
+    private static void TakeCloser(Span<int> values, ReadOnlySpan<int> others, int offset)
     {
-        int k = 0;
-        v[0] = 0; z[0] = -1e20f; z[1] = 1e20f;
-        for (int q = 1; q < n; q++)
-        {
-            float s = ((func[q] + q * q) - (func[v[k]] + v[k] * v[k])) / (2f * q - 2f * v[k]);
-            while (s <= z[k])
-            {
-                k--;
-                s = ((func[q] + q * q) - (func[v[k]] + v[k] * v[k])) / (2f * q - 2f * v[k]);
-            }
-            k++;
-            v[k] = q; z[k] = s; z[k + 1] = 1e20f;
-        }
-        k = 0;
-        for (int q = 0; q < n; q++)
-        {
-            while (z[k + 1] < q) k++;
-            float dx = q - v[k];
-            d[q] = dx * dx + func[v[k]];
-        }
+        int i = 0;
+        var add = new Vector<int>(offset);
+        for (; i <= values.Length - Vector<int>.Count; i += Vector<int>.Count)
+            Vector.Min(new Vector<int>(values[i..]), new Vector<int>(others[i..]) + add).CopyTo(values[i..]);
+        for (; i < values.Length; i++) values[i] = Math.Min(values[i], others[i] + offset);
     }
 
     /// <summary>Write the ACCV v3 blob: 14-byte header, 28-byte index (kind 0 uniform / kind 1 zlib),
     /// then the zlib payloads.</summary>
-    private static long WriteBlob(string path,
-        SortedDictionary<uint, (byte[] rgba, byte ur, byte ug, byte ub, byte ua, bool uniform,
-                                float roofBaseM, float roofRangeM)> entries)
+    private static long WriteBlob(string path, SortedDictionary<uint, BakedWord> entries)
     {
         using var f = File.Create(path);
         using var w = new BinaryWriter(f);
@@ -824,25 +911,21 @@ internal static class Coverage
             int o = done * 28;
             index[o] = (byte)(word & 0xFF);
             index[o + 1] = (byte)((word >> 8) & 0xFF);
-            if (e.uniform)
+            if (e.Payload is not { } payload)
             {
                 index[o + 2] = 0;              // kind UNIFORM
-                index[o + 4] = e.ur; index[o + 5] = e.ug;
-                index[o + 6] = e.ub; index[o + 7] = e.ua;
+                index[o + 4] = e.Ur; index[o + 5] = e.Ug;
+                index[o + 6] = e.Ub; index[o + 7] = e.Ua;
             }
             else
             {
-                long offset = f.Position;
-                using (var z = new System.IO.Compression.ZLibStream(
-                           f, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
-                    z.Write(e.rgba, 0, e.rgba.Length);
-                uint compLen = (uint)(f.Position - offset);
                 index[o + 2] = 1;              // kind ZLIB
-                BitConverter.GetBytes(compLen).CopyTo(index, o + 8);
-                BitConverter.GetBytes(offset).CopyTo(index, o + 12);
+                BitConverter.GetBytes((uint)payload.Length).CopyTo(index, o + 8);
+                BitConverter.GetBytes(f.Position).CopyTo(index, o + 12);
+                f.Write(payload);
             }
-            BitConverter.GetBytes(e.roofBaseM).CopyTo(index, o + 20);
-            BitConverter.GetBytes(e.roofRangeM).CopyTo(index, o + 24);
+            BitConverter.GetBytes(e.RoofBaseM).CopyTo(index, o + 20);
+            BitConverter.GetBytes(e.RoofRangeM).CopyTo(index, o + 24);
             done++;
         }
         long total = f.Position;

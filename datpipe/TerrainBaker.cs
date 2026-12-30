@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Drawing;
 using System.Drawing.Imaging;
 
@@ -29,7 +30,12 @@ internal sealed class TerrainBaker
     private readonly bool _strictAlpha;
     // TexGID -> decoded pixels. Base/overlay: RGB (3 bytes/px). Alpha: 1 byte/px mask.
     private readonly Dictionary<uint, (byte[]? px, int w, int h)> _rgbCache = new();
-    private readonly Dictionary<uint, (byte[]? a, int w, int h)> _alphaCache = new();
+    private readonly ConcurrentDictionary<uint, (byte[]? a, int w, int h)> _alphaCache = new();
+    // Surface code and pixels per side -> a cell's control texels (idx RG and wt RG per texel). A cell's
+    // texels follow from its surface code alone, and the world repeats a few thousand codes (issue #8044).
+    private readonly ConcurrentDictionary<(uint Pcode, int CellPx), byte[]> _controlCells = new();
+    private const long ControlCellBudgetBytes = 64L << 20;   // past it, a world of rarer codes bakes them each time
+    private long _controlCellBytes;
 
     public TerrainBaker(int cellTex = 64, bool strictAlpha = false)
     {
@@ -171,7 +177,8 @@ internal sealed class TerrainBaker
     /// (must be a multiple of CellDim=8). Same per-cell logic as BakeRegionControl, single block at
     /// origin -- used by the full-world terrain export (ADR 0003 P1) to ship per-landblock control the UE
     /// runtime uploads on stream-in (reusing M_AcTerrainSplat). idx is point-sampled (exact type bytes),
-    /// wt bilinear (smooth blend/road); res only affects road/blend edge smoothness, not type fidelity.</summary>
+    /// wt bilinear (smooth blend/road); res only affects road/blend edge smoothness, not type fidelity.
+    /// Safe to call from several threads at once.</summary>
     public (byte[] idx, byte[] wt) BakeBlockControl(uint word, int res)
     {
         // Bound res: <=0 would pass the %CellDim check (0%8==0) and write a structurally-valid but
@@ -189,8 +196,47 @@ internal sealed class TerrainBaker
         var cell = Dats.Cell!.Get<DatLandblock>((word << 16) | 0xFFFF);
         for (var cx = 0; cx < CellDim; cx++)
             for (var cy = 0; cy < CellDim; cy++)
-                ControlCellIndexed(BuildMerge(BuildPcode(cell, cx, cy)), idx, wt, res, 0, 0, cellPx, cx, cy);
+            {
+                var texels = ControlCell(BuildPcode(cell, cx, cy), cellPx);
+                for (int py = 0, source = 0; py < cellPx; py++)
+                {
+                    var target = ((cy * cellPx + py) * res + cx * cellPx) * 4;
+                    for (var px = 0; px < cellPx; px++, source += 4, target += 4)
+                    {
+                        idx[target] = texels[source];
+                        idx[target + 1] = texels[source + 1];
+                        wt[target] = texels[source + 2];
+                        wt[target + 1] = texels[source + 3];
+                    }
+                }
+            }
         return (idx, wt);
+    }
+
+    private byte[] ControlCell(uint pcode, int cellPx)
+    {
+        if (_controlCells.TryGetValue((pcode, cellPx), out var known)) return known;
+        var texels = BakeControlCell(pcode, cellPx);
+        if (Interlocked.Read(ref _controlCellBytes) < ControlCellBudgetBytes
+            && _controlCells.TryAdd((pcode, cellPx), texels))
+            Interlocked.Add(ref _controlCellBytes, texels.Length);
+        return texels;
+    }
+
+    private byte[] BakeControlCell(uint pcode, int cellPx)
+    {
+        var idx = new byte[cellPx * cellPx * 4];
+        var wt = new byte[idx.Length];
+        ControlCellIndexed(BuildMerge(pcode), idx, wt, cellPx, 0, 0, cellPx, 0, 0);
+        var texels = new byte[idx.Length];
+        for (var i = 0; i < texels.Length; i += 4)
+        {
+            texels[i] = idx[i];
+            texels[i + 1] = idx[i + 1];
+            texels[i + 2] = wt[i];
+            texels[i + 3] = wt[i + 1];
+        }
+        return texels;
     }
 
     // Write one cell's per-texel (type indices, blend weights) into the two big control images at the

@@ -11,6 +11,7 @@
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitSkin.h"
 #include "Kit/AcUiKitStyle.h"
+#include "Kit/AcUiPadLight.h"
 #include "Kit/AcUiSkinScrollBar.h"
 #include "Kit/SAcUiSkinPaint.h"
 
@@ -229,8 +230,8 @@ namespace
 			return Super::SupportsKeyboardFocus() || (PadStep && AcGamepad::IsEnabled());
 		}
 
-		/** Slate's own mark only where the edge below is not drawn (#9634). */
-		const FSlateBrush* GetFocusBrush() const override { return PadStep ? nullptr : Super::GetFocusBrush(); }
+		/** The edge below is its only focus mark (#10350). */
+		const FSlateBrush* GetFocusBrush() const override { return nullptr; }
 
 		FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
 		{
@@ -257,13 +258,22 @@ namespace
 			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 			bool bParentEnabled) const override
 		{
+			const bool bPadHere = FAcUiPadLight::IsOn(*this);
+			if (bPadHere)
+			{
+				LayerId = PadLight.PaintGlow(OutDrawElements, LayerId, AllottedGeometry, InWidgetStyle) + 1;
+			}
 			const int32 Layer = Super::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId,
 				InWidgetStyle, bParentEnabled);
 			// Shown to the pad, and to a keyboard that moved here; not after a click.
 			const TOptional<EFocusCause> Focus = HasAnyUserFocus();
-			if (!PadStep || !Focus || (!AcShellGamepad::IsLeading() && *Focus != EFocusCause::Navigation))
+			if (PadStep ? !AcShellGamepad::ShowsFocus(*this) : !Focus || *Focus != EFocusCause::Navigation)
 			{
 				return Layer;
+			}
+			if (bPadHere)
+			{
+				return PadLight.PaintEdge(OutDrawElements, Layer + 1, AllottedGeometry, InWidgetStyle, FAcUiPadLight::GlowEdgeOut);
 			}
 			FocusOutline = AcUiKitStyle::MakeShellFocusOutline(AcUiPresentation::IsHighContrast());
 			FSlateDrawElement::MakeBox(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(), &FocusOutline,
@@ -335,6 +345,7 @@ namespace
 		TSharedPtr<SBox> ListScrollBarBox;
 		float PopupGap = 0.0f;
 		TFunction<void(int32)> PadStep;
+		FAcUiPadLight PadLight;
 		/** The edge's brush, resolved each paint (a draw element keeps a pointer to it). */
 		mutable FSlateBrush FocusOutline;
 	};

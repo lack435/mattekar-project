@@ -12,12 +12,16 @@
 #include "AcLobbyStage.h"
 #include "AcPreWorldScreenTestFixture.h"
 #include "AcShellGamepad.h"
+#include "AcShellGamepadTestLayer.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "AcUiSlateTestHost.h"
+#include "AcUiTheme.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiDropdown.h"
+#include "Kit/AcUiListRow.h"
 #include "Kit/AcUiTabStrip.h"
+#include "Kit/AcUiTextField.h"
 #include "Util/AcConsoleVariableOverride.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -125,6 +129,20 @@ struct FAcLobbySceneTestAccess
 	float GetFootCover() const { return Screen->Stage ? Screen->Stage->GetFootCover() : 0.0f; }
 	bool IsLeaving() const { return Screen->bLeavingOverScene; }
 	bool HasDomain() const { return Screen->Domain != nullptr; }
+
+	void TickPad() { Screen->TickPad(1.0f / 60.0f); }
+	UWidget* GetTab(EAcLobbyPage Page) const { return Screen->Tabs->GetTabButton(static_cast<int32>(Page)); }
+	UWidget* GetServerRow(int32 Index) const { return Screen->PlayRows[Index]; }
+	UWidget* GetPageRow() const { return Screen->GetPage() == EAcLobbyPage::Servers ? Screen->ServersRows[0] : Screen->AccountsRows[0]; }
+	UWidget* GetAccountBox() const { return Screen->PlayAccount; }
+	UWidget* GetBrowseRefresh() const { return Screen->BrowseRefreshButton; }
+	void SetDirectoryLoading(bool bLoading) { Lobby->bDirectoryLoading = bLoading; Lobby->Broadcast(); }
+	void SearchForNothing()
+	{
+		Lobby->Directory.AddDefaulted_GetRef().Name = TEXT("Holtburg");
+		Screen->BrowseSearch->SetText(FText::FromString(TEXT("zz")));
+		SetDirectoryLoading(false);
+	}
 
 	static FSlateRect RectOf(const UWidget* Widget)
 	{
@@ -850,6 +868,233 @@ bool FAcLobbySceneStatusMessagesTest::RunTest(const FString&)
 			}
 			TestTrue(TEXT("gamepad Down from status button returns to Play"), bReturnedToPlay);
 		}
+	}
+	return true;
+}
+
+// #10350: however the pad comes back to Play, the selected server has the focus, as when the lobby opened.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyPadPagesTest, "Mattekar.UI.Lobby.GamepadPages",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcLobbyPadPagesTest::RunTest(const FString&)
+{
+	using namespace AcShellGamepadTests;
+	AcPreWorldScreenTests::ExpectNoPlayerFocus(*this);
+	const FScopedPad Pad(true);
+	FAcConsoleVariableOverride Switch;
+	ON_SCOPE_EXIT { Switch.Restore(); };
+	for (const TCHAR* Screens : {TEXT("1"), TEXT("0")})
+	{
+		Switch.Apply(TEXT("ac.CharacterScreens"), Screens);
+		const FString Layout = FString::Printf(TEXT("ac.CharacterScreens %s: "), Screens);
+		FHudLayoutTestViewport Viewport;
+		FAcLobbySceneTestAccess On(Viewport);
+		On.AddServers(3);
+		On.AddAccount(false);
+		On.ChooseLastServer();
+		On.Screen->SetLobbyDomain(On.Lobby);
+		FAcUiSlateTestHost Host(On.Screen->TakeWidget(), FVector2D(1920.0, 1080.0));
+		FTestLayer Layer;
+		const auto Frame = [&](int32 Count = 3)
+		{
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Layer.Frame();
+				On.TickPad();
+				On.Tick(1.0f / 60.0f);
+				Host.Paint(FVector2D(1920.0, 1080.0), 1.0f / 60.0f);
+			}
+		};
+		const auto Press = [&](const FKey& Key, int32 Times = 1)
+		{
+			for (int32 Index = 0; Index < Times; ++Index)
+			{
+				Layer.Press(Key);
+				Frame();
+			}
+		};
+		const auto ExpectHome = [&](const FString& What, int32 Server = 2)
+		{
+			TestEqual(Layout + What + TEXT(": Play"), On.Screen->GetPage(), EAcLobbyPage::Play);
+			TestTrue(Layout + What + TEXT(": the selected server has the focus"), On.GetServerRow(Server)->HasKeyboardFocus());
+			TestEqual(Layout + What + TEXT(": and is the one chosen"), On.Screen->GetPlayServerId(), On.Lobby->GetState().Servers[Server].Id);
+		};
+		On.Tick(0.1f);
+		Frame();
+		if (!On.GetServerRow(2)->HasKeyboardFocus())
+		{
+			// The page gave Play the keyboard's focus before a pad was used.
+			Press(EKeys::Gamepad_DPad_Down);
+		}
+		ExpectHome(TEXT("the lobby opens"));
+
+		const TPair<FKey, FKey> Ways[] = {{EKeys::Gamepad_RightShoulder, EKeys::Gamepad_LeftShoulder},
+			{EKeys::Gamepad_DPad_Right, EKeys::Gamepad_DPad_Left}};
+		for (const TPair<FKey, FKey>& Way : Ways)
+		{
+			for (const TPair<FKey, FKey>& Turn : {Way, TPair<FKey, FKey>(Way.Value, Way.Key)})
+			{
+				const FString Name = Turn.Key.ToString();
+				for (int32 Steps = 1; Steps < static_cast<int32>(EAcLobbyPage::Count); ++Steps)
+				{
+					Press(Turn.Key, Steps);
+					TestNotEqual(Layout + Name + TEXT(" turns the page"), On.Screen->GetPage(), EAcLobbyPage::Play);
+					Press(Turn.Value, Steps);
+					ExpectHome(FString::Printf(TEXT("%s %d and back"), *Name, Steps));
+				}
+				Press(Turn.Key, static_cast<int32>(EAcLobbyPage::Count));
+				ExpectHome(Name + TEXT(" all the way round"));
+			}
+		}
+		for (const double Side : {1.0, -1.0})
+		{
+			const auto Tap = [&](double X)
+			{
+				Layer.PushStick(FVector2D(X, 0.0));
+				Frame();
+				Layer.PushStick(FVector2D::ZeroVector);
+				Frame();
+			};
+			Tap(Side);
+			TestNotEqual(Layout + TEXT("the stick turns the page"), On.Screen->GetPage(), EAcLobbyPage::Play);
+			Tap(-Side);
+			ExpectHome(FString::Printf(TEXT("the stick %.0f and back"), Side));
+			int32 Turns = 0;
+			EAcLobbyPage Before = EAcLobbyPage::Play;
+			for (int32 Index = 0; Index < 1200 && Turns < static_cast<int32>(EAcLobbyPage::Count); ++Index)
+			{
+				Layer.PushStick(FVector2D(Side, 0.0));
+				Frame(1);
+				Turns += On.Screen->GetPage() != Before ? 1 : 0;
+				Before = On.Screen->GetPage();
+			}
+			Layer.PushStick(FVector2D::ZeroVector);
+			Frame();
+			ExpectHome(FString::Printf(TEXT("the stick held %.0f, round to it"), Side));
+		}
+
+		// At once, too: a key right after the bumper goes to the servers, not to what had the focus before.
+		Press(EKeys::Gamepad_RightShoulder);
+		Layer.Press(EKeys::Gamepad_LeftShoulder);
+		ExpectHome(TEXT("back in the same frame"));
+		Layer.Press(EKeys::Gamepad_DPad_Up);
+		Frame();
+		ExpectHome(TEXT("and up right after it"), 1);
+		Press(EKeys::Gamepad_DPad_Down);
+
+		// Each other page: its own list, and a lost focus never on another page's tab.
+		On.SetDirectoryLoading(true);
+		for (const EAcLobbyPage Page : {EAcLobbyPage::Browse, EAcLobbyPage::Servers, EAcLobbyPage::Accounts})
+		{
+			Press(EKeys::Gamepad_RightShoulder);
+			const FString Name = FString::Printf(TEXT("page %d: "), static_cast<int32>(Page));
+			// The community list is on its way: nothing on the page takes the focus yet.
+			const UWidget* const Expected = Page == EAcLobbyPage::Browse ? On.GetTab(Page) : On.GetPageRow();
+			TestTrue(Layout + Name + TEXT("its list has the focus"), On.Screen->GetPage() == Page && Expected->HasKeyboardFocus());
+			FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
+			Frame();
+			TestTrue(Layout + Name + TEXT("a lost focus comes back to it"), Expected->HasKeyboardFocus());
+			if (Page == EAcLobbyPage::Browse)
+			{
+				On.SetDirectoryLoading(false);
+				Frame();
+				TestTrue(Layout + Name + TEXT("no list came: Refresh"), On.GetBrowseRefresh()->HasKeyboardFocus());
+				On.SearchForNothing();
+				Press(EKeys::Gamepad_LeftShoulder);
+				Press(EKeys::Gamepad_RightShoulder);
+				TestTrue(Layout + Name + TEXT("no server matches: Refresh"), On.GetBrowseRefresh()->HasKeyboardFocus());
+				Press(EKeys::Gamepad_LeftShoulder);
+				Press(EKeys::Gamepad_DPad_Right);
+				TestTrue(Layout + Name + TEXT("along the tabs: the tab"), Expected->HasKeyboardFocus());
+			}
+		}
+		Press(EKeys::Gamepad_FaceButton_Right);
+		ExpectHome(TEXT("B from the last page"));
+
+		// The servers are one step from the account under them and the tabs over them.
+		Press(EKeys::Gamepad_DPad_Down);
+		TestTrue(Layout + TEXT("down from the last server: the account"), On.GetAccountBox()->HasKeyboardFocus());
+		Press(EKeys::Gamepad_DPad_Up);
+		ExpectHome(TEXT("up from the account"));
+		Press(EKeys::Gamepad_DPad_Up);
+		ExpectHome(TEXT("up chooses the server before"), 1);
+		Press(EKeys::Gamepad_DPad_Up);
+		ExpectHome(TEXT("and the first"), 0);
+		Press(EKeys::Gamepad_DPad_Up);
+		TestTrue(Layout + TEXT("up from the first: the page's own tab"), On.GetTab(EAcLobbyPage::Play)->HasKeyboardFocus());
+		Press(EKeys::Gamepad_DPad_Down);
+		ExpectHome(TEXT("down from the tabs"), 0);
+		if (On.IsPlayEnabled())
+		{
+			Press(EKeys::Gamepad_FaceButton_Bottom);
+			TestEqual(Layout + TEXT("A does what Play does: this account's password is missing"), On.Screen->GetPage(), EAcLobbyPage::Accounts);
+		}
+	}
+	return true;
+}
+
+// #10350: a click, then the pad. Its first press marks the same control, with the kit's edge and never Slate's box.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyPadAfterClickTest, "Mattekar.UI.Lobby.GamepadAfterClick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcLobbyPadAfterClickTest::RunTest(const FString&)
+{
+	using namespace AcShellGamepadTests;
+	AcPreWorldScreenTests::ExpectNoPlayerFocus(*this);
+	const FScopedPad Pad(true);
+	FAcConsoleVariableOverride Switch;
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	const TOptional<EAcUiStyle> PriorStyle = AcUiPresentation::GetUiStyleOverride();
+	ON_SCOPE_EXIT
+	{
+		AcUiPresentation::SetUiStyleOverride(PriorStyle);
+		Switch.Restore();
+	};
+	for (const EAcUiStyle Style : {EAcUiStyle::Mattekar, EAcUiStyle::Classic, EAcUiStyle::Acui})
+	{
+		AcUiPresentation::SetUiStyleOverride(Style);
+		FHudLayoutTestViewport Viewport;
+		FAcLobbySceneTestAccess On(Viewport);
+		On.AddServers(3);
+		On.AddAccount(false);
+		On.Screen->SetLobbyDomain(On.Lobby);
+		FAcUiSlateTestHost Host(On.Screen->TakeWidget(), FVector2D(1920.0, 1080.0));
+		On.Tick(0.1f);
+		FTestLayer Layer;
+		const TPair<const TCHAR*, UWidget*> Controls[] = {{TEXT("the selected server"), On.GetServerRow(0)},
+			{TEXT("another server"), On.GetServerRow(1)}, {TEXT("the page's tab"), On.GetTab(EAcLobbyPage::Play)},
+			{TEXT("the account"), On.GetAccountBox()}, {TEXT("Play"), On.GetPlayButton()}};
+		for (const TPair<const TCHAR*, UWidget*>& Control : Controls)
+		{
+			const TSharedRef<SWidget> Widget = Control.Value->TakeWidget();
+			const FString Name = FString::Printf(TEXT("style %d, %s: "), static_cast<int32>(Style), Control.Key);
+			FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
+			FSlateApplication::Get().SetKeyboardFocus(Widget, EFocusCause::Mouse);
+			Layer.NoteClick();
+			TestTrue(Name + TEXT("the click gives it the focus"), Control.Value->HasKeyboardFocus());
+			TestFalse(Name + TEXT("Slate's box after the click"), FFocusMark::Has(*Widget));
+			Layer.Press(EKeys::Gamepad_DPad_Down);
+			Layer.NoteFocusChanging(EFocusCause::Navigation);
+			Layer.Device = EAcInputDevice::Gamepad;
+			Layer.Frame();
+			TestTrue(Name + TEXT("the first press stays on it"), Control.Value->HasKeyboardFocus());
+			TestFalse(Name + TEXT("Slate's box after the press"), FFocusMark::Has(*Widget));
+			TestTrue(Name + TEXT("the kit's edge"), FFocusMark::DrawsEdge(*Widget, Host.Window));
+		}
+
+		// The keyboard turns the page with no pad about.
+		const FScopedPad Off(false);
+		Layer.Frame();
+		FAcUiSlateTestHost::PressKey(EKeys::PageDown);
+		TestEqual(TEXT("Page Down: the next page"), On.Screen->GetPage(), EAcLobbyPage::Browse);
+		UWidget* const Tab = On.GetTab(EAcLobbyPage::Browse);
+		TestTrue(FString::Printf(TEXT("style %d: its tab has the focus and marks it"), static_cast<int32>(Style)),
+			Tab->HasKeyboardFocus() && FFocusMark::DrawsEdge(*Tab->TakeWidget(), Host.Window));
+		FAcUiSlateTestHost::PressKey(EKeys::Escape);
+		TestEqual(TEXT("Escape: back to the servers"), On.Screen->GetPage(), EAcLobbyPage::Play);
+		const TSharedPtr<SWidget> Back = FSlateApplication::Get().GetKeyboardFocusedWidget();
+		TestTrue(FString::Printf(TEXT("style %d: which marks where it is, too"), static_cast<int32>(Style)),
+			Back && FFocusMark::DrawsEdge(*Back, Host.Window));
 	}
 	return true;
 }

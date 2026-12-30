@@ -4,6 +4,7 @@
 #include "AcCore/AcCharacterGenerationDat.h"
 #include "Containers/Array.h"
 #include "Math/UnrealMathUtility.h"
+#include "Templates/Tuple.h"
 
 #include <algorithm>
 

@@ -9,6 +9,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterSceneDomain.h"
 #include "AcCompositePartArt.h"
+#include "AcDatMesh.h"
 #include "AcWorldStreamerHelpers.h"
 #include "AcWorldStreamerTick.h"
 #include "AcGroundWindow.h"
@@ -265,13 +266,32 @@ bool FAcStreamSteadyKey::Matches(const FAcStreamSteadyKey& Other) const
 		EnvCellNum == Other.EnvCellNum;
 }
 
+bool UAcWorldStreamer::DrawsNothing(uint32 FullCellId) const
+{
+	const FAcEnvCell* Cell = State().EnvCellsByCell.Find(FullCellId);
+	// Built before its meshes last changed: it is built again, maybe with something to draw.
+	if (!Cell || !Assets ||
+		State().EnvCellSetupMeshGenerations.FindRef(FullCellId) != Assets->GetSetupMeshGeneration() ||
+		State().EnvCellContextualMeshGenerations.FindRef(FullCellId) != Assets->GetContextualMeshGeneration())
+	{
+		return false;
+	}
+	if (const TSharedPtr<FAcDatMesh>* Room = State().DatRooms.Find(FullCellId))
+	{
+		return *Room && (*Room)->DrawsNothing();
+	}
+	return !Assets->EnvCellShapeSlots.Contains(Cell->ShapeKey);
+}
+
 bool UAcWorldStreamer::IsLandblockRealized(uint32 LandblockWord, bool bIndoors, uint32 FullCellId) const
 {
 	if (bIndoors)
 	{
-		// Indoors the overworld is suppressed; the dungeon cell geometry is the signal.
+		// Indoors the overworld is suppressed; the player's own room is the signal. It is listed once it is built.
+		// An open shaft or pit is built without one actor and is ready too: waiting for one held portal space for
+		// its whole 40 s limit.
 		const TArray<TWeakObjectPtr<AActor>>* Cell = State().EnvCellActors.Find(FullCellId);
-		return Cell != nullptr && Cell->Num() > 0;
+		return Cell && (!Cell->IsEmpty() || DrawsNothing(FullCellId));
 	}
 	const TWeakObjectPtr<AActor>* Terrain = State().TerrainActors.Find(LandblockWord);
 	if (Terrain == nullptr || !Terrain->IsValid())

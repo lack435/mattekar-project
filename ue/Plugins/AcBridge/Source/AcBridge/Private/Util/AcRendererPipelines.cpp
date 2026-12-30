@@ -9,6 +9,7 @@
 #include "MeshMaterialShader.h"
 #include "Misc/App.h"
 #include "PipelineStateCache.h"
+#include "PSOPrecacheSettings.h"
 #include "RenderingThread.h"
 #include "RHIGlobals.h"
 
@@ -50,15 +51,16 @@ using FCloudViewPermutation = TShaderPermutationDomain<FCloudPerSampleTransmitta
 	FCloudLocalLights, FCloudMinAndMaxDepth, FCloudLocalFogVolume, FCloudDebugViewMode>;
 }
 
-static void RequestComputePipeline(const TShaderRef<FShader>& Shader)
+static FPSOPrecacheRequestResult RequestComputePipeline(const TShaderRef<FShader>& Shader)
 {
 	FPSOPrecacheRequestParams Params;
 	Params.PrecachePriority = EPSOPrecachePriority::High;
 	if (FRHIShader* Compute = Shader.GetRHIShaderBase(SF_Compute, /*bRequired*/ false))
 	{
-		PipelineStateCache::PrecacheComputePipelineState(
+		return PipelineStateCache::PrecacheComputePipelineState(
 			FComputePipelineStateInitializer(static_cast<FRHIComputeShader*>(Compute), Shader.GetSpecializationConstants()), Params);
 	}
+	return {};
 }
 
 void AcRendererPipelines::RequestAtStartup()
@@ -84,6 +86,65 @@ void AcRendererPipelines::RequestAtStartup()
 		{
 			RequestComputePipeline(Shader);
 		}
+	});
+}
+
+// The shaders of MegaLights that the engine asks for ahead itself (PrecacheComputePipelineStatesForGlobalShaders), chosen as
+// it chooses them. The types are private to the renderer, so they are found by their source folder.
+static TArray<TShaderRef<FShader>> FindMegaLightsShaders(const FGlobalShaderMap& Shaders)
+{
+	FPlatformTypeLayoutParameters LayoutParameters;
+	LayoutParameters.InitializeForPlatform(nullptr);
+	const EShaderPermutationFlags Flags = GetShaderPermutationFlags(LayoutParameters);
+	TArray<TShaderRef<FShader>> Found;
+	for (TLinkedList<FShaderType*>::TIterator It(FShaderType::GetTypeList()); It; It.Next())
+	{
+		FGlobalShaderType* Type = It->GetGlobalShaderType();
+		if (!Type || Type->GetFrequency() != SF_Compute
+			|| !FStringView(Type->GetShaderFilename()).StartsWith(TEXTVIEW("/Engine/Private/MegaLights/")))
+		{
+			continue;
+		}
+		for (int32 PermutationId = 0; PermutationId < Type->GetPermutationCount(); ++PermutationId)
+		{
+			if (Type->ShouldCompilePermutation(GMaxRHIShaderPlatform, PermutationId, Flags)
+				&& Type->ShouldPrecachePermutation(GMaxRHIShaderPlatform, PermutationId, Flags) == EShaderPermutationPrecacheRequest::Precached)
+			{
+				const TShaderRef<FShader> Shader = Shaders.GetShader(Type, PermutationId);
+				if (Shader.IsValid())
+				{
+					Found.Add(Shader);
+				}
+			}
+		}
+	}
+	return Found;
+}
+
+void AcRendererPipelines::PutMegaLightsFirst()
+{
+	check(IsInGameThread());
+	// The editor does not ask for the engine's shaders ahead (DefaultEngine.ini, #9327), so there is no queue to go before.
+	const FGlobalShaderMap* Shaders = FApp::CanEverRender() && PipelineStateCache::IsPSOPrecachingEnabled()
+		&& UPSOPrecacheSettingsManager::GetSettings().GlobalShaderMode != 0 ? GetGlobalShaderMap(GMaxRHIShaderPlatform) : nullptr;
+	if (!Shaders)
+	{
+		return;
+	}
+	ENQUEUE_RENDER_COMMAND(AcPutMegaLightsFirst)([MegaLights = FindMegaLightsShaders(*Shaders)](FRHICommandListImmediate&)
+	{
+		int32 Waiting = 0;
+		for (const TShaderRef<FShader>& Shader : MegaLights)
+		{
+			// Asking again for one already in the queue does not move it.
+			const FPSOPrecacheRequestResult Request = RequestComputePipeline(Shader);
+			if (Request.RequestID.IsValid() && PipelineStateCache::IsPrecaching(Request.RequestID))
+			{
+				PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::High, Request.RequestID);
+				++Waiting;
+			}
+		}
+		UE_LOG(LogAcBridge, Log, TEXT("[megalights] %d pipelines, %d still to compile: before the engine's others"), MegaLights.Num(), Waiting);
 	});
 }
 

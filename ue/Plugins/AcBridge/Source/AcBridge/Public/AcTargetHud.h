@@ -224,6 +224,16 @@ public:
 	bool IsShowingDetails() const { return AreDetailsShown(); }
 	/** Opens the Details as Examine does, or folds them while they show: the disclosure tab, and a gamepad's Inspect. */
 	void ToggleDetails();
+	/**
+	 * #10361: the player asked for an item's details (Inspect in its menu, a right-click on a vendor's goods), which the
+	 * caller asks the server for: they show, opened if they were folded. The item is the selection by the next frame,
+	 * but for a gamepad's target in the world, which stays the target: then the panel shows the item until EndInspect.
+	 */
+	void Inspect(int64 Iid, const FString& Name);
+	/** The panel shows the target again, its Details open or folded as they were. */
+	void EndInspect();
+	/** The panel shows an item that is not the selection. */
+	bool IsInspecting() const { return BeforeInspect.IsSet(); }
 	/** #10037: draw the frame over the other HUD panels while its Details lie over one. Never from a paint. */
 	void SyncDrawOrder();
 	/**
@@ -299,6 +309,8 @@ private:
 	bool IsNativeAppraisalSpaced() const;
 	/** Push a selection snapshot into the widgets + panel visibility. */
 	void ApplySelection(const FAcUiSelection& Selection);
+	/** The last answer about the object the panel shows. */
+	FAcUiAppraisal GetShownAppraisal() const;
 	/** Show a matching structured appraisal, or collapse the details panel. */
 	void ApplyAppraisal(const FAcUiAppraisal& Appraisal);
 	void PaintAccent();
@@ -415,6 +427,15 @@ private:
 	bool bLockedOn = false;
 	/** The Details section's session state. */
 	AcTargetHud::FDetailsState DetailsState;
+	/** #10361: what the panel goes back to after the item it shows now; set only while it shows one. */
+	struct FBeforeInspect
+	{
+		FAcUiSelection Selection;
+		AcTargetHud::FDetailsState Details;
+	};
+	TOptional<FBeforeInspect> BeforeInspect;
+	/** The item's answer, which the model keeps for its selection only. */
+	FAcUiAppraisal InspectedAppraisal;
 
 	/**
 	 * Guards the one-time palette registration of the bound parts. RebuildWidget can run again

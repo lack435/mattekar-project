@@ -165,6 +165,10 @@ void UAcPreWorldScreen::RebuildCreateSkills()
 			FocusControl(Held->GetIsEnabled() ? static_cast<UWidget*>(Held)
 				: Other && Other->GetIsEnabled() ? static_cast<UWidget*>(Other) : CreationSkillRows.FindRef(FocusedSkill).Get());
 		}
+		else if (FocusedDirection == 0 && bLayout)
+		{
+			FocusControl(CreationSkillRows.FindRef(FocusedSkill));
+		}
 	}
 	RefreshCreateSkillWords();
 }

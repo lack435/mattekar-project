@@ -36,6 +36,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
@@ -466,6 +467,26 @@ EAcUiTone UAcUiListRow::GetCellTone(int32 Column) const
 	return CellTones.IsValidIndex(Column) ? CellTones[Column] : EAcUiTone::Normal;
 }
 
+void UAcUiListRow::SetNote(int32 Column, const FText& Note, EAcUiTone Tone, TOptional<float> Share)
+{
+	const bool bSameParts = NoteColumn == Column && NoteText.IsEmpty() == Note.IsEmpty() && NoteShare.IsSet() == Share.IsSet();
+	if (bSameParts && NoteText.EqualTo(Note) && NoteTone == Tone && NoteShare == Share)
+	{
+		return;
+	}
+	NoteColumn = Column;
+	NoteText = Note;
+	NoteTone = Tone;
+	NoteShare = Share;
+	if (!bSameParts && MyButton.IsValid())
+	{
+		BuildCells();
+		ApplyTheme();
+		return;
+	}
+	ApplyNote();
+}
+
 void UAcUiListRow::SetSelected(bool bInSelected)
 {
 	if (bSelected != bInSelected)
@@ -656,6 +677,49 @@ void UAcUiListRow::SyncCellState()
 	}
 }
 
+TSharedRef<SWidget> UAcUiListRow::BuildNote(const TSharedRef<STextBlock>& Text)
+{
+	// Short of room, a name gives way to its note and any smaller fact keeps its own.
+	const bool bNameGives = NoteColumn == 0;
+	SAssignNew(NoteBlock, STextBlock)
+		.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		.Clipping(EWidgetClipping::ClipToBounds);
+	NoteBlock->AddMetadata(MakeShared<FTagMetaData>(FName(AcUiTextCheck::ElidingTextTag)));
+	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillContentWidth(0.0f, bNameGives ? 1.0f : 0.0f).VAlign(VAlign_Center)[Text]
+		+ SHorizontalBox::Slot().FillContentWidth(0.0f, bNameGives ? 0.0f : 1.0f).VAlign(VAlign_Center)
+			.Padding(FMargin(AcUiKitMetrics::ListNoteGap, 0.0f, 0.0f, 0.0f))[NoteBlock.ToSharedRef()];
+	if (NoteShare)
+	{
+		NoteBarStyle = AcUiKitStyle::MakeProgressStyle(AcUiKitMetrics::ListNoteBarHeight, AcUiPresentation::IsHighContrast());
+		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(AcUiKitMetrics::ListNoteGap * 0.5f, 0.0f, 0.0f, 0.0f))
+		[
+			SNew(SBox).WidthOverride(AcUiKitMetrics::ListNoteBarWidth).HeightOverride(AcUiKitMetrics::ListNoteBarHeight)
+			[
+				SAssignNew(NoteBar, SProgressBar).Style(&NoteBarStyle).BorderPadding(FVector2D(1.0, 1.0))
+			]
+		];
+	}
+	return Line;
+}
+
+void UAcUiListRow::ApplyNote()
+{
+	const bool bHighContrast = AcUiPresentation::IsHighContrast();
+	if (NoteBlock)
+	{
+		NoteBlock->SetText(NoteText);
+		NoteBlock->SetFont(AcTextStyle::Font(AcTextStyle::EAcTextRole::Body, AcTextStyle::EAcTextSurface::Hud, TextSize));
+		NoteBlock->SetColorAndOpacity(FSlateColor(AcUiKitStyle::ToneColor(NoteTone, bHighContrast)));
+	}
+	if (NoteBar)
+	{
+		NoteBarStyle = AcUiKitStyle::MakeProgressStyle(AcUiKitMetrics::ListNoteBarHeight, bHighContrast);
+		NoteBar->SetStyle(&NoteBarStyle);
+		NoteBar->SetPercent(NoteShare);
+	}
+}
+
 void UAcUiListRow::BuildCells()
 {
 	if (!MyButton.IsValid())
@@ -665,6 +729,8 @@ void UAcUiListRow::BuildCells()
 	CellBoxes.Reset();
 	CellTextBlocks.Reset();
 	CellImages.Reset();
+	NoteBlock.Reset();
+	NoteBar.Reset();
 	CellBoxes.SetNum(Columns.Num());
 	CellTextBlocks.SetNum(Columns.Num());
 	CellImages.SetNum(Columns.Num());
@@ -751,6 +817,10 @@ void UAcUiListRow::BuildCells()
 			}
 			CellTextBlocks[Column] = Text;
 			Content = Text;
+			if (Column == NoteColumn && !NoteText.IsEmpty() && !bHeader)
+			{
+				Content = BuildNote(Text);
+			}
 		}
 		TSharedRef<SBox> Box = SAssignNew(CellBoxes[Column], SBox)
 			.HAlign(Align)
@@ -889,6 +959,7 @@ void UAcUiListRow::ApplyTheme()
 			const TSharedPtr<SAcUiListRowButton> RowButton = StaticCastSharedPtr<SAcUiListRowButton>(MyButton);
 			RowButton->SetSkinRow(bSkinDrawn, bSelected);
 			RowButton->SetQuiet(bPaintQuiet, bSelected);
+			RowButton->SetChosen(bSelected);
 		}
 	}
 	SetBackgroundColor(FLinearColor::White);
@@ -905,6 +976,7 @@ void UAcUiListRow::ApplyTheme()
 		}
 		ApplyCell(Column);
 	}
+	ApplyNote();
 }
 
 void UAcUiListRow::ApplyCell(int32 Column)
@@ -986,6 +1058,8 @@ void UAcUiListRow::ReleaseSlateResources(bool bReleaseChildren)
 	CellBoxes.Reset();
 	CellTextBlocks.Reset();
 	CellImages.Reset();
+	NoteBlock.Reset();
+	NoteBar.Reset();
 	HeaderRule.Reset();
 }
 

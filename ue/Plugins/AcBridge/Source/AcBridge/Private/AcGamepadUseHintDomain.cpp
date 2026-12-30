@@ -40,12 +40,13 @@ void UAcGamepadUseHintDomain::OnBridgeLost()
 bool UAcGamepadUseHintDomain::IsWanted(const FAcFrameContextV2& Ctx) const
 {
 	const UAcBridgeInput* const Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
-	if (!Input || !Ctx.bInWorld || !Ctx.World || !Mirror || !Input->OffersGamepadUse())
-	{
-		return false;
-	}
+	return Input && Ctx.bInWorld && Ctx.World && Mirror && Input->OffersGamepadUse() && IsWorldAtHand();
+}
+
+bool UAcGamepadUseHintDomain::IsWorldAtHand() const
+{
 	// The destination's things are there already while the portal tunnel still covers them or opens.
-	const UAcTeleportGate* const Gate = Subsystem->GetDomain<UAcTeleportGate>();
+	const UAcTeleportGate* const Gate = Subsystem ? Subsystem->GetDomain<UAcTeleportGate>() : nullptr;
 	if (Gate && Gate->IsHolding())
 	{
 		return false;

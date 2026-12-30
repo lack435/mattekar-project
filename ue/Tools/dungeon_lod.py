@@ -59,15 +59,22 @@ def level_extents(mesh, level=0):
             [max(point[axis] for point in points) for axis in range(3)])
 
 
-def measure(mesh):
+def measure(mesh, refuse_broken=False):
     """The surface move at each of this mesh's swaps, in centimetres."""
     levels = [read_level(mesh, level) for level in range(mesh.get_num_lods())]
-    return [budget.surface_move(fine, coarse) for fine, coarse in zip(levels, levels[1:])]
+    distances = [budget.surface_distances(fine, coarse) for fine, coarse in zip(levels, levels[1:])]
+    if refuse_broken and distances and len(levels[0]) >= budget.HEAVY_TRIANGLES:
+        lost, added = budget.strayed_shares(distances[0], budget.STRAY_CM)
+        if max(lost, added) > budget.MOST_STRAYED:
+            raise RuntimeError('%s LOD1 is a broken reduction: it lost %.1f%% of LOD0, and %.1f%% of its own surface is '
+                               'new, beyond %d cm (docs/dungeon-lods.md)'
+                               % (mesh.get_name(), 100 * lost, 100 * added, budget.STRAY_CM))
+    return [budget.typical_move(both_ways) for both_ways in distances]
 
 
 def plan(mesh):
-    """Moves, swap distances and thresholds this mesh should use."""
-    moves = measure(mesh)
+    """Moves, swap distances and thresholds this mesh should use. Raises on a broken reduction."""
+    moves = measure(mesh, refuse_broken=True)
     distances = budget.swap_distances(moves, floors_for(mesh))
     return moves, distances, budget.screen_sizes(mesh.get_bounds().sphere_radius, distances)
 

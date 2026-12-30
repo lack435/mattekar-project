@@ -222,6 +222,7 @@ public:
 	virtual void OnBridgeLost() override;
 	bool IsWorldPresentationDomain() const override { return true; }
 
+	/** Fade a character the camera has come close to, and everything it holds. */
 	void SetCameraDissolve(uint32 ObjectId, float Dissolve);
 	// bOutdoor selects ac.LightIntensityScaleOutdoor (outdoor landcell objects and landscape
 	// building/scenery setups) over ac.LightIntensityScale; see the cvar comments. A light a
@@ -343,6 +344,7 @@ private:
 	friend class FAcEffectsContactPuffDriftTest;
 	friend class FAcBronzeDoorTest;
 	friend class FAcFrontSurfaceFadeTest;
+	friend class FAcObjectMirrorHeldObjectsTest;
 	friend class FAcTranslucentActorWeatherTest;
 	friend class FAcPartDissolveTest;
 	friend class FAcStaticParticleProgramTest;
@@ -774,6 +776,9 @@ private:
 	TArray<FAcActiveDissolve> ActiveDissolves;
 	TMap<uint32, float> ActorDissolveHold;
 	TMap<uint32, float> CameraDissolveHold;
+	/** The held items the last camera fade took along, so one put away or dropped meanwhile comes back solid. */
+	TArray<uint32> CameraFadedHeldItems;
+	void HoldCameraDissolve(uint32 ObjectId, float Dissolve);
 	/** An effect of the body itself (its Setup's default script: an Empyrean's eyes) fades with the body the camera
 	 *  has come close to (#10053). A cast on its hands does not. */
 	float BodyEffectOpacity(uint32 ObjectId, uint32 ScriptId, uint32 DefaultScriptId) const;

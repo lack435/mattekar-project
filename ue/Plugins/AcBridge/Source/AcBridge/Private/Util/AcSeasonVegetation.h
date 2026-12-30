@@ -4,6 +4,7 @@
 #include "HAL/Platform.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
+#include "UObject/NameTypes.h"
 #include "Util/AcSeasonTerrainCover.h"
 
 class UAcWorldStreamer;
@@ -142,6 +143,48 @@ namespace AcSeasonVegetation
 	{
 		// Copperthorn shares the mounds' bloom response. Its woody core must stay visible.
 		return ModelId == 0x02001293 || ModelId == 0x02001294 || ModelId == 0x02002246;
+	}
+
+	/** Walk-through leafy mound family sharing the DarkMoss motion, rustle, shed and snow-puff path (#9844, #10300). */
+	enum class ELeafyMoundKind : uint8
+	{
+		None = 0,
+		DarkMoss,
+		VioletFlowering,
+		GoldFlowering,
+	};
+
+	inline ELeafyMoundKind ClassifyLeafyMoundMeshName(FName MeshName)
+	{
+		if (MeshName == TEXT("darkmoss-cushion") || MeshName == TEXT("darkmoss-crescent") ||
+			MeshName == TEXT("darkmoss-lobe"))
+		{
+			return ELeafyMoundKind::DarkMoss;
+		}
+		if (MeshName == TEXT("temperate-violet-mound"))
+		{
+			return ELeafyMoundKind::VioletFlowering;
+		}
+		if (MeshName == TEXT("temperate-gold-mound"))
+		{
+			return ELeafyMoundKind::GoldFlowering;
+		}
+		return ELeafyMoundKind::None;
+	}
+
+	inline bool IsLeafyMoundMeshName(FName MeshName)
+	{
+		return ClassifyLeafyMoundMeshName(MeshName) != ELeafyMoundKind::None;
+	}
+
+	/** DarkMoss sheds sparse frosted leaves in winter; flowering mounds shed a snow puff only (#10300). */
+	inline bool ShouldEmitLooseMoundBits(ELeafyMoundKind Kind, float WinterCover)
+	{
+		if (Kind == ELeafyMoundKind::None)
+		{
+			return false;
+		}
+		return Kind == ELeafyMoundKind::DarkMoss || WinterCover < 0.20f;
 	}
 
 	inline bool IsBankPlant(uint32 ModelId)

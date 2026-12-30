@@ -20,6 +20,9 @@ public:
 	void SetMarker(UAcPreWorldTownMarker& InMarker);
 	UAcPreWorldTownMarker* GetMarker() const { return Marker; }
 
+protected:
+	TSharedRef<SWidget> RebuildWidget() override;
+
 private:
 	UFUNCTION()
 	void HandleClicked();

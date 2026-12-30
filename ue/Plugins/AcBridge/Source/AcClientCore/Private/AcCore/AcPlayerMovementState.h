@@ -197,6 +197,7 @@ namespace AcCore
 		float PartScale = 1.0f;
 		std::optional<double> JumpStarted;
 		std::optional<uint32_t> MovingToTarget;
+		/** The rate a server MoveTo brought: only for a player whose own is not known yet. */
 		std::optional<float> MoveToRunRate;
 		std::optional<uint16_t> WaitingForTeleport;
 		// The notice came, the position it announces has not.
@@ -222,6 +223,8 @@ namespace AcCore
 		std::optional<uint16_t> ServerActionStamp;
 		float Height = 0.0f;
 		float RunRate = 1.0f;
+		/** The player's qualities gave RunRate. */
+		bool bRunRateKnown = false;
 		float Burden = 0.0f;
 		uint32_t JumpSkill = 0;
 		float LastServerDistance = 0.0f;

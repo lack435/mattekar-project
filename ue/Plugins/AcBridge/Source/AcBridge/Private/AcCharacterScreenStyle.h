@@ -87,8 +87,11 @@ namespace AcCharacterScreenStyle
 
 	/** A dark panel the scene shows faintly through, in a quiet edge; solid in high contrast. The caller sets its content. */
 	UBorder* MakePanel(UWidgetTree& Tree, FName Name);
-	/** Apply the character-screen panel brush (dark translucent or solid High Contrast) to an existing border. */
-	void PaintPanel(UBorder& Panel);
+	/** Apply the character-screen panel brush (dark translucent or solid High Contrast) to an existing border.
+	 *  bInUse: the panel a gamepad is in, where there are two. */
+	void PaintPanel(UBorder& Panel, bool bInUse = false);
+	/** The panel's own ground, solid, in its shape: over a panel it makes it stand back by the border's opacity. */
+	void PaintVeil(UBorder& Veil);
 	/** Title on the left and Note, muted, on the right, over a thin rule. OutNote may be ignored for a fixed note. */
 	UVerticalBox* MakeHeading(UWidgetTree& Tree, FName Name, const FText& Title, UTextBlock*& OutNote);
 	/** Give text set straight on the scene the soft shadow it needs over bright ground. */

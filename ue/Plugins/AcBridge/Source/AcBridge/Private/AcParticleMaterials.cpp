@@ -2,6 +2,7 @@
 
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
 static const TCHAR* ParticleMasterPath(const FAcRuntimeMaterialBindingData& Binding, float Opacity)

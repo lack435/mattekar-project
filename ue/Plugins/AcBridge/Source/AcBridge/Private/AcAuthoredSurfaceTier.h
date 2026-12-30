@@ -1,10 +1,10 @@
 #pragma once
 
 #include "Containers/Map.h"
+#include "Materials/MaterialInterface.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UAcAssetLibrary;
-class UMaterialInterface;
 class UObject;
 class UStaticMeshComponent;
 

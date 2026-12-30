@@ -23,6 +23,7 @@
 #include "MattekarRenditionSubsystem.h"
 #include "Util/AcFrameMath.h"
 #include "Util/AcMeshCollision.h"
+#include "Util/AcParticleWind.h"
 
 static TAutoConsoleVariable<int32> CVarMoundExtras(
 	TEXT("ac.MoundExtras"), 1,
@@ -446,6 +447,7 @@ bool UAcSpringPetalDomain::EnsureMoundLeafRig(UWorld& World, uint32 LandblockWor
 	MoundLeafTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector),
 		AcSpringPetals::MaxMoundLooseLeaves);
 	MoundLeafCoverCache.Init(-1.0f, AcSpringPetals::MaxMoundLooseLeaves);
+	MoundLeafKindCache.Init(MAX_uint8, AcSpringPetals::MaxMoundLooseLeaves);
 	MoundLeafInstances->AddInstances(MoundLeafTransforms, false, false);
 	MoundLeafInstances->SetVisibility(false, false);
 	MoundLeafActiveCount = 0;
@@ -488,10 +490,29 @@ void UAcSpringPetalDomain::DrawMoundLeaves()
 		const FQuat Rotation = Leaf.bResting ? Heading : Heading *
 			FQuat(FVector::RightVector, -0.94f * Leaf.Swing(Leaf.Age)) *
 			FQuat(FVector::ForwardVector, 0.55f * Flutter + 0.28f * FMath::Sin(Leaf.Phase));
-		const float Scale = (0.90f + 0.24f * FMath::Cos(Leaf.Phase)) * Vis;
+		float BaseScale = 0.90f;
+		float ScaleSpread = 0.24f;
+		if (Leaf.MoundLeafKind == 1 || Leaf.MoundLeafKind == 3)
+		{
+			BaseScale = 0.52f;
+			ScaleSpread = 0.14f;
+		}
+		else if (Leaf.MoundLeafKind == 2 || Leaf.MoundLeafKind == 4)
+		{
+			BaseScale = 0.34f;
+			ScaleSpread = 0.08f;
+		}
+		const float Scale = (BaseScale + ScaleSpread * FMath::Cos(Leaf.Phase)) * Vis;
 		MoundLeafTransforms[Count] = FTransform(Rotation, Leaf.Location - Origin, FVector(Scale));
 		const float Cover = *Leaf.MoundWinterCover;
 		MaxCover = FMath::Max(MaxCover, Cover);
+		if (MoundLeafKindCache[Count] != Leaf.MoundLeafKind)
+		{
+			MoundLeafKindCache[Count] = Leaf.MoundLeafKind;
+			// Custom data float 0 selects the loose-bit pigment on M_DarkMossLooseLeaf (0 = DarkMoss unchanged).
+			MoundLeafInstances->SetCustomDataValue(Count, 0, static_cast<float>(Leaf.MoundLeafKind), false);
+			bAnyDynamic = true;
+		}
 		if (!FMath::IsNearlyEqual(MoundLeafCoverCache[Count], Cover, 0.02f))
 		{
 			MoundLeafCoverCache[Count] = Cover;
@@ -619,10 +640,14 @@ void UAcSpringPetalDomain::GatherNearbyMounds(const UWorld& World, const FVector
 					}
 					// Precompute expanded world AABB and inverse transform once per gather so per-frame
 					// overlap tests never touch UStaticMeshComponent or ISM transforms.
-					FBox PaddedLocal = Local.ExpandBy(FVector(75.0, 75.0, 60.0));
-					const FBox WorldBounds = PaddedLocal.TransformBy(Transform);
+					const FBox UnpaddedWorld = Local.TransformBy(Transform);
+					const FBox WorldBounds = UnpaddedWorld.ExpandBy(FVector(75.0, 75.0, 60.0));
+					const FVector Scale = Transform.GetScale3D().GetAbs();
+					const AcSeasonVegetation::ELeafyMoundKind Kind =
+						AcSeasonVegetation::ClassifyLeafyMoundMeshName(Mesh->GetFName());
 					NearbyMoundsUnion += WorldBounds;
-					NearbyMounds.Add(FMoundHost{WorldBounds, Transform.Inverse(), Local, Cover, Frost, Word});
+					NearbyMounds.Add(FMoundHost{WorldBounds, Transform.Inverse(), Local, Scale,
+						static_cast<float>(UnpaddedWorld.Max.Z), Cover, Frost, Word, Kind});
 				});
 		}
 	}
@@ -630,8 +655,13 @@ void UAcSpringPetalDomain::GatherNearbyMounds(const UWorld& World, const FVector
 }
 
 int32 UAcSpringPetalDomain::ScatterMoundLeaves(UWorld& World, const FVector& BodyAbsoluteCm,
-	const FVector& VelocityCmPerSec, float BodyRadiusCm, float WinterCover, float FrostCover, uint32 LandblockWord)
+	const FVector& VelocityCmPerSec, float BodyRadiusCm, float WinterCover, float FrostCover, uint32 LandblockWord,
+	AcSeasonVegetation::ELeafyMoundKind Kind, float MoundTopWorldZCm)
 {
+	if (!AcSeasonVegetation::ShouldEmitLooseMoundBits(Kind, WinterCover))
+	{
+		return 0;
+	}
 	if (!Season || !EnsureMoundLeafRig(World, LandblockWord))
 	{
 		return 0;
@@ -640,13 +670,27 @@ int32 UAcSpringPetalDomain::ScatterMoundLeaves(UWorld& World, const FVector& Bod
 	const float Speed01 = FMath::Clamp((Speed - 45.0f) / 480.0f, 0.0f, 1.0f);
 	const float SizeScale = FMath::Clamp(BodyRadiusCm / 38.0f, 0.7f, 1.35f);
 	const bool bWinterMound = WinterCover >= 0.20f;
-	// Keep mound leaves sparse; in winter a few frosted leaves are enough.
+	const bool bFlowering = Kind != AcSeasonVegetation::ELeafyMoundKind::DarkMoss;
+	// Keep mound leaves sparse; in winter DarkMoss sheds a few frosted leaves while flowering mounds use snow puffs only.
 	const int32 MaxCap = bWinterMound ? 8 : AcSpringPetals::MaxMoundLooseLeaves;
-	const int32 Burst = bWinterMound ? 1 : FMath::Clamp(FMath::RoundToInt(FMath::Lerp(1.0f, 2.5f, Speed01) * SizeScale), 1, 3);
+	const int32 Burst = bFlowering
+		? FMath::Clamp(FMath::RoundToInt(FMath::Lerp(1.0f, 1.8f, Speed01) * SizeScale), 1, 2)
+		: (bWinterMound ? 1 : FMath::Clamp(FMath::RoundToInt(FMath::Lerp(1.0f, 2.5f, Speed01) * SizeScale), 1, 3));
+	const uint8 BaseLeafKind = Kind == AcSeasonVegetation::ELeafyMoundKind::VioletFlowering ? 1
+		: (Kind == AcSeasonVegetation::ELeafyMoundKind::GoldFlowering ? 3 : 0);
 	const FVector OriginUe = BodyAbsoluteCm - FVector(World.OriginLocation);
+	float MinZ = 76.0f;
+	float MaxZ = 122.0f;
+	if (bFlowering && MoundTopWorldZCm > OriginUe.Z)
+	{
+		const float HeightCm = static_cast<float>(MoundTopWorldZCm - OriginUe.Z);
+		MinZ = FMath::Clamp(HeightCm * 0.45f, 18.0f, 76.0f);
+		MaxZ = FMath::Clamp(HeightCm * 0.92f, 34.0f, 122.0f);
+	}
 	const double StartTime = FPlatformTime::Seconds();
 	const int32 Emitted = Simulation.ScatterMoundLeaves(
-		OriginUe, VelocityCmPerSec, BodyRadiusCm, Burst, FrostCover, static_cast<float>(OriginUe.Z), MaxCap);
+		OriginUe, VelocityCmPerSec, BodyRadiusCm, Burst, FrostCover, static_cast<float>(OriginUe.Z), MaxCap,
+		BaseLeafKind, MinZ, MaxZ);
 	MoundPerf.LeafSimUs += (FPlatformTime::Seconds() - StartTime) * 1e6;
 	return Emitted;
 }
@@ -729,6 +773,8 @@ bool UAcSpringPetalDomain::UpdateMoundInteractions(const FAcFrameContextV2& Ctx,
 		float BestWinterCover = -1.0f;
 		float BestFrostCover = 0.0f;
 		uint32 BestLandblock = 0;
+		AcSeasonVegetation::ELeafyMoundKind BestKind = AcSeasonVegetation::ELeafyMoundKind::DarkMoss;
+		float BestTopWorldZCm = 0.0f;
 		for (const FMoundHost& Mound : NearbyMounds)
 		{
 			if (!Mound.WorldBounds.IsInsideOrOn(BodyUe))
@@ -736,12 +782,16 @@ bool UAcSpringPetalDomain::UpdateMoundInteractions(const FAcFrameContextV2& Ctx,
 				continue;
 			}
 			const FVector Local = Mound.InverseWorldTransform.TransformPosition(BodyUe);
-			if (Local.Z > Mound.LocalBounds.Max.Z + 45.0 || Local.Z < Mound.LocalBounds.Min.Z - 60.0)
+			const double LocalPadX = BodyRadius / FMath::Max(Mound.WorldScale.X, 0.1);
+			const double LocalPadY = BodyRadius / FMath::Max(Mound.WorldScale.Y, 0.1);
+			const double LocalPadZTop = 45.0 / FMath::Max(Mound.WorldScale.Z, 0.1);
+			const double LocalPadZBottom = 60.0 / FMath::Max(Mound.WorldScale.Z, 0.1);
+			if (Local.Z > Mound.LocalBounds.Max.Z + LocalPadZTop || Local.Z < Mound.LocalBounds.Min.Z - LocalPadZBottom)
 			{
 				continue;
 			}
-			if (Local.X < Mound.LocalBounds.Min.X - BodyRadius || Local.X > Mound.LocalBounds.Max.X + BodyRadius ||
-				Local.Y < Mound.LocalBounds.Min.Y - BodyRadius || Local.Y > Mound.LocalBounds.Max.Y + BodyRadius)
+			if (Local.X < Mound.LocalBounds.Min.X - LocalPadX || Local.X > Mound.LocalBounds.Max.X + LocalPadX ||
+				Local.Y < Mound.LocalBounds.Min.Y - LocalPadY || Local.Y > Mound.LocalBounds.Max.Y + LocalPadY)
 			{
 				continue;
 			}
@@ -751,6 +801,8 @@ bool UAcSpringPetalDomain::UpdateMoundInteractions(const FAcFrameContextV2& Ctx,
 				BestWinterCover = Cover;
 				BestFrostCover = Mound.FrostCover;
 				BestLandblock = Mound.LandblockWord;
+				BestKind = Mound.Kind;
+				BestTopWorldZCm = Mound.TopWorldZCm;
 			}
 		}
 		if (BestWinterCover < 0.0f)
@@ -855,7 +907,8 @@ bool UAcSpringPetalDomain::UpdateMoundInteractions(const FAcFrameContextV2& Ctx,
 		const float Speed01 = FMath::Clamp((Speed2D - 45.0f) / 480.0f, 0.0f, 1.0f);
 		if (bFreshEntry || Now >= State.NextLeafSeconds)
 		{
-			ScatterMoundLeaves(World, Mover.EndAbsoluteCm, Velocity, BodyRadius, BestWinterCover, BestFrostCover, BestLandblock);
+			ScatterMoundLeaves(World, Mover.EndAbsoluteCm, Velocity, BodyRadius, BestWinterCover, BestFrostCover,
+				BestLandblock, BestKind, BestTopWorldZCm);
 			State.NextLeafSeconds = Now + FMath::Lerp(0.80, 0.36, Speed01);
 		}
 		if (BestWinterCover >= 0.20f && Speed2D >= 55.0f && (bFreshEntry || Now >= State.NextSnowSeconds))

@@ -13,6 +13,7 @@
 #include "AcRetailUserPreferences.h"
 #include "AcUiModel.h"
 #include "Kit/AcUiTabGroupDrag.h"
+#include "Templates/SubclassOf.h"
 #include "InputCoreTypes.h"
 #include "AcChatDomain.generated.h"
 
@@ -287,6 +288,8 @@ public:
 	UAcChatWidget* FindTabWindow(const FString& TabId) const;
 	/** The window WindowKey (empty: the Chat window), or null. */
 	UAcChatWidget* FindWindow(const FString& WindowKey) const;
+	/** #10364: some chat window shows Line, the log's newest, to the player now. */
+	bool IsNewestLineInView(const FAcChatLogLine& Line) const;
 
 	//~ Chat colours and Chat Settings (ADR 0046 P3-27c; AcChatDomainColors.cpp)
 	/**

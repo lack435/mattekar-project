@@ -15,6 +15,7 @@
 #include "AcRuntimeContentCacheDomain.h"
 #include "AcRuntimeSkeletalCacheDomain.h"
 #include "AcRuntimeAnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "Util/AcManifest.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/CommandLine.h"

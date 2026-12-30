@@ -3,6 +3,7 @@
 #include "AcFlameFlicker.h"
 #include "Components/PointLightComponent.h"
 #include "CoreGlobals.h"
+#include "Engine/Scene.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 

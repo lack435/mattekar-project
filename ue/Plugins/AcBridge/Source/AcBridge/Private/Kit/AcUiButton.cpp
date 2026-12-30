@@ -429,6 +429,7 @@ void UAcUiButton::ApplyTheme()
 			? TOptional<SAcUiPlateButton::FLuminous>({bShowsShellFocus, bLuminousStill})
 			: TOptional<SAcUiPlateButton::FLuminous>());
 		PlateButton->SetMinBoxSize(ComputeThemeMinBoxSize(Skin));
+		PlateButton->SetPadLightShape(IsGlyphRole(), Role == EAcUiButtonRole::Ghost);
 	}
 	SetBackgroundColor(FLinearColor::White);
 	SetColorAndOpacity(FLinearColor::White);
@@ -490,6 +491,11 @@ void UAcUiButton::SetSkinSign(FName SignFamily)
 {
 	SkinSign = SignFamily;
 	ApplyTheme();
+}
+
+TSharedPtr<SWidget> UAcUiButton::GetSlateButton() const
+{
+	return MyButton;
 }
 
 void UAcUiButton::SetSkinPlated(bool bInSkinPlated)
@@ -634,6 +640,7 @@ TSharedRef<SWidget> UAcUiButton::RebuildWidget()
 	PlateButton->SetSkin(InitialSkin);
 	PlateButton->SetMinBoxSize(ComputeThemeMinBoxSize(InitialSkin));
 	PlateButton->SetPadFocusable(bPadFocusable);
+	PlateButton->SetPadLightShape(IsGlyphRole(), Role == EAcUiButtonRole::Ghost);
 	if (bShellFocusable)
 	{
 		// A key on a button a click focused: the keyboard has it now, so its edge shows (#7714).

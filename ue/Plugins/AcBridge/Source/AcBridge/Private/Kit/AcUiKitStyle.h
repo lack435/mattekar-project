@@ -404,6 +404,9 @@ namespace AcUiKitStyle
 	/** The meter's style: its track in the edge (the background) and its fill, the kit's meter height. */
 	FProgressBarStyle MakeVitalMeterStyle(const FVitalMeterPaint& Paint);
 
+	/** How far something is: the accent on a meter's track, with round ends. */
+	FProgressBarStyle MakeProgressStyle(float Height, bool bHighContrast);
+
 	/** What an item slot shows now (UAcUiItemSlot), which decides its paint. */
 	struct FItemSlotState
 	{
@@ -490,4 +493,13 @@ namespace AcUiKitStyle
 	 * with no plate of its own (a check box, a slider), drawn ShellFocusOutset outside its bounds.
 	 */
 	FSlateBrush MakeShellFocusOutline(bool bHighContrast);
+
+	/**
+	 * What lies under that outline where a whole row is lit for a gamepad (#10354): the selected row's plate without its
+	 * edge.
+	 */
+	FSlateBrush MakeShellFocusPlate(bool bHighContrast);
+
+	/** A chosen row while the pad is on another control (#10353): under half of the selected row's light. */
+	FSlateBrush MakeQuietChoice(bool bHighContrast);
 }

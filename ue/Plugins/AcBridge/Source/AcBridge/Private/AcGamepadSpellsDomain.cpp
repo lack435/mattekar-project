@@ -88,6 +88,7 @@ void UAcGamepadSpellsDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 		Walk.LetGo();
 	}
 	bWasOpen = bOpen;
+	Input->TakeGamepadTabTap();
 	// Each starts from what the one before left on the bar.
 	if (ActionBar->SettleSpellForGamepad())
 	{
@@ -109,21 +110,9 @@ void UAcGamepadSpellsDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 				ActionBar->ChooseTabForGamepad(Chosen);
 			}
 		}
-		else if (Wheel.TakeTap())
+		else if (Placer.IsOn() && Wheel.TakeTap())
 		{
-			if (Placer.IsOn())
-			{
-				Placer.StepTabBack();
-			}
-			else if (TabBefore != INDEX_NONE)
-			{
-				ActionBar->ChooseTabForGamepad(TabBefore);
-			}
-			else
-			{
-				// None used before this one yet: a tap still does something.
-				ActionBar->ChooseNextTabForGamepad();
-			}
+			Placer.StepTabBack();
 		}
 		else if (const TOptional<FAcGamepadSpellWalk::FStep> Step = Walk.TakeStep(DeltaSeconds))
 		{
@@ -333,7 +322,6 @@ void UAcGamepadSpellsDomain::Follow()
 	const bool bOtherTab = Now.Tab != TabInUse;
 	if (bOtherTab)
 	{
-		TabBefore = TabInUse;
 		TabInUse = Now.Tab;
 	}
 	if (bOtherTab || Spell != SpellInView)
@@ -431,7 +419,7 @@ void UAcGamepadSpellsDomain::Close()
 	Asker.Reset();
 	OnPut = nullptr;
 	bWasOpen = bStarted = false;
-	TabInUse = TabBefore = INDEX_NONE;
+	TabInUse = INDEX_NONE;
 	SpellInView = 0;
 	Hide();
 }

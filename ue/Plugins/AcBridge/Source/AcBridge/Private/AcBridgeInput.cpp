@@ -272,6 +272,7 @@ void UAcBridgeInput::ResetBindings()
 		if (FSlateApplication::IsInitialized())
 		{
 			FSlateApplication::Get().UnregisterInputPreProcessor(GamePreprocessor);
+			GamepadPointer.Return();
 		}
 		GamePreprocessor.Reset();
 	}

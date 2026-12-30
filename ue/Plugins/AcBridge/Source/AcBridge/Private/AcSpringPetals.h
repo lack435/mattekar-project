@@ -96,6 +96,8 @@ namespace AcSpringPetals
 		bool bResting = false;
 		/** 0 = apple blossom blush, 1 = meadow buttercup gold, 2 = meadow stitchwort white. */
 		uint8 PetalKind = 0;
+		/** 0 = DarkMoss leaf, 1 = violet mound leaf, 2 = violet petal, 3 = gold mound leaf, 4 = gold petal (#10300). */
+		uint8 MoundLeafKind = 0;
 		TOptional<float> LeafTurn;
 		/** Set on loose leaves knocked free from a leafy mound (#9844); carries the mound's winter cover (0..1). */
 		TOptional<float> MoundWinterCover;
@@ -123,9 +125,10 @@ namespace AcSpringPetals
 		/** Lift petals from Spring buttercup/stitchwort meadow islands at OriginUe (local UE cm) (#8503). */
 		int32 ScatterGroundPetals(const FVector& OriginUe, const FVector& Direction, float RadiusCm, int32 MaxBurst,
 			bool bStrong, bool bTrail, FGroundQuery Ground);
-		/** Knock a few sparse loose leaves from a leafy mound around a moving body at OriginUe (local UE cm) (#9844). */
+		/** Knock a few sparse loose leaves/petals from a leafy mound around a moving body at OriginUe (local UE cm) (#9844, #10300). */
 		int32 ScatterMoundLeaves(const FVector& OriginUe, const FVector& VelocityCmPerSec, float BodyRadiusCm,
-			int32 MaxBurst, float WinterCover, float GroundZ, int32 MaxActiveCap = MaxMoundLooseLeaves);
+			int32 MaxBurst, float WinterCover, float GroundZ, int32 MaxActiveCap = MaxMoundLooseLeaves,
+			uint8 BaseLeafKind = 0, float MinReleaseZCm = 76.0f, float MaxReleaseZCm = 122.0f);
 		/** Keep cached positions in step with a world-origin rebase. */
 		void Shift(const FVector& Offset);
 		void Reset();

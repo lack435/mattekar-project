@@ -40,6 +40,8 @@ struct FAcCharacterSceneBody
 	TArray<TObjectPtr<AActor>> Held;
 	TArray<bool> HeldDressed;
 	bool bDressed = false;
+	/** The cloaked shape for nobody this PC has seen: no rig, so nothing on it moves or is held. */
+	bool bUnknown = false;
 	bool bEmittersPending = true;
 	/** All it wears can be drawn; until then, since when it has only waited for that. */
 	bool bDrawable = false;
@@ -171,6 +173,12 @@ private:
 	/** Points on the undersides of the feet of the one standing, seen from its place and turned as it is; false while its body
 	 *  cannot say. */
 	bool FindSoles(const UAcBridgeSubsystem& Subsystem, TArray<FVector>& OutSoles) const;
+	/** Dress, for nobody this PC has seen. */
+	bool DressUnknown(UWorld& World, const FTransform& Place, FAcCharacterSceneBody& Body) const;
+	/** Body can be drawn without waiting for its pipelines, or has waited long enough. */
+	static bool IsDrawable(FAcCharacterSceneBody& Body);
+	/** Body writes custom depth: for the veil while that is up, and always for a cloak, whose light edge is found by it. */
+	bool WritesCustomDepth(const FAcCharacterSceneBody& Body) const { return bCustomDepth || Body.bUnknown; }
 	static void Destroy(FAcCharacterSceneBody& Body);
 	/** Everything Body is made of is lit and seen as the figure. */
 	void Present(const FAcCharacterSceneBody& Body) const;
@@ -230,6 +238,6 @@ private:
 	bool bShownStale = false;
 	/** The shown body has not drawn a frame yet. */
 	bool bNewBody = false;
-	/** Custom depth is needed only while UAcCharacterSceneVeil hides the place (#9738). */
+	/** But for a cloak, custom depth is needed only while UAcCharacterSceneVeil hides the place (#9738). */
 	bool bCustomDepth = true;
 };

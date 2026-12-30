@@ -27,6 +27,7 @@
 #include "Slate/UMGDragDropOp.h"
 #include "AcRuntimeContentArchive.h"          // ADR 0033 P3 cursors slice: editorless pixel source
 #include "AcRuntimeTexture.h"                 // ACTX decode -> BGRA8 mip0
+#include "TextureResource.h"
 #include "Util/AcManifest.h"                  // AcManifestPath / AcLooseArtifactPath
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"

@@ -91,7 +91,11 @@ void AcDarkDestinyScenery::ApplySpringTree(uint32 SetupId, UInstancedStaticMeshC
 	const UStaticMesh* Mesh = Component.GetStaticMesh();
 	// PresentationSetup identifies the mapping even in Classic and when a remaster fails to
 	// load. Only the auditioned asset gets the fit. A fallback keeps its native dimensions.
-	if (!Tree || !Mesh || Mesh->GetFName() != Tree->MeshName)
+	if (!Tree || !Mesh)
+	{
+		return;
+	}
+	if (Mesh->GetFName() != Tree->MeshName && Mesh->GetName() != Tree->MeshName.ToString() + TEXT("-east"))
 	{
 		return;
 	}
@@ -168,6 +172,15 @@ bool FAcDarkDestinySceneryTest::RunTest(const FString&)
 	TestTrue(TEXT("fit keeps the root and narrows the crown"),
 		Visual.GetTranslation().Equals(Anchor) && Visual.GetScale3D().X < 0.8);
 	TestEqual(TEXT("no new instance floats"), Trees->NumCustomDataFloats, 3);
+
+	UInstancedStaticMeshComponent* Alternate = NewObject<UInstancedStaticMeshComponent>();
+	Alternate->SetStaticMesh(NewObject<UStaticMesh>(Alternate, TEXT("temperate-twin-trunk-broadleaf-east")));
+	Visual = FTransform(FQuat::Identity, Anchor, FVector::OneVector);
+	ApplySpringTree(0x02002251, *Alternate, Batch);
+	TestTrue(TEXT("early elder alternate retains fit"), Visual.GetTranslation().Equals(Anchor)
+		&& Visual.GetScale3D().Equals(FVector(0.38, 0.38, 0.66)));
+	const TArray<float>& AlternateData = Alternate->GetCustomPrimitiveData().Data;
+	TestTrue(TEXT("alternate elder retains palette"), AlternateData.IsValidIndex(Palette) && AlternateData[Palette] == 1.0f);
 
 	// Retail exact aliases present as their donors (a retail session here: no Dark Destiny mapping applies).
 	TestEqual(TEXT("bent evergreen alias presents as the small one, not the large"),

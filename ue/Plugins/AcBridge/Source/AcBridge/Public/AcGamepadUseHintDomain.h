@@ -28,6 +28,8 @@ public:
 	const FAcGamepadUseHint& GetHint() const { return Hint; }
 	/** The use button goes down: what the player was shown it uses, 0 for nothing. */
 	uint32 TakePress();
+	/** The player sees the world and can act in it: alive, and in no portal. */
+	bool IsWorldAtHand() const;
 	/** "Talk to Academy Blacksmith". */
 	static FText Describe(const FAcNativeUseHint& Shown);
 

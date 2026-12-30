@@ -166,6 +166,45 @@ def _created(pid: int) -> int | None:
         kernel32.CloseHandle(handle)
 
 
+def descendants_private_bytes() -> int:
+    """The private memory that every process below this one holds now; one that cannot be read counts as none."""
+    if os.name != "nt":
+        return 0
+    import ctypes
+    from ctypes import wintypes
+
+    class MemoryCounters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                    *((name, ctypes.c_size_t) for name in (
+                        "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                        "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage",
+                        "PeakPagefileUsage", "PrivateUsage"))]
+
+    children: dict[int, list[int]] = {}
+    for pid, (parent, _image) in process_table().items():
+        children.setdefault(parent, []).append(pid)
+    total = 0
+    pending = [(os.getpid(), _created(os.getpid()) or 0)]
+    seen = {os.getpid()}
+    while pending:
+        parent, parent_created = pending.pop()
+        for pid in children.get(parent, ()):
+            created = _created(pid) if pid not in seen else None
+            if created is None or created < parent_created:  # gone, or a reused pid
+                continue
+            seen.add(pid)
+            pending.append((pid, created))
+            with _Process(pid) as process:
+                counters = MemoryCounters()
+                counters.cb = ctypes.sizeof(counters)
+                query = process.kernel32.K32GetProcessMemoryInfo
+                query.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+                query.restype = wintypes.BOOL
+                if process.handle and query(process.handle, ctypes.byref(counters), counters.cb):
+                    total += counters.PrivateUsage
+    return total
+
+
 class FullSpeedTree:
     """While entered, opt every descendant of `root_pid` (this process when None) out of
     speed throttling as it appears, polling every `interval` seconds.

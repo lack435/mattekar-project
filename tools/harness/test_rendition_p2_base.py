@@ -305,6 +305,10 @@ class GeneratedBaseTests(unittest.TestCase):
             "object_path": beach_palm_catalog.MESH_PATH,
             "expected_class": "/Script/Engine.StaticMesh",
         })
+        expected.append({
+            "object_path": beach_palm_catalog.MESH_PATH_B,
+            "expected_class": "/Script/Engine.StaticMesh",
+        })
         expected.append({"object_path": sho_screen_catalog.MESH_PATH,
                          "expected_class": "/Script/Engine.StaticMesh"})
         expected.append({"object_path": sho_table_catalog.MESH_PATH,
@@ -508,8 +512,11 @@ class GeneratedBaseTests(unittest.TestCase):
         expected.extend({
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",
-        } for asset in (temperate_tree_catalog.CORNER_CONIFERS |
-                        temperate_tree_catalog.CORNER_FOLIAGE).values())
+        } for asset in (*(temperate_tree_catalog.CORNER_CONIFERS |
+                          temperate_tree_catalog.CORNER_FOLIAGE).values(),
+                        "temperate-small-twin-broadleaf-east", "temperate-twin-trunk-broadleaf-east",
+                        "temperate-marae-broadleaf-west", "temperate-green-birch-east",
+                        "temperate-autumn-birch-east"))
         expected.extend({
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",

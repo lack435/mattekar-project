@@ -7,6 +7,7 @@
 #include "AcNativeSessionTypes.h"
 #include "AcTeleportGatePortalVisualMath.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 
 /** The logout tunnel clears over the character's scene this fast, the most of it one slow frame may pass. */

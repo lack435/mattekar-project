@@ -1,0 +1,161 @@
+#pragma once
+
+#include "/Plugin/AcBridge/Private/AcPrecisionField.ush"
+
+// Tree and all-leaf masters share this film. Keep grass and dressing separate.
+// Position is origin-relative. FieldCm and LocalPosition remain fixed in the tree.
+float3 AcTreeRainFilm(
+    float3 DryColor, float DryRoughness, float DrySpecular, float Leaf, float RainExposure,
+    float3 Normal, float BarkAxisZ, float3 Position, float3 LocalPosition, float3 FieldCm,
+    float Time, float Wetness, float SurfaceResponseStrength, float4 Layers,
+    float CoverageRoofBaseM, float CoverageRoofRangeM, float CoverageHasHeight,
+    out float WetRoughness, out float WetSpecular, out float3 FilmNormalDelta)
+{
+    float SurfaceM = Position.z * 0.01;
+    float Lower = smoothstep(0.35, 0.65, Layers.r) * step(SurfaceM + 0.05, CoverageRoofBaseM + Layers.g * CoverageRoofRangeM);
+    float Upper = smoothstep(0.35, 0.65, Layers.b) * step(SurfaceM + 0.05, CoverageRoofBaseM + Layers.a * CoverageRoofRangeM);
+    float SkyOpen = lerp(1.0, 1.0 - saturate(max(Lower, Upper)), saturate(CoverageHasHeight));
+    float Hydration = saturate(Wetness) * saturate(SurfaceResponseStrength) * SkyOpen;
+    float Film = saturate(Hydration * 1.5);
+    float3 N = normalize(Normal);
+    float Pigment = dot(DryColor, float3(0.2126, 0.7152, 0.0722));
+    float DropSpecular = lerp(0.16, 0.48, RainExposure);
+
+    // Different pixels in a quad can be on either side of a leaf boundary.
+    // Evaluate footprint derivatives before branching and differentiate the
+    // selected height only after the lanes rejoin.
+    float SheenViewCm = max(length(ddx(Position)), length(ddy(Position))) * View.ViewSizeAndInvSize.x;
+    // Bark relief keeps its accepted filter scale.
+    float3 BarkP = FieldCm * float3(0.125, 0.125, 0.055);
+    float BarkFilter = 1.0 - smoothstep(0.5, 2.0, max(length(ddx(BarkP)), length(ddy(BarkP))));
+    float3 DropP = float3(FieldCm.xy / 32.0, (FieldCm.z + Time * 90.0) / 120.0);
+    float DropFootprint = max(length(ddx(DropP) / float3(0.13, 0.13, 0.12)),
+        length(ddy(DropP) / float3(0.13, 0.13, 0.12)));
+    float DropFilter = 1.0 - smoothstep(0.5, 2.0, DropFootprint);
+    float Height, Filter;
+    float3 WetColor;
+
+    // The tree classifier is binary. Needles and foliage skip the bark
+    // channels, and a trunk skips the two fields of individual leaf drops.
+    [branch]
+    if (Leaf > 0.5)
+    {
+        // #10386: side-facing cards can reflect the bright sky even deep inside a crown.
+        // Keep the film broad and dim except at individual drops. RainExposure comes
+        // from the existing sky bake when present, or zero on unbaked materials.
+        float3 GlintP = FieldCm / 7.0;
+        float3 GlintCell = floor(GlintP);
+        float GlintSeed = AcHash13(GlintCell);
+        float3 GlintCenter = 0.3 + 0.4 * AcHash33(GlintCell + 19.19);
+        float3 GlintD = (frac(GlintP) - GlintCenter) / 0.3;
+        float Glint = saturate(1.0 - dot(GlintD, GlintD)) * step(0.55, GlintSeed) * Film;
+        // #4568: the sheen is leaf-sized, so it fades once a leaf is a few pixels: a distance crown's cards
+        // are each many leaves wide and lit whole squares grey. SheenViewCm is the view's width at this depth
+        // (pixel footprint x view pixels), independent of resolution like the LOD screen size; the earliest
+        // card switch, the wind broadleaf's, is at about 156 m, so the sheen is gone by 110 m.
+        float Upward = smoothstep(0.15, 0.8, abs(N.z));
+        float SideSheen = Film * (1.0 - Upward) * (1.0 - smoothstep(6000.0, 11000.0, SheenViewCm));
+        // #3816: keep wet foliage above Lumen's 0.4 tracing cutoff even during wet-up and dry-down.
+        float WetLeafRoughness = Film > 0.0 ? max(DryRoughness, 0.42) : DryRoughness;
+        float LeafRoughness = lerp(WetLeafRoughness, lerp(0.78, 0.56, RainExposure), SideSheen);
+        float LeafSpecular = lerp(DrySpecular, lerp(0.018, 0.10, RainExposure), SideSheen);
+        LeafRoughness = lerp(LeafRoughness, 0.42, Glint);
+        LeafSpecular = lerp(LeafSpecular, DropSpecular, Glint);
+
+        // Leaf and cap water: drops falling straight down through world space. Each drop is a round head
+        // with a thinner trail above it, held inside one 3D cell, and the whole field translates in -Z.
+        // A drop crossing any surface therefore runs down its slope and off its edge, stretched into a
+        // streak on steep faces and a brief round drop on flat tops. A tilted travelling plane wave used
+        // to sit here: its fronts moved sideways, which read as rows sliding around a large cap.
+        float3 DropCell = floor(DropP);
+        float3 DropJitter = AcHash33(DropCell + 7.3);
+        float3 DropLocal = frac(DropP) - float3(0.3 + 0.4 * DropJitter.xy, 0.5);
+        float DropAcross = length(DropLocal.xy) / lerp(0.10, 0.16, DropJitter.z);
+        // Squared by multiplication: HLSL pow is undefined for the negative rise below the head.
+        float DropRise = (DropLocal.z + 0.2) / 0.12;
+        float DropHeadShape = saturate(1.0 - DropAcross * DropAcross - DropRise * DropRise);
+        float DropHead = DropHeadShape * DropHeadShape;
+        float DropTrailWidth = lerp(1.0, 0.4, saturate((DropLocal.z + 0.2) / 0.6));
+        float DropTrail = saturate(1.0 - DropAcross / DropTrailWidth)
+            * smoothstep(-0.2, -0.1, DropLocal.z) * (1.0 - smoothstep(0.25, 0.45, DropLocal.z));
+        // Water on a flat top sits as film rather than blinking drops.
+        float DropSlope = lerp(0.25, 1.0, 1.0 - smoothstep(0.80, 0.97, abs(N.z)));
+        float DropActive = step(0.5, AcHash13(DropCell + 41.7)) * DropSlope;
+        Height = (DropHead + 0.8 * DropTrail) * DropActive * 1.2;
+        Filter = DropFilter;
+        // The drop reads as a darker wet trail behind a bright head. Both fade with the relief filter, so a
+        // distant canopy keeps its accepted look, and the head stays at the leaf roughness floor (0.42) so
+        // Lumen still does not trace leaves (#3816).
+        float DropMask = Film * DropFilter * DropActive;
+        WetRoughness = lerp(LeafRoughness, 0.42, saturate(DropHead) * DropMask);
+        WetSpecular = lerp(LeafSpecular, DropSpecular, saturate(DropHead) * DropMask);
+
+        // Wet foliage reads darker and slightly more saturated.
+        // Sheltered shoots carry darker pigment even on trees without a sky bake.
+        float Shelter = (1.0 - RainExposure) * (1.0 - smoothstep(0.025, 0.081, Pigment));
+        float3 LeafWet = DryColor * lerp(1.0, lerp(0.68, 0.87, Shelter), Hydration);
+        WetColor = lerp(dot(LeafWet, float3(0.3, 0.59, 0.11)).xxx, LeafWet, 1.0 + 0.3 * Hydration);
+        WetColor *= 1.0 - 0.45 * saturate(DropHead + 0.8 * DropTrail) * DropMask;
+    }
+    else
+    {
+        // Broad connected paths around the trunk, anchored to its bark coordinates.
+        float Angle = atan2(LocalPosition.y, LocalPosition.x);
+        float Z = LocalPosition.z;
+        float Bend = 0.65 * sin(Z * 0.018 + sin(Angle) * 2.0);
+        float MainPath = sin(Angle * 9.0 + Bend);
+        float JoiningPath = sin(Angle * 17.0 - 0.45 * sin(Z * 0.027 + cos(Angle)));
+        // V runs up the bark. Suppress the trunk's cylindrical paths across side
+        // branches and keep only the darkening of the soaked wood there.
+        float Upright = smoothstep(0.58, 0.91, abs(BarkAxisZ)) * (1.0 - smoothstep(0.32, 0.77, abs(N.z)));
+        float Ridge = smoothstep(0.033, 0.10, Pigment);
+        float Channel = smoothstep(0.35, 0.82, max(MainPath, JoiningPath * 0.85)) * Upright;
+        float Surge = 0.5 + 0.5 * sin(Z * 0.12 + Time * 2.5 + sin(Angle * 9.0));
+
+        // Recognizable heads and trailing rivulets descend along the main channels.
+        // 63 authored cm/s, with a 160 cm repeat and offset timing around the trunk.
+        float FallPhase = frac((Z + Time * 63.0) / 160.0 + 0.22 * sin(Angle * 3.0));
+        float FallOffset = (FallPhase - 0.25) / 0.055;
+        float Head = exp(-FallOffset * FallOffset);
+        float Tail = smoothstep(0.25, 0.28, FallPhase) * (1.0 - smoothstep(0.29, 0.52, FallPhase));
+        float Lane = smoothstep(0.70, 0.96, MainPath) * Channel;
+        float Bead = Lane * saturate(Head + 0.38 * Tail);
+        // Sheltered bark already reflects little light. Preserve most of its dry
+        // response there, and restrict the polished reflection to narrow threads.
+        float BarkFilm = Film * lerp(0.35, 1.0, RainExposure);
+        float Thread = smoothstep(0.975, 1.0, MainPath) * Upright * Ridge * (0.36 + 0.50 * Surge);
+        float BarkRoughness = lerp(lerp(0.79, 0.62, RainExposure), 0.43, Thread);
+        float BarkSpecular = lerp(lerp(0.028, 0.10, RainExposure), DropSpecular, Thread);
+        WetRoughness = lerp(DryRoughness, BarkRoughness, BarkFilm);
+        WetSpecular = lerp(DrySpecular, BarkSpecular, BarkFilm);
+        WetRoughness = lerp(WetRoughness, 0.21, Bead * Film * 0.25);
+        WetSpecular = lerp(WetSpecular, DropSpecular, Bead * Film * 0.25);
+        // Wet plate tops catch light. Furrows stay dark even beside a runnel.
+        float Tips = smoothstep(0.010, 0.051, Pigment);
+        float Incline = saturate(0.24 + 1.6 * N.z);
+        float Polish = Tips * max(Incline, Upright * (0.43 + 0.57 * Channel));
+        // Without open sky, ease the glints away as the ridges merge in the distance.
+        float Sheltered = lerp(0.78, 0.22, smoothstep(480.0, 1450.0, SheenViewCm));
+        float Gleam = Film * Polish * lerp(Sheltered, 1.0, RainExposure);
+        WetRoughness = lerp(WetRoughness, min(WetRoughness, 0.20), Gleam);
+        WetSpecular = lerp(WetSpecular, max(WetSpecular, 0.53), Gleam);
+        // Raised film and slow pulses remain inside the connected channels.
+        Height = Channel * (0.28 + 0.55 * Surge) + Lane * (0.5 * Head + 0.0875 * Tail);
+        Filter = BarkFilter;
+
+        // Absorption gives the face-on view a readable channel pattern without emission.
+        float BarkAbsorption = lerp(0.85, 0.42 + 0.10 * Surge, Channel);
+        float3 BarkColor = DryColor * lerp(1.0, BarkAbsorption, BarkFilm);
+
+        // Accepted subtle bead contrast preserves face-on readability.
+        // Lit base color, not emission; the original bark remains beneath the film.
+        WetColor = lerp(BarkColor, BarkColor * 1.3 + float3(0.16, 0.18, 0.19), Bead * Film * 0.2125);
+    }
+
+    float3 Dx = ddx(Position), Dy = ddy(Position);
+    float3 Sx = cross(Dy, N), Sy = cross(N, Dx);
+    float Det = dot(Dx, Sx);
+    float3 Gradient = (Sx * ddx(Height) + Sy * ddy(Height)) * sign(Det) / max(abs(Det), 0.0001);
+    FilmNormalDelta = -Gradient * Film * Filter;
+    return WetColor;
+}

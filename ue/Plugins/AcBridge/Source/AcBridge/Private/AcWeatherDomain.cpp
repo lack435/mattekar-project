@@ -852,7 +852,7 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			? CloudFieldState.Coverage
 			: FMath::Lerp(CurrentCloudCoverage - CurrentCloudStormBreakup - SnowCloudOpening,
 				1.1f, CurrentSnowStormAtmosphere);
-		ApplyClouds(EffectiveCloudCoverage, bCloudsVisible);
+		ApplyClouds(EffectiveCloudCoverage, bCloudsVisible, Ctx.WorldPresentation().bCoherent && Ctx.WorldPresentation().bSkyOutOfSight);
 		ApplySkyLook();
 	}
 	// UpdatePrecipitation has just resolved this frame's exterior snow-climate at the player's

@@ -3,6 +3,7 @@
 #include "AcDrudgeDoorHeader.h"
 #include "AcDungeonAmbientChannels.h"
 #include "AcLightingController.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcRemasterSourceMaterials.h"
 #include "AcTownDecorationAssets.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -75,23 +76,13 @@ FTransform UAcHoltburgDoorComponent::PieceRelativeTransform(int32 Index) const
 	}
 	// 0x0200027C (anim 0x0300055F) and 0x02000311 (anim 0x030005C5) carry one Part00 bone hinged
 	// at (-95, 0, 124.5) cm with a closed-pose yaw of -2.62 deg / +2.62 deg from their wedge leaf
-	// (0x01000A46). Seat SM_OakLeaf at 0x020019FF's closed doorway pose (0, +/-13, 118) cm at 0 deg
-	// yaw, and mount both pulls in SM_OakLeaf's local frame (common-oak-door/build.py SOCKETS).
+	// (0x01000A46). Seat SM_AluvianSingleLeaf at the doorway center (0, +/-13, 124.5) cm at 0 deg yaw.
 	const bool bLeftSwing = Variant == EVariant::SingleHingedLeft;
 	const double ClosedPartYawDeg = bLeftSwing ? 2.62 : -2.62;
 	const double ClosedLeafYCm = bLeftSwing ? 13.0 : -13.0;
 	const FTransform Part00Closed(FRotator(0.0, ClosedPartYawDeg, 0.0), FVector(-95.0, 0.0, 124.5));
-	const FTransform DesiredLeaf(FQuat::Identity, FVector(0.0, ClosedLeafYCm, 118.0));
-	const FTransform LeafOnPart00 = DesiredLeaf.GetRelativeTransform(Part00Closed);
-	if (Index == 1)
-	{
-		return FTransform(FQuat::Identity, FVector(70.0, 13.14, 0.0)) * LeafOnPart00;
-	}
-	if (Index == 2)
-	{
-		return FTransform(FRotator(0.0, 180.0, 0.0), FVector(70.0, -11.58, 0.0)) * LeafOnPart00;
-	}
-	return LeafOnPart00;
+	const FTransform DesiredLeaf(FQuat::Identity, FVector(0.0, ClosedLeafYCm, 124.5));
+	return DesiredLeaf.GetRelativeTransform(Part00Closed);
 }
 
 void UAcHoltburgDoorComponent::RequestPieces()
@@ -100,12 +91,21 @@ void UAcHoltburgDoorComponent::RequestPieces()
 	const TCHAR* Paired[] = {TEXT("SM_ArchedLeaf"), TEXT("SM_ArchedLeaf"), TEXT("SM_ArchStop")};
 	const FString Root(TEXT("/Game/Mattekar/Rendition/WorldArt/OakDoors/"));
 	TArray<FSoftObjectPath> Unique;
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(DoorSockets); ++Index)
+	if (IsSinglePartHinged())
 	{
-		const FSoftObjectPath Path = AcTownDecorationAssets::ObjectPath(
-			Root + (Variant == EVariant::Double ? Paired[Index] : Single[Index]));
+		const FSoftObjectPath Path = AcTownDecorationAssets::ObjectPath(Root + TEXT("SM_AluvianSingleLeaf"));
 		MeshPaths.Add(Path);
-		Unique.AddUnique(Path);
+		Unique.Add(Path);
+	}
+	else
+	{
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(DoorSockets); ++Index)
+		{
+			const FSoftObjectPath Path = AcTownDecorationAssets::ObjectPath(
+				Root + (Variant == EVariant::Double ? Paired[Index] : Single[Index]));
+			MeshPaths.Add(Path);
+			Unique.AddUnique(Path);
+		}
 	}
 	PresentationLoad.Request(Unique);
 }
@@ -122,6 +122,10 @@ void UAcHoltburgDoorComponent::CreatePieces()
 		}
 		Shapes.Add(Shape);
 	}
+	const FVector ActorPos = GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector;
+	const int32 GridX = FMath::FloorToInt(ActorPos.X * 0.01 + 0.5);
+	const int32 GridY = FMath::FloorToInt(ActorPos.Y * 0.01 + 0.5);
+	const int32 BaseSeed = FMath::Abs(GridX * 3 + GridY * 5) % 16;
 	for (int32 Index = 0; Index < Shapes.Num(); ++Index)
 	{
 		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(GetOwner());
@@ -131,6 +135,7 @@ void UAcHoltburgDoorComponent::CreatePieces()
 		Piece->SetRelativeTransform(PieceRelativeTransform(Index));
 		Piece->SetMobility(EComponentMobility::Movable);
 		Piece->SetStaticMesh(Shapes[Index]);
+		Piece->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::DoorLeafSeed, static_cast<float>(BaseSeed + Index * 3));
 		AcDungeonAmbientChannels::SelectProp(*Piece);
 		Piece->SetAffectDistanceFieldLighting(false);
 		Piece->SetAffectDynamicIndirectLighting(false);

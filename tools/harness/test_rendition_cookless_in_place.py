@@ -70,7 +70,7 @@ class InPlaceTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_main(self, prepare_effect=None, tiers_match=True, missing_dats=0, answer=None, cached_source=True,
-                 source_effect=None):
+                 source_effect=None, extra=()):
         output = io.StringIO()
         if cached_source:
             self.source_cache = dat_source.prepare_cache(self.cache, self.SOURCE_KEY, adopt_legacy=False)
@@ -108,7 +108,7 @@ class InPlaceTests(unittest.TestCase):
                 side_effect=prepare_effect))
             with contextlib.redirect_stdout(output):
                 code = pack.main(["--dat", str(self.root / "dat"), "--in-place",
-                                  "--cache", str(self.cache), "--skip-export", "--source-slot"])
+                                  "--cache", str(self.cache), "--skip-export", "--source-slot", *extra])
         return code, output.getvalue(), prepare, copier
 
     def test_processes_the_release_where_it_stands_with_a_shared_cache(self):
@@ -163,6 +163,25 @@ class InPlaceTests(unittest.TestCase):
         code, output, _prepare, _copier = self.run_main(prepare_effect=game_started_meanwhile)
         self.assertEqual(code, 1)
         self.assertIn(f"[ACPACK] install_in_use {lock}", output.splitlines())
+
+    @unittest.skipUnless(os.name == "nt", "Windows sharing")
+    def test_beside_a_running_game_a_folder_with_the_same_files_joins_its_finished_slot(self):
+        local = self.game / "Mattekar/Content/Mattekar/Rendition/Local"
+        (local / self.SOURCE_KEY).mkdir(parents=True)
+        lock = local / self.SOURCE_KEY / activation.LOCK_NAME
+        lock.write_bytes(b"\0")
+        with lock.open("r+b"):
+            code, output, _prepare, _copier = self.run_main(extra=["--reuse-held-slot"])
+            self.assertNotEqual(code, 0, "a slot no index names may be unfinished")
+            self.assertIn("[ACPACK] install_in_use", output)
+            dat_source.register_slot(local, {"key": self.SOURCE_KEY, "dat": str(self.root / "first"), "overlay": None,
+                                             "dat_files": {}, "overlay_files": {}}, make_default=True)
+            code, output, prepare, _copier = self.run_main(extra=["--reuse-held-slot"])
+        self.assertEqual(code, 0, output)
+        prepare.assert_not_called()
+        slots = json.loads((local / dat_source.LOCAL_SOURCES_NAME).read_bytes())["slots"]
+        self.assertEqual({(slot["dat"], slot["key"]) for slot in slots},
+                         {(str(self.root / name), self.SOURCE_KEY) for name in ("first", "dat")})
 
     def test_skip_export_requires_a_prepared_source_cache(self):
         code, output, prepare, _copier = self.run_main(cached_source=False)

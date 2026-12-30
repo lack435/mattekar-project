@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcTerrainGroundCoverage.h"
+#include "Containers/StaticArray.h"
 
 struct FAcEnvCell;
 

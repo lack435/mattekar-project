@@ -7,6 +7,7 @@
 #include "AcBridgeLog.h"
 #include "AcFrameContext.h" // FAcFrameContextV2 -- Ctx.bInWorld; own the include (unity-blob independence)
 #include "Blueprint/UserWidget.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 
 static TAutoConsoleVariable<int32> CVarTargetHud(
@@ -48,16 +49,40 @@ void UAcTargetHudDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	EnsureHud();
 	if (HudWidget != nullptr && Subsystem != nullptr)
 	{
+		if (HudWidget->IsInspecting() && !IsInWindows())
+		{
+			HudWidget->EndInspect();
+		}
 		// The frame's accent follows the selection's radar pip each frame (it repaints only on a change).
 		if (const UAcUiModel* UiModel = Subsystem->GetUiModel())
 		{
-			HudWidget->SetAccent(AcTargetHud::ResolveAccent(*UiModel, UiModel->GetSelection().SelectedIid));
+			HudWidget->SetAccent(AcTargetHud::ResolveAccent(*UiModel, HudWidget->GetDisplayedIid()));
 		}
 		if (bInspects && HudWidget->GetDisplayedIid() != 0)
 		{
 			HudWidget->ToggleDetails();
 		}
 		HudWidget->SyncDrawOrder();
+	}
+}
+
+bool UAcTargetHudDomain::IsInWindows() const
+{
+	const UAcBridgeInput* const Input = Subsystem->GetInputSource();
+	if (Input && Input->GetLastInputDevice() == EAcInputDevice::Gamepad)
+	{
+		// A pad goes back to the game with its windows still open, too.
+		return Input->GetGamepadCursor().IsOn();
+	}
+	const UAcUiWindowManager* const Windows = UAcUiWindowManager::Get(Subsystem->GetWorld());
+	return Windows && !Windows->GetStack().IsEmpty();
+}
+
+void UAcTargetHudDomain::Inspect(int64 Iid, const FString& Name)
+{
+	if (HudWidget)
+	{
+		HudWidget->Inspect(Iid, Name);
 	}
 }
 

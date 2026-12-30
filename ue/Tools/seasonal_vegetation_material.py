@@ -144,8 +144,7 @@ AUTUMN_COLOURS = {
     'temperate-wetland-leaves': (-0.23, 0.08),
     'yaraq-apple-tree': (-0.04, 0.08),
 }
-# Inner leaves, outer sprays, optional flecks and a mottled base. On the
-# twins, dark ochre extends the olive tips into patches across the crown.
+# Inner leaves, outer sprays, flecks and an ochre base on the early twins.
 RUSSET = ((0.76, 0.052, 0.068), (1.08, 0.22, 0.048), (0.74, 0.72, 0.08), (0.46, 0.385, 0.054))
 SPRING_PALETTES = {
     'temperate-twin-trunk-broadleaf': RUSSET,
@@ -708,6 +707,9 @@ CONIFER_ROOT_COVER = 'Conifer winter cover on generated and static placements'
 
 def conifer_root_cover(material, instance):
     """The same asset can be a scenery instance or a statically placed tree."""
+    existing = find_custom(material, CONIFER_ROOT_COVER)
+    if existing is not None:
+        return existing
     static = _wetland_static_affinity(material, unreal.MaterialEditingLibrary)
     return custom_node(material, CONIFER_ROOT_COVER, 'return max(Instance,Static);',
                        [('Instance', instance, ''), ('Static', static, '')],
@@ -741,6 +743,14 @@ def dust_conifer(material, sky=True, umbrella_sky=None):
         return precision_field.add_world_position_cm(create, WORLD_MPC, 2600, 1520)
 
     apply_surface_glints(material, rest_position, weight, inputs)
+
+    # Saved graphs can still read only the scenery instance. Refresh all three
+    # masks together so the snow facets stay on the dusted needles (#10407).
+    cover = conifer_root_cover(material, inputs['Cover'])
+    for node in (dust, find_custom(material, DUSTING + ' transmission'), find_custom(material, SAMPLE_DESCRIPTION)):
+        if pins(material, node)['Cover'] != cover:
+            if not mel.connect_material_expressions(cover, '', node, 'Cover'):
+                raise RuntimeError(material.get_name() + ' cannot bind conifer winter cover')
 
 
 def _dry_base_for_transmission(material, tx_source):
@@ -783,9 +793,7 @@ def _dusting_colour(material, sky, code, umbrella_sky):
             node.set_editor_property('code', shader(transmission))
         return existing
     season, cover = season_inputs(material, 2600, 900)
-    root_cover = find_custom(material, CONIFER_ROOT_COVER)
-    if root_cover is not None:
-        cover = root_cover
+    cover = conifer_root_cover(material, cover)
     color = mel.create_material_expression(material, unreal.MaterialExpressionVertexColor, 2600, 1060)
     if umbrella_sky is not None:
         exposure = umbrella_sky
@@ -977,11 +985,25 @@ def bare_broadleaf(material, asset, leaf, orchard=False, palette=None, birch=Fal
         variant.set_editor_property('use_custom_primitive_data', True)
         variant.set_editor_property('primitive_data_index', SPRING_PALETTE_INDEX)
         colour_inputs += [('Variant', variant, ''), ('Variation', random, '')]
-        # Pad optional Fleck/Mottle defaults to 4 float3s before NightBlend
-        padded = list(palette) + [(0.0, 0.0, 0.0)] * (4 - len(palette))
-        colours = ','.join(f'float3{colour}' for colour in padded)
-        pigment = ('Surface=AcSpringPalette(Surface,Growth,Local,LEAF,TRANSMISSION,Variant,Variation,'
-                   f'{colours},NightBlend);\n')
+        if palette == RUSSET:
+            # One hue per authored spray. High-frequency position noise
+            # cuts stripes through the leaf blades of the tall twins.
+            tint = helper(unreal.MaterialExpressionVertexColor, 2600, 2300)
+            colour_inputs.append(('SprayTint', tint, ''))
+            red, copper, gold, olive = palette
+            pigment = f'''
+float Patch=smoothstep(.75,.85,frac(SprayTint.r*13+SprayTint.b*5+Variation));
+float3 Deep=lerp(float3{red},float3{olive},Patch);
+float3 Tip=lerp(float3{copper},float3{gold},Patch);
+Surface=AcSpringPalette(Surface,Growth,Local,LEAF,TRANSMISSION,Variant,Variation,
+                        Deep,Tip,0.0,0.0,NightBlend);
+'''
+        else:
+            # Pad optional Fleck/Mottle defaults to 4 float3s before NightBlend
+            padded = list(palette) + [(0.0, 0.0, 0.0)] * (4 - len(palette))
+            colours = ','.join(f'float3{colour}' for colour in padded)
+            pigment = (f'Surface=AcSpringPalette(Surface,Growth,Local,LEAF,TRANSMISSION,Variant,Variation,'
+                       f'{colours},NightBlend);\n')
     autumn_code = MARAE_AUTUMN_COLOUR if asset == 'temperate-marae-broadleaf' else AUTUMN_COLOUR
     base_node = None
     for prop, description, code, transmission, y in (
@@ -1000,7 +1022,9 @@ def bare_broadleaf(material, asset, leaf, orchard=False, palette=None, birch=Fal
         if transmission == '1.0' and not orchard:
             dry_base = _dry_base_for_transmission(material, source)
             bindings.extend([('BaseSpring', base_node, ''), ('DryBase', dry_base, '')])
-            tx_spring = SPRING_TRANSMISSION + (pigment if palette else '')
+            tx_spring = (ELM_TRANSMISSION if palette == RUSSET else SPRING_TRANSMISSION)
+            if palette:
+                tx_spring += pigment
             node_pigment = tx_spring + autumn_code
         node = custom_node(material, description, fill(node_pigment.replace('TRANSMISSION', transmission) + code),
                            bindings, unreal.CustomMaterialOutputType.CMOT_FLOAT3, 3300, y)
@@ -1271,6 +1295,17 @@ def _ensure_custom_pin(material, mel, node, name, source):
     if not mel.connect_material_expressions(source, '', node, name):
         raise RuntimeError(material.get_name() + ' cannot bind ' + name)
 
+
+ELM_TRANSMISSION = '''
+[branch] if (Growth.x>0.0)
+{
+    // Spring lifts dark leaves toward the square root of their luminance.
+    // Keep the atlas contrast in the sheltered underside of the canopy.
+    float DryLight=dot(DryBase,float3(.2126,.7152,.0722));
+    float Backlight=lerp(.24,1.0,smoothstep(.012,.095,DryLight));
+    return AcSpringTransmission(BaseSpring,Surface,DryBase)*lerp(1.0,Backlight,Growth.x);
+}
+'''
 
 SPRING_TRANSMISSION = '''
 [branch] if (Growth.x>0.0)

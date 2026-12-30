@@ -9,7 +9,6 @@ import unreal
 # and depth in cm. Setup aliases share the same mesh. No original geometry is needed.
 _FIR = (307.4, 382.5)
 _TIERED = (231.0, 174.3)
-_BIRCH = (100.6, 110.0)
 ROOT_PROFILES = {
     # The bent pair have separate, round root toes outside the trunk.
     'temperate-bent-evergreen-tree': (326.7, 387.4, True),
@@ -32,8 +31,6 @@ ROOT_PROFILES = {
     'temperate-swamp-yellow-tree': (297.1, 233.6),
     'temperate-compact-yellow-wetland': (297.1, 233.6),
     'temperate-compact-yellow-wetland-v1': (297.1, 233.6),
-    'temperate-green-birch': _BIRCH,
-    'temperate-autumn-birch': _BIRCH,
 }
 
 
@@ -51,7 +48,7 @@ def _bind_materials(lod,mesh):
         lod.set_material(slot, mesh.get_material(slot))
 
 
-def install(mesh, *, bare_oak=None):
+def install(mesh, *, winter=None):
     if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world():
         raise RuntimeError('Stop PIE before installing tree LODs')
     marker = '/Game/Mattekar/Rendition/WorldArt/'
@@ -60,8 +57,8 @@ def install(mesh, *, bare_oak=None):
     relative = mesh.get_path_name()[len(marker):]
     folder = (relative.split('/StaticMeshes/', 1)[0].rsplit('/', 1)[0]
               if '/StaticMeshes/' in relative else relative.split('/', 1)[0])
-    if bare_oak:
-        folder = 'TemperateBroadleaf'
+    if winter:
+        folder = 'TemperateBroadleaf' if winter.startswith('temperate-wind-broadleaf') else 'TemperateCorner'
     source = Path(unreal.Paths.project_dir())/'SourceArt/Mattekar/Rendition/WorldArt'/folder
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     options = unreal.StaticMeshReductionOptions()
@@ -72,7 +69,7 @@ def install(mesh, *, bare_oak=None):
     screens = ((1.0, .45, .08, .025) if mesh.get_name() == 'temperate-fine-sapling'
                else (1.0, .45, .22, .10))
     # An authored asset may carry its own switch sizes (small trees switch later).
-    stem = bare_oak or mesh.get_name()
+    stem = winter or mesh.get_name()
     lod0 = json.loads((source/(stem+'.provenance.json')).read_text())
     # Their count is the level count: the broadleaf distance crowns add a far LOD4 (#4568).
     screens = tuple(lod0.get('lod', {}).get('screen_sizes', screens))
@@ -100,8 +97,9 @@ def install(mesh, *, bare_oak=None):
     params.override_pipelines = [unreal.SoftObjectPath(assets_pipe), unreal.SoftObjectPath(gltf_pipe)]
     manager = unreal.InterchangeManager.get_interchange_manager_scripted()
     temporary = '/Game/__TemperateLODImport'
-    for level in range(1, len(screens)):
-        name = stem+('-bare-lod' if bare_oak else '-lod')+str(level)
+    # Winter includes an authored base level with the lower fork charts.
+    for level in range(0 if winter else 1, len(screens)):
+        name = stem+('-bare-lod' if winter else '-lod')+str(level)
         record = json.loads((source/(name+'.provenance.json')).read_text())
         assert record['provenance'] == 'ProjectAuthored' and record['spdx_license'] == 'MIT'
         for suffix, key in (('.glb', 'export'), ('.mesh.json', 'promotion')):
@@ -118,7 +116,10 @@ def install(mesh, *, bare_oak=None):
             build.use_high_precision_tangent_basis = False
             build.generate_lightmap_u_vs = False
             editor.set_lod_build_settings(mesh, level, build)
-        assert 0 < mesh.get_num_vertices(level) < mesh.get_num_vertices(level-1)
+        if winter and mesh.get_num_triangles(level) != record['geometry']['triangles']:
+            raise RuntimeError(f'{name} changed triangle count on import at level {level}')
+        if level:
+            assert 0 < mesh.get_num_vertices(level) < mesh.get_num_vertices(level-1)
     taper_roots(mesh)
     assert editor.set_lod_screen_sizes(mesh, [s.screen_size for s in settings])
     import dungeon_lod

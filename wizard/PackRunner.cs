@@ -14,7 +14,8 @@ public sealed record DatSlotRequest(
     string? PreviousLocalRoot = null,
     bool VerifyLocal = false,
     int? ExportWorkers = null,
-    bool LowPriority = false);
+    bool LowPriority = false,
+    bool ReuseHeldSlot = false);
 
 /// <summary>
 /// Drives the sole cookless content processor and surfaces its [ACPACK] phase markers
@@ -37,6 +38,7 @@ public sealed class PackRunner
     private const string ExportFailurePrefix = "[cookless] export step failed: ";
     private const string DatWarningPrefix = "[ACPACK] dat_warning ";
     private const string DatErrorPrefix = "[ACPACK] dat_error ";
+    private const string OutOfMemoryLine = "[ACPACK] out_of_memory";
     private const string InstallInUsePrefix = "[ACPACK] install_in_use ";
 
     /// <summary>Cookless in-place ETA from the 2026-09-26 release rehearsal (a first install:
@@ -53,6 +55,8 @@ public sealed class PackRunner
 
     internal int MissingLandblocks { get; private set; }
     internal string? DatError { get; private set; }
+    /// <summary>The last run stopped because the PC ran out of memory; <see cref="DatError"/> says so in plain words.</summary>
+    internal bool IsOutOfMemory { get; private set; }
     /// <summary>The install.lock a running game held, which stopped the last run; or null.</summary>
     internal string? InstallInUse { get; private set; }
     internal string? InputFingerprint { get; private set; }
@@ -132,6 +136,7 @@ public sealed class PackRunner
     {
         MissingLandblocks = 0;
         DatError = null;
+        IsOutOfMemory = false;
         InstallInUse = null;
         InputFingerprint = null;
         SourceSlotKey = null;
@@ -175,6 +180,10 @@ public sealed class PackRunner
             {
                 psi.ArgumentList.Add("--previous-local");
                 psi.ArgumentList.Add(previousLocal);
+            }
+            if (slot.ReuseHeldSlot)
+            {
+                psi.ArgumentList.Add("--reuse-held-slot");
             }
             if (slot.ExportWorkers is int workers && workers >= 1)
             {
@@ -236,6 +245,7 @@ public sealed class PackRunner
                     {
                         DatError = line[DatErrorPrefix.Length..];
                     }
+                    IsOutOfMemory |= line == OutOfMemoryLine;
                     if (line.StartsWith(InstallInUsePrefix, StringComparison.Ordinal))
                     {
                         InstallInUse = line[InstallInUsePrefix.Length..];

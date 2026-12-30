@@ -396,6 +396,7 @@ void UAcTargetHudWidget::NativeDestruct()
 		EditHudChangedHandle.Reset();
 	}
 	AcTextStyle::OnPresentationRefresh().RemoveAll(this);
+	BeforeInspect.Reset();
 	if (BoundModel != nullptr)
 	{
 		BoundModel->SetLiveAppraisalIid(0);
@@ -459,7 +460,7 @@ void UAcTargetHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	}
 	if (DetailsState.OnTick(PlatformNow))
 	{
-		ApplyAppraisal(BoundModel ? BoundModel->GetLastAppraisal() : FAcUiAppraisal());
+		ApplyAppraisal(GetShownAppraisal());
 	}
 	// A spell line's icon drawn with its stand-in: rebuild once the authored icon (or a runtime build) lands.
 	if (const UAcMagicDomain* Magic = Subsystem != nullptr ? Subsystem->GetMagicDomain() : nullptr)
@@ -470,7 +471,7 @@ void UAcTargetHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 			DetailsSpellIconGeneration = SpellIconGeneration;
 			if (!DetailsContent.IsEmpty())
 			{
-				ApplyAppraisal(BoundModel ? BoundModel->GetLastAppraisal() : FAcUiAppraisal());
+				ApplyAppraisal(GetShownAppraisal());
 			}
 		}
 	}
@@ -628,7 +629,7 @@ int32 UAcTargetHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	const int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-	const UWidget* const Plate = bLockedOn && DisplayedSelection.bHasTarget && WidgetTree
+	const UWidget* const Plate = bLockedOn && !BeforeInspect && DisplayedSelection.bHasTarget && WidgetTree
 		? WidgetTree->FindWidget(TEXT("InnerPanel")) : nullptr;
 	if (!Plate)
 	{
@@ -664,15 +665,87 @@ void UAcTargetHudWidget::PaintAccent()
 
 void UAcTargetHudWidget::HandleSelectionChanged(const FAcUiSelection& Selection)
 {
+	if (BeforeInspect)
+	{
+		const int64 Iid = Selection.bValid && Selection.bHasTarget ? Selection.SelectedIid : 0;
+		if (Iid == 0 || Iid == BeforeInspect->Selection.SelectedIid)
+		{
+			// Of the target the item stands in front of: its health, or that it is gone.
+			BeforeInspect->Selection = Selection;
+			return;
+		}
+		BeforeInspect.Reset();
+		InspectedAppraisal = FAcUiAppraisal();
+		if (Iid == DisplayedSelection.SelectedIid && DetailsState.GetWait() == AcTargetHud::EDetailsWait::None)
+		{
+			// The model has no answer for its new selection yet, so the item is asked about again.
+			DisplayedSelection = FAcUiSelection();
+		}
+	}
 	ApplySelection(Selection);
+}
+
+FAcUiAppraisal UAcTargetHudWidget::GetShownAppraisal() const
+{
+	return BeforeInspect ? InspectedAppraisal : BoundModel ? BoundModel->GetLastAppraisal() : FAcUiAppraisal();
+}
+
+void UAcTargetHudWidget::Inspect(int64 Iid, const FString& Name)
+{
+	if (Iid <= 0)
+	{
+		return;
+	}
+	if (Iid != GetDisplayedIid())
+	{
+		if (!BeforeInspect)
+		{
+			BeforeInspect.Emplace(FBeforeInspect{DisplayedSelection, DetailsState});
+		}
+		InspectedAppraisal = FAcUiAppraisal();
+		FAcUiSelection Item;
+		Item.bValid = true;
+		Item.bHasTarget = true;
+		Item.SelectedIid = Iid;
+		Item.Name = Name;
+		ApplySelection(Item);
+	}
+	if (DetailsState.OnExamine(Iid, FPlatformTime::Seconds(), IsNativeAppraisalSpaced()))
+	{
+		RequestLayoutSettle();
+	}
+	ApplyAppraisal(GetShownAppraisal());
+}
+
+void UAcTargetHudWidget::EndInspect()
+{
+	if (!BeforeInspect)
+	{
+		return;
+	}
+	const FAcUiSelection Target = BeforeInspect->Selection;
+	DetailsState = BeforeInspect->Details;
+	BeforeInspect.Reset();
+	InspectedAppraisal = FAcUiAppraisal();
+	DisplayedSelection = Target;
+	RequestLayoutSettle();
+	ApplySelection(Target);
 }
 
 void UAcTargetHudWidget::HandleAppraisal(const FAcUiAppraisal& Appraisal)
 {
 	// The answer to the player's Examine ends its wait; no appraisal opens or closes the section by itself.
 	DetailsState.OnAppraisal(Appraisal.Iid);
+	if (BeforeInspect)
+	{
+		BeforeInspect->Details.OnAppraisal(Appraisal.Iid);
+		if (Appraisal.Iid == GetDisplayedIid())
+		{
+			InspectedAppraisal = Appraisal;
+		}
+	}
 	// The model caches only the selection's appraisal; an unrelated one never clears what is shown.
-	ApplyAppraisal(BoundModel ? BoundModel->GetLastAppraisal() : FAcUiAppraisal());
+	ApplyAppraisal(GetShownAppraisal());
 }
 
 bool UAcTargetHudWidget::IsNativeAppraisalSpaced() const
@@ -696,15 +769,15 @@ void UAcTargetHudWidget::HandleExamineClicked()
 		// #2475: the Details open by themselves; their next paint lays them out.
 		RequestLayoutSettle();
 	}
-	BoundModel->ExamineSelected();
-	ApplyAppraisal(BoundModel->GetLastAppraisal());
+	BoundModel->Examine(GetDisplayedIid());
+	ApplyAppraisal(GetShownAppraisal());
 }
 
 void UAcTargetHudWidget::HandleDetailChanged(const FAcUiInventoryDetail& Detail)
 {
 	if (Detail.Iid != 0 && Detail.Iid == DisplayedSelection.SelectedIid && BoundModel != nullptr)
 	{
-		ApplyAppraisal(BoundModel->GetLastAppraisal());
+		ApplyAppraisal(GetShownAppraisal());
 	}
 }
 
@@ -712,14 +785,14 @@ void UAcTargetHudWidget::HandleMagicChanged()
 {
 	if (BoundModel != nullptr && !DetailsContent.IsEmpty())
 	{
-		ApplyAppraisal(BoundModel->GetLastAppraisal());
+		ApplyAppraisal(GetShownAppraisal());
 	}
 }
 
 void UAcTargetHudWidget::HandleDetailsCloseClicked()
 {
 	DetailsState.OnCloseClicked();
-	ApplyAppraisal(BoundModel ? BoundModel->GetLastAppraisal() : FAcUiAppraisal());
+	ApplyAppraisal(GetShownAppraisal());
 	RequestLayoutSettle();
 }
 
@@ -924,12 +997,12 @@ void UAcTargetHudWidget::ApplySelection(const FAcUiSelection& Selection)
 	}
 	// #7487: open Details stay open and follow the selection: a new target is examined as the player's click would
 	// (its known appraisal at once, else "Appraising..." until the answer lands).
-	if (BoundModel != nullptr && DetailsState.IsExpanded() && Selection.SelectedIid != PreviousIid &&
+	if (BoundModel != nullptr && !BeforeInspect && DetailsState.IsExpanded() && Selection.SelectedIid != PreviousIid &&
 		DetailsState.OnExamine(Selection.SelectedIid, FPlatformTime::Seconds(), IsNativeAppraisalSpaced()))
 	{
 		BoundModel->Examine(Selection.SelectedIid);
 	}
-	ApplyAppraisal(BoundModel != nullptr ? BoundModel->GetLastAppraisal() : FAcUiAppraisal());
+	ApplyAppraisal(GetShownAppraisal());
 }
 
 int32 UAcTargetHudWidget::GetShownLevel() const

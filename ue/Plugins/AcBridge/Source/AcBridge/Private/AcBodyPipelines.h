@@ -27,6 +27,9 @@ namespace AcBodyPipelines
 	 *  (FAcOtherPipelinesHold) a body does not: the end of the hold does. */
 	void RequestJoints();
 
+	/** Ask again for what bodies wear, where the engine may have forgotten it (AcUtil::BoostWorldPipelines). */
+	void AskAgainForWorn();
+
 	/** How many of the requests for what bodies wear still compile, of every body: no component knows of them. */
 	uint32 CountCompiling();
 

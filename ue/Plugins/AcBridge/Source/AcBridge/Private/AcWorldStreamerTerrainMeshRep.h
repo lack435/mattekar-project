@@ -85,6 +85,9 @@ namespace AcTerrainMeshRep
 		// freshly generated part failed (the walker fails the item; the runtime ignores it).
 		uint64 GeometryHash = 0;
 		bool bStoreFailed = false;
+		// The time each part took to generate; 0 when it came from the disk.
+		double DistanceFieldSeconds = 0.0;
+		double CardSeconds = 0.0;
 	};
 
 	// Build one landblock's distance field and Lumen cards from its representation geometry:

@@ -12,6 +12,7 @@ from import_cottage_props import set_reduced_lods
 from import_shared_town_art import save_material
 from material_graph_edit import batch, require_no_play_session
 import material_weather_intent
+import measured_lod_switches
 import precision_field
 from surface_weather_graph import build_dissolve_dither
 from seasonal_vegetation_material import instance_position
@@ -215,6 +216,7 @@ def import_part(name, geo, luminous, material, destination=DEST):
     if not mesh or mesh.get_material(0) != material:
         raise RuntimeError(f"Cannot import {name}")
     counts = set_reduced_lods(mesh, ((1, 1), (.5, .10), (.2, .032)), preserve_surfaces=True)
+    measured_lod_switches.fit(mesh)
     if not u.EditorAssetLibrary.save_loaded_asset(mesh, only_if_is_dirty=False):
         raise RuntimeError(f"Cannot save {name}")
     print(name, "triangles", counts)

@@ -20,9 +20,8 @@ class UTexture2D;
 struct FAcGamepadHint;
 
 /**
- * #9506: runs the gamepad's spell bar buttons in the magic stance: the walk along the bar (FAcGamepadSpellWalk), the way
- * back to the tab used before, and the wheel of the eight tabs (FAcGamepadWheel on the right stick), which it draws. What
- * they select is the spell bar's own (UAcActionBarDomain), so it ticks after it. From the spellbook it also puts spells on
+ * #9506: runs the gamepad's spell bar buttons in the magic stance: the walk along the bar (FAcGamepadSpellWalk) and the
+ * wheel of the eight tabs (FAcGamepadWheel on the right stick), which it draws. What they select is the spell bar's own (UAcActionBarDomain), so it ticks after it. From the spellbook it also puts spells on
  * that bar and takes them off (FAcGamepadSpellPlacer), in every stance. Nothing exists while ac.Gamepad is off.
  */
 UCLASS()
@@ -65,7 +64,6 @@ private:
 	TWeakObjectPtr<UGameViewportClient> OverlayViewport;
 	TSharedPtr<SAcGamepadWheel> Overlay;
 	int32 TabInUse = INDEX_NONE;
-	int32 TabBefore = INDEX_NONE;
 	int64 SpellInView = 0;
 	bool bWasOpen = false;
 	bool bStarted = false;

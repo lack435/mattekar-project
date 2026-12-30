@@ -60,7 +60,7 @@ internal sealed class EnvCellPortals
         cells.Add((cellIndex, portals));
     }
 
-    /// <summary>Writes the sidecar; returns its size in bytes.</summary>
+    /// <summary>Writes the sidecar, once; returns its size in bytes.</summary>
     public long Write(string path)
     {
         var clock = Stopwatch.StartNew();
@@ -104,7 +104,9 @@ internal sealed class EnvCellPortals
         var unplanar = shapeBoxes.Values.Sum(boxes => boxes.Count(box => box.Normal == Vector3.Zero));
         Console.WriteLine($"  portal planes: {shapeBoxes.Values.Sum(boxes => boxes.Count) - unplanar}, {unplanar} not planar");
         Console.WriteLine($"  planar patches: {patches.Values.Sum(p => p.Count)}, {patchTicks * 1000.0 / Stopwatch.Frequency:F1} ms");
-        return PlacementBin.WriteAtomic(path, writer => Encode(writer, shapeBoxes, blocks, arches, tunnels, patches));
+        var bytes = PlacementBin.WriteAtomic(path, writer => Encode(writer, shapeBoxes, blocks, arches, tunnels, patches));
+        blocks.Clear(); // the world's portals, no longer needed (issue #8044)
+        return bytes;
     }
 
     internal static void Encode(BinaryWriter writer,

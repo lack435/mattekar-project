@@ -2,6 +2,7 @@
 #include "AcNativeSession.h"
 #include "AcNativeSessionWorker.h"
 #include "AcNativeSpellbook.h"
+#include "AcNativeWireText.h"
 #include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcItemNames.h"
 #include "AcCore/AcUiLayoutState.h"

@@ -4,6 +4,7 @@
 #include "AcAuthoredSurfaceTier.h"
 #include "AcEnvironmentInteractionDomain.h"
 #include "AcSpringPetals.h"
+#include "Util/AcSeasonVegetation.h"
 #include "Containers/Map.h"
 #include "Math/IntVector.h"
 #include "ProceduralMeshComponent.h"
@@ -79,9 +80,11 @@ public:
 	int32 ScatterSpringMeadowPetals(UWorld& World, const FVector& GroundAbsoluteCm, const FVector& Direction,
 		float RadiusCm, int32 MaxBurst, bool bStrong, bool bTrail);
 
-	/** Scatter sparse loose leaves from a leafy mound around a moving body (#9844). */
+	/** Scatter sparse loose leaves/petals from a leafy mound around a moving body (#9844, #10300). */
 	int32 ScatterMoundLeaves(UWorld& World, const FVector& BodyAbsoluteCm, const FVector& VelocityCmPerSec,
-		float BodyRadiusCm, float WinterCover, float FrostCover, uint32 LandblockWord);
+		float BodyRadiusCm, float WinterCover, float FrostCover, uint32 LandblockWord,
+		AcSeasonVegetation::ELeafyMoundKind Kind = AcSeasonVegetation::ELeafyMoundKind::DarkMoss,
+		float MoundTopWorldZCm = 0.0f);
 
 	/** Bodies currently inside nearby Remastered leafy mounds for AcAutumnRustle audio (#9844). */
 	TConstArrayView<FAcMoundBodyContact> GetMoundContacts() const { return ActiveMoundContacts; }
@@ -180,9 +183,12 @@ private:
 		FBox WorldBounds = FBox(ForceInit);
 		FTransform InverseWorldTransform = FTransform::Identity;
 		FBox LocalBounds = FBox(ForceInit);
+		FVector WorldScale = FVector::OneVector;
+		float TopWorldZCm = 0.0f;
 		float WinterCover = 0.0f;
 		float FrostCover = 0.0f;
 		uint32 LandblockWord = 0;
+		AcSeasonVegetation::ELeafyMoundKind Kind = AcSeasonVegetation::ELeafyMoundKind::DarkMoss;
 	};
 	struct FMoundMoverState
 	{
@@ -219,6 +225,7 @@ private:
 	FAcAuthoredSurfaceTier MoundLeafTier;
 	TArray<FTransform> MoundLeafTransforms;
 	TArray<float> MoundLeafCoverCache;
+	TArray<uint8> MoundLeafKindCache;
 	int32 MoundLeafActiveCount = 0;
 	float MoundLeafLastWinterAffinity = -1.0f;
 	uint32 MoundLeafLandblock = MAX_uint32;

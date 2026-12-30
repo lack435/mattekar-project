@@ -64,6 +64,14 @@ static FBox2D GetWindowRect(const UAcHudPanel* Panel)
 	return Panel && Panel->GetFrameScreenRect(Corner, Size) ? FBox2D(Corner, Corner + Size) : FBox2D(ForceInit);
 }
 
+/** Close under what the corner markers stand around, in absolute pixels. */
+static FVector2D FindUnder(const FGeometry& Overlay, const FAcSelectionIndicatorPlacement& Mark)
+{
+	// Each corner is its marker's top left, 12 units from the other end.
+	const FVector2f Low = (Mark.Corners.BottomLeft + Mark.Corners.BottomRight) * 0.5f;
+	return Overlay.LocalToAbsolute(FVector2D(Low.X + 6.0, Low.Y + 12.0));
+}
+
 static UAcUiTabStrip* FindTabs(const UAcHudPanel* Panel)
 {
 	const UAcUiWindowFrame* Frame = Panel ? Panel->GetWindowFrame() : nullptr;
@@ -98,6 +106,7 @@ void UAcGamepadCursorDomain::Initialize(UAcBridgeSubsystem& Owner)
 	Subsystem = &Owner;
 	ActionBar = Owner.GetDomain<UAcActionBarDomain>();
 	UseHint = Owner.GetDomain<UAcGamepadUseHintDomain>();
+	Markers = Owner.GetDomain<UAcSelectionIndicatorDomain>();
 }
 
 void UAcGamepadCursorDomain::Deinitialize()
@@ -105,6 +114,7 @@ void UAcGamepadCursorDomain::Deinitialize()
 	Close();
 	ActionBar = nullptr;
 	UseHint = nullptr;
+	Markers = nullptr;
 	Subsystem = nullptr;
 }
 
@@ -147,7 +157,6 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	FAcGamepadCursor& Cursor = Input->GetGamepadCursor();
 	const bool bCanUse = Input->CanUseGamepadCursor();
 	const bool bPadInUse = Input->GetLastInputDevice() == EAcInputDevice::Gamepad;
-	Input->SetMouseHiddenForGamepad(bCanUse && bPadInUse);
 	const float DeltaSeconds = static_cast<float>(FApp::GetDeltaTime());
 	FAcGamepadFocus& Focus = Input->GetGamepadFocus();
 	FAcGamepadQuestion Question;
@@ -164,6 +173,10 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 	bCameForQuestion |= bWasInGame && Cursor.IsOn() && Stack.IsEmpty() && Focus.GetQuestion();
 	// The target is chosen in the world: an open window would stand in front of it.
 	const UAcTargetedUseDomain* const Aim = bCanUse && bPadInUse && !Cursor.IsOn() ? Input->FindGamepadAim() : nullptr;
+	if (Markers)
+	{
+		Markers->SetAimedAt(0);
+	}
 	LookPast(Aim && Aim->DescribeGamepadAim(0u).bTakesWorld ? Stack : TArray<UAcHudPanel*>());
 	const UAcHudPanel* Top = Stack.IsEmpty() ? nullptr : Stack.Last();
 	Focus.Follow(Cursor, Open, Top && UsesCursor(*Top));
@@ -195,9 +208,10 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 		FollowPane({});
 		SAcGamepadCursor::FState State;
 		bool bAtFoot = Aim != nullptr;
+		bool bAims = false;
 		if (Aim)
 		{
-			DescribeAimButtons(State.Hints);
+			bAims = DescribeAimButtons(State.Hints);
 		}
 		else if (bCanUse && bPadInUse)
 		{
@@ -228,7 +242,6 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 				State.Hints.Reset();
 			}
 			// The use line alone stands under what it is about; with other lines, or that thing out of view, at the foot.
-			const UAcSelectionIndicatorDomain* const Markers = Subsystem->GetDomain<UAcSelectionIndicatorDomain>();
 			FAcSelectionIndicatorPlacement Mark;
 			const FGeometry& Whole = Overlay->GetTickSpaceGeometry();
 			if (!Aim && State.Hints.Num() == 1 && Markers && Whole.GetLocalSize().X > 1.0 &&
@@ -236,8 +249,12 @@ void UAcGamepadCursorDomain::TickDomain(const FAcFrameContextV2& Ctx, float)
 					(Markers->GetTargetIid() == UseHint->GetHint().GetShown().ObjectId &&
 						Markers->ResolvePlacement(FVector2f(Whole.GetLocalSize()), false, Mark) && Mark.bOnScreen)))
 			{
-				const FVector2f Low = (Mark.Corners.BottomLeft + Mark.Corners.BottomRight) * 0.5f;
-				State.Under = Whole.LocalToAbsolute(FVector2D(Low.X + 6.0, Low.Y + 12.0));
+				State.Under = FindUnder(Whole, Mark);
+			}
+			if (bAims && !State.Hints.IsEmpty() && FindAimPrompt(State.TargetUnder))
+			{
+				State.TargetHints.Add(State.Hints[0]);
+				State.Hints.RemoveAt(0);
 			}
 			Overlay->Show(State, DeltaSeconds);
 			return;
@@ -330,13 +347,31 @@ void UAcGamepadCursorDomain::DescribeQuestionButtons(TArray<FAcGamepadHint>& Out
 	}
 }
 
-void UAcGamepadCursorDomain::DescribeAimButtons(TArray<FAcGamepadHint>& Out) const
+bool UAcGamepadCursorDomain::FindAimPrompt(FVector2D& OutUnder) const
+{
+	const UAcBridgeInput& Input = *Subsystem->GetInputSource();
+	const FGeometry& Whole = Overlay->GetTickSpaceGeometry();
+	if (!Markers || !UseHint || !Input.ShowsGamepadUseInWorld() || !UseHint->IsWorldAtHand() || Whole.GetLocalSize().X <= 1.0)
+	{
+		return false;
+	}
+	Markers->SetAimedAt(Input.GetGamepadAimTarget());
+	FAcSelectionIndicatorPlacement Mark;
+	if (!Markers->ResolveAimMark(FVector2f(Whole.GetLocalSize()), Mark))
+	{
+		return false;
+	}
+	OutUnder = FindUnder(Whole, Mark);
+	return true;
+}
+
+bool UAcGamepadCursorDomain::DescribeAimButtons(TArray<FAcGamepadHint>& Out) const
 {
 	const UAcBridgeInput& Input = *Subsystem->GetInputSource();
 	const UAcTargetedUseDomain* Aim = Input.FindGamepadAim();
 	if (!Aim || Input.IsAnyGamepadWheelOpen() || Input.GetGamepadCrosses().GetSet() != EAcGamepadCrossSet::None)
 	{
-		return;
+		return false;
 	}
 	const UAcTargetedUseDomain::FGamepadAim Can = Aim->DescribeGamepadAim(Input.GetGamepadAimTarget());
 	const auto Add = [&Out](const FKey& Key, const FText& Label)
@@ -350,6 +385,7 @@ void UAcGamepadCursorDomain::DescribeAimButtons(TArray<FAcGamepadHint>& Out) con
 	{
 		Add(Input.FindGamepadKey(TEXT("gamepad.use")), Can.Press);
 	}
+	const bool bAims = !Out.IsEmpty();
 	if (Can.bTakesPlayer)
 	{
 		Add(Input.FindGamepadAimSelfKey(), LOCTEXT("OnMe", "On Me"));
@@ -369,6 +405,7 @@ void UAcGamepadCursorDomain::DescribeAimButtons(TArray<FAcGamepadHint>& Out) con
 		}
 	}
 	Add(Input.FindGamepadKey(TEXT("gamepad.cancel")), LOCTEXT("CancelAim", "Cancel"));
+	return bAims;
 }
 
 void UAcGamepadCursorDomain::DescribeSpellButtons(TArray<FAcGamepadHint>& Out) const
@@ -423,9 +460,7 @@ void UAcGamepadCursorDomain::DescribeSpellButtons(TArray<FAcGamepadHint>& Out) c
 	if (const FKey Tabs = Input.FindGamepadKey(TEXT("gamepad.spell_tabs")); Tabs.IsValid())
 	{
 		Out.Add({Tabs, Now.bEndowment ? FText::Format(LOCTEXT("TabCaster", "Tab {0}, Your Caster's Own"), Tab)
-			: Now.Place == INDEX_NONE ? FText::Format(LOCTEXT("TabOnly", "Tab {0}"), Tab)
-			: FText::Format(LOCTEXT("TabPlace", "Tab {0}, {1} of {2}"), Tab, FText::AsNumber(Now.Place + 1),
-				FText::AsNumber(Now.Spells.Num())), FKey(), false, true});
+			: FText::Format(LOCTEXT("TabOnly", "Tab {0}"), Tab), FKey(), false, true});
 	}
 	if (const FKey Cast = Input.FindGamepadKey(TEXT("spell.cast_selected")); Cast.IsValid() && Now.Spell)
 	{
@@ -797,7 +832,10 @@ void UAcGamepadCursorDomain::Close()
 		Input->GetGamepadFocus().Follow(Input->GetGamepadCursor(), {}, false);
 		FollowPane({});
 		UAcTooltipWidget::SetGamepadView({});
-		Input->SetMouseHiddenForGamepad(false);
+	}
+	if (Markers)
+	{
+		Markers->SetAimedAt(0);
 	}
 	LookPast({});
 	Hide();

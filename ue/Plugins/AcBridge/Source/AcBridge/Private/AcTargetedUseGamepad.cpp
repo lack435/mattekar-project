@@ -43,15 +43,29 @@ UAcTargetedUseDomain::FGamepadAim UAcTargetedUseDomain::DescribeGamepadAim(uint3
 	const UAcUiInventoryModel* Model = Inventory ? Inventory->GetModel() : nullptr;
 	FAcUiInventoryItem Source;
 	Aim.bTakesPlayer = CanAimAtPlayer();
-	Aim.bTakesWorld = Mode != EAcTargetMode::UseTarget || (Model && Model->FindItem(SourceIid, Source) &&
-		((static_cast<uint32>(Source.Useability) >> 16) & InWorld) != 0u);
+	const bool bHasItem = Model && Model->FindItem(SourceIid, Source);
+	Aim.bTakesWorld = Mode != EAcTargetMode::UseTarget ||
+		(bHasItem && ((static_cast<uint32>(Source.Useability) >> 16) & InWorld) != 0u);
 	if (IsGamepadTarget(SelectedIid) && SelectedIid != static_cast<uint32>(GetPlayerIid()))
 	{
-		const FText Name = FText::FromString(Inventory ? Inventory->FindObjectName(SelectedIid) : FString());
-		Aim.Press = FText::Format(Mode == EAcTargetMode::Examine ? LOCTEXT("Inspect", "Inspect {0}")
-			: Mode == EAcTargetMode::Use ? LOCTEXT("Use", "Use {0}")
-			: Mode == EAcTargetMode::Give ? LOCTEXT("GiveTo", "Give to {0}") : LOCTEXT("UseOn", "Use on {0}"),
-			Name.IsEmpty() ? LOCTEXT("Target", "Target") : Name);
+		const FString Found = Inventory ? Inventory->FindObjectName(SelectedIid) : FString();
+		const FText Name = Found.IsEmpty() ? LOCTEXT("Target", "Target") : FText::FromString(Found);
+		// A stack is given whole or in part: its plural names it, once that is known.
+		const bool bGives = Mode == EAcTargetMode::Give;
+		const FString Item = bGives && Source.StackSize > 1 ? Inventory->FindStackPluralName(SourceIid) : Source.Name;
+		// Together no longer than reads at a glance; the target is what the player still chooses, so it stays.
+		constexpr int32 MostLetters = 40;
+		if (!Item.IsEmpty() && Item.Len() + Name.ToString().Len() <= MostLetters)
+		{
+			Aim.Press = FText::Format(bGives ? LOCTEXT("GiveItemTo", "Give {0} to {1}") : LOCTEXT("UseItemOn", "Use {0} on {1}"),
+				FText::FromString(Item), Name);
+		}
+		else
+		{
+			Aim.Press = FText::Format(Mode == EAcTargetMode::Examine ? LOCTEXT("Inspect", "Inspect {0}")
+				: Mode == EAcTargetMode::Use ? LOCTEXT("Use", "Use {0}")
+				: bGives ? LOCTEXT("GiveTo", "Give to {0}") : LOCTEXT("UseOn", "Use on {0}"), Name);
+		}
 	}
 	return Aim;
 }

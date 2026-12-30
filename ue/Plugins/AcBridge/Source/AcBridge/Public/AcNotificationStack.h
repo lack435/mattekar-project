@@ -30,6 +30,8 @@ struct FAcNotificationLine
 	/** Seconds since the line was shown (or last restarted). */
 	float AgeSeconds = 0.0f;
 	bool bShowOutsideWorld = false;
+	/** #10364: a refusal that Chat has too, but does not show the player now. */
+	bool bChatRefusal = false;
 };
 
 /**
@@ -47,6 +49,11 @@ public:
 	static constexpr float FadeSeconds = 1.0f;
 
 	void Push(FAcNotificationLine Line);
+	/**
+	 * #10364: a refusal that Chat does not show now. There is one such line at a time, the latest; a line that already
+	 * says the same, whoever wrote it, starts its time again in its place instead.
+	 */
+	void PushChatRefusal(FAcNotificationLine Line);
 	/** Ages every line by DeltaSeconds; drops those past hold + fade. True when a line went. */
 	bool Tick(float DeltaSeconds);
 	void Clear() { Lines.Reset(); }

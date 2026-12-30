@@ -1,6 +1,7 @@
 #include "AcCreatureReviewMaterials.h"
 #include "Components/MeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "AcCreatureRegionMask.h"
 #include "Engine/Texture2D.h"

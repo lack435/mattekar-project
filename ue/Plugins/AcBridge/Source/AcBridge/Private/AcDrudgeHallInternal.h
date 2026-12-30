@@ -22,6 +22,15 @@ inline constexpr double DoorwayTolerance = 0.03;
 /** How far under a doorway's foot its quoins are bedded. The donor's sill lies wholly below that: a
  *  doorway standing on a floor is cut off there, and only one raised in its wall keeps the sill. */
 inline constexpr double DoorwayBedding = 0.022;
+/** Height just below the timber lintel's underside and wrapped iron straps (274.2 cm in hall_doorway.mesh.bin),
+ *  plus the lintel's jamb bearing (54 cm), proudness (19 cm), and flush setback into the wall (11.8 cm).
+ *  Sliding a hanging-obstructed doorway's lintel back by DoorwayLintelSetBack puts the oak face flush with the
+ *  hall stone (~8.1 cm vs 7.55 cm stone peaks) so retail hangings hang free in front while the beam still covers
+ *  the adjacent passage's ceiling plank ends and corner timbers (#10303). */
+inline constexpr double DoorwayLintelUnderside = 2.74;
+inline constexpr double DoorwayLintelBearing = 0.54;
+inline constexpr double DoorwayLintelProud = 0.19;
+inline constexpr double DoorwayLintelSetBackCm = 11.8;
 
 /** A doorway in a wall: a patch of that wall's plane, the opening's middle along it and its sill (metres),
  *  and whether it is raised in the wall (the upper hall's, over the lower wall) or stands on a floor. */
@@ -40,4 +49,6 @@ int32 QuarterTurn(const FAcEnvCell& Cell);
 /** A cell's place on the world's ten-metre grid. */
 FIntPoint GridPlace(const FAcEnvCell& Cell);
 TArray<FHallDoorway> FindDoorways(const FAcEnvCell& Cell, uint32 Mask);
+/** Whether a retail wall hanging or mount crosses this doorway's lintel band (#10303). */
+bool IsDoorwayLintelBlocked(const FAcEnvCell& Cell, const FHallDoorway& Doorway);
 }

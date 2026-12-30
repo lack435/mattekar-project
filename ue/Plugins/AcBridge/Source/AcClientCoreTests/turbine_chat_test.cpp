@@ -44,6 +44,10 @@ static void TestEnvelope()
 	Message.push_back(0xAB);
 	assert(DecodeTurbineChatBlob(Message.data(), Message.size(), Decoded));
 	assert(Decoded.Payload == Blob.Payload);
+	std::vector<uint8_t> LongTail = Message;
+	LongTail.resize(LongTail.size() + 11);
+	assert(DecodeTurbineChatBlob(LongTail.data(), LongTail.size(), Decoded));
+	assert(Decoded.Payload == Blob.Payload);
 	Message[4] = 13;
 	assert(!DecodeTurbineChatBlob(Message.data(), Message.size(), Decoded));
 	assert(Decoded.Payload.empty());
@@ -109,6 +113,27 @@ static void TestSendReceipt()
 	assert(!DecodeTurbineChatSendReceipt(Message.data(), Message.size(), Receipt));
 }
 
+/** GDLE's size words count only the bytes after them, and its receipt has subtype 2. */
+static void TestPayloadOnlySizes()
+{
+	std::vector<uint8_t> Message = Words({0xF7DE, 52, 1, 1, 1, 0xB0045, 1, 0xB0045, 0, 20, 3});
+	Message.insert(Message.end(), {1, 'N', 0, 1, 'h', 0, 6, 0, 0, 0, 1, 2, 3, 4, 5, 6});
+	FTurbineChatRoomBroadcast Broadcast{};
+	assert(DecodeTurbineChatRoomBroadcast(Message.data(), Message.size(), Broadcast));
+	assert(Broadcast.RoomId == 3 && Broadcast.SenderName == u"N" && Broadcast.Text == u"h");
+	assert(Broadcast.SenderMetadata == (std::vector<uint8_t>{1, 2, 3, 4, 5, 6}));
+	for (size_t Length = 0; Length < Message.size(); ++Length)
+	{
+		assert(!DecodeTurbineChatRoomBroadcast(Message.data(), Length, Broadcast));
+	}
+
+	const std::vector<uint8_t> ReceiptMessage =
+		Words({0xF7DE, 48, 5, 2, 1, 0xB0045, 1, 0xB0045, 0, 16, 7, 2, 2, 0});
+	FTurbineChatSendReceipt Receipt{};
+	assert(DecodeTurbineChatSendReceipt(ReceiptMessage.data(), ReceiptMessage.size(), Receipt));
+	assert(Receipt.RequestId == 7 && Receipt.Result == 0);
+}
+
 static void TestRoomSend()
 {
 	const std::vector<uint8_t> Metadata{0xAB, 0, 0xFF};
@@ -153,6 +178,7 @@ int main()
 	TestEnvelope();
 	TestRoomBroadcast();
 	TestSendReceipt();
+	TestPayloadOnlySizes();
 	TestRoomSend();
 	TestExtendedBroadcastText();
 

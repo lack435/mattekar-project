@@ -7,6 +7,14 @@ namespace ACSetupWizard;
 /// is downloaded or written first.</summary>
 public class SetupRefusalException(string message) : IOException(message) { }
 
+/// <summary>The install root's drive has too little room; the player can make some or use another drive (#10392).</summary>
+public sealed class NotEnoughSpaceException(string message, string drive, long available, long needed) : SetupRefusalException(message)
+{
+    public string Drive => drive;
+    public long Available => available;
+    public long Needed => needed;
+}
+
 /// <summary>A running game holds the content Setup has to change (#9473). Nothing was changed; closing
 /// the game is the fix, and its message says so.</summary>
 public sealed class GameRunningException(string message) : SetupRefusalException(message) { }

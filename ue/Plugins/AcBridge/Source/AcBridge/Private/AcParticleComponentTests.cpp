@@ -219,6 +219,37 @@ bool FAcParticlePrimitivePoolTest::RunTest(const FString&)
 	return true;
 }
 
+// #10333: a pose is written straight to the component. It has to be the one the engine would work out again from the
+// relative values, on a mount that moves and scales, with the bounds around the new place.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcParticlePoseWriteTest,
+	"Mattekar.Particles.Component.PoseWrite",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcParticlePoseWriteTest::RunTest(const FString&)
+{
+	AcParticleComponentTestPrivate::FScopedParticleWorld Fixture;
+	UAcParticleComponent* Emitter = Fixture.CreateEmitter(AcParticleComponentTestPrivate::MakeSingleParticleSpec());
+	const UAcParticlePrimitive* Born = Emitter ? Emitter->GetParticlePrimitive(0) : nullptr;
+	if (!TestNotNull(TEXT("Particle"), Born)) { return false; }
+	UAcParticlePrimitive* Particle = const_cast<UAcParticlePrimitive*>(Born);
+	for (int32 Step = 1; Step <= 3; ++Step)
+	{
+		const FTransform Pose(FRotator(20.0 * Step, -75.0 * Step, 130.0).Quaternion(), FVector(400.0 * Step, -90.0, 35.0),
+			FVector(0.5 * Step));
+		Particle->Present(Pose, FVector::ZeroVector, EAcParticleFacingMode::Fixed, nullptr, 0.5f);
+		TestTrue(TEXT("The pose is drawn as given"), Particle->GetComponentTransform().Equals(Pose, 0.0001));
+		TestTrue(TEXT("The bounds stand at the new place"), Particle->Bounds.Origin.Equals(Pose.GetLocation(), 0.0001));
+		const FBoxSphereBounds Bounds = Particle->Bounds;
+		Emitter->GetAttachParent()->SetWorldTransform(FTransform(FRotator(0.0, 33.0 * Step, 0.0), FVector(-70.0 * Step), FVector(2.0)));
+		Particle->UpdateComponentToWorld();
+		TestTrue(TEXT("The engine works out the same pose, whatever its mount does"),
+			Particle->GetComponentTransform().Equals(Pose, 0.0001));
+		TestTrue(TEXT("and the same bounds"), Particle->Bounds.Origin.Equals(Bounds.Origin, 0.0001) &&
+			Particle->Bounds.BoxExtent.Equals(Bounds.BoxExtent, 0.0001));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcStaticParticleRetryTest,
 	"Mattekar.Particles.Component.StaticAttachmentRetry",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

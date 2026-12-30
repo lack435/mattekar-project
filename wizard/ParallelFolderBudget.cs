@@ -15,7 +15,8 @@ internal static class ParallelFolderBudget
 {
     private const int MaxFoldersCap = 4;
     private const ulong BytesPerConcurrentFolder = 4UL << 30;
-    private const ulong HighWorkerMemoryThreshold = 32UL << 30;
+    // Eight steps hold about 5 GB at once; the processor runs fewer while less is free (#8044).
+    private const ulong HighWorkerMemoryThreshold = 8UL << 30;
     private const uint FileShareAll = 0x00000001 | 0x00000002 | 0x00000004;
     private const uint OpenExisting = 3;
     private const uint IoctlStorageQueryProperty = 0x002D1400;

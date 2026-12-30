@@ -186,7 +186,9 @@ bool FAcChatFiltersTest::RunTest(const FString& Parameters)
 		TEXT("You are too powerful to interact with that portal!"),
 		TEXT("Player killers may not interact with that portal!"),
 		TEXT("You have been teleported too recently!"),
-		TEXT("You must be a guest in this house to interact with that portal.")};
+		TEXT("You must be a guest in this house to interact with that portal."),
+		TEXT("You are too powerful to use this portal."), // GDLE's own words, captured live.
+		TEXT("You try to enter the portal but there is no effect.")};
 	for (const TCHAR* const Refusal : PortalRefusals)
 	{
 		const EAcChatKind Kind = AcChatTabs::KindFor(AcTestSystem(Refusal, 7));

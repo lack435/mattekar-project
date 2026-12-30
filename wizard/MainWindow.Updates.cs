@@ -28,6 +28,7 @@ public partial class MainWindow
         _showingUpdates = false;
         BackgroundUpdatesBox.IsEnabled = settings is not null;
         BackgroundUpdatesSpaceNote.Text = BackgroundUpdatesDiskNote(settings);
+        ShowUpdatesPlace();
         Show(UpdatesStep);
     }
 

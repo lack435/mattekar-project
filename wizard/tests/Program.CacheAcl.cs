@@ -558,6 +558,10 @@ internal static partial class Program
             {
                 try
                 {
+                    if (System.Windows.Application.Current is null)
+                    {
+                        new App().InitializeComponent();   // the styles, when no earlier test made them
+                    }
                     done.TrySetResult(await action());
                 }
                 catch (Exception exception)
@@ -594,6 +598,10 @@ internal static partial class Program
         }
 
         public string BaseUrl { get; }
+
+        /// <summary>How many release files were asked for.</summary>
+        public int ObjectRequests => _objectRequests;
+        private int _objectRequests;
 
         public async ValueTask DisposeAsync()
         {
@@ -652,6 +660,10 @@ internal static partial class Program
                     }
                     string[] lines = Encoding.ASCII.GetString(headerBytes.ToArray()).Split("\r\n");
                     string target = lines[0].Split(' ')[1].TrimStart('/');
+                    if (target.Contains("objects/", StringComparison.Ordinal))
+                    {
+                        Interlocked.Increment(ref _objectRequests);
+                    }
                     if (_hosted.TryGetValue(target, out byte[]? body))
                     {
                         string headers = $"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n";

@@ -1,6 +1,7 @@
 #include "AcMapDomain.h"
 
 #include "AcDungeonMapService.h"
+#include "AcMapDerethTime.h"
 #include "AcCore/AcDatOverlay.h"
 #include "AcInventoryDomain.h"
 #include "AcUiInventoryModel.h"
@@ -22,6 +23,7 @@
 #include "AcMapSessionPolicy.h"
 #include "AcUiWindowManager.h"
 #include "AcLegacyViewDomain.h"
+#include "AcRegionCalendarSource.h"
 #include "AcRetailMapDomain.h"
 #include "AcRetailUiDomain.h"
 #include "MattekarMapSubsystem.h"
@@ -171,6 +173,7 @@ void UAcMapDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		}
 		MapSubsystem->SetTeleportAllowed(false);
 		MapSubsystem->SetRecalls({});
+		FeedDerethTime(Ctx);
 		if (bConfirmedExit && !bSeenPlacesFlushedAtExit)
 		{
 			// Once per exit: a write that keeps failing is not tried again every tick (the game's end tries once more).
@@ -198,6 +201,7 @@ void UAcMapDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			MapSubsystem->ToggleMap();
 		}
 	}
+	FeedDerethTime(Ctx);
 	FAcMapPlayerState State;
 	if (Reader == nullptr || !Reader->ReadMapPlayer(State) || Ctx.Frame == nullptr)
 	{
@@ -457,6 +461,24 @@ void UAcMapDomain::FeedRecall()
 	{
 		MapSubsystem->FinishRecall(Bridge && Bridge->RequestChatCommand(AcMapRecall::MakeCommand(*Recall)));
 	}
+}
+
+void UAcMapDomain::FeedDerethTime(const FAcFrameContextV2& Ctx)
+{
+	if (!MapSubsystem->IsMapOpen())
+	{
+		LastDerethTimeFeedSeconds = -1.0;
+		return;
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (LastDerethTimeFeedSeconds >= 0.0 && Now - LastDerethTimeFeedSeconds < DerethTimeFeedSeconds)
+	{
+		return;
+	}
+	LastDerethTimeFeedSeconds = Now;
+	const TOptional<double> GameTime = Ctx.bInWorld ? AcRegionCalendarSource::ReadGameTime(Ctx) : TOptional<double>();
+	MapSubsystem->SetDerethTime(GameTime.IsSet()
+		? AcMapDerethTime::Read(AcRegionCalendarSource::FindForSession(Ctx.Reader), *GameTime) : FAcMapDerethTime());
 }
 
 void UAcMapDomain::FeedSeenPlaces(const FAcFrameContextV2& Ctx)

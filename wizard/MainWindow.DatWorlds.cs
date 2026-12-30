@@ -13,7 +13,8 @@ public partial class MainWindow
         string? SourceSlotKey,
         string? InputFingerprint,
         int MissingLandblocks,
-        string? DatError);
+        string? DatError,
+        bool IsOutOfMemory);
 
     /// <summary>One content pass: a DAT folder, or a DAT folder with one server's patches.</summary>
     private sealed record ContentPass(string StageLabel, string DatPath, bool IsDefault, string? Overlay = null);
@@ -234,7 +235,7 @@ public partial class MainWindow
                         completed = code == 0;
                         results[passIndex] = new(
                             code, runner.SourceSlotKey, runner.InputFingerprint,
-                            runner.MissingLandblocks, runner.DatError);
+                            runner.MissingLandblocks, runner.DatError, runner.IsOutOfMemory);
                         if (code == 0)
                         {
                             onPassCompleted?.Invoke(Interlocked.Increment(ref completedPasses), passes.Count);
@@ -246,7 +247,7 @@ public partial class MainWindow
                     }
                     catch (OperationCanceledException)
                     {
-                        results[passIndex] = new(-1, null, null, 0, null);
+                        results[passIndex] = new(-1, null, null, 0, null, false);
                     }
                     finally
                     {
@@ -309,6 +310,7 @@ public partial class MainWindow
         _tick?.Start();
     }
 
+    /// <summary>False when a map could not be made; as an extra it stops no install.</summary>
     private async Task StageLocalWorldMapsAsync(string tools, string game, string cache, CancellationToken ct)
     {
         string script = Path.Combine(tools, "map", "local_world_maps.py");
@@ -334,10 +336,12 @@ public partial class MainWindow
             {
                 Dispatcher.Invoke(() => Log($"[local map] warning: exit {result.ExitCode}. {result.StandardError.Trim()}"));
             }
+            _isMissingExtras |= result.ExitCode != 0;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             Dispatcher.Invoke(() => Log($"[local map] warning: {error.Message}"));
+            _isMissingExtras = true;
         }
     }
 
@@ -382,6 +386,7 @@ public partial class MainWindow
                 Log($"[wizard] could not refresh patched Local content in {servers[index].Overlay}; the base slot is ready");
             }
         }
+        _isMissingExtras |= exitCodes.Any(code => code != 0);
     }
 
     private static FolderParallelBudget PassBudget(int passes, bool lowPriority, bool noSeekPenalty) => lowPriority
@@ -485,19 +490,31 @@ public partial class MainWindow
     }
 
     private async Task StageNewDatWorldAsync(string tools, string dat, PlayerLayout.UpdateSettings settings,
-        CancellationToken ct, string? overlay = null)
+        CancellationToken ct, string? overlay = null, string? previousGame = null, bool useNetwork = true)
     {
         try
         {
             Uri baseUri = new(settings.BaseUrl, UriKind.Absolute);
-            byte[]? recordedKey = settings.TrustKey is null ? null : Convert.FromBase64String(settings.TrustKey);
-            byte[] key = ChannelInstaller.TrustedKey(baseUri, recordedKey);
             using HttpClient http = ChannelInstaller.CreateHttpClient();
             ChannelInstaller installer = new(http);
-            var catalog = await installer.FetchWorldComponentsAsync(baseUri, settings.Channel, key, ct);
+            IReadOnlyList<WorldComponentEntry> catalog = [];
+            try
+            {
+                if (useNetwork)
+                {
+                    byte[]? recordedKey = settings.TrustKey is null ? null : Convert.FromBase64String(settings.TrustKey);
+                    byte[] key = ChannelInstaller.TrustedKey(baseUri, recordedKey);
+                    catalog = await installer.FetchWorldComponentsAsync(baseUri, settings.Channel, key, ct);
+                }
+            }
+            catch (Exception exception) when (previousGame is not null
+                && (ChannelInstaller.IsWorldComponentFailure(exception) || exception is HttpRequestException))
+            {
+                Log($"[wizard] keeping the earlier version's world components for {dat}. {exception.Message}");
+            }
             string game = Path.Combine(Path.GetDirectoryName(tools)!, "game");
             string? prepared = SourceIdentityFromSlotKey(DatFolderSlots.PreparedSlotKey(tools, dat, overlay));
-            await StageCatalogWorldAsync(installer, baseUri, tools, game, null, PlayerLayout.CacheDirectory(Root),
+            await StageCatalogWorldAsync(installer, baseUri, tools, game, previousGame, PlayerLayout.CacheDirectory(Root),
                 isRepair: false, new(dat, overlay, prepared), catalog, null, Log, ct);
         }
         catch (Exception exception) when (ChannelInstaller.IsWorldComponentFailure(exception)
@@ -641,7 +658,7 @@ public partial class MainWindow
 
     private async Task<(string?, IReadOnlyList<WorldComponentEntry>)> StageWorldSetAsync(
         ChannelInstaller installer, ReleasePlan plan, byte[] publicKey,
-        string toolsDirectory, string? overlay, string gameDirectory, string? previousGameDirectory,
+        string toolsDirectory, string dat, string? overlay, string gameDirectory, string? previousGameDirectory,
         SetupStageTimer stages, CancellationToken ct,
         string? preparedSource = null,
         Task<(IReadOnlyList<WorldComponentEntry> Catalog, Exception? Error)>? prefetchedCatalog = null)
@@ -652,7 +669,7 @@ public partial class MainWindow
         {
             MapSourceIdentityProcess observation = MapSourceIdentityProcess.ForToolsDirectory(toolsDirectory);
             identity = preparedSource ?? await stages.TimeAsync("default world source identity", () =>
-                observation.ComputeWorldSourceAsync(DatBox.Text, overlay, ct), Log);
+                observation.ComputeWorldSourceAsync(dat, overlay, ct), Log);
             if (prefetchedCatalog is not null)
             {
                 (IReadOnlyList<WorldComponentEntry> prefetched, Exception? fetchError) = await prefetchedCatalog;
@@ -701,8 +718,8 @@ public partial class MainWindow
         return (identity, catalog);
     }
 
-    private async Task StageMapAsync(string toolsDir, string gameDir, string? previousGame,
-        ReleasePlan plan, ChannelInstaller installer, string? source,
+    private async Task StageMapAsync(string toolsDir, string dat, string gameDir, string? previousGame,
+        Uri baseUri, string mapManifest, ChannelInstaller installer, string? source,
         IReadOnlyList<WorldComponentEntry> catalog, string? overlay, string cacheDirectory,
         MapSourceIdentityCache.InputSnapshot? mapInputs, SetupStageTimer? stages,
         CancellationToken cancellationToken,
@@ -726,9 +743,9 @@ public partial class MainWindow
                 Task<(string Terrain, string Control)> ObserveTerrain() =>
                     terrainObservation ??= TimeOptionalAsync(stages, "default map terrain identity",
                         () => MapTerrainIdentityCache.GetOrComputeAsync(
-                            toolsDir, gameDir, cacheDirectory, DatBox.Text, overlay, isRepair,
+                            toolsDir, gameDir, cacheDirectory, dat, overlay, isRepair,
                             token => MapSourceIdentityProcess.ForToolsDirectory(toolsDir)
-                                .ComputeMapTerrainAsync(DatBox.Text, overlay, token),
+                                .ComputeMapTerrainAsync(dat, overlay, token),
                             WriteMapLog, bounded.Token), WriteMapLog);
                 WorldComponentEntry? match = catalog.SingleOrDefault(
                     entry => entry.Kind == "world-map" && entry.SourceIdentity == source);
@@ -738,7 +755,7 @@ public partial class MainWindow
                     {
                         var terrain = await ObserveTerrain();
                         await TimeOptionalAsync(stages, "default server map pack", () =>
-                            installer.StageWorldMapAsync(plan.BaseUri, match, gameDir, previousGame,
+                            installer.StageWorldMapAsync(baseUri, match, gameDir, previousGame,
                                 terrain, validator, bounded.Token), WriteMapLog);
                         WriteMapLog($"[wizard] map: server pack ready for DAT iterations {source}");
                         return;
@@ -754,7 +771,7 @@ public partial class MainWindow
                     {
                         var terrain = await ObserveTerrain();
                         if (await TimeOptionalAsync(stages, "retain default server map pack", () =>
-                            installer.RetainWorldMapAsync(plan.BaseUri, gameDir, previousGame,
+                            installer.RetainWorldMapAsync(baseUri, gameDir, previousGame,
                                 source, () => Task.FromResult(terrain), validator, bounded.Token), WriteMapLog))
                         {
                             WriteMapLog($"[wizard] map: kept the installed pack for DAT iterations {source}");
@@ -794,7 +811,7 @@ public partial class MainWindow
             // The release names the world map it was published with; explicit map options
             // (development, offline installs) still take precedence.
             StartOptions mapOptions = useChannel
-                ? new StartOptions { MapManifestPathOrUrl = plan.Release.MapManifest } : _opts;
+                ? new StartOptions { MapManifestPathOrUrl = mapManifest } : _opts;
             IMapSourceIdentityProvider sourceProvider = MapSourceIdentityProcess.DeferredForToolsDirectory(toolsDir, overlay);
             if (useChannel && !isRepair && resolvedFingerprint is string fingerprint)
             {
@@ -808,7 +825,7 @@ public partial class MainWindow
                 setup.StageConfiguredAsync(
                     mapOptions,
                     AppContext.BaseDirectory,
-                    DatBox.Text,
+                    dat,
                     gameDir,
                     WriteMapLog,
                     bounded.Token), WriteMapLog);

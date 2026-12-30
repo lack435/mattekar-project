@@ -591,7 +591,7 @@ internal static partial class RuntimeContentArchive
             identity.AppendData(number);
             BinaryPrimitives.WriteUInt32LittleEndian(number, record.Variant);
             identity.AppendData(number);
-            identity.AppendData(record.Payload.Span);
+            record.AppendPayloadTo(identity);
         }
         var archivePath = Path.Combine(outDir, fileName);
         Write(archivePath, records, identity.GetHashAndReset());
@@ -668,7 +668,7 @@ internal static partial class RuntimeContentArchive
         {
             BinaryPrimitives.WriteUInt32LittleEndian(number, record.SourceId);
             identity.AppendData(number);
-            identity.AppendData(record.Payload.Span);
+            record.AppendPayloadTo(identity);
         }
         var archivePath = Path.Combine(outDir, "runtime-static-mesh-corpus.accontent");
         Write(archivePath, records, identity.GetHashAndReset());

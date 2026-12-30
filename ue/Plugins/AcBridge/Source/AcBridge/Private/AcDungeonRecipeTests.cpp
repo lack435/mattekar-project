@@ -559,6 +559,13 @@ bool FAcDungeonLintelTest::RunTest(const FString&)
 	TestEqual(TEXT("Keep depth beside the hanging"), AcDungeonFrame::LintelDepth(Cell, Door, .22), .22);
 	Mount.AcPos = FVector(50., -54.9, 1.5);
 	TestEqual(TEXT("Ignore props below the head"), AcDungeonFrame::LintelDepth(Cell, Door, .13), .13);
+	// #10303: a tall wall hanging (ochre-pennon 0x0100061D, DAT z = +0.5..+3.0 m) placed at mid-height
+	// (z = 1.92 m) spans 2.42..4.92 m across the 3.0 m doorway head and must omit the projecting lintel.
+	Mount.ModelId = 0x0100061Du;
+	Mount.AcPos = FVector(49.92, -54.99, 1.92);
+	Mount.Scale = 1.f;
+	TestEqual(TEXT("Skip a lintel crossed by a tall mid-height wall hanging (#10303)"),
+		AcDungeonFrame::LintelDepth(Cell, Door, .22), 0.);
 	return true;
 }
 

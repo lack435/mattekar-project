@@ -6,6 +6,7 @@
 #include "Framework/Text/TextRange.h"
 #include "Internationalization/Text.h"
 #include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UWidget;

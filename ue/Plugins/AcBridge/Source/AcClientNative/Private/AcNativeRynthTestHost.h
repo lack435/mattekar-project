@@ -53,11 +53,11 @@ public:
 	bool IsListening() const { return Listener.IsValid(); }
 
 	/** Pumps the link until this fake has accepted its connection. */
-	bool Accept(FAcNativeRynthLink& Link, double Now, FAcRynthLinkRequests& OutRequests)
+	bool Accept(FAcNativeRynthLink& Link, double Now, FAcRynthLinkRequests& OutRequests, double WaitSeconds = 3.0)
 	{
 		Client.Reset();
 		Reader.Reset();
-		const double Deadline = FPlatformTime::Seconds() + 3.0;
+		const double Deadline = FPlatformTime::Seconds() + WaitSeconds;
 		while (FPlatformTime::Seconds() < Deadline)
 		{
 			Link.Pump(Now, OutRequests);

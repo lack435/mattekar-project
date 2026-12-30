@@ -117,6 +117,7 @@ BUNDLED_TOOL_PACKAGE_FILES = (
     os.path.join("rendition", "biome_ground_fields_tier_v1.py"),
     os.path.join("rendition", "biome_town_wear_tier_v1.py"),
     os.path.join("rendition", "biome_tier_v1.py"),
+    os.path.join("rendition", "export_memory_v1.py"),
     os.path.join("rendition", "process_speed.py"),
     os.path.join("rendition", "production_pack_v1.py"),
     os.path.join("rendition", "representation_plan_v1.py"),

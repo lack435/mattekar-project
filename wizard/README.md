@@ -57,8 +57,8 @@ What an install does, in order:
 5. Place the `Mattekar.exe` front door at the root, then write `current.json` -- the commit
    point, last, so a failed or cancelled run leaves any earlier install untouched.
 6. Write the Apps & Features entry (its uninstaller is this version's setup) and the per-user
-   Start-menu shortcut `Mattekar.lnk` (the front door, no arguments; only for the default root,
-   so a `--root` install never repoints it), then retire version folders that are neither
+   Start-menu shortcuts (the front door, no arguments; an install in another folder takes them
+   only when no other install of the channel has them, ADR 0047), then retire version folders that are neither
    current nor previous and not in use. (The channel is recorded in `update.json` before the
    commit.) The uninstaller removes the shortcut only while it still starts this install's
    front door.

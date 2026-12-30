@@ -158,6 +158,48 @@ bool FAcBareCrownShelterOverlapTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcEvergreenShelterTest,
+	"Mattekar.Seasons.BareCrownShelter.Evergreen",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcEvergreenShelterTest::RunTest(const FString&)
+{
+	using namespace AcBareCrownShelterTestPrivate;
+	using namespace AcBareCrownShelter;
+	// Both layers can carry the same evergreen, each with a hard edge. Snow needs both to soften.
+	TArray<uint8> Plane;
+	Plane.Init(0, Resolution * Resolution * 4);
+	CoverBox(Plane, 78.0f, 98.0f, 85.0f, 102.0f, 22.0f);
+	for (int32 Index = 0; Index < Plane.Num(); Index += 4)
+	{
+		Plane[Index + 2] = Plane[Index];
+		Plane[Index + 3] = 60;
+	}
+	const FCrown Fir{81.75f, 99.75f, 20.0f, 1.0f, EvergreenRadius(0x02000256)};
+	const TConstArrayView<FCrown> Trees(&Fir, 1);
+	TestTrue(TEXT("the fir releases its skirt"), Release(Plane, Resolution, RoofBaseM, RoofRangeM, Trees));
+	const uint8 Trunk = SdfAt(Plane, Fir.X, Fir.Y);
+	const uint8 Branch = SdfAt(Plane, Fir.X + TexelM, Fir.Y);
+	const uint8 Rim = SdfAt(Plane, Fir.X + 2 * TexelM, Fir.Y);
+	TestTrue(TEXT("the trunk keeps partial shelter denser than bare wood"), Trunk > ReleasedSdf && Trunk < 165);
+	TestTrue(TEXT("shelter falls off toward the skirt"), Trunk > Branch && Branch > Rim && Rim < ReleasedSdf);
+	TestTrue(TEXT("no ring outside the skirt"), SdfAt(Plane, Fir.X + 3 * TexelM, Fir.Y) <= Rim);
+	const int32 Centre = (66 * Resolution + 54) * 4;
+	TestEqual(TEXT("upper cover softened too"), Plane[Centre + 2], Trunk);
+	TestEqual(TEXT("upper height unchanged"), Plane[Centre + 3], static_cast<uint8>(60));
+
+	Plane.Init(0, Resolution * Resolution * 4);
+	CoverBox(Plane, 83.0f, 98.0f, 85.0f, 102.0f, 23.0f);
+	Plane[Centre + 2] = 200;
+	Plane[Centre + 3] = 80;
+	TestFalse(TEXT("a small roof beside the trunk stays sheltered"),
+		Release(Plane, Resolution, RoofBaseM, RoofRangeM, Trees));
+	CoverBox(Plane, 80.0f, 98.0f, 95.0f, 102.0f, 23.0f);
+	TestFalse(TEXT("a joined porch beyond the skirt stays sheltered"),
+		Release(Plane, Resolution, RoofBaseM, RoofRangeM, Trees));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcBareCrownShelterModelsTest,
 	"Mattekar.Seasons.BareCrownShelter.Models",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

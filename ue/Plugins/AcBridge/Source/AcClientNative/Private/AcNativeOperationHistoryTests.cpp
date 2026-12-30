@@ -47,6 +47,14 @@ bool FAcNativeOperationHistoryTest::RunTest(const FString& Parameters)
 	const TArray<uint8> UseDone = MessageWords({0xF7B0u, 0x50000001u, 9u, 0x01C7u, 0x0402u});
 	TestTrue(TEXT("a UseDone is kept"), AcNativeOperationText::DescribeGameEvent(UseDone.GetData(), UseDone.Num(), Text));
 	TestEqual(TEXT("a UseDone names its error"), Text, FString(TEXT("Got UseDone error 0x0402")));
+	const TArray<uint8> Gift = MessageWords({0xF7B1u, 9u, 0x00CDu, 0x80000001u, 0x80000002u, 25u});
+	TestTrue(TEXT("a gift is kept"), AcNativeOperationText::DescribeGameAction(Gift.GetData(), Gift.Num(), Text));
+	TestEqual(TEXT("a gift names who gets what, and how many"), Text,
+		FString(TEXT("Sent GiveObject (action 0x00CD, seq 9) target=0x80000001 item=0x80000002 amount=25")));
+	const TArray<uint8> Refused = MessageWords({0xF7B0u, 0x50000001u, 10u, 0x00A0u, 0x80000002u, 0x003Du});
+	TestTrue(TEXT("a refused item move is kept"), AcNativeOperationText::DescribeGameEvent(Refused.GetData(), Refused.Num(), Text));
+	TestEqual(TEXT("it names the item and why"), Text,
+		FString(TEXT("Got InventoryServerSaveFailed item=0x80000002 error 0x003D")));
 	return true;
 }
 

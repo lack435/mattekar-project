@@ -20,6 +20,9 @@ public static class PlayerLayout
     public const string PreviousLogFileName = "MattekarSetup.previous.log";
     public const string BackgroundLogFileName = "background-update.log";
     public const string PreviousBackgroundLogFileName = "background-update.previous.log";
+    public const string FoldersLockFileName = "prepare-folders.lock";
+    public const string FoldersLogFileName = "prepare-folders.log";
+    public const string PreviousFoldersLogFileName = "prepare-folders.previous.log";
     public const string UpdateFileName = "update.json";
     /// <summary>The host the front door starts from a version's game\ folder.</summary>
     public const string HostName = "MattekarHost.exe";
@@ -43,7 +46,7 @@ public static class PlayerLayout
     {
         string? packaged = ChannelInstaller.PackagedChannelUrl();
         return root ?? RootOfVersionSetup(AppContext.BaseDirectory)
-            ?? (packaged is null ? DefaultRoot : DefaultRootFor(ChannelInstaller.StartingChannel(null, packaged)));
+            ?? (packaged is null ? DefaultRoot : InstallFolder.RootFor(ChannelInstaller.StartingChannel(null, packaged)));
     }
 
     private static string ChannelRoot(string legacyRoot, string channel)
@@ -454,12 +457,18 @@ public static class PlayerLayout
 
     /// <summary>Hold the root for one background updater run, or null when another background
     /// updater already runs for this root (e.g. multiboxing).</summary>
-    public static FileStream? TryBackgroundLock(string root)
+    public static FileStream? TryBackgroundLock(string root) => TryWorkerLock(root, BackgroundLockFileName);
+
+    /// <summary>Hold the root for the one worker that prepares waiting game data folders, or null when it
+    /// already runs. The game reads from this file whether it does.</summary>
+    internal static FileStream? TryFoldersLock(string root) => TryWorkerLock(root, FoldersLockFileName);
+
+    private static FileStream? TryWorkerLock(string root, string fileName)
     {
         try
         {
             Directory.CreateDirectory(root);
-            return OpenLock(Path.Combine(root, BackgroundLockFileName));
+            return OpenLock(Path.Combine(root, fileName));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -549,6 +558,7 @@ public static class PlayerLayout
     /// or a game left running across more than one update. A version newer than the current one is
     /// kept: an unfinished update left it, and its files serve the next attempt. Nothing is retired
     /// without a readable current version, and current.json's "previous" pointer is left as it is.
+    /// A version that alone has a waiting game data folder ready also stays (<see cref="WaitingFolders"/>).
     /// Also finishes any folder an earlier run set aside.</summary>
     public static IReadOnlyList<string> RetireOlderVersions(string root, Action<string>? log = null)
     {
@@ -561,7 +571,7 @@ public static class PlayerLayout
         string?[] keep = Directory.EnumerateDirectories(versions).Select(Path.GetFileName)
             .Where(name => name is not null && PlayerRelease.IsVersion(name)
                            && PlayerRelease.CompareVersions(name, current) >= 0).ToArray();
-        return RetireVersions(root, keep, log);
+        return RetireVersions(root, [.. keep, .. WaitingFolders.VersionsInUse(root)], log);
     }
 
     /// <summary>Remove every version folder except those kept (after an update, the current one). A folder

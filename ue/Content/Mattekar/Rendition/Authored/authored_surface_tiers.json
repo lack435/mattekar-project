@@ -4844,6 +4844,24 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/BeachPalm/M_BeachPalmBark.M_BeachPalmBark",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SurfaceTiers/MI_BeachPalmBark_SurfaceOff.MI_BeachPalmBark_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SurfaceTiers/MI_BeachPalmBark_SurfaceLow.MI_BeachPalmBark_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SurfaceTiers/MI_BeachPalmBark_SurfaceHigh.MI_BeachPalmBark_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SurfaceTiers/MI_BeachPalmBark_SurfaceUltra.MI_BeachPalmBark_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/BeachPalm/M_BeachPalmFronds.M_BeachPalmFronds",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SurfaceTiers/MI_BeachPalmFronds_SurfaceOff.MI_BeachPalmFronds_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SurfaceTiers/MI_BeachPalmFronds_SurfaceLow.MI_BeachPalmFronds_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SurfaceTiers/MI_BeachPalmFronds_SurfaceHigh.MI_BeachPalmFronds_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SurfaceTiers/MI_BeachPalmFronds_SurfaceUltra.MI_BeachPalmFronds_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SlenderPalm/M_SlenderPalmBanded.M_SlenderPalmBanded",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/BeachPalm/SlenderPalm/SurfaceTiers/MI_SlenderPalmBanded_SurfaceOff.MI_SlenderPalmBanded_SurfaceOff",

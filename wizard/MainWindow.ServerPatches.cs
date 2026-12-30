@@ -31,7 +31,7 @@ public partial class MainWindow
             return;
         }
         // Everything below is read under the lock: another Setup may just have finished an update.
-        using FileStream? setupLock = PlayerLayout.TryLock(state.Root);
+        using FileStream? setupLock = await LockAfterFoldersWorkerAsync(state);
         if (setupLock is null)
         {
             state.LogBg("setup.lock is held by another Setup instance; not preparing server changes");

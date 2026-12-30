@@ -59,10 +59,11 @@ private:
 	/** Where the player stands as the client reports it this frame; unset when it is not known. */
 	static TOptional<FAcRetailMapPlayer> ReadPlayer(const FAcFrameContextV2& Ctx);
 	/**
-	 * gmMapUI::Update: the date and time label at GameTime, the coordinates line and the player's and the house's
-	 * markers.
+	 * gmMapUI::Update: Calendar's date and time label at GameTime, the coordinates line and the player's and the
+	 * house's markers.
 	 */
-	void Refresh(const FAcRetailMapPlayer& Player, const UAcHousingModel* Housing, const TOptional<double>& GameTime);
+	void Refresh(const FAcRetailMapPlayer& Player, const UAcHousingModel* Housing,
+		const AcCore::FRegionCalendar* Calendar, const TOptional<double>& GameTime);
 	void HandleButton(uint32 ElementId);
 
 	UPROPERTY(Transient)

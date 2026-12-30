@@ -66,6 +66,9 @@ namespace AcMeshRepPrecompute
 		// cap disabled; existing entries are hits. Only a passing shippable run prunes entries
 		// it did not visit.
 		FString OutputDirectory;
+		// Where the three prop corpora are; empty for the installed Local set the runtime reads. A world
+		// set's bake names its own export of the DATs it bakes (tools/rendition/world_set_props_v1.py).
+		FString SourceDirectory;
 		bool bTerrain = true;
 		bool bSetup = true;
 		bool bEnvCell = true;
@@ -73,6 +76,9 @@ namespace AcMeshRepPrecompute
 		// Visit every Nth terrain landblock (1 = all). A stride samples the world for a size
 		// projection without building all 65k blocks.
 		int32 TerrainStride = 1;
+		// Walk only these landblocks (empty = by stride), one at a time, and log each one's build
+		// time: for measuring the builder, or comparing the files of two builds of it.
+		TArray<uint32> TerrainBlocks;
 		// Stop each class after this many items (0 = no limit). For a quick smoke run.
 		int32 MaxItemsPerClass = 0;
 	};

@@ -11,6 +11,7 @@
 #include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCinematicCameraDomain.h"
 #include "AcFrameContext.h"
 #include "AcGroundWindow.h"
 #include "AcHorizonFill.h"
@@ -288,10 +289,14 @@ void UAcWeatherDomain::RequestWeatherMeshPipelines()
 		TEXT("/Game/Mattekar/Weather/M_AcDesertHeat.M_AcDesertHeat")}, true);
 }
 
-void UAcWeatherDomain::ApplyClouds(float Coverage, bool bVisible)
+void UAcWeatherDomain::ApplyClouds(float Coverage, bool bVisible, bool bSkyOutOfSight)
 {
 	if (!VolumetricCloud) { return; }
-	VolumetricCloud->SetActorHiddenInGame(!bVisible);
+	// A cinematic path or the free camera can leave the player's sealed room and see the sky.
+	const UAcCinematicCameraDomain* Cinematic = Subsystem ? Subsystem->GetDomain<UAcCinematicCameraDomain>() : nullptr;
+	FAcCinematicPose DetachedView;
+	const bool bViewFollowsPlayer = !Cinematic || !Cinematic->GetViewPose(DetachedView);
+	VolumetricCloud->SetActorHiddenInGame(!bVisible || (bSkyOutOfSight && bViewFollowsPlayer));
 	if (!bVisible)
 	{
 		ApplyCloudWindVelocity(FVector2D::ZeroVector);

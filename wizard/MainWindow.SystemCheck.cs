@@ -15,13 +15,11 @@ public partial class MainWindow
     private bool _systemCheckAccepted;         // the player chose Install anyway
 
     /// <summary>The root the next run installs into, for the per-install cache.</summary>
-    private string RootForChoice => _installRoot ?? _fixedRoot ?? PlayerLayout.DefaultRootFor(_channelChoice ?? _startingChannel);
+    private string RootForChoice => RootOf(_channelChoice ?? _startingChannel);
 
     /// <summary>The welcome page's needs, from the same figures the check uses.</summary>
     private void ShowRequirementsNeeds()
     {
-        NeedsList.Items[DiskNeedIndex] = $"About {DiskSpace.InstallGigabytes} GB of free disk space to install, "
-                                       + $"{DiskSpace.UpdateGigabytes} GB to update";
         NeedsList.Items.Add($"A DirectX 12 graphics card with a current driver: {GpuRequirements.MinimumCard}");
         NeedsList.Items.Add($"{GpuRequirements.MinMemoryGigabytes} GB of memory and 64-bit Windows 10 or 11");
     }

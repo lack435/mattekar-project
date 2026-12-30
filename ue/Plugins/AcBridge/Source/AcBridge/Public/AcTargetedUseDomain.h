@@ -95,7 +95,8 @@ public:
 	/** #9506: what a gamepad's buttons do in target mode while it plays the game (AcTargetedUseGamepad.cpp). */
 	struct FGamepadAim
 	{
-		/** What the use button does to the selection; empty while the selection is no target. */
+		/** What the use button does to the selection, for the prompt at it and the line at the foot; empty while the
+		 *  selection is no target. */
 		FText Press;
 		/** The item can be used on the player. */
 		bool bTakesPlayer = false;
@@ -160,6 +161,8 @@ private:
 	UFUNCTION() void HandleInventoryOperationResult(const FAcUiInventoryOperationResult& Result);
 	void Arm();
 	void Disarm();
+	/** Log Event with the armed item, the target (0: none) and the press that started it. */
+	void LogTargetMode(const TCHAR* Event, int64 PickedIid) const;
 	void Finish();
 	void ClearConfirmation();
 	const UAcLobbyDomain* GetNativeLobby() const;

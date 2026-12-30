@@ -9,6 +9,7 @@
 #include "MeshUVChannelInfo.h"
 #include "MeshDescription.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "UObject/Package.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 

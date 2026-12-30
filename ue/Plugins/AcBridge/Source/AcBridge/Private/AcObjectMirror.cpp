@@ -22,6 +22,7 @@
 #include "AcTownNetworkScrolls.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerHelpers.h"               // StreamProfileEnabled / StreamBudgetMs (ac.stream.*)
+#include "AcEffectsDomain.h"
 #include "AcFrameContext.h"
 #include "AcHoldPacing.h"
 #include "AcTeleportGate.h"
@@ -68,6 +69,18 @@ TOptional<uint32> UAcObjectMirror::WieldPlacementVariant(uint32 PlacementId, boo
 		return PlacementId + 1;
 	default:
 		return IsHookPlacement(PlacementId) ? TOptional<uint32>(PlacementId + 1) : TOptional<uint32>();
+	}
+}
+
+void UAcObjectMirror::GetHeldObjects(uint32 HolderId, TArray<uint32>& OutObjectIds) const
+{
+	OutObjectIds.Reset();
+	for (const TPair<uint32, uint32>& Held : HeldObjectParents)
+	{
+		if (Held.Value == HolderId)
+		{
+			OutObjectIds.Add(Held.Key);
+		}
 	}
 }
 
@@ -1253,6 +1266,15 @@ bool FAcObjectMirrorHeldObjectsTest::RunTest(const FString&)
 	TestEqual(TEXT("a held item names its holder"), Mirror->GetHolder(0x80000010), 0x50000001u);
 	TestEqual(TEXT("an unattached object has none"), Mirror->GetHolder(0x70000020), 0u);
 
+	// The camera's fade of the wielder takes what it holds along.
+	UAcEffectsDomain* Effects = NewObject<UAcEffectsDomain>();
+	Effects->Mirror = Mirror;
+	Effects->SetCameraDissolve(0x50000001, 0.5f);
+	TestEqual(TEXT("a held item fades with its holder"), Effects->CombinedDissolve(0x80000010), 0.5f);
+	Effects->SetCameraDissolve(0x50000001, 0.0f);
+	TestEqual(TEXT("and comes back with it"), Effects->CombinedDissolve(0x80000010), 0.0f);
+	Effects->SetCameraDissolve(0x50000001, 0.9f);
+
 	// A truncated record set keeps last tick's holders rather than flip them to canonical.
 	Frame->header.frame_index = Attachments->frame_index = 51;
 	Attachments->count = 0;
@@ -1265,6 +1287,9 @@ bool FAcObjectMirrorHeldObjectsTest::RunTest(const FString&)
 	Attachments->flags = 0;
 	Mirror->RebuildHeldObjects(Ctx);
 	TestFalse(TEXT("a dropped item is no longer held"), Mirror->IsHeld(0x80000010));
+	Effects->SetCameraDissolve(0x50000001, 0.9f);
+	TestEqual(TEXT("an item dropped during the fade is solid again"), Effects->CombinedDissolve(0x80000010), 0.0f);
+	TestEqual(TEXT("while its holder stays faded"), Effects->CombinedDissolve(0x50000001), 0.9f);
 
 	// Records from another publish never pair with this frame.
 	Attachments->count = 1;

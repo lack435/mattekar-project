@@ -1,4 +1,5 @@
 #include "AcCore/AcDatRegionCalendar.h"
+#include "RegionCalendarTestRecord.h"
 
 #include <cassert>
 #include <cmath>
@@ -6,21 +7,6 @@
 #include <vector>
 
 // The region calendar and GameTime::GetDateTimeString (re/wire/game-time.md).
-
-template <typename ValueType>
-static void Append(std::vector<uint8_t>& Bytes, const ValueType& Value)
-{
-	const auto* Begin = reinterpret_cast<const uint8_t*>(&Value);
-	Bytes.insert(Bytes.end(), Begin, Begin + sizeof(ValueType));
-}
-
-// A packed string: its 16-bit length and bytes, padded to four from the record's start.
-static void AppendString(std::vector<uint8_t>& Bytes, const std::string& Text)
-{
-	Append(Bytes, static_cast<uint16_t>(Text.size()));
-	Bytes.insert(Bytes.end(), Text.begin(), Text.end());
-	Bytes.resize((Bytes.size() + 3u) & ~size_t{3u}, 0);
-}
 
 // Two seconds ahead of the clock, year 10, 8-second days, 6-day years; three two-day seasons and three times of day.
 static AcCore::FRegionCalendar MakeCalendar()
@@ -36,38 +22,6 @@ static AcCore::FRegionCalendar MakeCalendar()
 	return Calendar;
 }
 
-static std::vector<uint8_t> MakeRegion(const AcCore::FRegionCalendar& Calendar)
-{
-	std::vector<uint8_t> Bytes;
-	Append(Bytes, 0x13000000u);
-	Append(Bytes, 0u);
-	Append(Bytes, 3u);
-	Bytes.insert(Bytes.end(), 4 + 32 + 256 * 4, 0); // Empty name, legacy land defs, heights.
-	Append(Bytes, Calendar.ZeroTime);
-	Append(Bytes, Calendar.ZeroYear);
-	Append(Bytes, Calendar.DayLength);
-	Append(Bytes, Calendar.DaysPerYear);
-	AppendString(Bytes, Calendar.YearSpec);
-	Append(Bytes, static_cast<uint32_t>(Calendar.TimesOfDay.size()));
-	for (const AcCore::FRegionCalendar::FTimeOfDay& Period : Calendar.TimesOfDay)
-	{
-		Append(Bytes, Period.Begin);
-		Append(Bytes, Period.Begin < 0.25f ? 1u : 0u); // Night flag.
-		AppendString(Bytes, Period.Name);
-	}
-	Append(Bytes, 2u);
-	AppendString(Bytes, "Firstday");
-	AppendString(Bytes, "Secondday");
-	Append(Bytes, static_cast<uint32_t>(Calendar.Seasons.size()));
-	for (const AcCore::FRegionCalendar::FSeason& Season : Calendar.Seasons)
-	{
-		Append(Bytes, Season.Begin);
-		AppendString(Bytes, Season.Name);
-	}
-	Append(Bytes, 0u); // Parts: none.
-	return Bytes;
-}
-
 static void ExpectText(const AcCore::FRegionCalendar& Calendar, double GameTime, const char* Date, const char* Time)
 {
 	const std::optional<AcCore::FCalendarDateTimeText> Text = AcCore::FormatCalendarDateTime(Calendar, GameTime);
@@ -80,7 +34,7 @@ static void ExpectText(const AcCore::FRegionCalendar& Calendar, double GameTime,
 static void TestDecode()
 {
 	const AcCore::FRegionCalendar Expected = MakeCalendar();
-	const std::vector<uint8_t> Bytes = MakeRegion(Expected);
+	const std::vector<uint8_t> Bytes = AcCoreTest::MakeRegionRecord(Expected);
 	AcCore::FRegionCalendar Calendar;
 	assert(AcCore::DecodeDatRegionCalendar(Bytes.data(), Bytes.size(), Calendar));
 	assert(Calendar.ZeroTime == 2.0 && Calendar.ZeroYear == 10 && Calendar.DayLength == 8.0f &&

@@ -46,6 +46,9 @@ def apply(material, sky=False):
             assert mel.connect_material_expressions(exposure, '', node, 'Sky')
         assert mel.connect_material_property(node, '', prop)
     soften_film(material)
+    # Fresh builds create the film before the needle sky input exists.
+    if sky and not unreal.AcSurfaceMaterialGeneratorLibrary.compose_vegetation_weather(material, True):
+        raise RuntimeError('Cannot connect the baked sky exposure to the rain film')
 
 
 def _is_film(node):

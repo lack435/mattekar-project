@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GenericPlatform/ICursor.h"
 #include "Misc/Optional.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "AcBridgeReaderTypes.h"

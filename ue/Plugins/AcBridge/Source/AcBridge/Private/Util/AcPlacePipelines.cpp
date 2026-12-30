@@ -1,6 +1,7 @@
 #include "Util/AcPlacePipelines.h"
 
 #include "AcBodyPipelines.h"
+#include "AcBridgeLog.h"
 #include "AcGroundWindow.h"
 #include "AcRegionalScenery.h"
 #include "Components/DecalComponent.h"
@@ -70,6 +71,57 @@ static bool MayShow(const UWorld& World, const FAcShadowLights& Lights, const US
 	return Primitive->CastShadow ? AcGroundWindow::MayShow(Box, Lights.Suns, Lights.Lamps) : AcGroundWindow::MayShow(Box, {});
 }
 
+/**
+ * Whether what a world waits for has to be asked for again: for a moment nothing compiles that FAcOtherPipelinesHold lets
+ * through. The engine forgets every material's request when it recreates the render state, as some console variables make it
+ * (graphics settings, FSR). One it was still collecting then is never raised above what the hold holds back (#9989).
+ */
+static bool ShouldAskAgain(bool bWaiting, double NowSeconds)
+{
+	constexpr double QuietSeconds = 0.5;
+	static double SinceSeconds = 0.0;
+	if (!bOthersHeld || !bWaiting || PipelineStateCache::NumActivePrecacheRequests() > 0)
+	{
+		SinceSeconds = 0.0;
+		return false;
+	}
+	SinceSeconds = SinceSeconds == 0.0 ? NowSeconds : SinceSeconds;
+	if (NowSeconds - SinceSeconds < QuietSeconds)
+	{
+		return false;
+	}
+	SinceSeconds = NowSeconds;
+	return true;
+}
+
+static void AskAgain(UPrimitiveComponent& Component)
+{
+	Component.PrecachePSOs();
+}
+
+static void AskAgain(UDecalComponent& Component)
+{
+	// The one public way.
+	Component.SetDecalMaterial(Component.GetDecalMaterial());
+}
+
+/** Not lights: only one with a material of its own asks for anything, and the engine lets nobody else repeat it. */
+template <typename ComponentType, typename ShownType>
+static void AskAgainForComponents(const UWorld& World, const ShownType& IsShown)
+{
+	for (TObjectIterator<ComponentType> It; It; ++It)
+	{
+		ComponentType& Component = **It;
+		const FPSOPrecacheComponentData& Pipelines = Component.GetPSOPrecacheComponentData();
+		if (Pipelines.IsPSOPrecaching() && Pipelines.IsPSOPrecacheCalled() && Component.IsRegistered() && Component.GetWorld() == &World
+			&& IsShown(Component))
+		{
+			// The next look raises them.
+			AskAgain(Component);
+		}
+	}
+}
+
 /** Meshes, lights and decals each keep their requests the same way, but share no class that has it. */
 template <typename ComponentType, typename ShownType>
 static void BoostComponents(const UWorld& World, bool bRestToo, const ShownType& IsShown, AcUtil::FScenePipelines& Compiling,
@@ -120,6 +172,13 @@ static AcUtil::FScenePipelines Boost(const UWorld& World, bool bOnlyShown, bool 
 	if (UAcRegionalScenerySubsystem* Scenery = World.GetSubsystem<UAcRegionalScenerySubsystem>())
 	{
 		Compiling.Shown += Scenery->CountFirstViewPipelines() + Scenery->CountReliefPipelines();
+	}
+	if (ShouldAskAgain(Compiling.Shown > 0, FPlatformTime::Seconds()))
+	{
+		UE_LOG(LogAcBridge, Log, TEXT("%u pipelines waited for and none compiles: asking again"), Compiling.Shown);
+		AskAgainForComponents<UPrimitiveComponent>(World, IsShown);
+		AskAgainForComponents<UDecalComponent>(World, IsShown);
+		AcBodyPipelines::AskAgainForWorn();
 	}
 	return Compiling;
 }

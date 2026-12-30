@@ -7,6 +7,11 @@ import unreal
 # Each atlas file keeps its own texture asset; the broadleaf leaf atlas must not
 # overwrite the conifer needle atlas the conifer materials already sample.
 ATLAS_NAMES = {'fine-fir-needles.png': 'T_FineFirNeedles',
+               'T_TwinElm.png': 'T_TwinElm',
+               'T_TwinElmGrain.png': 'T_TwinElmGrain',
+               'T_PaperBirchGrain.png': 'T_PaperBirchGrain',
+               'T_Marae.png': 'T_Marae',
+               'T_PaperBirch.png': 'T_PaperBirch',
                'T_Oak.png': 'T_Oak',
                'T_UmbrellaSpray.png': 'T_UmbrellaSpray',
                'T_UmbrellaRelief.png': 'T_UmbrellaRelief',
@@ -67,7 +72,7 @@ def import_needle_atlas(tools, root, atlas_file):
         raise RuntimeError('Needle atlas import failed: ' + path)
     # Assigning a property marks the package dirty even when the value is unchanged.
     # Bark alpha stores roughness, not silhouette coverage.
-    coverage = name != 'T_RedGiantBark'
+    coverage = name not in ('T_RedGiantBark', 'T_TwinElmGrain', 'T_PaperBirchGrain')
     if texture.get_editor_property('do_scale_mips_for_alpha_coverage') != coverage:
         texture.set_editor_property('do_scale_mips_for_alpha_coverage', coverage)
     if coverage and not _thresholds_match(texture.get_editor_property('alpha_coverage_thresholds')):

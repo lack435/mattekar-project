@@ -24,6 +24,7 @@
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
 #include "AcWorldStreamerTypes.h"
+#include "AssetRegistry/AssetData.h"
 #include "Async/Async.h"
 #include "Components/StaticMeshComponent.h"
 #include "CoreGlobals.h"

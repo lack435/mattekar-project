@@ -5,6 +5,7 @@
 #include "AcBridgeReaderTypes.h"
 #include "AcCharacterModel.h"
 #include "AcProgressRateTracker.h"
+#include "Templates/SubclassOf.h"
 #include "AcCharacterDomain.generated.h"
 
 class UAcBridgeSubsystem;

@@ -28,6 +28,7 @@ public:
 	bool Accept(TConstArrayView<uint8> Bytes);
 
 private:
+	friend class FAcLobbyFolderWaitTest;
 	friend class FAcLobbyServerDataLoginTest;
 	friend class FAcLobbyServerDataSourceTest;
 

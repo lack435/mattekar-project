@@ -311,7 +311,8 @@ int32 AcUiSoftLight::PaintPlate(FSlateWindowElementList& OutDrawElements, int32 
 	const FVector2f Size(Geometry.GetLocalSize());
 	const float Pressed = (1.08f + 0.20f * Light.Hover) * (1.0f - 0.36f * Light.Press);
 
-	const float Around = (0.16f + 0.12f * Light.Glow + 0.22f * Light.Hover) * (1.0f - 0.6f * Light.Press) * Opacity;
+	const float Around = (0.16f + 0.12f * Light.Glow + 0.22f * Light.Hover) * (1.0f - 0.6f * Light.Press) * Light.Around *
+		Opacity;
 	Paint(OutDrawElements, LayerId, Geometry, FLinearColor(Bright.R, Bright.G, Bright.B, Around), 26.0f, 0.0f);
 
 	// The plate: lit from above, deeper at its foot.

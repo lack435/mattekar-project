@@ -55,9 +55,15 @@ the interpreter's current raw hold state when it starts the command. It
 passes the adjusted command and speed to interpreted movement. Changing
 the global hold during an active server turn does not rescale that turn.
 The move lane uses the explicit hold chosen from the current distance.
-The player adapter keeps the received run-rate word for that request.
-Repeated selection of the move lane uses this base rate so the
-interpreter's adjusted rate cannot compound the speed multiplier.
+The local player runs a server move at its own run rate: `apply_run_to_command`
+(VA 0x5287F0) asks the weenie first, and the received run-rate word is only
+the fallback for a failed query. GDLE sends a rate that can be far below the
+player's own (1.9 against 3.1 in one capture), and stops the move when its own
+copy arrives: a player moved at the sent rate was stopped short of a shop it
+had to slide around a wall to reach, where stock had already passed the wall.
+While the player's qualities are unknown the player adapter keeps the received
+word for that request, so the interpreter's adjusted rate cannot compound the
+speed multiplier.
 `get_desired_heading` (VA 0x52B6E0) adds 180 degrees when walking or
 running forward away from a target, or walking backward towards it.
 

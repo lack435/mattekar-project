@@ -23,19 +23,26 @@ def save(asset):
     return asset
 
 
-def oak_texture():
+def import_door_texture(filename, asset_name, size, srgb=True):
     task = ue.AssetImportTask()
-    task.filename = str(SOURCE / "oak.png")
+    task.filename = str(SOURCE / filename)
     task.destination_path = ASSET_ROOT
-    task.destination_name = "T_Oak"
+    task.destination_name = asset_name
     task.automated = True
     task.replace_existing = True
     ue.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     texture, = task.get_objects()
     texture.set_editor_property("power_of_two_mode", ue.TexturePowerOfTwoSetting.RESIZE_TO_SPECIFIC_RESOLUTION)
-    texture.set_editor_property("resize_during_build_x", 1024)
-    texture.set_editor_property("resize_during_build_y", 1024)
+    texture.set_editor_property("resize_during_build_x", size)
+    texture.set_editor_property("resize_during_build_y", size)
+    if not srgb:
+        texture.set_editor_property("srgb", False)
+        texture.set_editor_property("compression_settings", ue.TextureCompressionSettings.TC_MASKS)
     return save(texture)
+
+
+def oak_texture():
+    return import_door_texture("oak.png", "T_Oak", 1024, srgb=True)
 
 
 def door_material(texture, material_name):
@@ -64,15 +71,46 @@ def door_material(texture, material_name):
         local.set_editor_property("transform_source_type", space.TRANSFORMPOSSOURCE_WORLD)
         local.set_editor_property("transform_type", space.TRANSFORMPOSSOURCE_INSTANCE)
         connect(world, "", local, "")
+        world_n = node(ue.MaterialExpressionVertexNormalWS)
+        local_n = node(ue.MaterialExpressionTransform)
+        local_n.set_editor_property("transform_source_type", ue.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD)
+        local_n.set_editor_property("transform_type", ue.MaterialVectorCoordTransform.TRANSFORM_INSTANCE)
+        connect(world_n, "", local_n, "")
         sources = [(sample, "RGB", "Oak"), (mask, "", "Finish"), (node(ue.MaterialExpressionTextureCoordinate), "", "UV"),
-                   (mask, "A", "End"), (world, "", "World"), (node(ue.MaterialExpressionVertexNormalWS), "", "Normal"),
-                   (local, "", "Local")]
+                   (mask, "A", "End"), (world, "", "World"), (world_n, "", "Normal"),
+                   (local, "", "Local"), (local_n, "", "LocalNormal"),
+                   (node(ue.MaterialExpressionCameraPositionWS), "", "CamPos")]
         if material_name == "M_WorkedOakLeaf":
-            weathered = node(ue.MaterialExpressionTextureObject)
-            weathered.texture = ue.load_asset("/Game/Mattekar/Rendition/Holtburg/Town/TraderShack/T_Rough_base")
-            if not weathered.texture:
-                raise RuntimeError("Missing the worked oak grain plate")
-            sources.append((weathered, "", "Weathered"))
+            alb_tex = import_door_texture("worked_oak_albedo.png", "T_WorkedOak_Albedo", 4096, srgb=True)
+            rel_tex = import_door_texture("worked_oak_relief.png", "T_WorkedOak_Relief", 4096, srgb=False)
+            pore_tex = import_door_texture("worked_oak_pore_detail.png", "T_WorkedOak_PoreDetail", 512, srgb=False)
+            oak_alb = node(ue.MaterialExpressionTextureObject)
+            oak_alb.texture = alb_tex
+            oak_rel = node(ue.MaterialExpressionTextureObject)
+            oak_rel.texture = rel_tex
+            oak_pore = node(ue.MaterialExpressionTextureObject)
+            oak_pore.texture = pore_tex
+            sources.append((oak_alb, "", "OakAlbedo"))
+            sources.append((oak_rel, "", "OakRelief"))
+            sources.append((oak_pore, "", "OakPoreDetail"))
+            leaf_seed = node(ue.MaterialExpressionScalarParameter)
+            leaf_seed.set_editor_property("parameter_name", "DoorLeafSeed")
+            leaf_seed.set_editor_property("default_value", 0.0)
+            leaf_seed.set_editor_property("use_custom_primitive_data", True)
+            leaf_seed.set_editor_property("primitive_data_index", 29)
+            sources.append((leaf_seed, "", "DoorLeafSeed"))
+            stain = node(ue.MaterialExpressionVectorParameter)
+            stain.set_editor_property("parameter_name", "WoodStain")
+            stain.set_editor_property("default_value", ue.LinearColor(1.0, 1.0, 1.0, 1.0))
+            iron_dark = node(ue.MaterialExpressionScalarParameter)
+            iron_dark.set_editor_property("parameter_name", "IronDarken")
+            iron_dark.set_editor_property("default_value", 1.0)
+            iron_rough = node(ue.MaterialExpressionScalarParameter)
+            iron_rough.set_editor_property("parameter_name", "IronRoughAdd")
+            iron_rough.set_editor_property("default_value", 0.0)
+            sources.append((stain, "", "WoodStain"))
+            sources.append((iron_dark, "", "IronDarken"))
+            sources.append((iron_rough, "", "IronRoughAdd"))
         shader = node(ue.MaterialExpressionCustom)
         shader.set_editor_property("output_type", vector)
         inputs = []
@@ -110,7 +148,35 @@ def door_material(texture, material_name):
         weather.compose_wet_only(mat, shader, "", root + "/MF_AcSurfaceWeather", root + "/MPC_AcWorld",
                                  root + "/T_AcCoverageDefault", dry_roughness_source=weather.pinned(mat, shader, "Rough"),
                                  dry_specular_source=weather.pinned(mat, shader, "Spec"))
-        edit.connect_material_property(shader, "Relief", prop.MP_NORMAL)
+        # Compose the tangent-space rain/runoff normal from compose_wet_only with our world-space
+        # authored relief normal so dry shading stays exact while rain ripples and flow reach MP_NORMAL.
+        rain_normal = edit.get_material_property_input_node(mat, prop.MP_NORMAL)
+        dry_tangent = node(ue.MaterialExpressionTransform)
+        dry_tangent.set_editor_property(
+            "transform_source_type", ue.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD)
+        dry_tangent.set_editor_property(
+            "transform_type", ue.MaterialVectorCoordTransform.TRANSFORM_TANGENT)
+        connect(shader, "Relief", dry_tangent, "")
+        composed_normal = node(ue.MaterialExpressionCustom)
+        composed_normal.set_editor_property("description", "Door relief plus rain film")
+        composed_normal.set_editor_property("output_type", vector)
+        composed_inputs = []
+        for input_name in ("Dry", "Rain"):
+            item = ue.CustomInput()
+            item.set_editor_property("input_name", input_name)
+            composed_inputs.append(item)
+        composed_normal.set_editor_property("inputs", composed_inputs)
+        composed_normal.set_editor_property("code", "return normalize(float3(Dry.xy + Rain.xy, Dry.z * Rain.z));")
+        connect(dry_tangent, "", composed_normal, "Dry")
+        connect(rain_normal, "", composed_normal, "Rain")
+        final_world_normal = node(ue.MaterialExpressionTransform)
+        final_world_normal.set_editor_property(
+            "transform_source_type", ue.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_TANGENT)
+        final_world_normal.set_editor_property(
+            "transform_type", ue.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+        connect(composed_normal, "", final_world_normal, "")
+        if not edit.connect_material_property(final_world_normal, "", prop.MP_NORMAL):
+            raise RuntimeError("Could not connect composed oak door normal")
     if compilation.errors:
         raise RuntimeError(str(compilation.errors))
     saved = save(LIBRARY.promote_holtburg_material(mat, ASSET_ROOT + "/" + material_name))
@@ -118,6 +184,24 @@ def door_material(texture, material_name):
     if errors:
         raise RuntimeError(str(errors))
     return saved
+
+
+def tavern_door_instance(parent):
+    """Dark walnut brown stain + near-black matte iron for the tavern door (0x020019FF, 06006DF8)."""
+    path = ASSET_ROOT + "/MI_WorkedOakTavern"
+    if ue.EditorAssetLibrary.does_asset_exist(path):
+        inst = ue.load_asset(path)
+    else:
+        inst = ue.AssetToolsHelpers.get_asset_tools().create_asset(
+            "MI_WorkedOakTavern", ASSET_ROOT, ue.MaterialInstanceConstant, ue.MaterialInstanceConstantFactoryNew()
+        )
+    edit = ue.MaterialEditingLibrary
+    edit.set_material_instance_parent(inst, parent)
+    edit.set_material_instance_vector_parameter_value(inst, "WoodStain", ue.LinearColor(0.60, 0.51, 0.40, 1.0))
+    edit.set_material_instance_scalar_parameter_value(inst, "IronDarken", 0.26)
+    edit.set_material_instance_scalar_parameter_value(inst, "IronRoughAdd", 0.24)
+    edit.update_material_instance(inst)
+    return save(inst)
 
 
 def build(worked_leaf_only=False):
@@ -131,8 +215,9 @@ def build(worked_leaf_only=False):
         raise RuntimeError("Missing shared oak texture")
     materials = {}
     for filename, bindings in (
-            ("common-oak-door.json", (("SM_OakLeaf", "M_OakDoor"), ("SM_OakFrontPull", "M_OakDoor"),
-                                      ("SM_OakBackPull", "M_OakDoor"))),
+            ("common-oak-door.json", (("SM_OakLeaf", "MI_WorkedOakTavern"), ("SM_OakFrontPull", "MI_WorkedOakTavern"),
+                                      ("SM_OakBackPull", "MI_WorkedOakTavern"))),
+            ("aluvian-single-door.json", (("SM_AluvianSingleLeaf", "M_WorkedOakLeaf"),)),
             ("double-oak-door.json", (("SM_ArchedLeaf", "M_WorkedOakLeaf"), ("SM_ArchStop", "M_ArchedOakDoor")))):
         parts = json.loads((SOURCE / filename).read_bytes())["parts"]
         if len(parts) != len(bindings):
@@ -141,7 +226,12 @@ def build(worked_leaf_only=False):
             if worked_leaf_only and name != "SM_ArchedLeaf":
                 continue
             if finish not in materials:
-                materials[finish] = door_material(texture, finish)
+                if finish == "MI_WorkedOakTavern":
+                    if "M_WorkedOakLeaf" not in materials:
+                        materials["M_WorkedOakLeaf"] = door_material(texture, "M_WorkedOakLeaf")
+                    materials[finish] = tavern_door_instance(materials["M_WorkedOakLeaf"])
+                else:
+                    materials[finish] = door_material(texture, finish)
             material = materials[finish]
             mesh = LIBRARY.create_prop_mesh(
                 [ue.Vector(*v) for v in part["vertices"]], part["triangles"],

@@ -1,10 +1,13 @@
 // ADR 0062 section 11: the season schedule (which season the setting asks for at a moment) and the slow ease the
 // season domain gives a change the player did not ask for.
 
+#include "AcPresentationFrame.h"
+#include "AcRegionCalendarSource.h"
 #include "AcSeasonDomain.h"
 #include "AcSeasonSchedule.h"
 #include "AcCore/AcDatRegionCalendar.h"
 #include "Util/AcConsoleVariableOverride.h"
+#include "ac_bridge_protocol.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -154,6 +157,64 @@ bool FAcSeasonScheduleTest::RunTest(const FString&)
 	const FResult OffResult = CalendarAt(Off, FDateTime(2026, 12, 13));
 	TestTrue(TEXT("Off presents the standard look"), OffResult.Presented == EAcSeason::Default &&
 		!OffResult.Calendar.IsSet());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSeasonSessionCalendarTest,
+	"Mattekar.Seasons.Domain.SessionCalendar",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcSeasonSessionCalendarTest::RunTest(const FString&)
+{
+	ON_SCOPE_EXIT { FAcRegionCalendarSourceTestAccess::Reset(); };
+	const FDateTime Now(2026, 12, 13);
+	UAcSeasonDomain* Domain = NewObject<UAcSeasonDomain>();
+	const auto SeasonNow = [Domain, Now]()
+	{
+		return *Domain->PreviewSchedule(AutomaticAt(EAcSeasonPace::Dereth), Now).Calendar;
+	};
+	const TUniquePtr<AcBridgeFrame> Frame = MakeUnique<AcBridgeFrame>();
+	Frame->header.lighting.flags = AC_LIGHTING_STATE_VALID;
+	Frame->header.lighting.game_time = 3.0e8;
+	FAcFrameContextV2 Context{};
+	Context.Frame = Frame.Get();
+	Context.bInWorld = true;
+	Context.BridgeEpoch = 1;
+
+	TestEqual(TEXT("before a world, December is Winter"), SeasonNow(), EAcCalendarSeason::Winter);
+	FAcRegionCalendarSourceTestAccess::Set(MakeShared<AcCore::FRegionCalendar>(DerethCalendar()));
+	Domain->UpdateDerethClockForTesting(Context);
+	TestEqual(TEXT("retail's calendar is in Verdantine, Summer"), SeasonNow(), EAcCalendarSeason::Summer);
+
+	// Another server's calendar, a quarter of a year ahead at the same game time.
+	const TSharedRef<AcCore::FRegionCalendar> Custom = MakeShared<AcCore::FRegionCalendar>(DerethCalendar());
+	Custom->ZeroTime += 90.0 * Custom->DayLength;
+	FAcRegionCalendarSourceTestAccess::Set(Custom);
+	Domain->UpdateDerethClockForTesting(Context);
+	TestEqual(TEXT("another server's own calendar says Autumn"), SeasonNow(), EAcCalendarSeason::Autumn);
+
+	// Back at character select: the scene's held clock is no server's.
+	Context.bCharacterScene = true;
+	Frame->header.lighting.game_time = 6500.0;
+	Domain->UpdateDerethClockForTesting(Context);
+	TestEqual(TEXT("a character scene keeps the last world's season"), SeasonNow(), EAcCalendarSeason::Autumn);
+
+	// The same world's clock missing for a frame keeps it; the next session starts without one.
+	Context.bCharacterScene = false;
+	Frame->header.lighting.flags = 0;
+	Domain->UpdateDerethClockForTesting(Context);
+	TestEqual(TEXT("a frame without a clock keeps the season"), SeasonNow(), EAcCalendarSeason::Autumn);
+	Context.BridgeEpoch = 2;
+	Domain->UpdateDerethClockForTesting(Context);
+	TestEqual(TEXT("a new session's clock is not the last server's"), SeasonNow(), EAcCalendarSeason::Winter);
+	Frame->header.lighting.flags = AC_LIGHTING_STATE_VALID;
+	Frame->header.lighting.game_time = 3.0e8;
+	Domain->UpdateDerethClockForTesting(Context);
+	TestEqual(TEXT("until it is known"), SeasonNow(), EAcCalendarSeason::Autumn);
+
+	FAcRegionCalendarSourceTestAccess::Set(nullptr);
+	Domain->UpdateDerethClockForTesting(Context);
+	TestEqual(TEXT("a world without a calendar follows the real seasons"), SeasonNow(), EAcCalendarSeason::Winter);
 	return true;
 }
 

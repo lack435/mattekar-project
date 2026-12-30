@@ -1,6 +1,7 @@
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
 #include "AcDatMesh.h"
+#include "AcEnvCellEnclosure.h"
 #include "AcWorldTeardownHelpers.h"
 #include "AcSanctuarySpireLightComponent.h"
 #include "AcSpireOrbLightComponent.h"
@@ -1197,6 +1198,17 @@ FWorldPresentationContextV1 UAcWorldStreamer::PublishWorldPresentationContext(
 		WorldContext.bInEnvCell, bCellClassificationKnown, bCellSeenOutside);
 	WorldContext.bSuppressOverworld = Interior.bSuppressOverworld;
 	WorldContext.bEnclosedInteriorKnown = Interior.bEnclosedInteriorKnown;
+	if (Interior.bEnclosedInteriorKnown)
+	{
+		// A cell may list hundreds of others: walked once per cell the player enters.
+		const TPair<uint32, uint64> Key(Presentation.PlayerCellId, State().WorldDatOverlayGeneration);
+		if (State().SkySightKey != Key)
+		{
+			State().SkySightKey = Key;
+			State().bSkyOutOfSight = AcEnvCellEnclosure::IsSkyOutOfSight(State().EnvCellsByCell, Presentation.PlayerCellId);
+		}
+		WorldContext.bSkyOutOfSight = State().bSkyOutOfSight;
+	}
 	if (PresentationFrame != nullptr)
 	{
 		PresentationFrame->PublishWorldPresentationContext(WorldContext);

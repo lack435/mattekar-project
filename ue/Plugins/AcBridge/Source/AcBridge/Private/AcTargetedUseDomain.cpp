@@ -209,6 +209,7 @@ void UAcTargetedUseDomain::Arm()
 	}
 	RefreshEscapeRegistration();
 	SyncCursor();
+	LogTargetMode(TEXT("on"), 0);
 	// Retail's own line, centre-screen: "Choose a target for the <item>." USE and EXAMINE print none.
 	if (Mode == EAcTargetMode::UseTarget)
 	{
@@ -243,10 +244,20 @@ void UAcTargetedUseDomain::Disarm()
 	SyncCursor();
 }
 
+void UAcTargetedUseDomain::LogTargetMode(const TCHAR* Event, int64 PickedIid) const
+{
+	// A player's report of one use sent several times reads this: every use names the press that armed it and the one
+	// that picked its target.
+	const UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr;
+	UE_LOG(LogAcInventory, Log, TEXT("Target mode %s: mode=%d item=0x%08X target=0x%08X (%s)"), Event, static_cast<int32>(Mode),
+		static_cast<uint32>(SourceIid), static_cast<uint32>(PickedIid), Input ? *Input->DescribeLastPress() : TEXT("no input"));
+}
+
 void UAcTargetedUseDomain::Cancel()
 {
 	if (State == EState::Armed)
 	{
+		LogTargetMode(TEXT("left"), 0);
 		Disarm();
 		SourceIid = 0;
 	}
@@ -275,6 +286,7 @@ bool UAcTargetedUseDomain::Acquire(int64 InTargetIid)
 	{
 		return false;
 	}
+	LogTargetMode(TEXT("picked"), InTargetIid);
 	Disarm();
 	TrailingIid = InTargetIid;
 	bTrailingWorld = false;

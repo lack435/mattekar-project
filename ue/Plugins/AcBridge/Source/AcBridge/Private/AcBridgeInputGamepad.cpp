@@ -3,6 +3,7 @@
 
 #include "AcBridgeInput.h"
 
+#include "AcAppFocus.h"
 #include "AcBridgeSubsystem.h"
 #include "AcGamepadCrossDomain.h"
 #include "AcGamepadLoot.h"
@@ -621,25 +622,11 @@ bool UAcBridgeInput::CloseTopForGamepad()
 		});
 }
 
-void UAcBridgeInput::SetMouseHiddenForGamepad(bool bHidden)
+void UAcBridgeInput::TickGamepadPointer()
 {
-	static const FName Lease(TEXT("input.gamepad"));
-	if (bMouseHiddenForGamepad == bHidden)
-	{
-		return;
-	}
-	if (UMattekarCursorSubsystem* Cursor = FindCursorSubsystem())
-	{
-		bMouseHiddenForGamepad = bHidden;
-		if (bHidden)
-		{
-			Cursor->SetVisibilityLease(Lease, false, 800, EMattekarCursorLeaseScope::LocalGameplay);
-		}
-		else
-		{
-			Cursor->ClearVisibilityLease(Lease);
-		}
-	}
+	// Original View's client and an ejected editor camera take the mouse before the device is noted here.
+	GamepadPointer.Follow(GetLastInputDevice() == EAcInputDevice::Gamepad && AcAppFocus::HasInputFocus() &&
+		!bLegacyViewInputBlocked && !bEjectedInputBlocked, GamepadCursor.IsOn(), FindCursorSubsystem());
 }
 
 bool UAcBridgeInput::ConsumeGamepadInspect()

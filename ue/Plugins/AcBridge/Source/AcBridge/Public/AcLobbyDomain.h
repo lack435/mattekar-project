@@ -17,6 +17,9 @@ enum class EAcNotificationSeverity : uint8;
 class UWorld;
 class UAcBridgeSubsystem;
 class UAcLobbyScreen;
+struct FAcFolderStatus;
+struct FAcFolderWait;
+struct FAcLobbyFolders;
 struct FAcLobbyMessage;
 struct FAcNativeLobbySession;
 class FAcNativeDecalSidecar;
@@ -369,6 +372,14 @@ public:
 	bool CanPrepareDatFolder() const;
 	/** Hand that folder to the installed Setup (--prepare-dat-folder); Play is off until Setup closes. */
 	bool PrepareDatFolder();
+	/** #10296: what Setup still has to do before this saved server can be played; Ready for most. */
+	FAcFolderStatus FindServerFolder(const FAcLobbyServer& Server) const;
+	/** The login that waits for its server's folder; null when none does. */
+	const FAcFolderWait* GetFolderWait() const;
+	/** Ends that login. Setup goes on with the folder. */
+	bool CancelFolderWait();
+	/** Asks Setup again for a folder it could not prepare. */
+	bool RetryFolderWait();
 	/** #8201: an installed release whose Setup is not already checking, so Check for updates can run. */
 	bool CanCheckForUpdates() const;
 	/**
@@ -392,6 +403,11 @@ public:
 	void SetPreview(bool bOn, bool bSample, bool bStatusFixture = false);
 	/** Preview only: show a status as the host would (bError: a FAILED). */
 	void SetPreviewStatus(const FText& Text, bool bError, bool bBusy);
+
+	/** Preview only (#10296): servers in each folder state, with a login that waits for one, or whose folder failed. */
+	void PoseFolders(bool bWait, bool bFailed);
+	/** Back to the real ones; false when nothing was posed. */
+	bool ClearFolderPose();
 
 	/**
 	 * Development: enter lobby mode on a running host's pipe, as -MattekarLobby=<pipe> does at startup
@@ -429,6 +445,8 @@ public:
 
 private:
 	friend class FAcLobbyServerDataLoginTest;
+	friend class FAcLobbyFolderWaitTest;
+	friend class FAcLobbyFolderDialogTest;
 	friend class FAcLobbyServerStatusLifecycleTest;
 	friend struct FAcLobbySceneTestAccess;
 	friend struct FAcNativeDecalChoiceTestAccess;
@@ -465,6 +483,8 @@ private:
 	/** bOpenDecalEndpoint: Decal is installed; the saved Load Decal choice decides the host at world entry. */
 	bool StartNative(const FString& Host, uint16 Port, const FString& Account, FString& Password,
 		bool bOpenDecalEndpoint, const FString& DatFolderId, EAcLobbyEmulator Emulator);
+	/** The login StartNative prepared goes on, once its folder is ready. */
+	bool ContinueNativeLogin();
 	/** Start the session StartNative prepared (Native->PendingLogin). */
 	bool BeginNativeSession();
 	/** #10013: fetch what a listed server publishes before its session starts; false for any other server. */
@@ -483,6 +503,14 @@ private:
 	void OfferPrepareDatFolder(const FString& DatDirectory);
 	void TickPrepareDatFolder();
 	void FinishPrepareDatFolder(const FString& DatDirectory, bool bPrepared);
+	/** #10296: null until the first tick. */
+	FAcLobbyFolders& UseFolders();
+	/** The login goes no further until this folder is ready; false when it is. */
+	bool BeginFolderWait(const FString& DatDirectory, const FString& ServerName);
+	void TickFolders();
+	void TickFolderWait(double Now);
+	/** False when nothing a player sees changed. */
+	bool LookAtFolders();
 	static FString FindSkippedUpdateVersion(const FString& UpdateJson, const FString& InstalledVersion);
 	/** Re-read update.json's skipped version (the launch-time prompt or a check may have changed it). */
 	void RefreshSkippedUpdate();
@@ -549,6 +577,7 @@ private:
 	/** The Setup preparing PreparingDatDirectory, while it runs (Play is off). */
 	FProcHandle PrepareProcess;
 	FString PreparingDatDirectory;
+	TSharedPtr<FAcLobbyFolders> Folders;
 	/** #8201: the installed Setup (empty outside an installed release), found once at start. */
 	FString InstalledSetup;
 	/** The Setup checking for updates, while it runs. */

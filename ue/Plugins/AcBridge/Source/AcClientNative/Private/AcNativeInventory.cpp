@@ -565,6 +565,7 @@ void FAcNativeSessionWorker::ObserveInventoryRefusal(const AcCore::FInboundMessa
 	if (AcFormatNativeWeenieError(Failure->ErrorCode, {}, Notice.Text, Notice.ChatType) && !Notice.Text.IsEmpty())
 	{
 		Notice.bScreen = Notice.ChatType == 0x1A;
+		Notice.bRefusal = !Notice.bScreen && !AcIsNativeWeenieErrorNews(Failure->ErrorCode);
 		FScopeLock Lock(&UpdateMutex);
 		if (!bCloseRequested.load())
 		{
@@ -598,10 +599,28 @@ bool FAcNativeSessionWorker::ObserveTargetedUseRefusal(const AcCore::FInboundMes
 	return true;
 }
 
+bool FAcNativeSessionWorker::PostWeenieErrorNotice(uint32 ErrorCode, bool bMayRefuse)
+{
+	FAcNativeGameplayText Notice;
+	if (!AcFormatNativeWeenieError(ErrorCode, {}, Notice.Text, Notice.ChatType))
+	{
+		return false;
+	}
+	Notice.bScreen = Notice.ChatType == 0x1A;
+	Notice.bRefusal = !Notice.bScreen && bMayRefuse && !AcIsNativeWeenieErrorNews(ErrorCode);
+	FScopeLock Lock(&UpdateMutex);
+	if (!Notice.Text.IsEmpty() && !bCloseRequested.load())
+	{
+		AppendUiEvent({MoveTemp(Notice)});
+	}
+	return true;
+}
+
 void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Message)
 {
 	using AcCore::EInventoryEventType;
 	ObserveCastOutsideMagic(Message);
+	ObserveCraftingStanceRefusal(Message);
 	if (const auto* Said = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload);
 		Said && Said->Type == AcCore::ECommunicationEventType::WeenieErrorWithString &&
 		PendingInventory.Type == AcCore::EInventoryActionType::Give)
@@ -627,6 +646,7 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 	if (bUseDone)
 	{
 		RynthUseDeadline = 0.0; // Rynth got this one too.
+		const bool bEndsCast = PendingInventory.Type == AcCore::EInventoryActionType::None && (CastAwaitingDone || SpellDeadline);
 		// UseDone is uncorrelated: with an item action also waiting, this one may be the item's.
 		if (CastAwaitingDone && PendingInventory.Type == AcCore::EInventoryActionType::None && !bUseDoneUncertain)
 		{
@@ -650,17 +670,7 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 		}
 		if (const uint32 ErrorCode = Refusal ? ExplainCraftingError(*Refusal) : 0u)
 		{
-			FAcNativeGameplayText Notice;
-			if (AcFormatNativeWeenieError(ErrorCode, {}, Notice.Text, Notice.ChatType))
-			{
-				Notice.bScreen = Notice.ChatType == 0x1A;
-				FScopeLock Lock(&UpdateMutex);
-				if (!Notice.Text.IsEmpty() && !bCloseRequested.load())
-				{
-					AppendUiEvent({MoveTemp(Notice)});
-				}
-			}
-			else
+			if (!PostWeenieErrorNotice(ErrorCode, !bEndsCast))
 			{
 				UE_LOG(LogAcNativeInventory, Log, TEXT("Ignored uncased UseDone error=0x%08X"), ErrorCode);
 			}

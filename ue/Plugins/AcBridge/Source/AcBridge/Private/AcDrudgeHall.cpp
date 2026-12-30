@@ -894,15 +894,39 @@ bool AcDrudgeHall::Build(const FAcEnvCell& Cell, uint32 Mask, uint32 Upper, cons
 		for (const AcDrudgeHallPrivate::FHallDoorway& Doorway : AcDrudgeHallPrivate::FindDoorways(Cell, Mask))
 		{
 			// Stood whole on the wall's plane: "clipped" to a rectangle that clears all of it, or, at a doorway
-			// on a floor, all of it but the sill.
+			// on a floor, all of it but the sill. When a retail wall hanging crosses the head, keep the same
+			// strapped oak beam at the same height, slid back flush with the hall stone so the hanging hangs
+			// free in front while the beam still covers the adjacent passage's ceiling planks and corners (#10303).
 			FAcEnvCellPatch Whole = Cell.Patches[Doorway.Patch];
 			const FVector2D Reach(AcDrudgeHallPrivate::DoorwayWidth / 2.0 + 2.0, AcDrudgeHallPrivate::DoorwayHeight + 2.0);
 			const double Under = Doorway.Sill - (Doorway.bRaised ? 1.0 : AcDrudgeHallPrivate::DoorwayBedding);
-			Whole.Outline = {FVector2D(Doorway.Middle - Reach.X, Under), FVector2D(Doorway.Middle + Reach.X, Under),
-				FVector2D(Doorway.Middle + Reach.X, Doorway.Sill + Reach.Y), FVector2D(Doorway.Middle - Reach.X, Doorway.Sill + Reach.Y)};
-			for (const FDonorBin& Bin : DoorwayDonor[Lod])
+			const double Over = Doorway.Sill + Reach.Y;
+			const FVector2D Shift = FVector2D(Doorway.Middle, Doorway.Sill) * 100.0;
+			if (AcDrudgeHallPrivate::IsDoorwayLintelBlocked(Cell, Doorway))
 			{
-				AcDungeonPatchMesh::Clip(Bin, Whole, FVector2D(Doorway.Middle, Doorway.Sill) * 100.0, OutSection, false, Out);
+				const double Split = Doorway.Sill + AcDrudgeHallPrivate::DoorwayLintelUnderside;
+				Whole.Outline = {FVector2D(Doorway.Middle - Reach.X, Under), FVector2D(Doorway.Middle + Reach.X, Under),
+					FVector2D(Doorway.Middle + Reach.X, Split), FVector2D(Doorway.Middle - Reach.X, Split)};
+				for (const FDonorBin& Bin : DoorwayDonor[Lod])
+				{
+					AcDungeonPatchMesh::Clip(Bin, Whole, Shift, OutSection, false, Out);
+				}
+				const FTransform Recessed(FVector(0.0, 0.0, StandOff - AcDrudgeHallPrivate::DoorwayLintelSetBackCm));
+				Whole.Outline = {FVector2D(Doorway.Middle - Reach.X, Split), FVector2D(Doorway.Middle + Reach.X, Split),
+					FVector2D(Doorway.Middle + Reach.X, Over), FVector2D(Doorway.Middle - Reach.X, Over)};
+				for (const FDonorBin& Bin : DoorwayDonor[Lod])
+				{
+					AcDungeonPatchMesh::Clip(Bin, Whole, Shift, OutSection, false, Recessed);
+				}
+			}
+			else
+			{
+				Whole.Outline = {FVector2D(Doorway.Middle - Reach.X, Under), FVector2D(Doorway.Middle + Reach.X, Under),
+					FVector2D(Doorway.Middle + Reach.X, Over), FVector2D(Doorway.Middle - Reach.X, Over)};
+				for (const FDonorBin& Bin : DoorwayDonor[Lod])
+				{
+					AcDungeonPatchMesh::Clip(Bin, Whole, Shift, OutSection, false, Out);
+				}
 			}
 			if (OutSection.ProcVertexBuffer.Num() > MaximumVertices)
 			{

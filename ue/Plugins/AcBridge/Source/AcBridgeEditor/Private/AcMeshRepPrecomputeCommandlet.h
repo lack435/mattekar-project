@@ -9,9 +9,12 @@
  * and Lumen cards for every runtime static mesh and terrain landblock, written as the same
  * .mkrep files the runtime's disk cache reads, under the same hashes.
  *
- *   -run=AcBridgeEditor.AcMeshRepPrecompute [-Out=<dir>] [-Classes=setup,envcell,particle,terrain]
- *       [-TerrainStride=N] [-MaxItems=N]
+ *   -run=AcBridgeEditor.AcMeshRepPrecompute [-Out=<dir>] [-Source=<dir>] [-Classes=setup,envcell,particle,terrain]
+ *       [-TerrainStride=N] [-TerrainBlocks=A9B4,A9B3] [-MaxItems=N]
  *
+ * -TerrainBlocks builds only those landblocks, one at a time, and logs each one's time.
+ * -Source names a folder with the three prop corpora instead of the installed Local set's (a world
+ * set's bake exports its own).
  * -Out defaults to the shipped-tier directory (Content/Mattekar/Rendition/MeshRepCache). Without
  * -Classes the three prop corpora are walked and terrain is not: the ship decision (ADR 0041 s4)
  * is props only, so terrain must be asked for by name. -TerrainStride walks every Nth landblock

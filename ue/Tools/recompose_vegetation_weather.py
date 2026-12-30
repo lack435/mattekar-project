@@ -1,8 +1,12 @@
 """Re-compose every saved vegetation wet film from AcVegetationWeatherCode.h.
 
-Run in the editor (not during PIE) after changing the vegetation wet shaders:
+Run in the editor (not during PIE) after changing a custom node's wrapper or
+inputs, or to migrate tree masters built before the shared rain film:
 
     py "<repo>/ue/Tools/recompose_vegetation_weather.py"
+
+Tree nodes include /Plugin/AcBridge/Private/AcTreeRainFilm.ush. Changes to the
+function body alone invalidate the shaders without a material re-save.
 
 It finds the masters that hold the film node by scanning Content for the node's description
 (scratch auditions under _LocalArtAuditions are skipped), keeps the film each already has (tree

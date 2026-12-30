@@ -90,7 +90,7 @@ internal static class LandblockObjectCells
         foreach (var placement in statics)
         {
             if (placement.SourceKind != 1) continue;
-            var point = new Vector3(placement.pos[0], placement.pos[1], placement.pos[2]);
+            var point = placement.Position;
             foreach (var cell in cells)
             {
                 if (PointInCell(cell.Origin, cell.Rotation, cell.Bsp, hasPortals: true, point))

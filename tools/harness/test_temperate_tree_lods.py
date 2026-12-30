@@ -13,12 +13,14 @@ class ConiferLodTests(unittest.TestCase):
         install = Mock()
         for name in ('temperate-autumn-birch', 'temperate-green-birch', 'temperate-forked-weeping-tree',
                      'temperate-twin-trunk-broadleaf', 'temperate-small-twin-broadleaf',
-                     'temperate-marae-broadleaf',
+                     'temperate-marae-broadleaf', 'temperate-marae-broadleaf-west',
+                     'temperate-small-twin-broadleaf-east', 'temperate-green-birch-east',
                      'temperate-wind-broadleaf', 'temperate-shrub-stones'):
             with self.subTest(name=name):
                 mesh = Mock()
                 mesh.get_name.return_value = name
-                with patch.dict(sys.modules, unreal=SimpleNamespace(),
+                with patch.object(sys, 'path', [str(TOOLS), *sys.path]), patch.dict(
+                                sys.modules, unreal=SimpleNamespace(),
                                 section_preserving_lods=SimpleNamespace(),
                                 temperate_conifer_authored_lods=SimpleNamespace(install=install)):
                     spec = importlib.util.spec_from_file_location(

@@ -9,7 +9,8 @@
 void FAcDatMesh::Build(const UObject& Owner, const std::filesystem::path& Portal,
 	const FAcRuntimeStaticMeshData& Geometry, uint32 RecordId, const FAcDatSurfaceLook* Look)
 {
-	if (Geometry.Sections.IsEmpty())
+	bDrawsNothing = Geometry.Sections.IsEmpty();
+	if (bDrawsNothing)
 	{
 		return;
 	}

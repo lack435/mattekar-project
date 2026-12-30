@@ -27,6 +27,7 @@
 #include "AcOriginalViewUiAppearance.h"
 #include "AcKeybindPresetPrompt.h"
 #include "MattekarSettingsSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "Misc/App.h"

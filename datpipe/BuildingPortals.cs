@@ -269,7 +269,7 @@ internal static class BuildingPortals
         var models = new Dictionary<uint, IReadOnlyList<Vector3>?>();
         foreach (var placement in placements)
         {
-            var modelId = Convert.ToUInt32(placement.model.Substring(2), 16);
+            var modelId = placement.ModelId;
             if (!models.TryGetValue(modelId, out var corners))
             {
                 try { corners = BiomeProductionSource.ModelVertices(modelId); }
@@ -277,9 +277,8 @@ internal static class BuildingPortals
                 models[modelId] = corners;
             }
             if (corners is null) continue;
-            var o = new Vector3(placement.pos[0], placement.pos[1], placement.pos[2]);
-            // ScenePlacement.rot is (w, x, y, z).
-            var q = new Quaternion(placement.rot[1], placement.rot[2], placement.rot[3], placement.rot[0]);
+            var o = placement.Position;
+            var q = placement.Rotation;
             var scale = placement.scale > 0 ? placement.scale : 1.0f;
             AddTreads(treads, corners, o, q, scale);
         }

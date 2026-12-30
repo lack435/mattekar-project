@@ -113,7 +113,45 @@ bool FAcGamepadSpellButtonsTest::RunTest(const FString&)
 
 	TestTrue(TEXT("up is the tabs'"), Press(Up));
 	Wheel.Tick(8, 0.24f, 0.1f);
-	TestTrue(TEXT("a tap"), Wheel.Release(Up) && Wheel.TakeTap().IsSet() && !Wheel.IsOpen());
+	TestTrue(TEXT("a tap"), Wheel.Release(Up) && !Wheel.IsOpen());
+	// #10356: which is the nearest target, as in the other stances.
+	TArray<FName> Actions;
+	Access::SetGamepadAction(*Input, [&Actions](FName ActionId) { Actions.Add(ActionId); return true; });
+	Input->TakeGamepadTabTap();
+	TestEqual(TEXT("the nearest target"), Actions, TArray<FName>({TEXT("gamepad.target_nearest")}));
+	Input->TakeGamepadTabTap();
+	TestEqual(TEXT("once"), Actions.Num(), 1);
+	const auto Tap = [&Wheel](const FKey& Key)
+	{
+		Wheel.Hold(FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0), false);
+		Wheel.Release(Key);
+	};
+	Tap(EKeys::Gamepad_RightThumbstick);
+	Input->TakeGamepadTabTap();
+	TestEqual(TEXT("a button of the player's own for the tabs has only the wheel"), Actions.Num(), 1);
+	Tap(Up);
+	Input->SetCombatMode(EAcInputCombatModes::Melee);
+	Input->TakeGamepadTabTap();
+	Input->SetCombatMode(EAcInputCombatModes::Magic);
+	Input->TakeGamepadTabTap();
+	TestEqual(TEXT("the stance left before it counts: nothing, then or later"), Actions.Num(), 1);
+	FAcGamepadSpellPlacer& Placer = Input->GetGamepadSpellPlacer();
+	Placer.Start(27, TEXT("Flame Bolt I"));
+	TestTrue(TEXT("while a spell is put on the bar up is the placer's"), Access::PressForPlacing(*Input, Up) && Wheel.Release(Up));
+	Input->TakeGamepadTabTap();
+	Placer.Stop();
+	Input->TakeGamepadTabTap();
+	TestEqual(TEXT("whose tap is no target's once it has stopped"), Actions.Num(), 1);
+	Placer.Start(27, TEXT("Flame Bolt I"));
+	Access::PressForPlacing(*Input, Up);
+	Wheel.Release(Up);
+	Placer.Stop();
+	TestTrue(TEXT("up in the stance, with that tap not taken yet"), Press(Up));
+	Input->TakeGamepadTabTap();
+	TestEqual(TEXT("is no target's before it is let go"), Actions.Num(), 1);
+	Wheel.Release(Up);
+	Input->TakeGamepadTabTap();
+	TestEqual(TEXT("is a target again"), Actions.Num(), 2);
 
 	Input->SetCharacterHeadingDeg(0.0f);
 	Input->SetCameraYawDeg(0.0f);
@@ -256,10 +294,6 @@ bool FAcGamepadSpellWalkTest::RunTest(const FString&)
 	TestEqual(TEXT("with nothing to cast"), Where(), TEXT("4:0"));
 	TestTrue(TEXT("and says so"), Domain->FindSpellInUse().Tab == 3 && !Domain->FindSpellInUse().Spell);
 	TestEqual(TEXT("from there the next that has any"), Step(true), TEXT("8:80"));
-	TestTrue(TEXT("a tap with no tab used before"), Domain->ChooseNextTabForGamepad());
-	TestEqual(TEXT("goes on to the next with a spell"), Where(), TEXT("1:11"));
-	Domain->ChooseNextTabForGamepad();
-	TestEqual(TEXT("past the empty ones"), Where(), TEXT("3:31"));
 
 	Bar = MakeSpellBar({{10, 11}, {}, {30}}, 0, true);
 	TestEqual(TEXT("with a caster that has a spell the first is still a favorite"), Step(true), TEXT("1:10"));
@@ -285,7 +319,6 @@ bool FAcGamepadSpellWalkTest::RunTest(const FString&)
 	TestTrue(TEXT("until it is answered"), Domain->SettleSpellForGamepad());
 
 	Bar = MakeSpellBar({{10}, {}}, 0, false);
-	TestFalse(TEXT("the only tab with spells has no next"), Domain->ChooseNextTabForGamepad());
 	Bar = MakeSpellBar({}, 0, false);
 	TestEqual(TEXT("a bar with no spell at all has nowhere to go"), Step(true), TEXT("stays 1:0"));
 	Bar.Presentation = EAcUiActionBarPresentation::Melee;

@@ -15,6 +15,7 @@
 #include "AcNativeHousingState.h"
 #include "AcSocialModel.h"
 #include "AcUiInventoryModel.h"
+#include "Engine/Engine.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Engine/World.h"
@@ -583,8 +584,9 @@ bool UAcHousingDomain::CanSubmitManagement(uint32 Action, bool bValue,
 	}
 	if (Action == AC_HOUSING_ACTION_SET_HOOKS_VISIBLE)
 	{
+		// A server that removes hidden hooks leaves nothing to know them by, so the native client may still ask.
 		if (Model->HookGeneration <= 0 ||
-			Model->HookVisibility == AC_HOUSING_HOOK_VISIBILITY_UNKNOWN)
+			(Model->HookVisibility == AC_HOUSING_HOOK_VISIBILITY_UNKNOWN && !UsesNativeManagement()))
 		{
 			OutReason = TEXT("Hook settings haven't arrived yet.");
 			return false;

@@ -44,6 +44,11 @@ public:
 	/** True while an applied authored prop on Owner settled its own parts onto a support (SettleOnTable),
 	 *  so UAcRestingPropSettleComponent leaves it to that owner instead of double-moving (#8444). */
 	static bool HasSettledSupport(const AActor& Owner);
+	/** True when Owner carries a WallLantern prop (0x020001BC/0x020001BD) that is NOT held by wall/ceiling
+	 *  ironwork, so UAcRestingPropSettleComponent may settle a barrel/table copy onto its support (#10305). */
+	static bool IsUnheldStandingLantern(const AActor& Owner);
+	/** True when Owner carries a lantern held by wall or ceiling ironwork (HoldLantern): must never drop (#10305). */
+	static bool IsHeldLantern(const AActor& Owner);
 	/** Whether this is a replacement part of furniture or another surface that carries props. */
 	static bool IsSupportPart(const UPrimitiveComponent& Part);
 	/** Recompute authored support settling on Owner after a nearby surface changed, clearing stale
@@ -102,6 +107,7 @@ public:
 
 private:
 	friend class FAcPlacedSleepPropTest;
+	friend class FAcLanternSettleTest;
 	friend class FAcStandingLanternTest;
 	friend class FAcDungeonTimberTest;
 	friend class FAcBareFixturesTest;

@@ -16,6 +16,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import collision_lod
 import dungeon_lod
+import measured_lod_switches
 import preview_grocer_produce as produce
 import preview_store_stair_railings as railing
 import section_preserving_lods
@@ -85,6 +86,7 @@ def mesh(data, mat, path, levels=None, **lod_kwargs):
     if not asset: raise RuntimeError('Mesh build failed: ' + path)
     asset.set_editor_property('allow_cpu_access', readable)
     counts = set_reduced_lods(asset, levels or ((1., 1.), (.55, .22), (.25, .075)), **lod_kwargs)
+    measured_lod_switches.fit(asset)
     save(asset)
     print('COTTAGE_SAVED_MESH', path, counts)
     return asset

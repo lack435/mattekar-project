@@ -9,6 +9,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAcUiMod, Log, All);

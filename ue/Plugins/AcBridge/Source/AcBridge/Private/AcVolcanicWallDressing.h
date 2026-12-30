@@ -1,7 +1,10 @@
 #pragma once
 
+#include "AcDryGround.h"
+#include "AcRegionalScenery.h"
 #include "AcWorldStreamer.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
 namespace AcVolcanicWall
@@ -40,7 +43,8 @@ namespace AcVolcanicWall
 		AActor* Terrain = Streamer.GetTerrainActorForBiome(Word);
 		UStaticMeshComponent* Surface = Terrain ? Terrain->FindComponentByClass<UStaticMeshComponent>() : nullptr;
 		if (!Surface || !Surface->GetMaterial(0)) { return false; }
-		Component.SetMaterial(0, Surface->GetMaterial(0));
+		UAcRegionalScenerySubsystem* Scenery = Terrain->GetWorld() ? Terrain->GetWorld()->GetSubsystem<UAcRegionalScenerySubsystem>() : nullptr;
+		Component.SetMaterial(0, Scenery ? Scenery->GetDryGround().FindShared(*Surface) : Surface->GetMaterial(0));
 		return true;
 	}
 }

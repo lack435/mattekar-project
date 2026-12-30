@@ -16,10 +16,13 @@
 #include "AcBridgeInput.h"
 #include "AcBridgeReader.h"
 #include "AcFrameContext.h"
+#include "AcHousingDomain.h"
+#include "AcHousingModel.h"
 #include "AcHudLayoutTestViewport.h"
 #include "AcPreWorldScreenTestFixture.h"
 #include "AcSurfaceResponseDomain.h"
 #include "AcTeleportGate.h"
+#include "AcUiModelTestAccess.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
 #include "Components/SceneComponent.h"
@@ -94,6 +97,15 @@ struct FAcNativeDecalChoiceTestAccess
 		Lobby.Phase = bInWorld ? EAcLobbyPhase::NativeInWorld : EAcLobbyPhase::Ready;
 		return Chat;
 	}
+	/** A bridge whose lobby runs the native backend, for a domain that asks which one runs. */
+	static UAcBridgeSubsystem* MakeNativeBridge()
+	{
+		UAcBridgeSubsystem* Subsystem = NewObject<UAcBridgeSubsystem>();
+		UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>(Subsystem);
+		Lobby->Native = MakeShared<FAcNativeLobbySession>();
+		Subsystem->Domains = {Lobby};
+		return Subsystem;
+	}
 	static bool IsRestartPending(const UAcLobbyDomain& Lobby) { return Lobby.Native->DecalRestartAt.IsSet(); }
 	static void TickRestart(UAcLobbyDomain& Lobby, double Now) { Lobby.TickDecalHostRestart(Now); }
 };
@@ -127,6 +139,27 @@ bool FAcNativeDecalChoiceTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("retick permits a fresh list or entry start"), FAcNativeDecalChoiceTestAccess::IsFreshStartAllowed(*Lobby));
 	FAcNativeDecalChoiceTestAccess::Release(*Lobby);
 	IFileManager::Get().DeleteDirectory(*Folder, false, true);
+	return true;
+}
+
+// A server that removes hidden hooks leaves their state unknown: the native client may still ask for them, the retail
+// bridge refuses such a request itself.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeUnknownHooksTest, "Mattekar.Lobby.Native.UnknownHouseHooks",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeUnknownHooksTest::RunTest(const FString& Parameters)
+{
+	UAcHousingDomain* Housing = FAcUiModelTestAccess::MakeHousingDomain();
+	FAcUiModelTestAccess::SetHousing(*Housing->GetModel(), true, 1, 0xA9B40105u, AC_HOUSING_HOOK_VISIBILITY_UNKNOWN, {}, {});
+	FString Reason;
+	TestFalse(TEXT("the retail bridge waits for the hooks"),
+		Housing->CanSubmitManagement(AC_HOUSING_ACTION_SET_HOOKS_VISIBLE, true, FString(), Reason));
+	TestEqual(TEXT("and says so"), Reason, FString(TEXT("Hook settings haven't arrived yet.")));
+	UAcBridgeSubsystem* Bridge = FAcNativeDecalChoiceTestAccess::MakeNativeBridge();
+	FAcUiModelTestAccess::SetHousingSubsystem(*Housing, *Bridge);
+	TestTrue(TEXT("the native client may ask to show them"),
+		Housing->CanSubmitManagement(AC_HOUSING_ACTION_SET_HOOKS_VISIBLE, true, FString(), Reason));
+	FAcNativeDecalChoiceTestAccess::Release(*Bridge->GetDomain<UAcLobbyDomain>());
 	return true;
 }
 

@@ -27,7 +27,7 @@ internal static partial class RuntimeContentArchive
         }
         return record =>
             !shared.TryGetValue(((ushort)record.Kind, record.SourceId, record.Variant), out var digest) ||
-            !digest.AsSpan().SequenceEqual(SHA256.HashData(record.Payload.Span));
+            !digest.AsSpan().SequenceEqual(record.PayloadSha256);
     }
 
     // (Kind, SourceId, Variant) -> payload SHA-256 for every record in an ACARCH01 archive's index.

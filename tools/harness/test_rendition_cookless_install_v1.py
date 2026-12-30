@@ -64,13 +64,11 @@ class CooklessInstallV1Tests(unittest.TestCase):
                         self.assertFalse(pack.validate(dat, dat))
                     self.assertIn("client_cell_1.dat has a missing or damaged world DAT", output.getvalue())
 
-    def test_export_worker_limit_requires_cpu_and_memory_headroom(self):
+    def test_export_worker_limit_follows_the_cpu(self):
         from tools.rendition import cookless_content_pack_v1 as pack
 
-        for cpus, available_gib, expected in ((32, 40, 8), (32, 31, 4), (32, 0, 4), (20, 40, 8), (16, 40, 8), (16, 31, 4), (12, 40, 3), (6, 40, 2)):
-            with self.subTest(cpus=cpus, available_gib=available_gib), \
-                    mock.patch.object(pack.os, "cpu_count", return_value=cpus), \
-                    mock.patch.object(pack.commit_charge, "available_worker_memory", return_value=available_gib << 30):
+        for cpus, expected in ((32, 8), (16, 8), (12, 3), (8, 2), (6, 2), (2, 1)):
+            with self.subTest(cpus=cpus), mock.patch.object(pack.os, "cpu_count", return_value=cpus):
                 self.assertEqual(expected, pack._default_export_workers())
 
     def test_prepare_local_set_uses_fresh_candidate_generation_for_idempotent_activation(self):

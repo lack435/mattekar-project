@@ -49,3 +49,39 @@ bool AcEnvCellEnclosure::IsBuildingRoom(const TMap<uint32, FAcEnvCell>& Cells, u
 	}
 	return bOpensOntoSurface;
 }
+
+static bool SeesEnclosedCellsOnly(const TMap<uint32, FAcEnvCell>& Cells, uint32 Block, const FAcEnvCell& Cell)
+{
+	bool bSeenOutside = false;
+	if (!Cell.TryGetSeenOutside(bSeenOutside) || bSeenOutside)
+	{
+		return false;
+	}
+	for (const int32 Index : Cell.Visible)
+	{
+		const FAcEnvCell* Other = Cells.Find(Block | static_cast<uint32>(Index));
+		if (!Other || !Other->TryGetSeenOutside(bSeenOutside) || bSeenOutside)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool AcEnvCellEnclosure::IsSkyOutOfSight(const TMap<uint32, FAcEnvCell>& Cells, uint32 FullCellId)
+{
+	const uint32 Block = FullCellId & 0xFFFF0000u;
+	const FAcEnvCell* Start = Cells.Find(FullCellId);
+	if (!Start || !SeesEnclosedCellsOnly(Cells, Block, *Start))
+	{
+		return false;
+	}
+	for (const int32 Index : Start->Visible)
+	{
+		if (!SeesEnclosedCellsOnly(Cells, Block, Cells.FindChecked(Block | static_cast<uint32>(Index))))
+		{
+			return false;
+		}
+	}
+	return true;
+}

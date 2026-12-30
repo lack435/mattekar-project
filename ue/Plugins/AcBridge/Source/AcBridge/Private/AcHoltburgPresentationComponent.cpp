@@ -30,6 +30,7 @@
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "MattekarRenditionSubsystem.h"
 #include "UObject/UObjectIterator.h"

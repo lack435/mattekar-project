@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UAcRuntimeContentCacheDomain;

@@ -7,7 +7,9 @@
 #include "AcLobbyScreen.h"
 #include "AcPreWorldScreen.h"
 #include "AcPreWorldScreenTestFixture.h"
+#include "AcUiPresentation.h"
 #include "AcUiSlateTestHost.h"
+#include "AcUiTheme.h"
 #include "Kit/AcOnScreenKeyboard.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiCheckBox.h"
@@ -17,7 +19,6 @@
 #include "Kit/AcUiSlider.h"
 #include "Kit/AcUiStepper.h"
 #include "Kit/AcUiTabStrip.h"
-#include "Kit/SAcUiPlateButton.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
@@ -349,51 +350,64 @@ bool FAcShellPadKitTest::RunTest(const FString&)
 	return true;
 }
 
-// #9634: a control that draws the kit's focus edge leaves Slate's own mark out; one that draws none keeps it.
+// #9634, #10350: a control marks its focus with the kit's edge alone, in every style and also after a click that the pad takes over.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcKitOneFocusMarkTest, "Mattekar.UI.Kit.OneFocusMark",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FAcKitOneFocusMarkTest::RunTest(const FString&)
 {
 	using namespace AcShellGamepadTests;
-	const auto HasSlateMark = [](UWidget& Control) { return FFocusMark::Has(*Control.TakeWidget()); };
-	UAcUiButton* ShellButton = NewObject<UAcUiButton>();
-	ShellButton->SetShellFocusable(true);
-	UAcUiCheckBox* CheckBox = NewObject<UAcUiCheckBox>();
-	CheckBox->SetShellFocusable(true);
-	UAcUiSlider* Slider = NewObject<UAcUiSlider>();
-	Slider->SetShellFocusable(true);
-	UAcUiDropdown* Dropdown = NewObject<UAcUiDropdown>();
-	Dropdown->SetShellFocusable(true);
-	UAcUiTabStrip* Strip = NewObject<UAcUiTabStrip>();
-	Strip->SetShellFocusable(true);
-	Strip->SetLabels({FText::FromString(TEXT("One")), FText::FromString(TEXT("Two"))});
-	Strip->TakeWidget();
-	UAcUiButton* PadButton = NewObject<UAcUiButton>();
-	PadButton->SetPadFocusable(true);
-	UAcUiListRow* Row = NewObject<UAcUiListRow>();
-	Row->SetPadFocusable(true);
-	for (const bool bOn : {false, true})
+	const TOptional<EAcUiStyle> PriorStyle = AcUiPresentation::GetUiStyleOverride();
+	ON_SCOPE_EXIT { AcUiPresentation::SetUiStyleOverride(PriorStyle); };
+	FSlateApplication& Slate = FSlateApplication::Get();
+	for (const EAcUiStyle Style : {EAcUiStyle::Mattekar, EAcUiStyle::Classic, EAcUiStyle::Acui})
 	{
-		const FScopedPad Pad(bOn);
-		FTestLayer Layer;
-		Layer.Frame();
-		for (UWidget* Control : TArray<UWidget*>{ShellButton, CheckBox, Slider, Dropdown, Strip->GetTabButton(1)})
+		AcUiPresentation::SetUiStyleOverride(Style);
+		UAcUiButton* ShellButton = NewObject<UAcUiButton>();
+		ShellButton->SetShellFocusable(true);
+		UAcUiCheckBox* CheckBox = NewObject<UAcUiCheckBox>();
+		CheckBox->SetShellFocusable(true);
+		UAcUiSlider* Slider = NewObject<UAcUiSlider>();
+		Slider->SetShellFocusable(true);
+		UAcUiDropdown* Dropdown = NewObject<UAcUiDropdown>();
+		Dropdown->SetShellFocusable(true);
+		UAcUiTabStrip* Strip = NewObject<UAcUiTabStrip>();
+		Strip->SetShellFocusable(true);
+		Strip->SetLabels({FText::FromString(TEXT("One")), FText::FromString(TEXT("Two"))});
+		UAcUiButton* PadButton = NewObject<UAcUiButton>();
+		PadButton->SetPadFocusable(true);
+		UAcUiListRow* Row = NewObject<UAcUiListRow>();
+		Row->SetPadFocusable(true);
+		const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+		for (UWidget* Control : TArray<UWidget*>{ShellButton, CheckBox, Slider, Dropdown, Strip, PadButton, Row})
 		{
-			TestFalse(FString::Printf(TEXT("%s shows only the kit's edge, ac.Gamepad %d"), *Control->GetClass()->GetName(), bOn),
-				HasSlateMark(*Control));
+			Box->AddSlot()[Control->TakeWidget()];
 		}
-		// These two draw the edge for a pad alone.
-		for (UWidget* Control : TArray<UWidget*>{PadButton, Row})
+		FAcUiSlateTestHost Host(Box);
+		for (const bool bOn : {false, true})
 		{
-			TestEqual(FString::Printf(TEXT("%s keeps Slate's mark unless the pad leads, ac.Gamepad %d"),
-				*Control->GetClass()->GetName(), bOn), HasSlateMark(*Control), !bOn);
+			const FScopedPad Pad(bOn);
+			FTestLayer Layer;
+			Layer.Frame();
+			for (UWidget* Control : TArray<UWidget*>{ShellButton, CheckBox, Slider, Dropdown, Strip->GetTabButton(1), PadButton, Row})
+			{
+				const TSharedRef<SWidget> Widget = Control->TakeWidget();
+				const FString Name = FString::Printf(TEXT("%s, style %d, ac.Gamepad %d"), *Control->GetClass()->GetName(),
+					static_cast<int32>(Style), bOn);
+				TestFalse(Name + TEXT(": never Slate's mark"), FFocusMark::Has(*Widget));
+				Slate.ClearKeyboardFocus(EFocusCause::SetDirectly);
+				Slate.SetKeyboardFocus(Widget, EFocusCause::Navigation);
+				if (Control->HasKeyboardFocus())
+				{
+					TestTrue(Name + TEXT(": the keyboard's focus shows"), FFocusMark::DrawsEdge(*Widget, Host.Window));
+				}
+				else
+				{
+					TestFalse(Name + TEXT(": only a pad's control takes no keyboard"), bOn || (Control != Dropdown && Control != PadButton && Control != Row));
+				}
+			}
 		}
 	}
-	FAcUiButtonSkin Skin;
-	Skin.Kind = FAcUiButtonSkin::EKind::Plate;
-	StaticCastSharedRef<SAcUiPlateButton>(ShellButton->TakeWidget())->SetSkin(Skin);
-	TestTrue(TEXT("a skin's button has no edge, and keeps Slate's mark"), HasSlateMark(*ShellButton));
 	return true;
 }
 

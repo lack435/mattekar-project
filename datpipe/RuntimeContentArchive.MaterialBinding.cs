@@ -79,11 +79,12 @@ internal static partial class RuntimeContentArchive
         long textureBytes = 0;
         long bgra8TextureBytes = 0;
         long clipMapEncodedTextureBytes = 0;
+        var textureHeader = new byte[RuntimeTextureCodec.HeaderBytes];
         foreach ((var key, RuntimeContentRecord record) in textureRecords)
         {
-            long payloadBytes = record.Payload.Length;
+            long payloadBytes = record.PayloadLength;
             textureBytes += payloadBytes;
-            if (RuntimeTextureCodec.ReadPixelFormat(record.Payload.Span)
+            if (RuntimeTextureCodec.ReadPixelFormat(record.PayloadStart(textureHeader))
                 == RuntimeTexturePixelFormat.Bgra8)
             {
                 bgra8TextureBytes += payloadBytes;
@@ -444,7 +445,7 @@ internal static partial class RuntimeContentArchive
             BinaryPrimitives.WriteUInt32LittleEndian(key[4..], record.SourceId);
             BinaryPrimitives.WriteUInt32LittleEndian(key[8..], record.Variant);
             identity.AppendData(key);
-            identity.AppendData(record.Payload.Span);
+            record.AppendPayloadTo(identity);
         }
         return identity.GetHashAndReset();
     }

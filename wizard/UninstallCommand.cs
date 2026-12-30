@@ -118,20 +118,41 @@ public static class UninstallCommand
         {
             return Refuse(result.Refusal, options, log);
         }
-        List<string> left = new(result.Left);
-        if (result.Pending is not null)
+        return Finish(result, root, left =>
         {
-            using Process? cleanup = Uninstaller.RemoveAfterExit(result.Pending, root);
-            log(cleanup is null ? $"could not schedule the removal of {result.Pending}"
-                                : $"{result.Pending} is removed once setup exits");
-            if (cleanup is null)
+            if (!options.Quiet)
             {
-                left.Add(result.Pending);
+                ResultDialog(root, left, result.Foreign, result.SettingsKept).ShowDialog();
             }
-        }
-        if (!options.Quiet)
+        }, start => Process.Start(start)?.Dispose(), log);
+    }
+
+    /// <summary>Says what is left, then has this Setup's own folder removed. In that order: the removal gives up after
+    /// a minute, and the player may leave the last window open for longer (#10414).</summary>
+    internal static int Finish(UninstallResult result, string root, Action<IReadOnlyList<string>> show,
+                               Action<ProcessStartInfo> start, Action<string> log)
+    {
+        List<string> left = new(result.Left);
+        ProcessStartInfo? removal = result.Pending is null ? null : Uninstaller.RemovalAfterExit(result.Pending, root);
+        if (result.Pending is not null && removal is null)
         {
-            ResultDialog(root, left, result.Foreign, result.SettingsKept).ShowDialog();
+            log($"could not schedule the removal of {result.Pending}");
+            left.Add(result.Pending);
+        }
+        show(left);
+        if (removal is not null)
+        {
+            try
+            {
+                start(removal);
+                log($"{result.Pending} is removed once setup exits");
+            }
+            catch (Win32Exception exception)
+            {
+                log($"could not start the removal of {result.Pending}: {exception.Message}");
+                left.Add(result.Pending!);
+                show(left);
+            }
         }
         return left.Count == 0 ? Removed : PartlyRemoved;
     }

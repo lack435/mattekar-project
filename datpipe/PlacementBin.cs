@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json.Serialization;
 
 using DatPipe.Dat;
@@ -13,13 +14,23 @@ namespace DatPipe;
 internal sealed class ScenePlacement
 {
     public uint placement_id { get; set; }
-    public string model { get; set; } = "";          // "0x0200XXXX" (Setup) or "0x0100XXXX" (DatGfxObj)
-    public float[] pos { get; set; } = new float[3];  // AC landblock-local meters (x, y, z)
-    public float[] rot { get; set; } = new float[4];  // AC quaternion (w, x, y, z)
+
+    // A world has millions of placements, so one keeps its numbers inline; the text and arrays the JSON
+    // manifests carry are made from them on request (issue #8044).
+    public string model => $"0x{ModelId:X8}";        // "0x0200XXXX" (Setup) or "0x0100XXXX" (DatGfxObj)
+
+    public float[] pos => [Position.X, Position.Y, Position.Z];               // AC landblock-local meters (x, y, z)
+    public float[] rot => [Rotation.W, Rotation.X, Rotation.Y, Rotation.Z];   // AC quaternion (w, x, y, z)
     public float scale { get; set; } = 1.0f;          // per-object scale (1.0 for buildings/stabs)
 
     [JsonIgnore]
-    public uint ModelId => Convert.ToUInt32(model.AsSpan(2).ToString(), 16);
+    public uint ModelId { get; init; }
+
+    [JsonIgnore]
+    public Vector3 Position { get; set; }
+
+    [JsonIgnore]
+    public Quaternion Rotation { get; init; }
 
     [JsonIgnore]
     public uint SourceKind { get; set; }
@@ -90,9 +101,19 @@ internal static class PlacementBin
     {
         w.Write(p.placement_id);
         w.Write(p.ModelId);
-        for (int i = 0; i < 3; i++) w.Write(p.pos[i]);
-        for (int i = 0; i < 4; i++) w.Write(p.rot[i]);
+        WriteFrame(w, p.Position, p.Rotation);
         w.Write(p.scale);
+    }
+
+    private static void WriteFrame(BinaryWriter w, Vector3 position, Quaternion rotation)
+    {
+        w.Write(position.X);
+        w.Write(position.Y);
+        w.Write(position.Z);
+        w.Write(rotation.W);
+        w.Write(rotation.X);
+        w.Write(rotation.Y);
+        w.Write(rotation.Z);
     }
 
     /// <summary>Assign collision-free, deterministic ids within a landblock. The top two bits reserve
@@ -106,13 +127,13 @@ internal static class PlacementBin
             if (group.Key > 3) throw new InvalidDataException($"placement source kind {group.Key} exceeds v2 namespace");
             uint rank = 1;
             foreach (var p in group.OrderBy(p => p.ModelId)
-                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.pos[0]))
-                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.pos[1]))
-                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.pos[2]))
-                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.rot[0]))
-                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.rot[1]))
-                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.rot[2]))
-                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.rot[3]))
+                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.Position.X))
+                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.Position.Y))
+                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.Position.Z))
+                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.Rotation.W))
+                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.Rotation.X))
+                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.Rotation.Y))
+                                   .ThenBy(p => BitConverter.SingleToUInt32Bits(p.Rotation.Z))
                                    .ThenBy(p => BitConverter.SingleToUInt32Bits(p.scale))
                                    .ThenBy(p => p.SourceOrdinal))
             {
@@ -161,24 +182,28 @@ internal static class PlacementBin
     });
 
     /// <summary>One EnvCell for the ACEC blob (mirrors EnvCells' JSON Cell, binary-friendly).</summary>
-    public sealed class BinCell
+    public class BinCell
     {
+        protected static readonly List<ScenePlacement> NoStatics = [];
+
         public ushort CellIdx;
         public uint ShapeKey;                           // (EnvironmentId.low16 << 16) | CellStructure (see EnvCells.cs)
-        public float[] Pos = new float[3];
-        public float[] Rot = new float[4];              // (w, x, y, z)
-        public List<ScenePlacement> Statics = new();
+        public Vector3 Position;
+        public Quaternion Rotation;
+        public List<ScenePlacement> Statics = NoStatics;
         public ushort[] Visible = Array.Empty<ushort>();
         public uint[] Surfaces = Array.Empty<uint>();   // this cell's Surfaces list (tileset)
         public bool SeenOutside;                         // SeenOutside flag (surface cell vs enclosed dungeon)
 
+        [JsonIgnore]
         public int Bytes => 2 + 4 + 3 * 4 + 4 * 4 + 2 + 2 + 1 + Statics.Count * PlacementBytes + Visible.Length * 2
                             + 2 + Surfaces.Length * 4;
     }
 
     /// <summary>Write a word -> cells map (keys "0xWWWW") as an ACEC blob (single-pass, sizes
     /// precomputed from the per-cell static/visible counts).</summary>
-    public static long WriteEnvCells(string path, SortedDictionary<string, List<BinCell>> blocks)
+    public static long WriteEnvCells<CellType>(string path, SortedDictionary<string, List<CellType>> blocks)
+        where CellType : BinCell
         => WriteAtomic(path, w =>
     {
         w.Write(new[] { (byte)'A', (byte)'C', (byte)'E', (byte)'C' });
@@ -199,8 +224,7 @@ internal static class PlacementBin
             {
                 w.Write(c.CellIdx);
                 w.Write(c.ShapeKey);
-                for (int i = 0; i < 3; i++) w.Write(c.Pos[i]);
-                for (int i = 0; i < 4; i++) w.Write(c.Rot[i]);
+                WriteFrame(w, c.Position, c.Rotation);
                 w.Write((ushort)c.Statics.Count);
                 w.Write((ushort)c.Visible.Length);
                 w.Write((byte)(c.SeenOutside ? 1 : 0));

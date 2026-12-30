@@ -147,4 +147,7 @@ namespace AcPrimitiveDataSlots
 	 *  on the pitches too steep for the layer (WinterCapSteepAffinity).
 	 *  Its own slot: docks take a snow layer too, and read 24-27. */
 	inline constexpr int32 WinterSteepAffinity = 28;
+	/** M_WorkedOakLeaf: stable per-leaf board permutation key assigned at spawn from the stationary door actor and piece
+	 *  index so paired leaves never mirror knots and wood grain never jumps while swinging (DoorLeafSeed). */
+	inline constexpr int32 DoorLeafSeed = 29;
 }

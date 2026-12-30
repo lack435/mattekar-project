@@ -1,5 +1,7 @@
 #pragma once
 
+#include "HAL/Platform.h"
+
 #include <cstdint>
 #include <cmath>
 #include <unordered_map>

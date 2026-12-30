@@ -794,4 +794,213 @@ bool FAcDungeonLightRulesServiceTest::RunTest(const FString&)
 	World->DestroyWorld(false);
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHallChandelierSpacingTest, "AcBridge.Dungeons.LightRules.ChandelierSpacing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Rule chandeliers in one connected hall keep minimum spacing from each other and from retail chandeliers (#10372).
+bool FAcHallChandelierSpacingTest::RunTest(const FString&)
+{
+	// Build a 2x4 single-storey hall (X = 0, 10; Y = 0, 10, 20, 30) that produces three 4-cell meetings
+	// 10 m apart at (5, 5), (5, 15), and (5, 25).
+	constexpr uint32 HallCeiling = 0x0800011F;
+	constexpr uint32 UpperHallWall = 0x0800018E;
+	constexpr uint32 ChandelierSetup = 0x02000081;
+
+	auto BuildHall = [](int32 LengthY) -> TArray<FAcEnvCell>
+	{
+		TArray<FAcEnvCell> Hall;
+		Hall.SetNum(2 * LengthY);
+		auto Idx = [](int32 X, int32 Y) { return static_cast<uint16>(0x100 + Y * 2 + X); };
+		for (int32 Y = 0; Y < LengthY; ++Y)
+		{
+			for (int32 X = 0; X < 2; ++X)
+			{
+				FAcEnvCell& C = Hall[Y * 2 + X];
+				C.ShapeKey = 0x01230005;
+				C.AcPos = FVector(X * 10.0, Y * 10.0, 6.0);
+				C.Surfaces = {HallCeiling, UpperHallWall};
+				FAcEnvCellPatch Ceil;
+				Ceil.Slot = 0;
+				Ceil.Normal = FVector(0.0, 0.0, -1.0);
+				Ceil.Distance = -4.0f;
+				Ceil.Outline = {{-5, -5}, {5, -5}, {5, 5}, {-5, 5}};
+				C.Patches.Add(Ceil);
+				auto Link = [&](int32 NX, int32 NY, const FVector& MinP, const FVector& MaxP)
+				{
+					if (NX < 0 || NX >= 2 || NY < 0 || NY >= LengthY) { return; }
+					FAcEnvCellPortal P;
+					P.OtherCell = Idx(NX, NY);
+					P.bHasBounds = true;
+					P.Min = MinP;
+					P.Max = MaxP;
+					C.Portals.Add(P);
+				};
+				Link(X + 1, Y, FVector(5.0, -5.0, 0.0), FVector(5.0, 5.0, 4.0));
+				Link(X - 1, Y, FVector(-5.0, -5.0, 0.0), FVector(-5.0, 5.0, 4.0));
+				Link(X, Y + 1, FVector(-5.0, 5.0, 0.0), FVector(5.0, 5.0, 4.0));
+				Link(X, Y - 1, FVector(-5.0, -5.0, 0.0), FVector(5.0, -5.0, 4.0));
+			}
+		}
+		return Hall;
+	};
+
+	auto CollectSorted = [](const AcDungeonLightRules::FRuleSet& InRules, const TArray<FAcEnvCell>& Hall, bool bReverse) -> TArray<FVector>
+	{
+		auto FindIn = [&Hall](uint16 Id) -> const FAcEnvCell*
+		{
+			const int32 Offset = static_cast<int32>(Id) - 0x100;
+			return Hall.IsValidIndex(Offset) ? &Hall[Offset] : nullptr;
+		};
+		auto Unlit = [](const FAcEnvCell&) { return false; };
+		TArray<FVector> Positions;
+		for (int32 Step = 0; Step < Hall.Num(); ++Step)
+		{
+			const int32 I = bReverse ? (Hall.Num() - 1 - Step) : Step;
+			TArray<AcDungeonLightRules::FRuleRoom> Rooms;
+			AcDungeonLightRules::Generate(InRules, Hall[I], FindIn, Unlit, Rooms);
+			for (const AcDungeonLightRules::FRuleRoom& Room : Rooms)
+			{
+				for (const FAcLightSlot& Slot : Room.Room.Slots)
+				{
+					const FVector Mount = Slot.Mount.GetLocation();
+					Positions.Add(Hall[I].AcPos + FVector(Mount.X, -Mount.Y, Mount.Z) / 100.0);
+				}
+			}
+		}
+		Positions.Sort([](const FVector& A, const FVector& B)
+		{
+			if (!FMath::IsNearlyEqual(A.X, B.X, 0.01)) { return A.X < B.X; }
+			if (!FMath::IsNearlyEqual(A.Y, B.Y, 0.01)) { return A.Y < B.Y; }
+			return A.Z < B.Z;
+		});
+		return Positions;
+	};
+
+	auto PositionsMatch = [](const TArray<FVector>& A, const TArray<FVector>& B) -> bool
+	{
+		if (A.Num() != B.Num()) { return false; }
+		for (int32 I = 0; I < A.Num(); ++I)
+		{
+			if (!A[I].Equals(B[I], 0.01)) { return false; }
+		}
+		return true;
+	};
+
+	AcDungeonLightRules::FRuleSet Rules;
+	FString Error;
+	const FString Json = TEXT(R"({"schema": "mattekar.dungeon-light-rules.v1", "rules": [
+		{"id": "hall", "selector": "stone_timber_hall", "visible_lights_only": true,
+		 "fixture": {"slot": {"id": "hall-chandelier", "kind": "fixture", "setup": "0x02000081", "chain": "long", "covers_cm": 0},
+		  "clear_radius_m": 2.0, "standing_m": 2.75, "travel_m": 3.0, "meetings": true, "open_bays": false, "min_spacing_m": 12.0}}]})");
+	if (!TestTrue(TEXT("hall spacing rule parses"), AcDungeonLightRules::Parse(Json, Rules, Error)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("min_spacing_m reads"), Rules.Rules[0].Hanging.MinSpacing, 12.0);
+
+	AcDungeonLightRules::FRuleSet DefaultRules;
+	const FString DefaultJson = TEXT(R"({"schema": "mattekar.dungeon-light-rules.v1", "rules": [
+		{"id": "hall", "selector": "stone_timber_hall", "visible_lights_only": true,
+		 "fixture": {"slot": {"id": "hall-chandelier", "kind": "fixture", "setup": "0x02000081", "chain": "long", "covers_cm": 0},
+		  "clear_radius_m": 2.0, "standing_m": 2.75, "travel_m": 3.0, "meetings": true, "open_bays": false}}]})");
+	if (!TestTrue(TEXT("hall spacing default parses"), AcDungeonLightRules::Parse(DefaultJson, DefaultRules, Error)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("default min_spacing_m is 8 m"), DefaultRules.Rules[0].Hanging.MinSpacing, 8.0);
+
+	// 1) Three 10 m-spaced meetings thin to two evenly spaced 20 m apart, with identical positions regardless of order.
+	TArray<FAcEnvCell> Cells = BuildHall(4);
+	const TArray<FVector> ForwardPositions = CollectSorted(Rules, Cells, false);
+	const TArray<FVector> ReversePositions = CollectSorted(Rules, Cells, true);
+	TestEqual(TEXT("three 10 m meetings thin to two"), ForwardPositions.Num(), 2);
+	if (ForwardPositions.Num() == 2)
+	{
+		TestTrue(TEXT("kept chandeliers are at least 12 m apart"),
+			FVector::Dist2D(ForwardPositions[0], ForwardPositions[1]) >= 12.0);
+	}
+	TestTrue(TEXT("kept positions are identical regardless of cell order"), PositionsMatch(ForwardPositions, ReversePositions));
+
+	// 2) True 3D ceiling-plate match (retail hung from the same 10 m ceiling -> plate at Z=10.0 m, within 0.5 m of
+	// the long-chain rule plate at Z=9.97 m): kept as AcDungeonChandelierFit's replacement, still thinning (5, 15).
+	FAcScenePlacement Retail;
+	Retail.PlacementId = 0x40000010;
+	Retail.ModelId = ChandelierSetup;
+	Retail.AcPos = FVector(5.0, 5.0, 10.0 - AcChandelierChain::PlateAboveMountCm / 100.0);
+	Cells[0].Statics.Add(Retail);
+
+	const TArray<FVector> WithCoincident = CollectSorted(Rules, Cells, false);
+	TestEqual(TEXT("coincident 3D ceiling-plate retail chandelier keeps its replacement and far meeting"), WithCoincident.Num(), 2);
+	TestTrue(TEXT("replacement at (5, 5) is kept"), WithCoincident.ContainsByPredicate([&](const FVector& P)
+	{
+		return FVector::Dist2D(P, Retail.AcPos) <= 0.5;
+	}));
+
+	// 3) Same XY (5, 5) on a lower storey (Z=2.0 -> plate at Z=3.77 m, >6 m below the 10 m ceiling): NOT coincident,
+	// so it stands down the crowded upper meeting at (5, 5) instead of falsely bypassing spacing.
+	Cells[0].Statics[0].AcPos = FVector(5.0, 5.0, 2.0);
+	const TArray<FVector> WithLowerStorey = CollectSorted(Rules, Cells, false);
+	TestFalse(TEXT("lower-storey retail chandelier at same XY is not treated as coincident"),
+		WithLowerStorey.ContainsByPredicate([&](const FVector& P) { return FVector::Dist2D(P, FVector(5.0, 5.0, 0.0)) <= 0.5; }));
+
+	// 4) Horizontally offset retail chandelier at (5, 8) on the same ceiling suppresses both (5, 5) and (5, 15).
+	Cells[0].Statics[0].AcPos = FVector(5.0, 8.0, 10.0 - AcChandelierChain::PlateAboveMountCm / 100.0);
+	const TArray<FVector> WithOffset = CollectSorted(Rules, Cells, false);
+	TestEqual(TEXT("offset retail chandelier stands down crowded rule chandeliers while leaving far one"), WithOffset.Num(), 1);
+	if (WithOffset.Num() == 1)
+	{
+		TestTrue(TEXT("remaining rule chandelier is at least 12 m from offset retail chandelier"),
+			FVector::Dist2D(WithOffset[0], Cells[0].Statics[0].AcPos) >= 12.0);
+	}
+
+	// 5) Open hall larger than 128 cells (2x70 = 140 cells): kept positions are identical from either end.
+	const TArray<FAcEnvCell> LargeHall = BuildHall(70);
+	const TArray<FVector> LargeForward = CollectSorted(Rules, LargeHall, false);
+	const TArray<FVector> LargeReverse = CollectSorted(Rules, LargeHall, true);
+	TestEqual(TEXT("140-cell hall thins 69 meetings to 35"), LargeForward.Num(), 35);
+	TestTrue(TEXT("140-cell hall kept positions are identical regardless of start cell"), PositionsMatch(LargeForward, LargeReverse));
+
+	// 6) Portals with unknown bounds (bHasBounds=false) are not treated as open hall links: severing the
+	// bounds between Y=1 and Y=2 prevents a retail chandelier at (5, 25) from suppressing (5, 5) even at 25 m spacing.
+	AcDungeonLightRules::FRuleSet WideRules;
+	const FString WideJson = TEXT(R"({"schema": "mattekar.dungeon-light-rules.v1", "rules": [
+		{"id": "hall", "selector": "stone_timber_hall", "visible_lights_only": true,
+		 "fixture": {"slot": {"id": "hall-chandelier", "kind": "fixture", "setup": "0x02000081", "chain": "long", "covers_cm": 0},
+		  "clear_radius_m": 2.0, "standing_m": 2.75, "travel_m": 3.0, "meetings": true, "open_bays": false, "min_spacing_m": 25.0}}]})");
+	if (!TestTrue(TEXT("wide spacing rule parses"), AcDungeonLightRules::Parse(WideJson, WideRules, Error)))
+	{
+		return false;
+	}
+	TArray<FAcEnvCell> SplitHall = BuildHall(4);
+	FAcScenePlacement FarRetail;
+	FarRetail.PlacementId = 0x40000020;
+	FarRetail.ModelId = ChandelierSetup;
+	FarRetail.AcPos = FVector(5.0, 22.0, 10.0 - AcChandelierChain::PlateAboveMountCm / 100.0);
+	SplitHall[4].Statics.Add(FarRetail);
+	const TArray<FVector> ConnectedPositions = CollectSorted(WideRules, SplitHall, false);
+	TestFalse(TEXT("connected bounded hall lets retail chandelier at (5, 22) suppress (5, 5) at 25 m spacing"),
+		ConnectedPositions.ContainsByPredicate([](const FVector& P) { return FVector::Dist2D(P, FVector(5.0, 5.0, 0.0)) <= 0.5; }));
+	// Clear bounds on ONE side only (Y=1 -> Y=2, leaving Y=2 -> Y=1 bounded) to verify asymmetric portal metadata
+	// still refuses to bridge and keeps identical results from either end.
+	for (FAcEnvCell& C : SplitHall)
+	{
+		for (FAcEnvCellPortal& P : C.Portals)
+		{
+			const int32 OwnY = FMath::RoundToInt(C.AcPos.Y / 10.0);
+			const int32 OtherY = (static_cast<int32>(P.OtherCell) - 0x100) / 2;
+			if (OwnY == 1 && OtherY == 2)
+			{
+				P.bHasBounds = false;
+			}
+		}
+	}
+	const TArray<FVector> SplitForward = CollectSorted(WideRules, SplitHall, false);
+	const TArray<FVector> SplitReverse = CollectSorted(WideRules, SplitHall, true);
+	TestTrue(TEXT("one-sided unbounded portals do not bridge separate halls"),
+		SplitForward.ContainsByPredicate([](const FVector& P) { return FVector::Dist2D(P, FVector(5.0, 5.0, 0.0)) <= 0.5; }));
+	TestTrue(TEXT("one-sided unbounded portals keep identical results from either end"),
+		PositionsMatch(SplitForward, SplitReverse));
+	return !HasAnyErrors();
+}
 #endif

@@ -79,7 +79,7 @@ internal static partial class RuntimeContentArchive
         {
             BinaryPrimitives.WriteUInt32LittleEndian(number, record.SourceId);
             identity.AppendData(number);
-            identity.AppendData(record.Payload.Span);
+            record.AppendPayloadTo(identity);
         }
         var archivePath = Path.Combine(outDir, "runtime-sounds.accontent");
         Write(archivePath, records, identity.GetHashAndReset());

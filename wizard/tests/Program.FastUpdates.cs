@@ -30,6 +30,8 @@ internal static partial class Program
         FolderParallelBudget single = ParallelFolderBudget.Compute(1, 32, 48UL << 30);
         Equal(1, single.MaxParallelFolders, "single folder stays 1");
         Equal(8, single.ExportWorkersPerFolder, "single folder gets full export workers");
+        Equal(8, ParallelFolderBudget.Compute(1, 16, 10UL << 30).ExportWorkersPerFolder, "a 16 GB machine does too");
+        Equal(4, ParallelFolderBudget.Compute(1, 16, 5UL << 30).ExportWorkersPerFolder, "an 8 GB machine gets half");
 
         // Many folders stay capped at 4 concurrent processes.
         FolderParallelBudget many = ParallelFolderBudget.Compute(6, 32, 64UL << 30);
@@ -435,6 +437,7 @@ internal static partial class Program
                 Directory.CreateDirectory(overlay);
                 File.WriteAllText(Path.Combine(overlay, "client_portal.ovl"), "patch of " + server);
             }
+            File.WriteAllText(Path.Combine(root, PlayerLayout.LogFileName), "");   // an earlier Setup's: the folder is Mattekar's
             string keyPath = Path.Combine(scratch.Path, "key.b64");
             File.WriteAllText(keyPath, Convert.ToBase64String(release.PublicKey));
             await using HostedReleaseLoopbackServer host = new(release.Hosted);

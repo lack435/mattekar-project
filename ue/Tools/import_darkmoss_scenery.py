@@ -59,12 +59,21 @@ def material(mound=False, loose=False):
         pigment = node(unreal.MaterialExpressionVertexColor)
         color_source = pigment
         if loose:
-            # Match the per-blade shade spread on darkmoss-cushion across instanced loose leaves.
+            # Match the per-blade shade spread on darkmoss-cushion across instanced loose leaves;
+            # custom data float 0 tints flowering-mound leaves/petals (#10300), 0 stays DarkMoss.
             rand = node(unreal.MaterialExpressionPerInstanceRandom)
+            kind = node(unreal.MaterialExpressionPerInstanceCustomData)
+            quiet(kind, 'data_index', 0)
+            quiet(kind, 'const_default_value', 0.0)
             shade = seasons.custom_node(
                 result, 'Loose leaf blade shade',
-                'return Color * lerp(0.84, 1.18, Rand);',
-                [('Color', pigment, ''), ('Rand', rand, '')],
+                'float k = round(Kind); float3 c = Color;\n'
+                'if (k == 1.0) c = float3(0.024, 0.095, 0.022);\n'
+                'else if (k == 2.0) c = float3(0.220, 0.008, 0.420);\n'
+                'else if (k == 3.0) c = float3(0.048, 0.135, 0.020);\n'
+                'else if (k == 4.0) c = float3(0.840, 0.410, 0.012);\n'
+                'return c * lerp(0.84, 1.18, Rand);',
+                [('Color', pigment, ''), ('Rand', rand, ''), ('Kind', kind, '')],
                 unreal.CustomMaterialOutputType.CMOT_FLOAT3, -520, 120)
             color_source = shade
         stable = node(unreal.MaterialExpressionWorldPosition)

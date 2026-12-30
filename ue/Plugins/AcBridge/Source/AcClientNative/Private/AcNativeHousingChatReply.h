@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcCore/AcHousingEvents.h"
+#include "HAL/Platform.h"
 
 #include <optional>
 #include <string>

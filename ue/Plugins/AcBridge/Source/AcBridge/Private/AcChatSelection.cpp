@@ -314,6 +314,6 @@ void UAcChatWidget::TickLogSelectionScroll(float DeltaSeconds)
 	const float Offset = FMath::Clamp(ChatScroll->GetScrollOffset() + FMath::Sign(static_cast<float>(Past)) * Speed * DeltaSeconds, 0.0f, End);
 	ChatScroll->SetScrollOffset(Offset);
 	// Scrolled up, the log stops following its end; back at the end, it follows again (HandleLogScrolled's rule).
-	bLogFollowsEnd = Offset >= End;
+	SetLogFollowsEnd(Offset >= End);
 	UpdateLogSelectionDrag(LogSelectPointer);
 }

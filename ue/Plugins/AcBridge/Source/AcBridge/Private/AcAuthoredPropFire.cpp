@@ -10,6 +10,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
 /** Each placement the source draws, in its own frame: every instance of instanced scenery, else the source itself. */

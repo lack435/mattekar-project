@@ -12,23 +12,77 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/SOverlay.h"
 
 using EPalette = AcTextStyle::EAcPaletteRole;
+
+/** Between a line of hints and what it is under or over, and to the screen's sides. */
+static constexpr double LineGap = 6.0;
 
 void SAcGamepadCursor::Construct(const FArguments&)
 {
 	SetVisibility(EVisibility::HitTestInvisible);
 	ForceVolatile(true);
-	ChildSlot.HAlign(HAlign_Center).VAlign(VAlign_Bottom)
+	ChildSlot
 	[
-		SAssignNew(Hints, SBox)
+		SNew(SOverlay)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom)[MakeLine(AtTarget)]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom)[MakeLine(Main)]
+	];
+}
+
+TSharedRef<SWidget> SAcGamepadCursor::MakeLine(FLine& Line)
+{
+	return SAssignNew(Line.Place, SBox)
+	[
+		SAssignNew(Line.Fitted, SBox)
 		[
-			SAssignNew(Fitted, SBox)
-			[
-				SAssignNew(Line, SScaleBox).Stretch(EStretch::ScaleToFitX).StretchDirection(EStretchDirection::DownOnly)
-			]
+			SAssignNew(Line.Scaled, SScaleBox).Stretch(EStretch::ScaleToFitX).StretchDirection(EStretchDirection::DownOnly)
 		]
 	];
+}
+
+void SAcGamepadCursor::Fill(FLine& Line, const TArray<FAcGamepadHint>& Hints)
+{
+	FString Now = FString::SanitizeFloat(AcUiPresentation::GetTextScale());
+	for (const FAcGamepadHint& Hint : Hints)
+	{
+		Now += FString::Printf(TEXT("|%s %s %s"), *Hint.Key.ToString(), *Hint.OtherKey.ToString(), *Hint.Label.ToString());
+	}
+	if (Line.Shown != Now)
+	{
+		Line.Shown = Now;
+		Line.Plate = SNew(SBorder).BorderImage(&Disc).Padding(FMargin(10.0f, 3.0f))
+			.BorderBackgroundColor(AcTextStyle::Color(EPalette::Backdrop, 0.85f))
+			[
+				SAcGamepadHintBar::MakeLine(Hints, TAttribute<float>::CreateSPLambda(this, [this]() { return State.MainHeld; }))
+			];
+		Line.Scaled->SetContent(Line.Plate.ToSharedRef());
+		Line.Plate->SlatePrepass(GetTickSpaceGeometry().Scale);
+	}
+	// Placed by the screen's size, which its first frame does not have yet.
+	const bool bPlaced = GetTickSpaceGeometry().GetLocalSize().X > 1.0f;
+	Line.Place->SetVisibility(Hints.IsEmpty() || !bPlaced ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+}
+
+void SAcGamepadCursor::Put(FLine& Line, FVector2D Foot, FVector2D Free, const TOptional<FVector2D>& Under, double Lowest)
+{
+	const FVector2D View(GetTickSpaceGeometry().GetLocalSize());
+	const FVector2D Size(Line.Plate->GetDesiredSize());
+	if (Under)
+	{
+		const FVector2D At(GetTickSpaceGeometry().AbsoluteToLocal(*Under));
+		Foot = FVector2D(At.X - View.X * 0.5, FMath::Max(View.Y - At.Y - LineGap - Size.Y, Lowest));
+		Free = FVector2D(LineGap, View.X - LineGap);
+	}
+	const double Room = FMath::Max(Free.Y - Free.X, 1.0);
+	const double Half = FMath::Min(Size.X, Room) * 0.5;
+	const double Middle = View.X * 0.5;
+	const double Center = FMath::Clamp(Middle + Foot.X, Free.X + Half, FMath::Max(Free.Y - Half, Free.X + Half));
+	// Centered in what the padding leaves of the screen's width.
+	const float Aside = static_cast<float>(Center - Middle) * 2.0f;
+	Line.Place->SetPadding(FMargin(FMath::Max(Aside, 0.0f), 0.0f, FMath::Max(-Aside, 0.0f), static_cast<float>(Foot.Y)));
+	Line.Fitted->SetMaxDesiredWidth(static_cast<float>(Room));
 }
 
 void SAcGamepadCursor::Show(const FState& NewState, float DeltaSeconds)
@@ -53,42 +107,13 @@ void SAcGamepadCursor::Show(const FState& NewState, float DeltaSeconds)
 	{
 		Drawn = FBox2D(ForceInit);
 	}
-	FString Now = FString::SanitizeFloat(AcUiPresentation::GetTextScale());
-	for (const FAcGamepadHint& Hint : State.Hints)
-	{
-		Now += FString::Printf(TEXT("|%s %s %s"), *Hint.Key.ToString(), *Hint.OtherKey.ToString(), *Hint.Label.ToString());
-	}
-	if (Shown != Now)
-	{
-		Shown = Now;
-		Plate = SNew(SBorder).BorderImage(&Disc).Padding(FMargin(10.0f, 3.0f))
-			.BorderBackgroundColor(AcTextStyle::Color(EPalette::Backdrop, 0.85f))
-			[
-				SAcGamepadHintBar::MakeLine(State.Hints, TAttribute<float>::CreateSPLambda(this, [this]() { return State.MainHeld; }))
-			];
-		Line->SetContent(Plate.ToSharedRef());
-		Plate->SlatePrepass(GetTickSpaceGeometry().Scale);
-	}
-	if (State.Under)
-	{
-		constexpr double Gap = 6.0;
-		const FVector2D View(GetTickSpaceGeometry().GetLocalSize());
-		const FVector2D At(GetTickSpaceGeometry().AbsoluteToLocal(*State.Under));
-		State.Foot = FVector2D(At.X - View.X * 0.5, FMath::Max(View.Y - At.Y - Gap - Plate->GetDesiredSize().Y, 0.0));
-		State.Free = FVector2D(Gap, View.X - Gap);
-	}
-	const double Room = FMath::Max(State.Free.Y - State.Free.X, 1.0);
-	const double Half = FMath::Min(Plate->GetDesiredSize().X, Room) * 0.5;
-	const double Middle = GetTickSpaceGeometry().GetLocalSize().X * 0.5;
-	const double Center = FMath::Clamp(Middle + State.Foot.X, State.Free.X + Half, FMath::Max(State.Free.Y - Half, State.Free.X + Half));
-	// Centered in what the padding leaves of the screen's width.
-	const float Aside = static_cast<float>(Center - Middle) * 2.0f;
-	Hints->SetPadding(FMargin(FMath::Max(Aside, 0.0f), 0.0f, FMath::Max(-Aside, 0.0f), static_cast<float>(State.Foot.Y)));
-	Hints->SetRenderOpacity(State.HintsOpacity);
-	Fitted->SetMaxDesiredWidth(static_cast<float>(Room));
-	// Placed by the screen's size, which its first frame does not have yet.
-	const bool bPlaced = GetTickSpaceGeometry().GetLocalSize().X > 1.0f;
-	Hints->SetVisibility(State.Hints.IsEmpty() || !bPlaced ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+	Fill(Main, State.Hints);
+	Put(Main, State.Foot, State.Free, State.Under, 0.0);
+	Main.Place->SetRenderOpacity(State.HintsOpacity);
+	Fill(AtTarget, State.TargetHints);
+	// Over the line at the foot, where the thing stands as low as that.
+	Put(AtTarget, FVector2D::ZeroVector, FVector2D::ZeroVector, State.TargetUnder,
+		State.Hints.IsEmpty() ? 0.0 : State.Foot.Y + Main.Plate->GetDesiredSize().Y + LineGap);
 }
 
 static void PaintLine(const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, TArray<FVector2f> Points,
@@ -235,7 +260,7 @@ void SAcGamepadCursor::PaintCursor(const FGeometry& Geometry, FSlateWindowElemen
 
 FBox2D SAcGamepadCursor::GetHintsRect() const
 {
-	return Plate && !State.Hints.IsEmpty() ? AcGamepadStops::FindRect(Plate->GetTickSpaceGeometry()) : FBox2D(ForceInit);
+	return Main.Plate && !State.Hints.IsEmpty() ? AcGamepadStops::FindRect(Main.Plate->GetTickSpaceGeometry()) : FBox2D(ForceInit);
 }
 
 int32 SAcGamepadCursor::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,

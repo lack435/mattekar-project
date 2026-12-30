@@ -34,7 +34,7 @@ bool UAcBridgeInput::HandleGamepadSpellPress(const FKeyEvent& Event)
 	}
 	if (IsGamepadButtonOf(TEXT("gamepad.spell_tabs"), Key))
 	{
-		GamepadTabWheel.Hold(Event, false);
+		HoldGamepadTabWheel(Event, false);
 		return true;
 	}
 	const bool bNext = IsGamepadButtonOf(TEXT("gamepad.spell_next"), Key);
@@ -44,6 +44,32 @@ bool UAcBridgeInput::HandleGamepadSpellPress(const FKeyEvent& Event)
 	}
 	GamepadSpellWalk.Press(Key, bNext);
 	return true;
+}
+
+void UAcBridgeInput::HoldGamepadTabWheel(const FKeyEvent& Event, bool bForPlacer)
+{
+	if (bTabWheelForPlacer != bForPlacer)
+	{
+		// A tap not taken yet was the other's.
+		GamepadTabWheel.TakeTap();
+	}
+	bTabWheelForPlacer = bForPlacer;
+	GamepadTabWheel.Hold(Event, false);
+}
+
+void UAcBridgeInput::TakeGamepadTabTap()
+{
+	static const FName Nearest(TEXT("gamepad.target_nearest"));
+	const bool bPlaces = GamepadSpellPlacer.IsOn();
+	if (bPlaces && bTabWheelForPlacer)
+	{
+		return;
+	}
+	const TOptional<FKeyEvent> Tap = GamepadTabWheel.TakeTap();
+	if (Tap && !bPlaces && !bTabWheelForPlacer && CanUseGamepadSpells() && IsGamepadButtonOf(Nearest, Tap->GetKey()))
+	{
+		DispatchGamepadBinding(Nearest);
+	}
 }
 
 bool UAcBridgeInput::HandleGamepadPlacePress(const FKeyEvent& Event)
@@ -63,7 +89,7 @@ bool UAcBridgeInput::HandleGamepadPlacePress(const FKeyEvent& Event)
 		}
 		if (Key == EKeys::Gamepad_DPad_Up)
 		{
-			GamepadTabWheel.Hold(Event, false);
+			HoldGamepadTabWheel(Event, true);
 			return true;
 		}
 	}

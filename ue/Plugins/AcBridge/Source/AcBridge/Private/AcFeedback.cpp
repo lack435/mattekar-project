@@ -12,6 +12,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "RHI.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 

@@ -3,6 +3,7 @@
 #include "AcWinterRoofSnowMesh.h"
 #include "Containers/Array.h"
 #include "Math/Box.h"
+#include "Math/Box2D.h"
 
 /** The height field the winter roof snow is laid on, shared by the mesher and its deck tests. */
 namespace AcWinterSnow

@@ -178,6 +178,9 @@ struct FAcWorldStreamerState
 	TMap<uint32, TSharedPtr<FAcDatMesh>> DatRooms;
 	TMap<uint32, TSharedPtr<AcCore::FDatEnvironment>> DatRoomEnvironments;
 	uint64 WorldDatOverlayGeneration = 0;
+	/** AcEnvCellEnclosure::IsSkyOutOfSight for the player's enclosed cell, and the cell and overlay it was found for. */
+	TPair<uint32, uint64> SkySightKey{0u, 0u};
+	bool bSkyOutOfSight = false;
 	mutable TMap<uint32, bool> ServerBuildingBlocks; // whether the server's own rooms in a block show outside, as asked
 	FAcPreparedOverlay PreparedOverlay;
 	FString PreparedDatDirectory;

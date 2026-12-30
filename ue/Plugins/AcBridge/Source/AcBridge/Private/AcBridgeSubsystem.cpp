@@ -132,6 +132,7 @@
 #include "Misc/PackageName.h"  // FPackageName::IsTempPackage (the standalone placeholder world)
 #include "Components/LightComponent.h"
 #include "SceneInterface.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
@@ -146,7 +147,6 @@
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <windows.h>                // OpenProcess/GetProcessTimes: writer process-instance token (#1442)
 #include "Windows/HideWindowsPlatformTypes.h"
-
 #include "AcBridgeLog.h"
 
 using AcUtil::AcToUe;             // AC meters -> UE centimeters (Util/AcFrameMath.h)
@@ -428,6 +428,8 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Domains.Add(NewObject<UAcGamepadCrossDomain>(this));
 	Domains.Add(NewObject<UAcGamepadTypingDomain>(this));
 	Domains.Add(NewObject<UAcGamepadUseHintDomain>(this));
+	// Retail selection indicator: v97's target and the use hint (#10023) on the mirror's actors. The pad's cursor, next, reads it.
+	Domains.Add(NewObject<UAcSelectionIndicatorDomain>(this));
 	Domains.Add(NewObject<UAcGamepadCursorDomain>(this));
 	// Phase 7 radar (ADR 0013 R2): reads UAcUiModel's semantic frame, so it ticks after the model, and before UI mods.
 	Domains.Add(NewObject<UAcRadarDomain>(this));
@@ -438,8 +440,6 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// #8701: the examine preview draws into the target HUD's Details, so it ticks after the domain that creates
 	// that widget (and after the object mirror whose actors it captures).
 	Domains.Add(NewObject<UAcExaminePreviewDomain>(this));
-	// Retail selection indicator: anchors the v97 channel, and the use button's hint (#10023), to the object mirror's actors.
-	Domains.Add(NewObject<UAcSelectionIndicatorDomain>(this));
 	// #2341: floating damage and miss numbers read the UI model's combat records, its selection and radar,
 	// the camera (first person) and the object mirror's actors, all above; drawn over the selection markers.
 	Domains.Add(NewObject<UAcFloatingCombatTextDomain>(this));

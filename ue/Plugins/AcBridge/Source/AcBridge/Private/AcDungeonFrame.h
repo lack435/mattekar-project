@@ -38,6 +38,9 @@ namespace AcDungeonFrame
 	bool MatchesStack(const FAcDungeonRecipeKit& Kit, const FAcEnvCell& Cell,
 		TFunctionRef<const FAcEnvCell*(uint16)> FindCell);
 	double LintelDepth(const FAcEnvCell& Cell, const AcDungeonFeatures::FOpening& Door, double FullDepth);
+	/** How far a doorway lintel may project inward without intersecting a retail wall mount or tall hanging (#10303). */
+	double DoorwayLintelDepth(const FAcEnvCell& Cell, const FVector& Middle, const FVector& Along,
+		const FVector& Inward, double HalfSpan, double HeadZ, double FullDepth);
 	TArray<FTransform> PassageCorners(const FAcDungeonRecipeKit& Kit, const FAcEnvCell& Cell,
 		const AcDungeonFeatures::FShapeFeatures& Shape, TFunctionRef<const FAcEnvCell*(uint16)> FindCell);
 	void Attach(const FAcDungeonRecipeKit& Kit, UStaticMeshComponent& Shell, const FAcEnvCell& Cell, uint32 FullCellId,

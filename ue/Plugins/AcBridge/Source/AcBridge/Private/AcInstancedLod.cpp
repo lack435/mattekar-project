@@ -47,6 +47,14 @@ static float FoliageLodDistanceScale()
 	return Variable ? Variable->GetFloat() : 1.0f;
 }
 
+// r.StaticMeshLODDistanceScale (DefaultEngine.ini, #10326), which the engine applies to plain meshes and
+// GPU-scene instances but not to hierarchical ones.
+static float MeshLodDistanceScale()
+{
+	static IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.StaticMeshLODDistanceScale"));
+	return Variable ? Variable->GetFloat() : 1.0f;
+}
+
 // Bare Winter trees sit on open snowy sightlines where Low's raw foliage.LODDistanceScale (0.25)
 // crushes every swap into ~55 m. Remap positive foliage scales below 1.0 onto [0.82, 1.0] for bare
 // trees so Low swaps stay >= 36.9 m out and >= 41 m apart while High keeps nearer 45 m first swaps (#8512).
@@ -71,7 +79,9 @@ static float ScaleFor(const UInstancedStaticMeshComponent& Component)
 		// when a positive scale was remapped so nonpositive values match both rendering paths.
 		return Raw > UE_KINDA_SMALL_NUMBER && Effective != Raw ? Match * (Effective / Raw) : Match;
 	}
-	return Match * Effective;
+	// The mesh scale puts plain meshes at their screen sizes' distance. Instanced art was tuned in game
+	// without it, so its own scale cancels it and every swap stays where it was judged.
+	return Match * Effective * MeshLodDistanceScale();
 }
 
 static void OnMatchChanged(IConsoleVariable*)
@@ -85,16 +95,19 @@ static void OnMatchChanged(IConsoleVariable*)
 	}
 }
 
-// A quality change sets foliage.LODDistanceScale live; re-apply once when it moves.
+// A quality change sets foliage.LODDistanceScale live; re-apply once when it or the mesh scale moves.
 static void OnConsoleVariablesChanged()
 {
 	static bool bHasApplied = false;
 	static float Applied = 1.0f;
+	static float AppliedMesh = 1.0f;
 	const float Scale = FoliageLodDistanceScale();
-	if (!bHasApplied || Scale != Applied)
+	const float MeshScale = MeshLodDistanceScale();
+	if (!bHasApplied || Scale != Applied || MeshScale != AppliedMesh)
 	{
 		bHasApplied = true;
 		Applied = Scale;
+		AppliedMesh = MeshScale;
 		OnMatchChanged(nullptr);
 	}
 }

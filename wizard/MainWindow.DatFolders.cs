@@ -396,6 +396,7 @@ public partial class MainWindow
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        _closed?.TrySetResult();
         if (_opts.PrepareDatFolder is not null)
         {
             ExitLobbyPrepare(_lobbyPrepareExit);
@@ -421,6 +422,7 @@ public partial class MainWindow
         bool makeDefault = PlayerDatFolders.Default(settings.DatFolders)?.Id == current.Id;
         await PrepareFolderContentAsync(tools, PlayerLayout.CacheDirectory(Root), current.Path, settings,
             makeDefault, cancellationToken);
+        WaitingFolders.Ready(Root, PlayerLayout.CurrentVersion(Root)!, current.Path);
     }
 
     /// <summary>Back to Play: the done page with Play now, which starts Mattekar's front door.</summary>

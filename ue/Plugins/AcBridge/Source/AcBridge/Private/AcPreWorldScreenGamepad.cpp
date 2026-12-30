@@ -4,14 +4,17 @@
 
 #include "AcPreWorldScreen.h"
 
+#include "AcAppearanceEditor.h"
 #include "AcCharacterCreateStage.h"
 #include "AcCharacterSceneDomain.h"
 #include "AcCharacterSelectStage.h"
+#include "AcPadRow.h"
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldPresentationPolicy.h"
 #include "AcProjectLinks.h"
 #include "AcShellGamepad.h"
+#include "Kit/AcOnScreenKeyboard.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiListRow.h"
 #include "Kit/AcUiStepper.h"
@@ -35,6 +38,12 @@ public:
 	{
 		Screen.bPointerLeads = false;
 		Screen.RestoreFocusAfterModal();
+	}
+
+	void NotePadTakesOver() override
+	{
+		Screen.bPointerLeads = false;
+		Screen.UpdateFocusStyles();
 	}
 
 	bool TakesName(const SWidget& Field) const override
@@ -90,18 +99,35 @@ public:
 		if (IsCreating())
 		{
 			const bool bNaming = Screen.NameBox->HasFocusedDescendants() || Screen.NameBox->HasKeyboardFocus();
-			Add(EKeys::Gamepad_FaceButton_Bottom, bNaming ? LOCTEXT("PadType", "Type") : LOCTEXT("PadSelect", "Select"));
-			Add(EKeys::Gamepad_FaceButton_Right, LOCTEXT("PadBack", "Back"));
-			Add(EKeys::Gamepad_LeftShoulder, LOCTEXT("PadStep", "Step"), EKeys::Gamepad_RightShoulder);
 			int32 Direction = 0;
-			if (Screen.FindFocusedCreationStepper(Direction) || Screen.FindFocusedCreationSkill(Direction) != INDEX_NONE)
+			const bool bOnGenders = Screen.CreateStage && Screen.CreateStage->GetGenderRow().HasKeyboardFocus();
+			const bool bOnSkill = Screen.FindFocusedCreationSkill(Direction) != INDEX_NONE;
+			const bool bChanges = bOnGenders || bOnSkill || Screen.FindFocusedCreationStepper(Direction);
+			// A row is what the pad is on: there is nothing in it to select.
+			const bool bOnRow = Screen.CreateStage && bChanges && Direction == 0;
+			if (bChanges)
 			{
 				Add(EKeys::Gamepad_DPad_Left, LOCTEXT("PadChange", "Change"), EKeys::Gamepad_DPad_Right);
 			}
-			if (Screen.CreateStage)
+			if (!bOnRow)
 			{
-				Add(EKeys::Gamepad_LeftTrigger, LOCTEXT("PadSide", "Side"), EKeys::Gamepad_RightTrigger);
+				Add(EKeys::Gamepad_FaceButton_Bottom, bNaming ? LOCTEXT("PadType", "Type") : LOCTEXT("PadSelect", "Select"));
 			}
+			if (Screen.CreateStage && Screen.CanCrossPadPanels())
+			{
+				// The panel to go to, by its own title.
+				const int32 On = Screen.CreateStage->FindFocusedPanel();
+				if (On != -1)
+				{
+					Add(EKeys::Gamepad_LeftTrigger, Screen.CreateStage->GetPanelTitle(false));
+				}
+				if (On != 1)
+				{
+					Add(EKeys::Gamepad_RightTrigger, Screen.CreateStage->GetPanelTitle(true));
+				}
+			}
+			Add(EKeys::Gamepad_FaceButton_Right, LOCTEXT("PadBack", "Back"));
+			Add(EKeys::Gamepad_LeftShoulder, LOCTEXT("PadStep", "Step"), EKeys::Gamepad_RightShoulder);
 			Add(EKeys::Gamepad_Right2D, LOCTEXT("PadTurn", "Turn and Zoom"));
 			if (Screen.CreateStage)
 			{
@@ -151,6 +177,11 @@ public:
 	bool bWasDeleting = false;
 	/** How much longer the character's row is waited for, off while its deletion is in flight. */
 	float RowWait = 0.0f;
+	/** The control last held in the creator's left and right panels, on LastPage: where a trigger comes back to. */
+	TWeakObjectPtr<UWidget> LastInPanel[2];
+	int32 LastPage = INDEX_NONE;
+	/** The skill's row the pad holds. A click leaves the focus on such a row too, and there it stays. */
+	TWeakObjectPtr<UAcUiListRow> SkillRow;
 
 private:
 	UAcPreWorldScreen& Screen;
@@ -220,10 +251,19 @@ void UAcPreWorldScreen::TickPad(float DeltaSeconds)
 		const UAcUiStepper* const Stepper = bCreating ? FindFocusedCreationStepper(Direction) : nullptr;
 		UAcUiButton* const Held = !Stepper ? nullptr : Direction < 0 ? Stepper->GetDecreaseButton() : Stepper->GetIncreaseButton();
 		UAcUiButton* const Other = !Stepper ? nullptr : Direction < 0 ? Stepper->GetIncreaseButton() : Stepper->GetDecreaseButton();
-		if (Held && Other && !Held->GetIsEnabled() && Other->GetIsEnabled())
+		if (Direction != 0 && Held && Other && !Held->GetIsEnabled() && Other->GetIsEnabled())
 		{
 			// At its end an arrow goes off; the other one keeps the pad on the row.
 			FocusCreateControl(*Other);
+		}
+	}
+	if (CreateStage)
+	{
+		SettlePadRow();
+		CreateStage->ShowPadPanels(bCreating && AcShellGamepad::IsLeading() && CanCrossPadPanels());
+		if (bCreating && AcShellGamepad::IsLeading())
+		{
+			RememberPadPanel();
 		}
 	}
 	Pad.bWasCreating = bCreating;
@@ -281,6 +321,105 @@ void UAcPreWorldScreen::FocusPadStep()
 	static_cast<FAcPreWorldPadShell&>(*PadShell).EntryWait = EntrySeconds;
 }
 
+bool UAcPreWorldScreen::CanCrossPadPanels() const
+{
+	return CreateStage && (CreationPage == 1 || (CreationPage == 3 && ClothingEditor && ClothingEditor->GetLaidOutCount() > 0));
+}
+
+void UAcPreWorldScreen::SettlePadRow()
+{
+	if (!CreateStage)
+	{
+		// The plain layout has no such rows.
+		return;
+	}
+	const bool bPad = AcShellGamepad::IsLeading();
+	UAcPadRow& Genders = CreateStage->GetGenderRow();
+	const bool bOnGenders = Genders.HasKeyboardFocus();
+	if (bPad && !bOnGenders && Genders.HasFocusedDescendants())
+	{
+		FocusCreateControl(Genders);
+		return;
+	}
+	if (UWidget* const Tab = !bPad && bOnGenders
+		? CreateStage->GetGenders().GetTabButton(FMath::Max(CreateStage->GetGenders().GetSelectedIndex(), 0)) : nullptr)
+	{
+		FocusCreateControl(*Tab);
+		return;
+	}
+	int32 Side = 0;
+	const int32 Skill = FindFocusedCreationSkill(Side);
+	UAcUiListRow* const SkillRow = Skill != INDEX_NONE ? CreationSkillRows.FindRef(Skill).Get() : nullptr;
+	TWeakObjectPtr<UAcUiListRow>& PadSkillRow = static_cast<FAcPreWorldPadShell&>(*PadShell).SkillRow;
+	// With the pointer on the row it is the mouse that takes over, whose click belongs to the row.
+	const bool bHandsOver = !bPad && SkillRow && Side == 0 && PadSkillRow.Get() == SkillRow && !SkillRow->IsHovered();
+	PadSkillRow = bPad ? SkillRow : nullptr;
+	if (bPad && SkillRow && Side != 0)
+	{
+		FocusCreateControl(*SkillRow);
+		return;
+	}
+	if (bHandsOver)
+	{
+		// With neither button on, the row is the keyboard's stop too.
+		for (UAcUiButton* const Button : {CreationSkillRaiseButtons.FindRef(Skill).Get(), CreationSkillLowerButtons.FindRef(Skill).Get()})
+		{
+			if (Button && Button->GetIsEnabled())
+			{
+				FocusCreateControl(*Button);
+				break;
+			}
+		}
+		return;
+	}
+	for (const UAcAppearanceEditor* const Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
+	{
+		for (UAcPadRow* const Row : Editor ? Editor->GetShownPadRows() : TArray<UAcPadRow*>())
+		{
+			const bool bHeld = Row->HasKeyboardFocus();
+			UWidget* const To = bPad ? (!bHeld && Row->HasFocusedDescendants() && !AcOnScreenKeyboard::IsOpen() ? Row : nullptr)
+				: bHeld ? Editor->FindPadRowControl(*Row) : nullptr;
+			if (To)
+			{
+				FocusCreateControl(*To);
+				return;
+			}
+		}
+	}
+}
+
+bool UAcPreWorldScreen::IsPadRowHeld() const
+{
+	int32 Side = 0;
+	return CreateStage && (CreateStage->GetGenderRow().HasKeyboardFocus() ||
+		(AcShellGamepad::IsLeading() && FindFocusedCreationSkill(Side) != INDEX_NONE) ||
+		(AppearanceEditor && AppearanceEditor->FindFocusedPadRow()) || (ClothingEditor && ClothingEditor->FindFocusedPadRow()));
+}
+
+void UAcPreWorldScreen::RememberPadPanel()
+{
+	FAcPreWorldPadShell& Pad = static_cast<FAcPreWorldPadShell&>(*PadShell);
+	if (Pad.LastPage != CreationPage)
+	{
+		Pad.LastPage = CreationPage;
+		Pad.LastInPanel[0].Reset();
+		Pad.LastInPanel[1].Reset();
+	}
+	const int32 On = CreateStage->FindFocusedPanel();
+	if (On == 0)
+	{
+		return;
+	}
+	for (UWidget* const Control : GatherCreateControls())
+	{
+		if (Control->HasKeyboardFocus())
+		{
+			Pad.LastInPanel[On > 0 ? 1 : 0] = Control;
+			return;
+		}
+	}
+}
+
 void UAcPreWorldScreen::FocusPadPanel(bool bRight)
 {
 	const auto FindCenter = [](const UWidget& Widget)
@@ -289,6 +428,12 @@ void UAcPreWorldScreen::FocusPadPanel(bool bRight)
 		return FVector2D(Geometry.LocalToAbsolute(Geometry.GetLocalSize() * 0.5));
 	};
 	const TArray<UWidget*> Controls = GatherCreateControls();
+	UWidget* const Last = static_cast<FAcPreWorldPadShell&>(*PadShell).LastInPanel[bRight ? 1 : 0].Get();
+	if (CreateStage->FindFocusedPanel() != (bRight ? 1 : -1) && Last && Controls.Contains(Last))
+	{
+		FocusCreateControl(*Last);
+		return;
+	}
 	UWidget* const* const Held = Controls.FindByPredicate([](const UWidget* Widget) { return Widget->HasKeyboardFocus(); });
 	const FVector2D From = FindCenter(Held ? **Held : *static_cast<UWidget*>(this));
 	const double Middle = FindCenter(*this).X;
@@ -317,6 +462,23 @@ void UAcPreWorldScreen::FocusPadPanel(bool bRight)
 
 bool UAcPreWorldScreen::StepPadValue(int32 Direction, bool bRepeat)
 {
+	for (UAcAppearanceEditor* const Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
+	{
+		if (Editor && Editor->StepFocusedSwatches(Direction))
+		{
+			return true;
+		}
+	}
+	if (CreateStage && CreateStage->GetGenderRow().HasKeyboardFocus())
+	{
+		UAcUiTabStrip& Genders = CreateStage->GetGenders();
+		const int32 To = Genders.GetSelectedIndex() + Direction;
+		if (To >= 0 && To < Genders.GetTabCount())
+		{
+			Genders.SelectTab(To);
+		}
+		return true;
+	}
 	int32 Side = 0;
 	if (UAcUiStepper* const Stepper = FindFocusedCreationStepper(Side))
 	{
@@ -336,8 +498,11 @@ bool UAcPreWorldScreen::StepPadValue(int32 Direction, bool bRepeat)
 	UAcUiButton* const Button = Direction < 0 ? CreationSkillLowerButtons.FindRef(Skill) : CreationSkillRaiseButtons.FindRef(Skill);
 	if (Button && Button->GetIsEnabled() && !bRepeat)
 	{
-		// The button takes the pad first, so the row that moves to another section takes it along.
-		FocusCreateControl(*Button);
+		if (!CreateStage)
+		{
+			// The button takes the pad first, so the row that moves to another section takes it along.
+			FocusCreateControl(*Button);
+		}
 		Button->OnClicked.Broadcast();
 	}
 	return true;
@@ -351,6 +516,7 @@ bool UAcPreWorldScreen::HandlePadKey(const FKeyEvent& KeyEvent)
 		return false;
 	}
 	FAcPreWorldPadShell& Pad = static_cast<FAcPreWorldPadShell&>(*PadShell);
+	SettlePadRow();
 	// From here on the focus goes where the player puts it.
 	Pad.RowWait = 0.0f;
 	if (Pad.IsLayerOpen())

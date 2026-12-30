@@ -25,6 +25,14 @@ namespace
 
 	using FAcBodyRequestKey = TPair<TWeakObjectPtr<const UMaterialInterface>, uint32>;
 
+	/** How a material was asked for. */
+	struct FAcBodyAsk
+	{
+		bool bWorn = false;
+		FPSOPrecacheVertexFactoryDataList VertexFactories;
+		FPSOPrecacheParams Params;
+	};
+
 	struct FAcBodyRequests
 	{
 		/** What bodies wear, and the masters nobody wore when they were asked for. */
@@ -32,8 +40,7 @@ namespace
 		FGraphEventArray Masters;
 		/** The masters asked for behind what was held back. */
 		TArray<FMaterialPSOPrecacheRequestID> Waiting;
-		/** Everything asked for, and whether a body wears it. */
-		TMap<FAcBodyRequestKey, bool> Asked;
+		TMap<FAcBodyRequestKey, FAcBodyAsk> Asked;
 	};
 }
 
@@ -93,7 +100,7 @@ static void RequestBodyMaterial(UMaterialInterface* Material, const FPSOPrecache
 	}
 	FAcBodyRequests& Requests = GetBodyRequests();
 	const FAcBodyRequestKey Key(Material, Kind);
-	if (const bool* bWornBefore = Requests.Asked.Find(Key); bWornBefore && (*bWornBefore || !bWorn))
+	if (const FAcBodyAsk* Before = Requests.Asked.Find(Key); Before && (Before->bWorn || !bWorn))
 	{
 		return;
 	}
@@ -104,7 +111,6 @@ static void RequestBodyMaterial(UMaterialInterface* Material, const FPSOPrecache
 			It.RemoveCurrent();
 		}
 	}
-	Requests.Asked.Add(Key, bWorn);
 	// How a body draws once shown, whatever hides it now: one waiting for its remaster is out of every pass
 	// (FAcCreatureAwaitedBodies).
 	FPSOPrecacheParams Params;
@@ -115,6 +121,7 @@ static void RequestBodyMaterial(UMaterialInterface* Material, const FPSOPrecache
 	Params.bAnyMaterialHasWorldPositionOffset = bMovesVertices;
 	Params.bRequireRTDynamicGeometryUpdate = bMovesVertices;
 	Params.SetMobility(EComponentMobility::Movable);
+	Requests.Asked.Add(Key, {bWorn, VertexFactories, Params});
 	const bool bWaits = !bWorn && FAcOtherPipelinesHold::IsHeld();
 	const EPSOPrecachePriority Priority = bWaits ? EPSOPrecachePriority::Medium : EPSOPrecachePriority::High;
 	TArray<FMaterialPSOPrecacheRequestID> RequestIDs;
@@ -205,6 +212,22 @@ void AcBodyPipelines::Request(USkinnedMeshComponent& Body, const UAcAssetLibrary
 	if (!FAcOtherPipelinesHold::IsHeld())
 	{
 		RequestJoints();
+	}
+}
+
+void AcBodyPipelines::AskAgainForWorn()
+{
+	check(IsInGameThread());
+	FAcBodyRequests& Requests = GetBodyRequests();
+	for (const TPair<FAcBodyRequestKey, FAcBodyAsk>& Asked : Requests.Asked)
+	{
+		// Requests go through a material that is not const, as the one first asked with was.
+		if (UMaterialInterface* Material = const_cast<UMaterialInterface*>(Asked.Key.Key.Get()); Material && Asked.Value.bWorn)
+		{
+			TArray<FMaterialPSOPrecacheRequestID> RequestIDs;
+			Requests.Worn.Append(Material->PrecachePSOs(Asked.Value.VertexFactories, Asked.Value.Params, EPSOPrecachePriority::High, RequestIDs));
+			BoostPSOPriority(EPSOPrecachePriority::High, RequestIDs);
+		}
 	}
 }
 

@@ -219,6 +219,7 @@ bool AcDecodeNativeGameplayText(const uint8* Data, size_t Size, FAcNativeGamepla
 		if (AcFormatNativeWeenieError(Error->ErrorCode, Argument, Out.Text, Out.ChatType))
 		{
 			Out.bScreen = Out.ChatType == 0x1A;
+			Out.bRefusal = !Out.bScreen && !AcIsNativeWeenieErrorNews(Error->ErrorCode);
 			return !Out.Text.IsEmpty();
 		}
 		// The complete stock switch has no sentence for this code, in either event form.

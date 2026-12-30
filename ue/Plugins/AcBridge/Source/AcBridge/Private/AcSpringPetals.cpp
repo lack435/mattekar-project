@@ -375,7 +375,8 @@ int32 AcSpringPetals::FSimulation::ScatterGroundPetals(const FVector& OriginUe, 
 }
 
 int32 AcSpringPetals::FSimulation::ScatterMoundLeaves(const FVector& OriginUe, const FVector& VelocityCmPerSec,
-	float BodyRadiusCm, int32 MaxBurst, float WinterCover, float GroundZ, int32 MaxActiveCap)
+	float BodyRadiusCm, int32 MaxBurst, float WinterCover, float GroundZ, int32 MaxActiveCap,
+	uint8 BaseLeafKind, float MinReleaseZCm, float MaxReleaseZCm)
 {
 	if (MaxBurst <= 0)
 	{
@@ -402,6 +403,8 @@ int32 AcSpringPetals::FSimulation::ScatterMoundLeaves(const FVector& OriginUe, c
 	const FVector2D Right(-Forward.Y, Forward.X);
 	const float Radius = FMath::Clamp(BodyRadiusCm, 22.0f, 95.0f);
 	const float ClampedCover = FMath::Clamp(WinterCover, 0.0f, 1.0f);
+	const float LowZ = FMath::Max(12.0f, FMath::Min(MinReleaseZCm, MaxReleaseZCm));
+	const float HighZ = FMath::Max(LowZ, MaxReleaseZCm);
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		const float SideSign = ((Index & 1) == 0 ? 1.0f : -1.0f);
@@ -419,7 +422,7 @@ int32 AcSpringPetals::FSimulation::ScatterMoundLeaves(const FVector& OriginUe, c
 		Leaf.CrownId = MoundScatterCrownId;
 		Leaf.MoundWinterCover = ClampedCover;
 		Leaf.Location = OriginUe + FVector(SpawnDir.X * SpawnDist, SpawnDir.Y * SpawnDist,
-			Random.FRandRange(76.0f, 122.0f));
+			Random.FRandRange(LowZ, HighZ));
 		Leaf.Drift = FVector(Outward.X, Outward.Y, 0.0) * HorizSpeed;
 		Leaf.Velocity = Leaf.Drift * 0.85 + FVector(0.0, 0.0, Lift);
 		Leaf.Phase = Random.FRand() * UE_TWO_PI;
@@ -429,6 +432,11 @@ int32 AcSpringPetals::FSimulation::ScatterMoundLeaves(const FVector& OriginUe, c
 		// Use the mover's known footing height directly instead of a synchronous physics line trace per leaf.
 		Leaf.bHasGround = true;
 		Leaf.GroundZ = GroundZ + Random.FRandRange(10.0f, 34.0f);
+		if (BaseLeafKind != 0)
+		{
+			// Flowering mounds knock loose a mix of small leaves (BaseLeafKind) and petals (BaseLeafKind + 1).
+			Leaf.MoundLeafKind = Random.FRand() < 0.45f ? static_cast<uint8>(BaseLeafKind + 1) : BaseLeafKind;
+		}
 	}
 	return Count;
 }

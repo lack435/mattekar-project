@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcCreatureReviewSession.h"
+#include "AcGamepadPointer.h"
 #include "Engine/GameInstance.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/UObjectGlobals.h"
@@ -75,6 +76,11 @@ bool FMattekarCursorOriginalViewTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Shell supplies its own role"), Key.Role, uint32(AC_CURSOR_ROLE_ARROW));
 	TestEqual(TEXT("Shell uses neutral mode"), Key.Mode, uint32(AC_CURSOR_MODE_DEFAULT));
 	TestEqual(TEXT("Shell retains accessibility scale over Original"), Key.ScalePercent, uint16(150));
+	FAcGamepadPointer Pointer;
+	Pointer.Follow(true, /*bPadHasCursor=*/true, Cursor);
+	TestFalse(TEXT("A gamepad in use hides the pointer over a shell too"), Cursor->ResolveResourceKey(Key, bVisible) || bVisible);
+	Pointer.Return(true);
+	TestTrue(TEXT("And the mouse brings it back"), Cursor->ResolveResourceKey(Key, bVisible) && bVisible);
 	Cursor->ClearRoleLease(ShellOwner);
 	Cursor->ClearVisibilityLease(ShellOwner);
 	TestFalse(TEXT("Closing shell restores retail hidden cursor"), Cursor->ResolveResourceKey(Key, bVisible));

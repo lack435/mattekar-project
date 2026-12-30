@@ -275,7 +275,8 @@ void UAcRetailMapDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		}
 		else if (const TOptional<FAcRetailMapPlayer> Player = ReadPlayer(Ctx))
 		{
-			Refresh(*Player, Subsystem->GetHousingModel(), AcRegionCalendarSource::ReadGameTime(Ctx));
+			Refresh(*Player, Subsystem->GetHousingModel(), AcRegionCalendarSource::FindForSession(Ctx.Reader),
+				AcRegionCalendarSource::ReadGameTime(Ctx));
 			NextRefreshSeconds = Now + AcMapRetail::RefreshSeconds;
 		}
 	}
@@ -398,10 +399,10 @@ TOptional<FAcRetailMapPlayer> UAcRetailMapDomain::ReadPlayer(const FAcFrameConte
 }
 
 void UAcRetailMapDomain::Refresh(const FAcRetailMapPlayer& Player, const UAcHousingModel* Housing,
-	const TOptional<double>& GameTime)
+	const AcCore::FRegionCalendar* Calendar, const TOptional<double>& GameTime)
 {
 	namespace Retail = AcMapRetail;
-	Window->SetText(Retail::DateTimeLabel, Retail::FormatDateTimeLabel(AcRegionCalendarSource::Find(), GameTime));
+	Window->SetText(Retail::DateTimeLabel, Retail::FormatDateTimeLabel(Calendar, GameTime));
 	// Any EnvCell (a dungeon or an interior): the coordinates are blank and the player's marker hides.
 	if (Player.bOutside)
 	{

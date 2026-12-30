@@ -12,6 +12,8 @@ import struct
 import sys
 from dataclasses import dataclass, field
 from array import array
+from collections import Counter
+from itertools import compress
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -185,6 +187,41 @@ def _split_northwest_southeast(
     return split_hash < 0x80000000
 
 
+def _cell_texel_owners(
+    sample_owner: Mapping[tuple[int, int], int], global_x: int, global_y: int, texels_per_cell: int,
+) -> list[list[int]]:
+    """The water component each texel of one cell belongs to, as rows of texels: the nearest corner's."""
+    corners = (
+        (global_x, global_y), (global_x + 1, global_y),
+        (global_x + 1, global_y + 1), (global_x, global_y + 1),
+    )
+    owners = {sample_owner[corner] for corner in corners if corner in sample_owner}
+    if not owners:
+        _fail("positive control coverage has no source water component")
+    if len(owners) == 1:
+        return [[*owners] * texels_per_cell] * texels_per_cell
+    result = []
+    for texel_y in range(texels_per_cell):
+        row = []
+        for texel_x in range(texels_per_cell):
+            center_x = (texel_x + 0.5) / texels_per_cell
+            center_y = (texel_y + 0.5) / texels_per_cell
+            distances = []
+            for corner_index, corner in enumerate(corners):
+                candidate = sample_owner.get(corner)
+                if candidate is None:
+                    continue
+                corner_x = 1.0 if corner_index in (1, 2) else 0.0
+                corner_y = 1.0 if corner_index in (2, 3) else 0.0
+                distances.append((
+                    (center_x - corner_x) ** 2 + (center_y - corner_y) ** 2,
+                    candidate,
+                ))
+            row.append(min(distances)[1])
+        result.append(row)
+    return result
+
+
 def _component_assignments(
     blocks: Sequence[SourceBlock],
     components: Sequence[Component],
@@ -199,41 +236,22 @@ def _component_assignments(
     texels_per_cell = CONTROL_SIDE // CELL_SIDE
     for block in blocks:
         block_assignments = array("h", [-1]) * (CONTROL_SIDE * CONTROL_SIDE)
-        for texel_x in range(CONTROL_SIDE):
-            for texel_y in range(CONTROL_SIDE):
-                coverage = block.coverage[texel_y * CONTROL_SIDE + texel_x]
-                if coverage == 0:
-                    continue
-                cell_x = texel_x // texels_per_cell
-                cell_y = texel_y // texels_per_cell
-                global_x = block.block_x * CELL_SIDE + cell_x
-                global_y = block.block_y * CELL_SIDE + cell_y
-                corners = (
-                    (global_x, global_y), (global_x + 1, global_y),
-                    (global_x + 1, global_y + 1), (global_x, global_y + 1),
-                )
-                owners = sorted({sample_owner[corner] for corner in corners
-                                 if corner in sample_owner})
-                if not owners:
-                    _fail("positive control coverage has no source water component")
-                if len(owners) == 1:
-                    owner = owners[0]
-                else:
-                    center_x = (texel_x % texels_per_cell + 0.5) / texels_per_cell
-                    center_y = (texel_y % texels_per_cell + 0.5) / texels_per_cell
-                    distances = []
-                    for corner_index, corner in enumerate(corners):
-                        candidate = sample_owner.get(corner)
-                        if candidate is None:
-                            continue
-                        corner_x = 1.0 if corner_index in (1, 2) else 0.0
-                        corner_y = 1.0 if corner_index in (2, 3) else 0.0
-                        distances.append((
-                            (center_x - corner_x) ** 2 + (center_y - corner_y) ** 2,
-                            candidate,
-                        ))
-                    owner = min(distances)[1]
-                block_assignments[texel_y * CONTROL_SIDE + texel_x] = owner
+        # A cell's corners decide its texels' owner, so each covered cell looks them up once (issue #8044).
+        for cell_x in range(CELL_SIDE):
+            for cell_y in range(CELL_SIDE):
+                owners = None
+                for local_y in range(texels_per_cell):
+                    start = (cell_y * texels_per_cell + local_y) * CONTROL_SIDE + cell_x * texels_per_cell
+                    row = block.coverage[start:start + texels_per_cell]
+                    if not any(row):
+                        continue
+                    if owners is None:
+                        owners = _cell_texel_owners(
+                            sample_owner, block.block_x * CELL_SIDE + cell_x,
+                            block.block_y * CELL_SIDE + cell_y, texels_per_cell)
+                    for local_x, coverage in enumerate(row):
+                        if coverage:
+                            block_assignments[start + local_x] = owners[local_y][local_x]
         assignments[block.word] = block_assignments
     return assignments
 
@@ -250,58 +268,76 @@ def _distance_field(
     # shore ("dry") distance is measured to the nearest SOURCE-dry texel, not to the nearest
     # not-this-body texel. Another body's water -- or this body's ceded water -- is source-wet, so it
     # is a route boundary, not shore, and does not draw the winner's shore fade toward the seam.
-    body_wet = [[False] * side for _ in range(side)]
-    source_wet = [[False] * side for _ in range(side)]
-    valid = [[False] * side for _ in range(side)]
+    # Rows are gathered a neighbor block at a time: (block step, its texel span, where that lands).
+    spans = ((-1, CONTROL_SIDE - halo, CONTROL_SIDE), (0, 0, CONTROL_SIDE), (1, 0, halo))
+    body_wet = []
+    source_wet = []
+    valid = []
     for row in range(side):
-        global_texel_y = block.block_y * CONTROL_SIDE + row - halo
-        block_y, local_y = divmod(global_texel_y, CONTROL_SIDE)
-        for column in range(side):
-            global_texel_x = block.block_x * CONTROL_SIDE + column - halo
-            block_x, local_x = divmod(global_texel_x, CONTROL_SIDE)
+        block_step_y, local_y = divmod(row - halo, CONTROL_SIDE)
+        block_y = block.block_y + block_step_y
+        body_row: list[bool] = []
+        source_row: list[bool] = []
+        valid_row: list[bool] = []
+        for block_step_x, first, last in spans:
+            block_x = block.block_x + block_step_x
             word = (block_x << 8) | block_y
             neighbor = blocks_by_word.get(word)
             if neighbor is None:
-                if 0 <= block_x <= 254 and 0 <= block_y <= 254:
-                    valid[row][column] = True
+                dry = [False] * (last - first)
+                body_row += dry
+                source_row += dry
+                valid_row += [0 <= block_x <= 254 and 0 <= block_y <= 254] * (last - first)
                 continue
-            valid[row][column] = True
-            is_source_wet = neighbor.coverage[local_y * CONTROL_SIDE + local_x] >= 128
-            source_wet[row][column] = is_source_wet
-            body_wet[row][column] = (
-                assignments[word][local_y * CONTROL_SIDE + local_x] == component_ordinal and
-                is_source_wet
-            )
+            start = local_y * CONTROL_SIDE
+            wet = [coverage >= 128 for coverage in neighbor.coverage[start + first:start + last]]
+            source_row += wet
+            valid_row += [True] * (last - first)
+            body_row += [is_wet and owner == component_ordinal for is_wet, owner in
+                         zip(wet, assignments[word][start + first:start + last])]
+        body_wet.append(body_row)
+        source_wet.append(source_row)
+        valid.append(valid_row)
 
     def transform(seed: list[list[bool]]) -> list[list[int]]:
         infinity = BAND_CENTIMETERS + 4 * TEXEL_CENTIMETERS
-        result = [[0 if valid[y][x] and seed[y][x] else infinity
-                   for x in range(side)] for y in range(side)]
+        result = [[0 if is_seed and is_valid else infinity for is_seed, is_valid in zip(*rows)]
+                  for rows in zip(seed, valid)]
+        if not any(0 in row for row in result):
+            return [[BAND_CENTIMETERS] * side for _ in range(side)]
+        straight = TEXEL_CENTIMETERS
         diagonal = _round_half_away(TEXEL_CENTIMETERS * math.sqrt(2.0))
-        for y in range(side):
-            for x in range(side):
-                value = result[y][x]
-                if x:
-                    value = min(value, result[y][x - 1] + TEXEL_CENTIMETERS)
-                if y:
-                    value = min(value, result[y - 1][x] + TEXEL_CENTIMETERS)
-                    if x:
-                        value = min(value, result[y - 1][x - 1] + diagonal)
-                    if x + 1 < side:
-                        value = min(value, result[y - 1][x + 1] + diagonal)
-                result[y][x] = value
-        for y in range(side - 1, -1, -1):
-            for x in range(side - 1, -1, -1):
-                value = result[y][x]
-                if x + 1 < side:
-                    value = min(value, result[y][x + 1] + TEXEL_CENTIMETERS)
-                if y + 1 < side:
-                    value = min(value, result[y + 1][x] + TEXEL_CENTIMETERS)
-                    if x:
-                        value = min(value, result[y + 1][x - 1] + diagonal)
-                    if x + 1 < side:
-                        value = min(value, result[y + 1][x + 1] + diagonal)
-                result[y][x] = min(value, BAND_CENTIMETERS)
+        # Beyond the edges lies a value too far to win, so every texel has all its neighbors.
+        beyond = [infinity + diagonal] * (side + 2)
+        for forward in (True, False):
+            limit = infinity if forward else BAND_CENTIMETERS
+            previous = beyond
+            order = range(side) if forward else range(side - 1, -1, -1)
+            for y in order:
+                # The way back is the way there on mirrored rows.
+                row = result[y] if forward else result[y][::-1]
+                beside = beyond[0]
+                current = [beside]
+                for x, value in enumerate(row):
+                    if value:
+                        if beside + straight < value:
+                            value = beside + straight
+                        near = previous[x + 1] + straight
+                        if near < value:
+                            value = near
+                        near = previous[x] + diagonal
+                        if near < value:
+                            value = near
+                        near = previous[x + 2] + diagonal
+                        if near < value:
+                            value = near
+                        if value > limit:
+                            value = limit
+                    current.append(value)
+                    beside = value
+                current.append(beyond[0])
+                previous = current
+                result[y] = current[1:-1] if forward else current[-2:0:-1]
         return result
 
     source_dry = [[valid[y][x] and not source_wet[y][x] for x in range(side)]
@@ -349,30 +385,33 @@ def _shoreline_length_cm(
     # water in a lost landblock -- is a water-water ownership seam handled by the route-boundary
     # taper, not a shore edge. So the land/shore decision keys off source coverage (block.coverage),
     # never the emitted (winner-masked) region coverage.
+    # Each side compares the whole region with its neighbors' texels moved one step (issue #8044).
     block = region["block"]
-    coverage = region["coverages"]
-    length = 0
-    for y in range(CONTROL_SIDE):
-        for x in range(CONTROL_SIDE):
-            if coverage[y * CONTROL_SIDE + x] < 128:
-                continue
-            for dx, dy in ((-1, 0), (0, -1), (0, 1), (1, 0)):
-                global_x = block.block_x * CONTROL_SIDE + x + dx
-                global_y = block.block_y * CONTROL_SIDE + y + dy
-                neighbor_block_x, local_x = divmod(global_x, CONTROL_SIDE)
-                neighbor_block_y, local_y = divmod(global_y, CONTROL_SIDE)
-                neighbor = blocks_by_word.get(
-                    (neighbor_block_x << 8) | neighbor_block_y
-                )
-                if neighbor is None:
-                    source_coverage = 0
-                else:
-                    source_coverage = neighbor.coverage[
-                        local_y * CONTROL_SIDE + local_x
-                    ]
-                if source_coverage < 128:
-                    length += TEXEL_CENTIMETERS
-    return length
+    side = CONTROL_SIDE
+
+    def source(step_x: int, step_y: int) -> bytes:
+        neighbor = blocks_by_word.get(((block.block_x + step_x) << 8) | (block.block_y + step_y))
+        return bytes(side * side) if neighbor is None else neighbor.coverage
+
+    here = source(0, 0)
+    left, right = source(-1, 0), source(1, 0)
+    rows = range(0, side * side, side)
+    neighbors = (
+        b"".join(left[row + side - 1:row + side] + here[row:row + side - 1] for row in rows),
+        b"".join(here[row + 1:row + side] + right[row:row + 1] for row in rows),
+        source(0, -1)[-side:] + here[:-side],
+        here[side:] + source(0, 1)[:side],
+    )
+    covered = int.from_bytes(region["coverages"].translate(_IS_COVERED), "little")
+    return TEXEL_CENTIMETERS * sum(
+        (covered & int.from_bytes(neighbor.translate(_IS_DRY), "little")).bit_count()
+        for neighbor in neighbors
+    )
+
+
+# Coverage byte -> 1 when the texel counts as water (as dry), else 0.
+_IS_COVERED = bytes(value >= 128 for value in range(256))
+_IS_DRY = bytes(value < 128 for value in range(256))
 
 
 def _production_registry(
@@ -526,13 +565,11 @@ def _resolve_regions(
     ceded_landblocks = {body["component"].ordinal: 0 for body in bodies}
     ceded_samples = {body["component"].ordinal: 0 for body in bodies}
     for block in blocks:
-        owned_samples: dict[int, int] = {}
-        for offset, coverage in enumerate(block.coverage):
-            if coverage < 128:
-                continue
-            owner = assignments[block.word][offset]
-            if owner in eligible:
-                owned_samples[owner] = owned_samples.get(owner, 0) + 1
+        owned_samples = {
+            owner: count for owner, count in Counter(compress(
+                assignments[block.word], block.coverage.translate(_IS_COVERED))).items()
+            if owner in eligible
+        }
         if not owned_samples:
             continue
         winner = min(
@@ -560,9 +597,10 @@ def _resolve_regions(
         region["tile_index"] = index
         block = region["block"]
         ordinal = region["body"]["component"].ordinal
-        region["coverages"] = bytes(
-            coverage if assignments[block.word][offset] == ordinal else 0
-            for offset, coverage in enumerate(block.coverage)
+        # A texel without an owner has no coverage, so a block of one body is its region as it stands.
+        region["coverages"] = bytes(block.coverage) if set(assignments[block.word]) <= {-1, ordinal} else bytes(
+            coverage if owner == ordinal else 0
+            for coverage, owner in zip(block.coverage, assignments[block.word])
         )
     return regions, ceded_landblocks, ceded_samples
 

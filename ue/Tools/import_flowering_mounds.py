@@ -61,6 +61,10 @@ def material(name='M_FloweringMounds'):
                         P=node(unreal.MaterialExpressionWorldPosition),
                         NormalWS=node(unreal.MaterialExpressionVertexNormalWS),
                         Camera=node(unreal.MaterialExpressionCameraVectorWS))
+        stable = resting_position()
+        if name == 'M_FloweringMounds':
+            import darkmoss_motion
+            darkmoss_motion.compose(result, bindings, stable, SOURCE)
         shader = (SOURCE/'flowering_mounds.hlsl').read_text(encoding='ascii')
         if name == 'M_EarlyWildflowers':
             shader += '\n' + (SOURCE/'early_wildflowers.hlsl').read_text(encoding='ascii')
@@ -103,30 +107,28 @@ def material(name='M_FloweringMounds'):
         specular = node(unreal.MaterialExpressionConstant)
         quiet(specular, 'r', .24)
         editing.connect_material_property(specular, '', unreal.MaterialProperty.MP_SPECULAR)
-        motion = node(unreal.MaterialExpressionMaterialFunctionCall)
-        motion.set_material_function(unreal.load_asset('/Game/Mattekar/RuntimeContent/MF_AcBiomeMotion'))
-        for pin, value in dict(Archetype=.25, CalmBreeze=0, Rooted=1, RootHeightCm=1,
-                               MaximumOffsetCm=8, SpringHz=.6, MotionStrength=.38,
-                               RawPush=1, ContactResponse=1).items():
-            scalar = node(unreal.MaterialExpressionConstant)
-            quiet(scalar, 'r', value)
-            if not editing.connect_material_expressions(scalar, '', motion, pin):
-                raise RuntimeError('Cannot connect motion '+pin)
-        xy = node(unreal.MaterialExpressionTextureCoordinate)
-        quiet(xy, 'coordinate_index', 1)
-        triple = unreal.CustomMaterialOutputType.CMOT_FLOAT3
-        local = seasons.custom_node(result, 'Bloom pivot in centimetres', 'return float3(XY.xy*100,0);',
-                                    [('XY', xy, '')], triple, -850, 700)
-        pivot = seasons.instance_position(result, local, True, -600, 700)
-        position = node(unreal.MaterialExpressionWorldPosition)
-        quiet(position, 'world_position_shader_offset',
-              unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
-        sway = seasons.custom_node(result, 'Rooted mound motion',
-                                  'return Push * Flex * saturate(length(Position - Pivot) * .08);',
-                                  [('Push', motion, 'WorldPositionOffset'), ('Flex', pigment, 'A'),
-                                   ('Pivot', pivot, ''), ('Position', position, '')], triple, -300, 700)
-        if not editing.connect_material_property(sway, '', unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET):
-            raise RuntimeError('Cannot connect leaf motion')
+        if name != 'M_FloweringMounds':
+            motion = node(unreal.MaterialExpressionMaterialFunctionCall)
+            motion.set_material_function(unreal.load_asset('/Game/Mattekar/RuntimeContent/MF_AcBiomeMotion'))
+            for pin, value in dict(Archetype=.25, CalmBreeze=0, Rooted=1, RootHeightCm=1,
+                                   MaximumOffsetCm=8, SpringHz=.6, MotionStrength=.38,
+                                   RawPush=1, ContactResponse=1).items():
+                scalar = node(unreal.MaterialExpressionConstant)
+                quiet(scalar, 'r', value)
+                if not editing.connect_material_expressions(scalar, '', motion, pin):
+                    raise RuntimeError('Cannot connect motion '+pin)
+            xy = node(unreal.MaterialExpressionTextureCoordinate)
+            quiet(xy, 'coordinate_index', 1)
+            triple = unreal.CustomMaterialOutputType.CMOT_FLOAT3
+            local = seasons.custom_node(result, 'Bloom pivot in centimetres', 'return float3(XY.xy*100,0);',
+                                        [('XY', xy, '')], triple, -850, 700)
+            pivot = seasons.instance_position(result, local, True, -600, 700)
+            sway = seasons.custom_node(result, 'Rooted mound motion',
+                                      'return Push * Flex * saturate(length(Position - Pivot) * .08);',
+                                      [('Push', motion, 'WorldPositionOffset'), ('Flex', pigment, 'A'),
+                                       ('Pivot', pivot, ''), ('Position', stable, '')], triple, -300, 700)
+            if not editing.connect_material_property(sway, '', unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET):
+                raise RuntimeError('Cannot connect leaf motion')
         if name == 'M_EarlyWildflowers':
             import winter_ground_flowers
             winter_ground_flowers.apply(result, authored=True)
@@ -155,8 +157,15 @@ def install(asset, finish):
         import import_cloud_scenery
         import_cloud_scenery.collision(mesh, {'collision': {'capsule_radius_cm': 85, 'capsule_height_cm': 500}})
     mesh.set_editor_property('lod_for_collision', mesh.get_num_lods()-1)
+    is_flowering_mound = asset in trees.FLOWERING_MOUNDS.values()
     for name in ('positive_bounds_extension', 'negative_bounds_extension'):
-        mesh.set_editor_property(name, unreal.Vector(8, 8, 8))
+        ext = (unreal.Vector(45, 45, 90 if name.startswith('negative') else 45)
+               if is_flowering_mound else unreal.Vector(8, 8, 8))
+        mesh.set_editor_property(name, ext)
+    if is_flowering_mound:
+        for level in range(mesh.get_num_lods()):
+            if editor.get_num_uv_channels(mesh, level) != 4:
+                raise RuntimeError(f'Lost leaf pivots on {asset} LOD {level}')
     screens = json.loads((SOURCE/(asset+'.provenance.json')).read_bytes())['lod']['screen_sizes']
     names = [asset] + [asset+'-lod'+str(i) for i in range(1, len(screens))]
     expected = [json.loads((SOURCE/(n+'.provenance.json')).read_bytes())['geometry']['triangles'] for n in names]

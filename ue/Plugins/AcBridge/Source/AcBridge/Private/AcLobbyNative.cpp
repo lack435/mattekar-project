@@ -272,6 +272,12 @@ bool UAcLobbyDomain::StartNative(const FString& Host, uint16 Port, const FString
 	LoginServerPort = Port;
 	Native->LocalContentStatus = {};
 	Native->bUnsavedDefaultAceLogin = false;
+	const FAcLobbyServer* const Server = State.FindServerAt(Host, Port);
+	return BeginFolderWait(DatDirectory, Server ? Server->Name : FString()) || ContinueNativeLogin();
+}
+
+bool UAcLobbyDomain::ContinueNativeLogin()
+{
 	const bool bAwaitsList = Native->ServerDataSource && Native->ServerDataSource->IsFirstListComing();
 	if (bAwaitsList || BeginServerDataFetch())
 	{
@@ -662,6 +668,10 @@ bool UAcLobbyDomain::SyncNativeSession()
 
 bool UAcLobbyDomain::CloseNative(bool bForQuit)
 {
+	if (CancelFolderWait())
+	{
+		return true;
+	}
 	if (Native->PendingLogin && Phase != EAcLobbyPhase::ClientEnding)
 	{
 		// No session yet: TickServerData ends the login once the fetch has stopped.

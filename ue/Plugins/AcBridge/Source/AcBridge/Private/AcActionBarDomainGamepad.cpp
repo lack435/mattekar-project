@@ -189,21 +189,6 @@ bool UAcActionBarDomain::StepSpellForGamepad(bool bNext, bool bMayCross)
 	return false;
 }
 
-bool UAcActionBarDomain::ChooseNextTabForGamepad()
-{
-	const FAcUiActionBarState* Bar = FindShownSpells(*this);
-	const int32 Now = FindSpellInUse().Tab;
-	const int32 Count = Bar ? FMath::Min<int32>(Bar->Tabs.Num(), AC_ACTION_BAR_TAB_COUNT) : 0;
-	for (int32 Step = 1; Now != INDEX_NONE && Step < Count; ++Step)
-	{
-		if (const int32 Tab = (Now + Step) % Count; !Bar->Tabs[Tab].Spells.IsEmpty())
-		{
-			return ChooseTabForGamepad(Tab);
-		}
-	}
-	return false;
-}
-
 bool UAcActionBarDomain::ChooseTabForGamepad(int32 Tab)
 {
 	const FAcUiActionBarState* Bar = FindShownSpells(*this);

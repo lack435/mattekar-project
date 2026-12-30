@@ -673,7 +673,7 @@ public:
 	bool RequestItemDetails(int64 Iid);
 	/**
 	 * #7127: examines any item a window shows (an owned one through RequestItemDetails; a loot, trade, vendor or
-	 * staged one with the client's examine, which also selects it).
+	 * staged one with the client's examine, which also selects it), and shows its details in the target panel (#10361).
 	 */
 	void ExamineItem(int64 Iid);
 	/** Selects an item as the client's select does: a loot window's (#7127), or the player's own a click chose (#7487). */

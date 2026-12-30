@@ -219,16 +219,34 @@ void UAcSeasonDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	const FAcCoherentPresentationFrameV1& Frame = Ctx.PresentationFrame();
 	bPlayerOnTropicalIsland = Ctx.bInWorld && Frame.bHavePlayerLandblock &&
 		AcWinterShelter::IsTropicalIsland(AcWinterShelter::RegionAt(Frame.PlayerLandblock));
-	if (const TOptional<double> Time = AcRegionCalendarSource::ReadGameTime(Ctx))
-	{
-		GameTime = Time;
-	}
+	UpdateDerethClock(Ctx);
 	RefreshInputs();
 	// Out of a world nobody watches the ease, so an unfinished one completes at once.
 	AdvanceEase(bEaseArmed ? Dt : 1.0e6f);
 	UpdatePreloads();
 	WriteMaterialDriver();
 	UpdatePlayerWinterShelter(Ctx, Dt);
+}
+
+void UAcSeasonDomain::UpdateDerethClock(const FAcFrameContextV2& Ctx)
+{
+	// A character scene holds a clock of its own, not the server's; the last world's stands until the next one's.
+	if (Ctx.bCharacterScene)
+	{
+		return;
+	}
+	if (Ctx.bInWorld && DerethClockEpoch != Ctx.BridgeEpoch)
+	{
+		// Another session, maybe another server's: its own clock or none.
+		DerethClockEpoch = Ctx.BridgeEpoch;
+		DerethClock.Reset();
+	}
+	if (const TOptional<double> GameTime = AcRegionCalendarSource::ReadGameTime(Ctx))
+	{
+		const AcCore::FRegionCalendar* Calendar = AcRegionCalendarSource::FindForSession(Ctx.Reader);
+		DerethClock = Calendar ? AcSeasonSchedule::ReadDerethClock(*Calendar, *GameTime)
+			: TOptional<AcSeasonSchedule::FDerethClock>();
+	}
 }
 
 void UAcSeasonDomain::UpdatePlayerWinterShelter(const FAcFrameContextV2& Ctx, float Dt)
@@ -332,15 +350,7 @@ AcSeasonSchedule::FResult UAcSeasonDomain::EvaluateSchedule() const
 AcSeasonSchedule::FResult UAcSeasonDomain::PreviewSchedule(const FAcSeasonSetting& Setting,
 	const FDateTime& UtcNow) const
 {
-	TOptional<AcSeasonSchedule::FDerethClock> Dereth;
-	if (Setting.Pace == EAcSeasonPace::Dereth && GameTime.IsSet())
-	{
-		if (const AcCore::FRegionCalendar* Calendar = AcRegionCalendarSource::Find())
-		{
-			Dereth = AcSeasonSchedule::ReadDerethClock(*Calendar, *GameTime);
-		}
-	}
-	return AcSeasonSchedule::Resolve(Setting, UtcNow, Dereth);
+	return AcSeasonSchedule::Resolve(Setting, UtcNow, DerethClock);
 }
 
 void UAcSeasonDomain::RefreshInputs()

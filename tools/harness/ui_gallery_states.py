@@ -41,6 +41,7 @@ from tools.interface_art import remastered_item_icons  # noqa: F401 -- the tests
 STATES = {
     "Lobby": [
         ("server_status", {"character": {}}, None),
+        *((state, {"character": {}}, None) for state in ("folders", "folder_wait", "folder_wait_failed")),
     ],
     "Magic": [
         *(("empty", {"magic": {}}, tab) for tab in _MAGIC_TABS),

@@ -15,6 +15,7 @@
 #include "AcFireProfiles.h"
 #include "AcGroundWindow.h"
 #include "AcLanternIronwork.h"
+#include "AcPrefabLightSlots.h"
 #include "AcPropFireProfiles.h"
 #include "AcParticles.h"
 #include "AcPartFollowerComponent.h"
@@ -389,6 +390,39 @@ bool UAcAuthoredPropComponent::HasSettledSupport(const AActor& Owner)
 	for (const UAcAuthoredPropComponent* Replacement : Replacements)
 	{
 		if (Replacement->bApplied && Replacement->bSupportSettled)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UAcAuthoredPropComponent::IsUnheldStandingLantern(const AActor& Owner)
+{
+	bool bHasWallLantern = false;
+	TInlineComponentArray<const UAcAuthoredPropComponent*> Replacements;
+	Owner.GetComponents(Replacements);
+	for (const UAcAuthoredPropComponent* Replacement : Replacements)
+	{
+		if (Replacement->LanternFixing != EAcLanternFixing::None)
+		{
+			return false;
+		}
+		if (AcAuthoredProp::Role(Replacement->Identity) == AcAuthoredProp::ERole::WallLantern)
+		{
+			bHasWallLantern = true;
+		}
+	}
+	return bHasWallLantern;
+}
+
+bool UAcAuthoredPropComponent::IsHeldLantern(const AActor& Owner)
+{
+	TInlineComponentArray<const UAcAuthoredPropComponent*> Replacements;
+	Owner.GetComponents(Replacements);
+	for (const UAcAuthoredPropComponent* Replacement : Replacements)
+	{
+		if (Replacement->LanternFixing != EAcLanternFixing::None)
 		{
 			return true;
 		}
@@ -1065,6 +1099,10 @@ bool UAcAuthoredPropComponent::LoadParts()
 		{
 			Part->SetCastShadow(false);
 			Part->ComponentTags.Add(TEXT("MattekarLampGlow"));
+			if (Names[Index] != TEXT("flame"))
+			{
+				Part->ComponentTags.Add(TEXT("MattekarLampHousing"));
+			}
 		}
 		if (AcAuthoredProp::IsThinLightHousing(Role))
 		{
@@ -1358,6 +1396,10 @@ void UAcAuthoredPropComponent::Present(float DeltaSeconds, bool bArt, bool bEffe
 	if (!bWasApplied && bSupportSurface)
 	{
 		UAcRestingPropSettleComponent::NotifySurfaceChanged(*Source);
+	}
+	if (!bWasApplied && CurrentRole == AcAuthoredProp::ERole::WallLantern && GetOwner())
+	{
+		UAcRestingPropSettleComponent::WakeOwner(*GetOwner());
 	}
 	if (!LastSupportTransform.Equals(Source->GetComponentTransform()))
 	{

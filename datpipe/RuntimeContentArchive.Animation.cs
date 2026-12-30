@@ -19,8 +19,10 @@ internal static partial class RuntimeContentArchive
     // so two threads that race to encode one store identical bytes. The reuse counts only feed the log.
     private sealed class RigidExportCache
     {
-        public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte[]> Clips = new();
-        public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (byte[] Payload, int Triangles, SortedSet<uint> Surfaces)> Meshes = new();
+        // Records, not payloads: thousands of Setups share a clip, and a record made for each of them would
+        // put every copy into the temporary file (4.2 GB for a 0.2 GB archive, issue #8044).
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, RuntimeContentRecord> Clips = new();
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (RuntimeContentRecord Record, int Triangles, SortedSet<uint> Surfaces)> Meshes = new();
         public int ClipReuses;
         public int MeshReuses;
         public long ReusedPayloadBytes;
@@ -30,17 +32,29 @@ internal static partial class RuntimeContentArchive
             Interlocked.Increment(ref counter);
             Interlocked.Add(ref ReusedPayloadBytes, bytes);
         }
+
+        // Two threads may encode the same clip or mesh; only the first may make the record, as making it
+        // writes the temporary file.
+        public static TEntry Keep<TEntry>(
+            System.Collections.Concurrent.ConcurrentDictionary<uint, TEntry> entries, uint id, Func<TEntry> make)
+        {
+            lock (entries)
+            {
+                return entries.TryGetValue(id, out var kept) ? kept : entries[id] = make();
+            }
+        }
     }
 
-    private static byte[] EncodeRigidClip(uint animationId, DatAnimation animation, RigidExportCache? cache)
+    private static RuntimeContentRecord EncodeRigidClip(uint animationId, DatAnimation animation, RigidExportCache? cache)
     {
         if (cache is not null && cache.Clips.TryGetValue(animationId, out var cached))
         {
-            cache.CountReuse(ref cache.ClipReuses, cached.Length);
+            cache.CountReuse(ref cache.ClipReuses, cached.PayloadLength);
             return cached;
         }
         var payload = BuildRigidAnimationClipPayload(animationId, animation);
-        return cache is null ? payload : cache.Clips.GetOrAdd(animationId, payload);
+        RuntimeContentRecord Make() => new(RuntimeContentKind.Animation, animationId, 0, payload);
+        return cache is null ? Make() : RigidExportCache.Keep(cache.Clips, animationId, Make);
     }
 
     internal static int ExportRigidAnimation(
@@ -113,7 +127,7 @@ internal static partial class RuntimeContentArchive
             identity.AppendData(number);
             BinaryPrimitives.WriteUInt32LittleEndian(number, record.Variant);
             identity.AppendData(number);
-            identity.AppendData(record.Payload.Span);
+            record.AppendPayloadTo(identity);
         }
         var archivePath = Path.Combine(outDir,
             $"runtime-rig-0x{setupId:X8}-0x{motionKey:X8}.accontent");
@@ -263,7 +277,7 @@ internal static partial class RuntimeContentArchive
             identity.AppendData(number);
             BinaryPrimitives.WriteUInt32LittleEndian(number, record.Variant);
             identity.AppendData(number);
-            identity.AppendData(record.Payload.Span);
+            record.AppendPayloadTo(identity);
         }
         var archivePath = Path.Combine(outDir, "runtime-rig-corpus.accontent");
         Write(archivePath, records, identity.GetHashAndReset());
@@ -401,14 +415,15 @@ internal static partial class RuntimeContentArchive
                 {
                     var payload = BuildStaticMeshPayload(
                         gfxId, out _, out var tri, out _, out _, out var surfaces);
-                    mesh = encoded.Meshes.GetOrAdd(gfxId, (payload, tri, surfaces));
+                    mesh = RigidExportCache.Keep(encoded.Meshes, gfxId,
+                        () => (new RuntimeContentRecord(RuntimeContentKind.StaticMesh, gfxId, 0, payload), tri, surfaces));
                 }
                 else
                 {
-                    encoded.CountReuse(ref encoded.MeshReuses, mesh.Payload.Length);
+                    encoded.CountReuse(ref encoded.MeshReuses, mesh.Record.PayloadLength);
                 }
                 triangleCount += mesh.Triangles;
-                meshRecords.Add(new RuntimeContentRecord(RuntimeContentKind.StaticMesh, gfxId, 0, mesh.Payload));
+                meshRecords.Add(mesh.Record);
                 uniqueGfx.Add(gfxId);
                 // A2b: carry each part mesh's section surfaces so the corpus can emit their ACMB/ACTX
                 // closure (the rig slice was untextured in A2a). The material/texture records are
@@ -662,9 +677,7 @@ internal static partial class RuntimeContentArchive
             throw new InvalidDataException("runtime rigid animation resolved no source frames");
         foreach (var pair in animations)
         {
-            records.Add(new RuntimeContentRecord(
-                RuntimeContentKind.Animation, pair.Key, 0,
-                EncodeRigidClip(pair.Key, pair.Value, encoded)));
+            records.Add(EncodeRigidClip(pair.Key, pair.Value, encoded));
         }
         sampleCount = checked(segments.Sum(segment => segment.SampleCount) + 1);
         durationSeconds = cursor;

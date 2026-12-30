@@ -10,6 +10,7 @@ import unreal
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import gharundim_f38_materials as finishes
+import measured_lod_switches
 import section_preserving_lods
 from lod_chain import kept_levels
 from import_cottage_props import save
@@ -81,6 +82,7 @@ def mesh(name,materials,policy):
         asset.set_editor_property('positive_bounds_extension',unreal.Vector(extent,extent,extent))
         asset.set_editor_property('negative_bounds_extension',unreal.Vector(extent,extent,extent))
     asset.set_editor_property('lod_for_collision',0)  # A changed level count can leave the camera-body index on another level: save() sets the rule's (#4995).
+    measured_lod_switches.fit(asset)
     save(asset)
     return asset
 

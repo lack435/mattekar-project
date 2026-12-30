@@ -107,7 +107,7 @@ internal static class SceneryAudit
             foreach (ScenePlacement placement in statics)
             {
                 Stat(stats, placement.ModelId).Add(
-                    word, placement.scale, TerrainAt(cell, placement.pos[0], placement.pos[1]),
+                    word, placement.scale, TerrainAt(cell, placement.Position.X, placement.Position.Y),
                     checked((int)placement.SourceKind));
             }
             foreach (SceneryGen.Placement placement in SceneryGen.Generate(word, region, scenes))

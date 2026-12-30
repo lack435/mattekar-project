@@ -3,6 +3,7 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterPresentationDomain.h"
+#include "AcCharacterSceneCloak.h"
 #include "AcCharacterSceneLights.h"
 #include "AcCharacterSceneSpots.h"
 #include "AcEffectsDomain.h"
@@ -24,6 +25,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -174,7 +176,7 @@ void UAcCharacterSceneFigure::SetHidden(const FAcCharacterSceneBody& Body, bool 
 
 void UAcCharacterSceneFigure::Present(const FAcCharacterSceneBody& Body) const
 {
-	UAcCharacterSceneLights::Receive(*Body.Actor, bCustomDepth);
+	UAcCharacterSceneLights::Receive(*Body.Actor, WritesCustomDepth(Body));
 	for (AActor* Held : Body.Held)
 	{
 		if (Held)
@@ -191,11 +193,11 @@ void UAcCharacterSceneFigure::SetCustomDepth(bool bNeeded)
 		return;
 	}
 	bCustomDepth = bNeeded;
-	const auto ApplyBody = [bNeeded](const FAcCharacterSceneBody& Body)
+	const auto ApplyBody = [this, bNeeded](const FAcCharacterSceneBody& Body)
 	{
 		if (Body.Actor)
 		{
-			UAcCharacterSceneLights::SetCustomDepth(*Body.Actor, bNeeded);
+			UAcCharacterSceneLights::SetCustomDepth(*Body.Actor, WritesCustomDepth(Body));
 		}
 		for (AActor* Held : Body.Held)
 		{
@@ -512,7 +514,7 @@ void UAcCharacterSceneFigure::RefreshBodies(UAcBridgeSubsystem& Subsystem)
 			Other.Body.bDressed = Other.bWhole = false;
 		}
 	}
-	if (bShownStale && Shown.Actor && ShownLook && !bRestoring)
+	if (bShownStale && Shown.Actor && ShownLook && !ShownLook->bUnknown && !bRestoring)
 	{
 		// It stands as it was until its other body is there.
 		const FAcNativeObjectAppearance& Skin = ShownLook->Body;
@@ -525,7 +527,8 @@ bool UAcCharacterSceneFigure::RedressShown(UAcBridgeSubsystem& Subsystem)
 {
 	const FAcNativeObjectAppearance& Body = Look->Body;
 	UAcCharacterPresentationDomain* Presentation = Subsystem.GetDomain<UAcCharacterPresentationDomain>();
-	const bool bRedressed = Presentation && Shown.Actor && !bRestoring && ShownLook->Body.SetupId == Body.SetupId &&
+	const bool bRedressed = Presentation && Shown.Actor && !Shown.bUnknown && !Look->bUnknown && !bRestoring &&
+		ShownLook->Body.SetupId == Body.SetupId &&
 		Presentation->ApplyPreviewComposition(Shown.Actor, Body.SetupId, Body.PartSwaps, Body.TextureOverrides,
 			Body.PaletteShifts, Body.Palettes, Body.PartTextureChanges, Body.WeenieClassId, /*bCharacter=*/true);
 	if (!bRedressed)
@@ -611,6 +614,13 @@ void UAcCharacterSceneFigure::LookTowards(FAcCharacterSceneBody& Body, const FVe
 bool UAcCharacterSceneFigure::FindSoles(const UAcBridgeSubsystem& Subsystem, TArray<FVector>& OutSoles) const
 {
 	OutSoles.Reset();
+	if (Shown.bUnknown)
+	{
+		// About where a cloak's hem meets the ground.
+		constexpr double Hem = 30.0;
+		OutSoles = {FVector(Hem, 0.0, 0.0), FVector(-Hem, 0.0, 0.0), FVector(0.0, Hem, 0.0), FVector(0.0, -Hem, 0.0)};
+		return true;
+	}
 	const UAcRuntimeSkeletalCacheDomain* Rigs = Subsystem.GetDomain<UAcRuntimeSkeletalCacheDomain>();
 	const UAcCharacterPresentationDomain* Presentation = Subsystem.GetDomain<UAcCharacterPresentationDomain>();
 	const USkeletalMeshComponent* Rig = FindRig(Shown.Actor);
@@ -693,12 +703,12 @@ void UAcCharacterSceneFigure::StandOnPaving(const UAcBridgeSubsystem& Subsystem,
 
 void UAcCharacterSceneFigure::GroundShadows(FAcCharacterSceneBody& Body)
 {
-	USkeletalMeshComponent* Rig = FindRig(Body.Actor);
+	const USkeletalMeshComponent* Rig = FindRig(Body.Actor);
 	if (!ShadowMaterial)
 	{
 		ShadowMaterial = LoadObject<UMaterialInterface>(nullptr, ContactShadowPath);
 	}
-	if (!Rig || !ShadowMaterial)
+	if ((!Rig && !Body.bUnknown) || !ShadowMaterial)
 	{
 		return;
 	}
@@ -714,12 +724,12 @@ void UAcCharacterSceneFigure::GroundShadows(FAcCharacterSceneBody& Body)
 			Material->SetScalarParameterValue(ContactShadowStrength, Strength[Index]);
 			Shadow->SetDecalMaterial(Material);
 			Shadow->DecalSize = FVector(30.0, Radius[Index], Radius[Index]);
-			Shadow->SetupAttachment(Rig);
+			Shadow->SetupAttachment(Body.Actor->GetRootComponent());
 			Shadow->RegisterComponent();
 			Body.Shadows.Add(Shadow);
 		}
 	}
-	const int32 Bones = CountRigBones(*Rig);
+	const int32 Bones = Rig ? CountRigBones(*Rig) : 0;
 	TArray<FVector, TInlineAllocator<64>> Parts;
 	TArray<FVector, TInlineAllocator<64>> AtRest;
 	for (int32 Bone = 1; Bone < Bones; ++Bone)
@@ -728,7 +738,8 @@ void UAcCharacterSceneFigure::GroundShadows(FAcCharacterSceneBody& Body)
 		// Every part hangs on the root itself, so its own place is its place in the figure.
 		AtRest.Add(Rig->GetSkeletalMeshAsset()->GetRefSkeleton().GetRefBonePose()[Bone].GetTranslation());
 	}
-	const FAcCharacterSceneFeet Feet = AcCharacterSceneSpots::FindFeet(Parts, AtRest);
+	// A cloak's are all under its middle.
+	const FAcCharacterSceneFeet Feet = Rig ? AcCharacterSceneSpots::FindFeet(Parts, AtRest) : FAcCharacterSceneFeet();
 	const FVector Places[] = {Feet.Middle, Feet.Left, Feet.Right};
 	for (int32 Index = 0; Index < Body.Shadows.Num(); ++Index)
 	{
@@ -740,6 +751,10 @@ void UAcCharacterSceneFigure::GroundShadows(FAcCharacterSceneBody& Body)
 bool UAcCharacterSceneFigure::Dress(UWorld& World, UAcBridgeSubsystem& Subsystem, const FTransform& Place,
 	const FAcComposedLook& Of, FAcCharacterSceneBody& Body)
 {
+	if (Of.bUnknown)
+	{
+		return DressUnknown(World, Place, Body);
+	}
 	UAcObjectMirror* Mirror = Subsystem.GetDomain<UAcObjectMirror>();
 	UAcCharacterPresentationDomain* Presentation = Subsystem.GetDomain<UAcCharacterPresentationDomain>();
 	if (!Mirror || !Presentation)
@@ -811,7 +826,29 @@ bool UAcCharacterSceneFigure::Dress(UWorld& World, UAcBridgeSubsystem& Subsystem
 		bWhole = bWhole && Body.HeldDressed[Index];
 	}
 	Present(Body);
-	if (bWhole && !Body.bDrawable)
+	return bWhole && IsDrawable(Body);
+}
+
+bool UAcCharacterSceneFigure::DressUnknown(UWorld& World, const FTransform& Place, FAcCharacterSceneBody& Body) const
+{
+	if (!Body.Actor)
+	{
+		Body.Actor = AcCharacterSceneCloak::Spawn(World, Place);
+		if (!Body.Actor)
+		{
+			return false;
+		}
+		Body.bUnknown = Body.bDressed = true;
+		Body.bEmittersPending = false;
+	}
+	Body.Actor->SetActorTransform(FTransform(Place.GetRotation(), Place.GetLocation()));
+	Present(Body);
+	return IsDrawable(Body);
+}
+
+bool UAcCharacterSceneFigure::IsDrawable(FAcCharacterSceneBody& Body)
+{
+	if (!Body.bDrawable)
 	{
 		const double Now = FPlatformTime::Seconds();
 		Body.DrawableSeconds = Body.DrawableSeconds > 0.0 ? Body.DrawableSeconds : Now;
@@ -822,7 +859,7 @@ bool UAcCharacterSceneFigure::Dress(UWorld& World, UAcBridgeSubsystem& Subsystem
 				(Now - Body.DrawableSeconds) * 1000.0);
 		}
 	}
-	return bWhole && Body.bDrawable;
+	return Body.bDrawable;
 }
 
 void UAcCharacterSceneFigure::Attach(const FAcComposedHeldItem& Item, AActor& Held, const FAcCharacterSceneBody& Body)

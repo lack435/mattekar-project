@@ -675,7 +675,7 @@ UAcCharacterSceneDomain* UAcLobbyScreen::FindSceneToTurn() const
 
 bool UAcLobbyScreen::MayTurnFigureFrom(const FVector2D& ScreenPosition) const
 {
-	return Stage && !bLeavingOverScene && !Stage->IsOverPanels(ScreenPosition, bStageStatusPanelStyle);
+	return Stage && !bLeavingOverScene && !FolderWaitShown && !Stage->IsOverPanels(ScreenPosition, bStageStatusPanelStyle);
 }
 
 void UAcLobbyScreen::StopTurningFigure()
@@ -692,6 +692,12 @@ void UAcLobbyScreen::StopTurningFigure()
 
 FReply UAcLobbyScreen::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (FolderWaitShown)
+	{
+		// The dialog keeps the keyboard, wherever the player clicks.
+		bFocusPending = true;
+		return FReply::Handled();
+	}
 	if (MayTurnFigureFrom(InMouseEvent.GetScreenSpacePosition()) && FindSceneToTurn() &&
 		FigureTurn.Start(InGeometry, InMouseEvent))
 	{
@@ -730,6 +736,14 @@ void UAcLobbyScreen::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLo
 {
 	FigureTurn.Cancel();
 	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
+}
+
+void UAcLobbyScreen::ShowStagePage()
+{
+	if (Stage && Domain)
+	{
+		Stage->ShowPlay(Page == EAcLobbyPage::Play, !Domain->GetState().Servers.IsEmpty());
+	}
 }
 
 void UAcLobbyScreen::TickScene(const FVector2D& ViewSize, float DeltaSeconds)
@@ -785,8 +799,8 @@ void UAcLobbyScreen::TickScene(const FVector2D& ViewSize, float DeltaSeconds)
 		Stage->PresentStatus(bSaidBelow ? FAcLobbyStatusMessage() : Domain->GetStatusMessage(),
 			bQuiet && !Domain->IsBusy());
 		Stage->GetPagesStatus().SetColorAndOpacity(StatusText->GetColorAndOpacity());
-		Stage->ShowPlay(Page == EAcLobbyPage::Play, !Domain->GetState().Servers.IsEmpty());
 	}
+	ShowStagePage();
 	Stage->Fit(ViewSize);
 	PresentStageStatus();
 	const bool bPlayReady = PlayButton->GetIsEnabled();

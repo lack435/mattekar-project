@@ -24,7 +24,8 @@ struct FAcSelectionIndicatorPlacement;
  * anchors them to the target's mirrored actor and owns a hit-test-invisible Slate overlay that
  * projects at paint time, after the frame's camera has settled.
  *
- * Registered after the object mirror it anchors to. Gated on Ctx.bInWorld and ac.SelectionIndicator.
+ * Registered after the object mirror it anchors to and before the gamepad's cursor, which reads it. Gated on
+ * Ctx.bInWorld and ac.SelectionIndicator.
  */
 UCLASS()
 class ACBRIDGE_API UAcSelectionIndicatorDomain final : public UAcDomain
@@ -45,6 +46,11 @@ public:
 	/** The same for the faint marker on what a gamepad's use button would use (#10023): none on the selection, which has its
 	 *  own, off the screen, or with retail art. */
 	bool ResolveUseMark(const FVector2f& LocalSize, FAcSelectionIndicatorPlacement& OutPlacement) const;
+
+	/** An item waits for its target, and the use button uses it on this one (0: none). While it is the selection it is marked
+	 *  (faintly, with the retail option for the selection's own markers off) and ResolveAimMark finds it on the screen. */
+	void SetAimedAt(uint32 Iid) { AimedAt = Iid; }
+	bool ResolveAimMark(const FVector2f& LocalSize, FAcSelectionIndicatorPlacement& OutPlacement) const;
 
 	/** A gamepad is locked on to the target: its markers close into brackets, and open again when the lock lets go. */
 	void SetLockedOn(bool bLocked) { bLockedOn = bLocked; }
@@ -99,6 +105,9 @@ private:
 	uint32 LastSeq = 0;
 	/** Accepted, displayable target (0 = present nothing). */
 	uint32 TargetIid = 0;
+	/** The selection in the world, whether or not its markers are displayed. */
+	uint32 SelectedIid = 0;
+	uint32 AimedAt = 0;
 	FLinearColor Color = FLinearColor::White;
 	/** Selection sphere in the target actor's frame, UE centimeters. */
 	FVector SphereCenter = FVector::ZeroVector;

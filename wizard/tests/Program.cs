@@ -230,6 +230,11 @@ internal static partial class Program
             ("old DDD patches are imported for the original DAT source only", ImportLegacyDatOverlay),
             ("world staging follows compatible endpoint patches", WorldInputsFollowDatAssignments),
             ("joined servers' changes are prepared after the game closes", ServerPatchesArePreparedAfterTheGameClosesAsync),
+            ("waiting folders are prepared one by one and survive interruptions", WaitingFoldersArePreparedAsync),
+            ("a memory shortage has its own title", AMemoryShortageHasItsOwnTitleAsync),
+            ("a waiting folder keeps the version it is ready in", WaitingFolderKeepsItsLastReadyVersionAsync),
+            ("an install lets the player in after the first waiting folder", InstallLetsThePlayerInAfterTheFirstFolderAsync),
+            ("folder progress moves on and never back", FolderProgressMovesOnAndNeverBack),
             ("a game folder without acclient.exe installs without a note", GameFolderWithoutClientInstallsWithoutANote),
             ("the mods page shows the last launch and saves the toggle", ModsPageShowsTheLastLaunchAndSavesTheToggle),
             ("the mods page says when mods were off", ModsPageSaysWhenModsWereOff),
@@ -246,6 +251,15 @@ internal static partial class Program
             ("uninstall removes the install and keeps settings when asked", UninstallRemovesTheInstall),
             ("uninstall removes its own folder after it exits", UninstallRemovesItsOwnFolderAfterExit),
             ("uninstall removes only its own Start-menu shortcut", UninstallRemovesOnlyItsOwnShortcut),
+            ("folders Setup refuses to install into, and why", InstallFolderRefusals),
+            ("Setup finds an install in another folder", SetupFindsAnInstallElsewhere),
+            ("saved passwords are named as the game names them", CredentialNamesMatchTheGames),
+            ("a finished move removes the earlier copy", FinishedMoveRemovesTheEarlierCopy),
+            ("an install is not moved onto another", MoveRefusals),
+            ("a move ends only the launcher that waited", LauncherIsTheOneThatWaited),
+            ("a refusal names the room Setup's pages name", RoomIsOneFigure),
+            ("Setup moves an install, and a failed move leaves it alone", SetupMovesAnInstallAsync),
+            ("the folder page chooses the folder", FolderPageChoosesTheFolder),
             ("staging reparse points are rejected", StagingReparsePointIsRejectedAsync),
             ("transport timeouts are retried", TransportTimeoutIsRetriedAsync),
             ("process validator maps success failure and cancellation", ProcessValidatorMapsResultsAsync),
@@ -302,7 +316,15 @@ internal static partial class Program
             ("offline next launch preserves prepared update receipt", OfflineLaunchPreservesPreparedUpdateAsync),
         ];
 
+        if (args.Length == 2 && args[0] == "--only")
+        {
+            tests = tests.Where(test => test.Item1.Contains(args[1], StringComparison.OrdinalIgnoreCase)).ToArray();
+        }
         int failures = 0;
+        // Every install a test commits is listed under a scratch key: never in Windows' installed apps, and so never in
+        // the Start menu either (#10399).
+        using TestRegistry installedApps = new();
+        Environment.SetEnvironmentVariable(UninstallEntry.ParentVariable, installedApps.Parent);
         foreach ((string name, Func<Task> run) in tests)
         {
             try

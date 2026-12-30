@@ -51,6 +51,9 @@ public:
 		TOptional<FVector2D> Under;
 		/** The free width there, from the screen's left: they keep in it, and shrink when it is too little. */
 		FVector2D Free{FVector2D::ZeroVector};
+		/** With them, close under another point: what a button does to the thing there. */
+		TArray<FAcGamepadHint> TargetHints;
+		FVector2D TargetUnder{FVector2D::ZeroVector};
 	};
 	void Show(const FState& NewState, float DeltaSeconds);
 	/** Where the hints are, in absolute pixels; invalid with none. */
@@ -61,16 +64,28 @@ public:
 		bool bParentEnabled) const override;
 
 private:
+	/** One line of hints on its plate. */
+	struct FLine
+	{
+		TSharedPtr<SBox> Place;
+		TSharedPtr<SBox> Fitted;
+		TSharedPtr<SScaleBox> Scaled;
+		TSharedPtr<SWidget> Plate;
+		/** The hints on show, to make the line again only when they change. */
+		FString Shown;
+	};
+	static TSharedRef<SWidget> MakeLine(FLine& Line);
+	void Fill(FLine& Line, const TArray<FAcGamepadHint>& Hints);
+	/** Foot and Free as in FState, with no plate lower than Lowest over the screen's bottom. */
+	void Put(FLine& Line, FVector2D Foot, FVector2D Free, const TOptional<FVector2D>& Under, double Lowest);
 	void PaintMark(const FGeometry& Geometry, FSlateWindowElementList& Out, int32& Layer) const;
 	void PaintCursor(const FGeometry& Geometry, FSlateWindowElementList& Out, int32& Layer) const;
 	void PaintRing(const FGeometry& Geometry, FSlateWindowElementList& Out, int32& Layer) const;
 	void PaintDot(const FGeometry& Geometry, FSlateWindowElementList& Out, int32& Layer, const FVector2f& At, float Diameter,
 		const FLinearColor& Color) const;
 
-	TSharedPtr<SBox> Hints;
-	TSharedPtr<SBox> Fitted;
-	TSharedPtr<SScaleBox> Line;
-	TSharedPtr<SWidget> Plate;
+	FLine Main;
+	FLine AtTarget;
 	/** Round at any size. */
 	FSlateRoundedBoxBrush Disc{FLinearColor::White, FVector2f(8.0f, 8.0f)};
 	FState State;
@@ -79,6 +94,4 @@ private:
 	/** Where it was going last frame, and to what. */
 	FBox2D Target{ForceInit};
 	const void* TargetOn = nullptr;
-	/** The hints on show, to make the line again only when they change. */
-	FString Shown;
 };

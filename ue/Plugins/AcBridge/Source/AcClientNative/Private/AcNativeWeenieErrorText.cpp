@@ -377,3 +377,32 @@ bool AcFormatNativeWeenieError(uint32 Code, const FString& Argument, FString& Ou
 	OutChatType = Found->ChatType;
 	return true;
 }
+
+bool AcIsNativeWeenieErrorNews(uint32 Code)
+{
+	struct FCodeRange
+	{
+		uint32 First;
+		uint32 Last;
+	};
+	static constexpr FCodeRange News[] = {
+		{0x004Au, 0x004Au}, // The player's own death.
+		{0x0402u, 0x0402u}, // A fizzle.
+		{0x0496u, 0x0497u}, // An allegiance that ended.
+		{0x049Du, 0x049Du}, {0x04A1u, 0x04A1u}, // Linked with a lifestone, a portal.
+		{0x04D6u, 0x04D9u}, {0x04E1u, 0x04E1u}, // Skills and attributes changed.
+		{0x04DEu, 0x04DFu}, {0x055Au, 0x055Au}, {0x055Eu, 0x055Eu}, // The server's own words, whatever they say.
+		{0x04E5u, 0x04E6u}, // A duplicated hook or chest that goes away.
+		{0x04F1u, 0x04F2u}, {0x0504u, 0x0504u}, {0x0508u, 0x0508u}, // Player killer status changed.
+		{0x04F4u, 0x04F9u}, {0x04FBu, 0x04FBu}, {0x0502u, 0x0503u}, {0x050Au, 0x050Au}, // What others tried on the player.
+		{0x050Bu, 0x050Eu}, // The fellowship changed.
+		{0x0512u, 0x0515u}, // How many hooks are in use now.
+		{0x051Bu, 0x051Cu}, {0x0521u, 0x0524u}, {0x052Cu, 0x052Du}, {0x052Fu, 0x052Fu}, // Channels and listening.
+		{0x0533u, 0x0534u}, {0x0539u, 0x053Bu}, {0x0541u, 0x0541u}, {0x0543u, 0x0543u}, {0x0546u, 0x0546u},
+		{0x0549u, 0x054Au}, {0x056Bu, 0x056Bu}, {0x056Eu, 0x056Eu}, {0x0572u, 0x0572u}, {0x0574u, 0x0575u},
+		{0x0578u, 0x0579u}, {0x057Bu, 0x057Cu}, {0x057Fu, 0x0583u}, // The allegiance's officers, bans, name and chat.
+		{0x055Bu, 0x055Cu}, // An augmentation gained.
+	};
+	return std::any_of(std::begin(News), std::end(News),
+		[Code](const FCodeRange& Range) { return Code >= Range.First && Code <= Range.Last; });
+}

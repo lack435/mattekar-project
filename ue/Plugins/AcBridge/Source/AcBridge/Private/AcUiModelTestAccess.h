@@ -794,6 +794,10 @@ struct FAcUiModelTestAccess
 	}
 
 	/** Decide allegiance-bound Property actions from Social in place of the bridge's Social model. */
+	static void SetHousingSubsystem(UAcHousingDomain& Domain, UAcBridgeSubsystem& Subsystem)
+	{
+		Domain.Subsystem = &Subsystem;
+	}
 	static void SetHousingSocial(UAcHousingDomain& Domain, UAcSocialModel& Social)
 	{
 		Domain.TestSocialModel = &Social;

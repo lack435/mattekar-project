@@ -205,6 +205,7 @@ void UAcLobbyScreen::BuildLayout()
 	BuildAccountsPage();
 	BuildFooter(*Root);
 	DressForScene();
+	BuildFolderWait();
 	PaintCodexSurfaces();
 	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { PaintCodexSurfaces(); });
 }

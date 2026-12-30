@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using System.Text.Json;
 using System.Drawing;
@@ -98,21 +99,13 @@ internal static partial class Exporter
         return portals;
     }
 
-    private static readonly Dictionary<uint, bool> FullyTransparentSurfaces = new();
+    private static readonly ConcurrentDictionary<uint, bool> FullyTransparentSurfaces = new();
 
-    private static bool IsFullyTransparentSurface(uint surfaceId)
-    {
-        lock (FullyTransparentSurfaces)
-        {
-            if (FullyTransparentSurfaces.TryGetValue(surfaceId, out var cached))
-                return cached;
-            var transparent = false;
-            if ((surfaceId >> 24) == 0x08 && Dats.Portal.Contains(surfaceId))
-                transparent = Dats.Portal.Get<SurfaceMaterial>(surfaceId).Translucency >= 1.0f;
-            FullyTransparentSurfaces.Add(surfaceId, transparent);
-            return transparent;
-        }
-    }
+    // Asked for every polygon from every thread, so a known surface must not take a lock (issue #8044).
+    private static bool IsFullyTransparentSurface(uint surfaceId) =>
+        FullyTransparentSurfaces.GetOrAdd(surfaceId, static id =>
+            (id >> 24) == 0x08 && Dats.Portal.Contains(id) &&
+            Dats.Portal.Get<SurfaceMaterial>(id).Translucency >= 1.0f);
 
     internal static int DrawSurfaceIndex(DatPolygon poly, PolygonDrawFace face) =>
         face == PolygonDrawFace.Negative ? poly.NegSurface : poly.PosSurface;

@@ -9,9 +9,11 @@
 #include "AcCharacterScreenScrim.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcPreWorldScreenInternal.h"
+#include "AcPadRow.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiButtonPrompt.h"
 #include "Kit/AcUiKitChrome.h"
 #include "Kit/AcUiTabStrip.h"
 #include "MattekarPlayerSettings.h"
@@ -143,9 +145,22 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 	};
 	USizeBox* Box = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), FName(Name + TEXT("Box")));
 	UBorder* Panel = AcCharacterScreenStyle::MakePanel(*Tree, FName(Name + TEXT("Panel")));
+	// Over the whole panel: seen through instead, the rings of its chosen colors would shine into them.
+	UBorder* const Veil = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(Name + TEXT("Veil")));
+	Veil->SetVisibility(ESlateVisibility::HitTestInvisible);
+	Veil->SetRenderOpacity(0.0f);
+	(bLeft ? LeftVeil : RightVeil) = Veil;
+	UOverlay* const Veiled = Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), FName(Name + TEXT("Veiled")));
+	for (UBorder* const Layered : {Panel, Veil})
+	{
+		UOverlaySlot* const LayeredSlot = Veiled->AddChildToOverlay(Layered);
+		LayeredSlot->SetHorizontalAlignment(HAlign_Fill);
+		LayeredSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 	if (bLeft)
 	{
-		Box->SetContent(Panel);
+		LeftBorder = Panel;
+		Box->SetContent(Veiled);
 	}
 	else
 	{
@@ -153,7 +168,7 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 		RightBorder = Panel;
 		UVerticalBox* Stack = MakeBox(TEXT("Stack"));
 		RightFrame = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), FName(Name + TEXT("Frame")));
-		RightFrame->SetContent(Panel);
+		RightFrame->SetContent(Veiled);
 		Stack->AddChildToVerticalBox(RightFrame)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		BuildSkillFacts(*Stack);
 		Gear = NewObject<UAcCharacterCreateGear>(this);
@@ -168,6 +183,13 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 	UVerticalBox* Heading = AcCharacterScreenStyle::MakeHeading(*Tree, FName(Name + TEXT("Heading")), FText(), Note);
 	Column->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, HeadingGap));
 	UTextBlock* Title = CastChecked<UTextBlock>(Note->GetParent()->GetChildAt(0));
+	// At the line's end, so that nothing moves for it.
+	UAcUiButtonPrompt* const Trigger = Tree->ConstructWidget<UAcUiButtonPrompt>(UAcUiButtonPrompt::StaticClass(),
+		FName(Name + TEXT("Trigger")));
+	Trigger->SetKeys(bLeft ? EKeys::Gamepad_LeftTrigger : EKeys::Gamepad_RightTrigger, FText::GetEmpty());
+	Trigger->SetVisibility(ESlateVisibility::Collapsed);
+	CastChecked<UHorizontalBox>(Note->GetParent())->AddChildToHorizontalBox(Trigger)->SetVerticalAlignment(VAlign_Center);
+	(bLeft ? LeftTrigger : RightTrigger) = Trigger;
 	if (bLeft)
 	{
 		LeftColumn = Column;
@@ -176,7 +198,10 @@ USizeBox* UAcCharacterCreateStage::BuildPanel(UOverlay& Frame, const TCHAR* Stem
 		Genders = Tree->ConstructWidget<UAcUiTabStrip>(UAcUiTabStrip::StaticClass(), TEXT("CreationGenders"));
 		Genders->SetShellFocusable(true);
 		Genders->SetStyle(EAcUiTabStripStyle::Segmented);
-		Column->AddChildToVerticalBox(Genders)->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 10.0f));
+		Genders->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		GenderRow = Tree->ConstructWidget<UAcPadRow>(UAcPadRow::StaticClass(), TEXT("CreationGendersPadRow"));
+		GenderRow->SetContent(Genders);
+		Column->AddChildToVerticalBox(GenderRow)->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 10.0f));
 		UVerticalBox* Lists = MakeBox(TEXT("Lists"));
 		HeritageBox = MakeBox(TEXT("Heritages"));
 		ProfessionBox = MakeBox(TEXT("Professions"));
@@ -654,7 +679,7 @@ void UAcCharacterCreateStage::Present(const FAcCharacterCreateView& View)
 		CreateSetShown(*RightHeading, !View.RightTitle.IsEmpty(), ESlateVisibility::HitTestInvisible);
 	}
 	CreateSetShown(*LeftHeading, !View.LeftTitle.IsEmpty(), ESlateVisibility::HitTestInvisible);
-	CreateSetShown(*Genders, Step == EStep::Heritage);
+	CreateSetShown(*GenderRow, Step == EStep::Heritage);
 	CreateSetShown(*ChoiceScroll, bList, ESlateVisibility::Visible);
 	CreateSetShown(*HeritageBox, Step == EStep::Heritage);
 	CreateSetShown(*ProfessionBox, Step == EStep::Profession);
@@ -884,6 +909,40 @@ bool UAcCharacterCreateStage::HasFocus() const
 	return Layer->HasFocusedDescendants();
 }
 
+int32 UAcCharacterCreateStage::FindFocusedPanel() const
+{
+	return LeftPanel->HasFocusedDescendants() ? -1 : RightPanel->HasFocusedDescendants() ? 1 : 0;
+}
+
+FText UAcCharacterCreateStage::GetPanelTitle(bool bRight) const
+{
+	return (bRight ? RightTitle : LeftTitle)->GetText();
+}
+
+void UAcCharacterCreateStage::ShowPadPanels(bool bShow)
+{
+	const int32 Panel = bShow ? FindFocusedPanel() : 0;
+	if (bShow == bPadPanels && Panel == PadPanel)
+	{
+		return;
+	}
+	bPadPanels = bShow;
+	PadPanel = Panel;
+	for (UAcUiButtonPrompt* const Trigger : {LeftTrigger.Get(), RightTrigger.Get()})
+	{
+		CreateSetShown(*Trigger, bShow, ESlateVisibility::HitTestInvisible);
+	}
+	PaintPanelEdges();
+}
+
+void UAcCharacterCreateStage::PaintPanelEdges()
+{
+	AcCharacterScreenStyle::PaintPanel(*LeftBorder, PadPanel < 0);
+	AcCharacterScreenStyle::PaintPanel(*RightBorder, PadPanel > 0);
+	AcCharacterScreenStyle::PaintVeil(*LeftVeil);
+	AcCharacterScreenStyle::PaintVeil(*RightVeil);
+}
+
 bool UAcCharacterCreateStage::HasFocusInMovedParts() const
 {
 	return RowsColumn->HasFocusedDescendants() || ViewBarRow->HasFocusedDescendants();
@@ -900,6 +959,10 @@ FString UAcCharacterCreateStage::GetFocusedName() const
 				return Row->GetName();
 			}
 		}
+	}
+	if (GenderRow->HasKeyboardFocus())
+	{
+		return Genders->GetName();
 	}
 	for (int32 Index = 0; Index < Genders->GetTabCount(); ++Index)
 	{
@@ -921,6 +984,7 @@ FString UAcCharacterCreateStage::GetFocusedName() const
 
 void UAcCharacterCreateStage::ApplyTheme(UScrollBox& Rows)
 {
+	PaintPanelEdges();
 	if (NameField)
 	{
 		StyleName(true);
@@ -957,6 +1021,20 @@ void UAcCharacterCreateStage::Tick(float DeltaSeconds)
 	const float Settled = CreateEaseOut(Change);
 	const float ColumnShare = FMath::Lerp(0.25f, 1.0f, Settled);
 	const float ColumnEdgesBefore = ColumnEdgesShown;
+	// The panel the pad is not in stands back; in high contrast less, and its text stays well readable.
+	static constexpr float QuietSpeed = 4.0f;
+	const float Quiet = AcUiPresentation::IsHighContrast() ? 0.38f : 0.5f;
+	const auto StandBack = [DeltaSeconds, Quiet](UBorder& Veil, bool bQuiet)
+	{
+		const float Now = Veil.GetRenderOpacity();
+		const float Next = FMath::FInterpConstantTo(Now, bQuiet ? Quiet : 0.0f, DeltaSeconds, QuietSpeed);
+		if (Next != Now)
+		{
+			Veil.SetRenderOpacity(Next);
+		}
+	};
+	StandBack(*LeftVeil, PadPanel > 0);
+	StandBack(*RightVeil, PadPanel < 0);
 	for (UVerticalBox* Column : {LeftColumn.Get(), RightColumn.Get()})
 	{
 		ColumnEdgesShown = ColumnEdgesBefore;

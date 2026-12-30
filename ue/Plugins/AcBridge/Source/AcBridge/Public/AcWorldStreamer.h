@@ -193,7 +193,7 @@ public:
 	bool DescribeEnvCellShell(uint32 FullCellId, FAcEnvCellShellView& OutView);
 
 	/** True when a teleport destination is streamed enough to reveal (ADR 0012 P1 + P3
-	 *  StreamingComplete accuracy): indoors, the player's current EnvCell geometry is spawned;
+	 *  StreamingComplete accuracy): indoors, the player's current EnvCell is built, with its geometry if it draws any;
 	 *  outdoors, the landblock's terrain heightmesh actor exists AND its scene objects + scenery
 	 *  are spawned. Scene/scenery are required only when the block actually HAS them (the
 	 *  manifest / bin table is the authority) -- a block with none is trivially complete, so
@@ -237,6 +237,8 @@ public:
 	/** The material the landblock's own ground will stand with, before it is built. Null for a block of a world
 	 *  with its own game files: it wears the runtime material everything of that world does. */
 	UMaterialInterface* FindNativeGround(uint32 LandblockWord) const;
+	/** Whether a water type shows in the landblock's ground, its neighbours' edges included. */
+	bool HasGroundWater(uint32 LandblockWord) const;
 	/** Whether every static object of the landblock has spawned (an outdoor fire's kit would have). */
 	bool IsLandblockSceneBuilt(uint32 LandblockWord) const;
 	/** Realized standalone placements of one source model in this block. Excludes instanced scenery. */
@@ -683,6 +685,8 @@ private:
 	void DrainTerrainMeshRepresentation();
 	/** Lets near landblocks join Lumen's bounced light (FAcGroundCards). */
 	void UpdateGroundCards();
+	/** The terrain types that show in the landblock's ground: its own, and one vertex over each edge. */
+	TArray<uint8> FindGroundTypes(uint32 LandblockWord) const;
 	uint64 GetTerrainDistanceFieldBulkBytes(const AActor& Actor) const;
 	/** Re-apply ac.InteriorCellAmbient to every spawned interior EnvCell mesh when the cvar
 	 *  changes (spawns read it once); cheap no-op when unchanged. */
@@ -757,6 +761,8 @@ private:
 	void ForgetOpenGround(uint32 LandblockWord);
 	void RefreshVolcanicThermalLights(const FVector& PlayerUeLocation, bool bHavePlayerPose);
 	void RemoveVolcanicThermalLightCandidates(uint32 LandblockWord);
+	/** True for a room whose data is known to hold no geometry. False while its data or shape was not read, or it is due to be built again. */
+	bool DrawsNothing(uint32 FullCellId) const;
 	// Dungeon/interior EnvCell streaming (ADR 0003 P3): load the geometry map + per-cell manifest, and
 	// spawn the geometry mesh for a cell on stream-in (streamed by the player's cell PVS).
 	void LoadEnvCellManifest();
@@ -1094,12 +1100,11 @@ private:
 	void ApplyVolcanicDeadTreeMaterial(UMeshComponent* Mesh, uint32 LandblockWord,
 		uint32 SetupId);
 	void PruneSurfaceWeatherCaches(const TSet<uint32>& KeepWords);
-	/** ReadCoveragePlane, with the canopy of the block's placed bare-crown trees released to light shelter
-	 *  when bWinter (#7962). Default reads the baked plane unchanged. */
+	/** Winter gives bare branches light shelter and evergreen skirts graded shelter. Default uses the bake. */
 	bool ReadSeasonCoveragePlane(uint32 Word, bool bWinter, TArray<uint8>& Plane);
-	void ReleaseBareCrownShelter(uint32 Word, TArray<uint8>& Plane);
+	void ReleaseWinterCrownShelter(uint32 Word, TArray<uint8>& Plane);
 	bool SetWinterDriftShelter(uint32 Word, int32 CellX, int32 CellY, AcWinterDriftMesh::FPatch& Patch);
-	/** Re-upload resident bare-crown coverage textures in place as Winter starts or ends, a few a tick (#8049). */
+	/** Re-upload resident crown coverage textures in place as Winter starts or ends, a few a tick (#8049). */
 	void SyncCoverageSeason();
 	static constexpr int32 MaxEnvironmentSurfaceSemanticTiles = 64;
 	/** The surface-weather wrappers, their cache and roots (AcSurfaceWeatherService.h). A default subobject,
@@ -1154,6 +1159,7 @@ private:
 
 	friend class FAcDatRoomPortalRefreshTest;
 	friend class FAcRoomsSeenFromOutsideTest;
+	friend class FAcEmptyRoomReadyTest;
 	friend class FAcObjectsInUnseenRoomsTest;
 	friend class FAcDatOutdoorTerrainTest;
 	friend class FAcDatOutdoorSceneryTest;

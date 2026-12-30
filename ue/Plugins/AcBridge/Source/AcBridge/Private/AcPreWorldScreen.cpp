@@ -56,6 +56,8 @@
 #include "AcUiThemePickerLayer.h"
 #include "Components/ButtonSlot.h"
 #include "Kit/AcUiKitSkin.h"
+#include "Kit/AcUiKitStyle.h"
+#include "Kit/AcUiPadLight.h"
 #include "Kit/AcUiQuietRow.h"
 #include "Widgets/Input/SButton.h"
 #include "AcRetailKeymap.h"
@@ -92,6 +94,38 @@ void UAcPreWorldTownMarkerButton::SetMarker(UAcPreWorldTownMarker& InMarker)
 	Place->SetVerticalAlignment(VAlign_Fill);
 }
 
+/** The marker's ring is its only focus mark (#10350). */
+class SAcPreWorldTownButton final : public SButton
+{
+	const FSlateBrush* GetFocusBrush() const override { return nullptr; }
+};
+
+TSharedRef<SWidget> UAcPreWorldTownMarkerButton::RebuildWidget()
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SButton::FArguments Args;
+	Args.OnClicked(BIND_UOBJECT_DELEGATE(FOnClicked, SlateHandleClicked))
+		.OnPressed(BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandlePressed))
+		.OnReleased(BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleReleased))
+		.OnHovered_UObject(this, &ThisClass::SlateHandleHovered)
+		.OnUnhovered_UObject(this, &ThisClass::SlateHandleUnhovered)
+		.OnReceivedFocus_UObject(this, &ThisClass::SlateHandleOnReceivedFocus)
+		.OnLostFocus_UObject(this, &ThisClass::SlateHandleOnLostFocus)
+		.ButtonStyle(&WidgetStyle)
+		.ClickMethod(ClickMethod)
+		.TouchMethod(TouchMethod)
+		.PressMethod(PressMethod)
+		.IsFocusable(IsFocusable);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	const TSharedRef<SAcPreWorldTownButton> TownSlate = SArgumentNew(Args, SAcPreWorldTownButton);
+	MyButton = TownSlate;
+	if (GetChildrenCount() > 0)
+	{
+		CastChecked<UButtonSlot>(GetContentSlot())->BuildSlot(TownSlate);
+	}
+	return TownSlate;
+}
+
 void UAcPreWorldTownMarkerButton::HandleClicked()
 {
 	if (OwnerScreen.IsValid())
@@ -116,8 +150,7 @@ namespace
 		void SetQuiet(bool bInQuiet)
 		{
 			bQuiet = bInQuiet;
-			// It moves while a light settles.
-			ForceVolatile(bQuiet);
+			UpdateVolatile();
 		}
 
 		void SetSkinRowState(bool bInSkinRow, bool bInSelected, bool bInShellFocused)
@@ -127,6 +160,7 @@ namespace
 				bSkinRow = bInSkinRow;
 				bSelected = bInSelected;
 				bShellFocused = bInShellFocused;
+				UpdateVolatile();
 				Invalidate(EInvalidateWidgetReason::Paint);
 			}
 		}
@@ -134,12 +168,8 @@ namespace
 		/** A quiet row's focus edge says where the keyboard is, as the kit's buttons do: a click shows none (#7714). */
 		bool IsQuietEdgeShown() const { return bShellFocused && !PointerLeads.Get(false); }
 
-		/** Slate's own mark only where the row draws no edge (#9634). */
-		const FSlateBrush* GetFocusBrush() const override
-		{
-			const bool bEdge = bQuiet ? IsQuietEdgeShown() : bShellFocused && !bSkinRow;
-			return bEdge ? nullptr : SButton::GetFocusBrush();
-		}
+		/** The kit's edge is its only focus mark (#10350): the quiet light's, the style's, or OnPaint's over a skin's row. */
+		const FSlateBrush* GetFocusBrush() const override { return nullptr; }
 
 		int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
@@ -149,10 +179,17 @@ namespace
 			{
 				const bool bEnabled = ShouldBeEnabled(bParentEnabled);
 				QuietLight.Paint(OutDrawElements, LayerId, AllottedGeometry,
-					{bEnabled && IsHovered(), bEnabled && IsPressed(), bSelected, IsQuietEdgeShown()}, Args.GetCurrentTime(),
+					{bEnabled && IsHovered(), bEnabled && IsPressed(), bSelected, IsQuietEdgeShown(),
+						FAcUiPadLight::IsOn(*this), FAcUiPadLight::IsElsewhere(*this)}, Args.GetCurrentTime(),
 					InWidgetStyle.GetColorAndOpacityTint().A);
 				return SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 2,
 					InWidgetStyle, bParentEnabled);
+			}
+			if (bSelected && FAcUiPadLight::IsElsewhere(*this))
+			{
+				PadLight.PaintChoice(OutDrawElements, LayerId, AllottedGeometry, InWidgetStyle);
+				return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 2,
+					InWidgetStyle, ShouldBeEnabled(bParentEnabled));
 			}
 			if (!bSkinRow)
 			{
@@ -174,17 +211,30 @@ namespace
 					FVector2f(AllottedGeometry.GetLocalSize()), ESlateDrawEffect::None,
 					InWidgetStyle.GetColorAndOpacityTint());
 			}
-			return SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 1,
+			const int32 Layer = SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 1,
 				InWidgetStyle, bParentEnabled);
+			if (!AcShellGamepad::ShowsFocus(*this))
+			{
+				return Layer;
+			}
+			FocusOutline = AcUiKitStyle::MakeShellFocusOutline(AcUiPresentation::IsHighContrast());
+			FSlateDrawElement::MakeBox(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(), &FocusOutline,
+				ESlateDrawEffect::None, FocusOutline.GetTint(InWidgetStyle));
+			return Layer + 1;
 		}
 
 	private:
+		/** A quiet row's light moves, and the chosen row dims as the pad takes over, with no focus of its own to tell. */
+		void UpdateVolatile() { ForceVolatile(bQuiet || bSelected); }
+
 		bool bQuiet = false;
 		bool bSkinRow = false;
 		bool bSelected = false;
 		bool bShellFocused = false;
 		TAttribute<bool> PointerLeads;
 		FAcUiQuietRow QuietLight;
+		FAcUiPadLight PadLight;
+		mutable FSlateBrush FocusOutline;
 	};
 }
 

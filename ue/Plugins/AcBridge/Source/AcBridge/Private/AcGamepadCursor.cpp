@@ -49,6 +49,13 @@ void FAcGamepadCursor::Dismiss()
 	SetOn(false);
 }
 
+bool FAcGamepadCursor::GiveWay()
+{
+	const bool bWasOn = bOn;
+	SetOn(false);
+	return bWasOn;
+}
+
 void FAcGamepadCursor::SetOn(bool bNewOn)
 {
 	if (bOn == bNewOn)

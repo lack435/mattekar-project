@@ -19,6 +19,7 @@ REFERENCE_WIDTH_PX = 3840
 REFERENCE_ASPECT = 16 / 9
 BUDGET_PX = 2.0
 SAMPLES = 1500
+FIT_SAMPLES = 6000  # small relief sits right at the percentile, where fewer points miss it
 PERCENTILE = .95
 MINIMUM_STEP = 1.25  # each swap sits at least this much farther out than the last
 
@@ -67,6 +68,18 @@ def screen_sizes(radius_cm, distances_cm):
 
 def distance_for_size(radius_cm, size):
     return 2 * screen_multiple() * radius_cm / size
+
+
+def fitted_screen_sizes(levels, radius_cm, sizes, budget_px=BUDGET_PX):
+    """A mesh's screen sizes with each swap moved out to the budget, never nearer than it is now.
+
+    levels are its triangles per level (surface_move's shape), sizes its current thresholds, LOD0 first.
+    """
+    moves = [surface_move(fine, coarse, FIT_SAMPLES) for fine, coarse in zip(levels, levels[1:])]
+    now = [distance_for_size(radius_cm, size) for size in sizes[1:]]
+    if all(distance_for_move(move, budget_px) <= distance for move, distance in zip(moves, now)):
+        return list(sizes)
+    return screen_sizes(radius_cm, swap_distances(moves, now, budget_px))
 
 
 def _subtract(a, b):
@@ -236,8 +249,8 @@ def _sample(triangles, count, rng):
     return points
 
 
-def surface_move(fine, coarse, samples=SAMPLES, seed=3931):
-    """The typical (p95) distance between two levels' surfaces, measured both ways.
+def surface_distances(fine, coarse, samples=SAMPLES, seed=3931):
+    """Each sampled point's distance to the other surface: (from fine to coarse, from coarse to fine).
 
     Each level is a list of triangles, each three (x, y, z) points in centimetres.
     An empty level would make the mesh vanish at the swap, so it is an error.
@@ -246,10 +259,24 @@ def surface_move(fine, coarse, samples=SAMPLES, seed=3931):
         raise ValueError('A LOD level has no triangles')
     rng = random.Random(seed)
     coarse_surface = _Surface(coarse)
-    forward = _percentile([coarse_surface.distance(p) for p in _sample(fine, samples, rng)])
+    forward = [coarse_surface.distance(p) for p in _sample(fine, samples, rng)]
     fine_surface = _Surface(fine)
-    backward = _percentile([fine_surface.distance(p) for p in _sample(coarse, samples, rng)])
-    return max(forward, backward)
+    return forward, [fine_surface.distance(p) for p in _sample(coarse, samples, rng)]
+
+
+def typical_move(distances):
+    """The p95 distance of surface_distances' two lists, the larger one."""
+    return max(_percentile(one_way) for one_way in distances)
+
+
+def strayed_shares(distances, limit_cm):
+    """(share of the fine surface the coarse one lost, share of the coarse one the fine one never had)."""
+    return tuple(sum(distance > limit_cm for distance in one_way) / max(1, len(one_way)) for one_way in distances)
+
+
+def surface_move(fine, coarse, samples=SAMPLES, seed=3931):
+    """The typical (p95) distance between two levels' surfaces, measured both ways."""
+    return typical_move(surface_distances(fine, coarse, samples, seed))
 
 
 def _percentile(values):

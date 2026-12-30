@@ -146,13 +146,14 @@ static bool AcReadHall(const FJsonObject& Object, const FString& Where, AcDungeo
 		AcDrudgeHall::FHangingRule& Hanging = OutRule.Hanging;
 		const TSharedPtr<FJsonObject>* Tall = nullptr;
 		if (!AcOnlyKeys(**Fixture, {TEXT("slot"), TEXT("clear_radius_m"), TEXT("standing_m"), TEXT("travel_m"), TEXT("meetings"), TEXT("open_bays"),
-				TEXT("tall_bays")}, Part, OutError) || !AcOptionalObject(**Fixture, TEXT("tall_bays"), Tall, Part, OutError) ||
+				TEXT("min_spacing_m"), TEXT("tall_bays")}, Part, OutError) || !AcOptionalObject(**Fixture, TEXT("tall_bays"), Tall, Part, OutError) ||
 			!AcReadRuleSlot(**Fixture, EAcLightSlotKind::Fixture, Part, Slot, OutError) ||
 			!AcReadNumber(**Fixture, TEXT("clear_radius_m"), 0.0, true, Hanging.ClearRadius, Part, OutError) ||
 			!AcReadNumber(**Fixture, TEXT("standing_m"), 0.0, true, Hanging.Standing, Part, OutError) ||
 			!AcReadNumber(**Fixture, TEXT("travel_m"), 0.0, false, Hanging.Travel, Part, OutError) ||
 			!AcReadBool(**Fixture, TEXT("meetings"), Hanging.bMeetings, Part, OutError) ||
-			!AcReadBool(**Fixture, TEXT("open_bays"), Hanging.bOpenBays, Part, OutError))
+			!AcReadBool(**Fixture, TEXT("open_bays"), Hanging.bOpenBays, Part, OutError) ||
+			!AcReadNumber(**Fixture, TEXT("min_spacing_m"), 0.0, false, Hanging.MinSpacing, Part, OutError))
 		{
 			return false;
 		}
@@ -537,6 +538,181 @@ static bool AcIsThreeBayHallFloor(const FAcEnvCell& Cell, TFunctionRef<const FAc
 	return Ends.Num() == 2 && AcDrudgeHall::FloorSlots(*Middle);
 }
 
+// Thin crowded rule chandeliers across one connected open hall (#10372): keep at least Rule.Hanging.MinSpacing
+// horizontally between kept rule chandeliers and any retail chandelier (retail chandeliers are never removed).
+// Tall-bay floor chandeliers take precedence over upper-storey meeting chandeliers when both occupy the same hall.
+static bool AcIsOpenHallPortal(const FAcEnvCellPortal& Portal)
+{
+	if (!Portal.bHasBounds)
+	{
+		return false;
+	}
+	const FVector Extent = Portal.Max - Portal.Min;
+	if (Extent.Z < 0.05)
+	{
+		return Extent.X >= 9.9 && Extent.Y >= 9.9;
+	}
+	return Extent.Z >= 3.5 && Extent.Size2D() >= 8.0;
+}
+
+static FVector AcMountToAcMetres(const FAcEnvCell& Cell, const FVector& MountCm)
+{
+	return Cell.AcPos + Cell.AcRot.GetNormalized().RotateVector(FVector(MountCm.X, -MountCm.Y, MountCm.Z) / 100.0);
+}
+
+static FVector AcChandelierPlateAcMetres(const FAcEnvCell& Cell, const FVector& MountCm, EAcChandelierChain Chain)
+{
+	const double Rise = AcChandelierChain::PlateAboveMountCm + AcChandelierChain::SectionCm * AcChandelierChain::Sections(Chain);
+	const FVector LocalPlate(MountCm.X, -MountCm.Y, MountCm.Z + Rise);
+	return Cell.AcPos + Cell.AcRot.GetNormalized().RotateVector(LocalPlate / 100.0);
+}
+
+static bool AcKeepSpacedChandelier(const AcDungeonLightRules::FRule& Rule, const FAcEnvCell& TargetCell,
+	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, bool bTargetTallBay)
+{
+	const double MinSpacing = Rule.Hanging.MinSpacing;
+	if (MinSpacing <= 0.0)
+	{
+		return true;
+	}
+	constexpr double MaxVerticalBandMeters = 10.0;
+	const double MinSpacingSq = FMath::Square(MinSpacing);
+
+	// Traverse the entire connected open hall over symmetric open-hall portals (both outgoing and reverse portals
+	// must classify as open, making the graph undirected) so every cell sees the exact same component.
+	TArray<const FAcEnvCell*> Hall;
+	TSet<const FAcEnvCell*> Visited;
+	Hall.Add(&TargetCell);
+	Visited.Add(&TargetCell);
+	for (int32 Index = 0; Index < Hall.Num(); ++Index)
+	{
+		const FAcEnvCell* Bay = Hall[Index];
+		for (const FAcEnvCellPortal& Portal : Bay->Portals)
+		{
+			if (Portal.OtherCell == 0xFFFF || !AcIsOpenHallPortal(Portal)) { continue; }
+			const FAcEnvCell* Other = FindCell(Portal.OtherCell);
+			if (!Other || Visited.Contains(Other)) { continue; }
+			const bool bSymmetricOpen = Other->Portals.ContainsByPredicate([&](const FAcEnvCellPortal& Reverse)
+			{
+				return Reverse.OtherCell != 0xFFFF && AcIsOpenHallPortal(Reverse) && FindCell(Reverse.OtherCell) == Bay;
+			});
+			if (!bSymmetricOpen) { continue; }
+			Visited.Add(Other);
+			Hall.Add(Other);
+		}
+	}
+
+	const uint32 ChandelierSetup = Rule.Fixture ? Rule.Fixture->FixtureSetup : (Rule.TallBay ? Rule.TallBay->FixtureSetup : 0u);
+	struct FRetailAnchor
+	{
+		FVector AcPos = FVector::ZeroVector;
+		FVector PlateAcPos = FVector::ZeroVector;
+	};
+	TArray<FRetailAnchor> RetailAnchors;
+	struct FCandidate
+	{
+		const FAcEnvCell* Cell = nullptr;
+		bool bTallBay = false;
+		bool bReplacesRetail = false;
+		FVector AcPos = FVector::ZeroVector;
+		FVector PlateAcPos = FVector::ZeroVector;
+	};
+	TArray<FCandidate> Candidates;
+
+	for (const FAcEnvCell* Bay : Hall)
+	{
+		if (ChandelierSetup != 0u)
+		{
+			for (const FAcScenePlacement& Static : Bay->Statics)
+			{
+				if (Static.ModelId == ChandelierSetup)
+				{
+					const FVector Plate = Static.AcPos + Static.AcRot.GetNormalized().RotateVector(
+						FVector(0.0, 0.0, AcChandelierChain::PlateAboveMountCm / 100.0));
+					RetailAnchors.Add({Static.AcPos, Plate});
+				}
+			}
+		}
+		if (Rule.TallBay)
+		{
+			FVector TallHang{FVector::ZeroVector};
+			EAcChandelierChain TallChain = Rule.TallBayRule.Chain;
+			if (AcDrudgeHall::TallBayMount(*Bay, FindCell, Rule.Hanging, Rule.TallBayRule, TallHang, TallChain))
+			{
+				Candidates.Add({Bay, true, false, AcMountToAcMetres(*Bay, TallHang),
+					AcChandelierPlateAcMetres(*Bay, TallHang, TallChain)});
+			}
+		}
+		if (Rule.Fixture)
+		{
+			AcDrudgeHall::FHangingRule Hanging = Rule.Hanging;
+			const FAcEnvCell* CentreCap = Hanging.bOpenBays ? AcDrudgeHall::ShortChandelierCap(*Bay, FindCell) : nullptr;
+			if (CentreCap || AcDrudgeGallery::IsDiagonalMouth(*Bay)) { Hanging.Chain = EAcChandelierChain::Short; }
+			FVector Hang{FVector::ZeroVector};
+			if (AcDrudgeHall::ChandelierMount(*Bay, FindCell, Hanging, Hang, CentreCap))
+			{
+				Candidates.Add({Bay, false, false, AcMountToAcMetres(*Bay, Hang),
+					AcChandelierPlateAcMetres(*Bay, Hang, Hanging.Chain)});
+			}
+		}
+	}
+
+	// A rule chandelier whose 3D ceiling plate sits within 0.5 m of a retail chandelier's ceiling plate is
+	// AcDungeonChandelierFit's remastered replacement for that fixture, not crowding: keep it as the anchor.
+	constexpr double CoincidentPlateSq = 0.5 * 0.5;
+	for (FCandidate& Candidate : Candidates)
+	{
+		Candidate.bReplacesRetail = RetailAnchors.ContainsByPredicate([&](const FRetailAnchor& Anchor)
+		{
+			return FVector::DistSquared(Candidate.PlateAcPos, Anchor.PlateAcPos) <= CoincidentPlateSq;
+		});
+	}
+
+	auto TooClose = [MinSpacingSq, MaxVerticalBandMeters](const FVector& A, const FVector& B)
+	{
+		return FMath::Abs(A.Z - B.Z) <= MaxVerticalBandMeters && FVector::DistSquared2D(A, B) < MinSpacingSq;
+	};
+
+	Candidates.Sort([](const FCandidate& A, const FCandidate& B)
+	{
+		if (A.bReplacesRetail != B.bReplacesRetail) { return A.bReplacesRetail; }
+		if (A.bTallBay != B.bTallBay) { return A.bTallBay; }
+		auto Key = [](const FVector& P)
+		{
+			return TTuple<int32, int32, int32>(
+				FMath::RoundToInt(P.X * 100.0), FMath::RoundToInt(P.Y * 100.0), FMath::RoundToInt(P.Z * 100.0));
+		};
+		const auto KeyA = Key(A.AcPos);
+		const auto KeyB = Key(B.AcPos);
+		if (KeyA != KeyB) { return KeyA < KeyB; }
+		return Key(A.Cell->AcPos) < Key(B.Cell->AcPos);
+	});
+
+	TArray<FCandidate> KeptRule;
+	for (const FCandidate& Candidate : Candidates)
+	{
+		const bool bCrowdedByRule = KeptRule.ContainsByPredicate([&](const FCandidate& Existing)
+		{
+			if (Candidate.bReplacesRetail)
+			{
+				return FVector::DistSquared(Candidate.PlateAcPos, Existing.PlateAcPos) <= CoincidentPlateSq;
+			}
+			return TooClose(Candidate.AcPos, Existing.AcPos);
+		});
+		const bool bCrowdedByRetail = !Candidate.bReplacesRetail && RetailAnchors.ContainsByPredicate([&](const FRetailAnchor& Anchor)
+		{
+			return TooClose(Candidate.AcPos, Anchor.AcPos);
+		});
+		if (bCrowdedByRule || bCrowdedByRetail) { continue; }
+		KeptRule.Add(Candidate);
+		if (Candidate.Cell == &TargetCell && Candidate.bTallBay == bTargetTallBay)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 static void AcGenerateHall(const FString& Set, const AcDungeonLightRules::FRule& Rule, const FAcEnvCell& Cell,
 	TFunctionRef<const FAcEnvCell*(uint16)> FindCell, TFunctionRef<bool(const FAcEnvCell&)> IsLit,
 	TArray<AcDungeonLightRules::FRuleRoom>& OutRooms)
@@ -555,9 +731,12 @@ static void AcGenerateHall(const FString& Set, const AcDungeonLightRules::FRule&
 	if (CentreCap || (Rule.Fixture && AcDrudgeGallery::IsDiagonalMouth(Cell))) { Hanging.Chain = EAcChandelierChain::Short; }
 	if (Rule.Fixture && AcDrudgeHall::ChandelierMount(Cell, FindCell, Hanging, Hang, CentreCap))
 	{
-		Slot = *Rule.Fixture;
-		Slot.Chain = Hanging.Chain;
-		Slot.Mount = FTransform(Hang);
+		if (AcKeepSpacedChandelier(Rule, Cell, FindCell, false))
+		{
+			Slot = *Rule.Fixture;
+			Slot.Chain = Hanging.Chain;
+			Slot.Mount = FTransform(Hang);
+		}
 	}
 	else if (FTransform Mount{FTransform::Identity}; Rule.Torch && AcDrudgeHall::TorchMount(Cell, FindCell, TorchRule, Mount, &More))
 	{
@@ -590,9 +769,12 @@ static void AcGenerateHall(const FString& Set, const AcDungeonLightRules::FRule&
 	EAcChandelierChain TallChain = Rule.TallBayRule.Chain;
 	if (FVector TallHang{FVector::ZeroVector}; Rule.TallBay && AcDrudgeHall::TallBayMount(Cell, FindCell, Rule.Hanging, Rule.TallBayRule, TallHang, TallChain))
 	{
-		TallSlot = *Rule.TallBay;
-		TallSlot.Chain = TallChain;
-		TallSlot.Mount = FTransform(TallHang);
+		if (AcKeepSpacedChandelier(Rule, Cell, FindCell, true))
+		{
+			TallSlot = *Rule.TallBay;
+			TallSlot.Chain = TallChain;
+			TallSlot.Mount = FTransform(TallHang);
+		}
 	}
 	// A floor doorway in a lower hall wall takes a torch beside it, unless the cell's own torch already stands by it.
 	const bool bBridgeDeck = Rule.Torch && AcDrudgeHall::IsRaisedHallBridge(Cell, FindCell);

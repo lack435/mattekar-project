@@ -18,6 +18,7 @@
 #include "AcRuntimeSkeletalCacheDomain.h"
 #include "AcTeleportGate.h"
 #include "Algo/AllOf.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "MattekarRenditionSubsystem.h"
 #include "Engine/World.h"

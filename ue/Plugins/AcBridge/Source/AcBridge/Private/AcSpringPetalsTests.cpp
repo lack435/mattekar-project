@@ -9,6 +9,7 @@
 #include "Engine/StaticMeshSocket.h"
 #include "Misc/AutomationTest.h"
 #include "HAL/PlatformTime.h"
+#include "Util/AcSeasonVegetation.h"
 
 static TArray<AcSpringPetals::FCrown> MakePetalCrowns(int32 Count, float Bloom)
 {
@@ -534,6 +535,36 @@ bool FAcMoundLeavesTest::RunTest(const FString&)
 		Sim.ScatterMoundLeaves(FVector::ZeroVector, FVector(520.0, 0.0, 0.0), 40.0f, 2, 1.0f, 0.0f, 8);
 	}
 	TestEqual(TEXT("winter mound leaves obey sparse cap"), Sim.CountFalling(), 8);
+
+	// Shared leafy mound classification and flowering-mound shed rules (#10300).
+	using AcSeasonVegetation::ClassifyLeafyMoundMeshName;
+	using AcSeasonVegetation::ELeafyMoundKind;
+	using AcSeasonVegetation::IsLeafyMoundMeshName;
+	using AcSeasonVegetation::ShouldEmitLooseMoundBits;
+	TestEqual(TEXT("classifies darkmoss cushion"), ClassifyLeafyMoundMeshName(TEXT("darkmoss-cushion")), ELeafyMoundKind::DarkMoss);
+	TestEqual(TEXT("classifies violet flowering mound"), ClassifyLeafyMoundMeshName(TEXT("temperate-violet-mound")), ELeafyMoundKind::VioletFlowering);
+	TestEqual(TEXT("classifies gold flowering mound"), ClassifyLeafyMoundMeshName(TEXT("temperate-gold-mound")), ELeafyMoundKind::GoldFlowering);
+	TestFalse(TEXT("rejects unrelated shrub"), IsLeafyMoundMeshName(TEXT("copperthorn")));
+	TestTrue(TEXT("darkmoss sheds in winter"), ShouldEmitLooseMoundBits(ELeafyMoundKind::DarkMoss, 0.8f));
+	TestTrue(TEXT("violet mound sheds in summer"), ShouldEmitLooseMoundBits(ELeafyMoundKind::VioletFlowering, 0.0f));
+	TestFalse(TEXT("violet mound suppresses leaves in winter"), ShouldEmitLooseMoundBits(ELeafyMoundKind::VioletFlowering, 0.25f));
+	TestFalse(TEXT("gold mound suppresses leaves in winter"), ShouldEmitLooseMoundBits(ELeafyMoundKind::GoldFlowering, 0.6f));
+
+	Sim.Reset();
+	Sim.SetSeed(10300);
+	const int32 VioletEmitted = Sim.ScatterMoundLeaves(FVector::ZeroVector, FVector(320.0, 0.0, 0.0), 38.0f, 6, 0.0f, 0.0f,
+		MaxMoundLooseLeaves, 1, 22.0f, 48.0f);
+	TestEqual(TEXT("emits violet mound burst"), VioletEmitted, 6);
+	bool bSawVioletLeaf = false;
+	bool bSawVioletPetal = false;
+	for (const FPetal& Bit : Sim.GetPetals())
+	{
+		TestTrue(TEXT("violet bit kind is leaf or petal"), Bit.MoundLeafKind == 1 || Bit.MoundLeafKind == 2);
+		TestTrue(TEXT("violet release Z follows mound height"), Bit.Location.Z >= 22.0 && Bit.Location.Z <= 48.0);
+		bSawVioletLeaf |= (Bit.MoundLeafKind == 1);
+		bSawVioletPetal |= (Bit.MoundLeafKind == 2);
+	}
+	TestTrue(TEXT("violet burst mixes leaves and petals"), bSawVioletLeaf && bSawVioletPetal);
 	return true;
 }
 

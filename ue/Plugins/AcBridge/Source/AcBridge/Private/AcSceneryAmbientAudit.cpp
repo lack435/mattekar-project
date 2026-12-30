@@ -14,6 +14,7 @@
 #include "AcSeasonDomain.h"
 #include "AcWallArtAmbient.h"
 #include "AcWorldStreamerHelpers.h"
+#include "MaterialShared.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkinnedMeshComponent.h"

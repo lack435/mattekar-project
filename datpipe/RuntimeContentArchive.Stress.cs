@@ -224,7 +224,7 @@ internal static partial class RuntimeContentArchive
                 }
                 if (entryTextures.Add(key))
                     estimatedCharge = checked(estimatedCharge + 2048UL +
-                                              (ulong)textureRecord.Payload.Length);
+                                              (ulong)textureRecord.PayloadLength);
             }
             estimatedCharges.Add(candidate.SourceId, estimatedCharge);
         }

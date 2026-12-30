@@ -2,6 +2,7 @@
 
 #include "AcGamepadCursor.h"
 #include "AcGamepadStops.h"
+#include "Widgets/SWidget.h"
 
 // FAcGamepadFocus on a picture it looks at through a ring (FAcGamepadWindow::FView), and between the parts of its window.
 

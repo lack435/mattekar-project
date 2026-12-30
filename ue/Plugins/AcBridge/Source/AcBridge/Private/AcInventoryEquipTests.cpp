@@ -229,7 +229,17 @@ bool FAcInventoryEquipSlotRequestTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("never for someone who is no player"), GiftLine(false),
 		FString(TEXT("Couldn't give that: the game said no.")));
 	Gift.NativeError = 0x03EF;
-	TestEqual(TEXT("nor when the server gave its reason"), GiftLine(true),
+	const FString WontTake = TEXT("Couldn't give that: they won't take it.");
+	TestEqual(TEXT("nor when the server gave its reason"), GiftLine(true), WontTake);
+	TestEqual(TEXT("an NPC with no use for the item won't take it"), GiftLine(false), WontTake);
+	Gift.NativeError = 0x003D;
+	TestEqual(TEXT("a gift from too far away says so"), GiftLine(false),
+		FString(TEXT("Couldn't give that: you're too far away.")));
+	Gift.NativeError = 0x001D;
+	TestEqual(TEXT("and one while the player is busy"), GiftLine(false),
+		FString(TEXT("Couldn't give that: you're too busy. Try again.")));
+	Gift.NativeError = 0x7FFF;
+	TestEqual(TEXT("a code with no reason for the player keeps the plain line"), GiftLine(false),
 		FString(TEXT("Couldn't give that: the game said no.")));
 	Gift.NativeError = 0;
 	Gift.Error = AC_INVENTORY_ERROR_TIMEOUT;
@@ -245,8 +255,7 @@ bool FAcInventoryEquipSlotRequestTest::RunTest(const FString& Parameters)
 		Window.Model().AppendOperationResult(Given);
 		return Window.Footer();
 	};
-	const FString Unwanted = TEXT("Couldn't give that: the game said no.");
-	TestEqual(TEXT("an NPC that doesn't want the item says so"), AnswerGift(0x046A), Unwanted);
+	TestEqual(TEXT("an NPC that doesn't want the item says so"), AnswerGift(0x046A), WontTake);
 	TestEqual(TEXT("one that only looks at it leaves no line, the old one included"), AnswerGift(0x04CD), FString());
 	AnswerGift(0x046A);
 	Window.Inventory->SetInventoryOpen(false);
@@ -414,7 +423,7 @@ bool FAcInventoryDoubleClickUsesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a second double-click while it runs"), DoubleClick(CapIid));
 	TestEqual(TEXT("is not sent"), Window.Sent.Num(), 1);
 	TestEqual(TEXT("and says so centre-screen (F6b), not in the footer"), Window.Line(),
-		FString(TEXT("That item can't be used right now.")));
+		FString(TEXT("You can only move or use one item at a time.")));
 	TestTrue(TEXT("(the footer is the Inventory's own)"), Window.Footer().IsEmpty());
 	Window.Model().AppendOperationResult(Answer(Window.Sent[0], AC_INVENTORY_OPERATION_SUCCEEDED));
 	TestTrue(TEXT("and comes back once it lands"), MaceTile != nullptr && !MaceTile->IsPending());

@@ -96,6 +96,28 @@ public sealed class UninstallEntry
         return key?.GetValue(name);
     }
 
+    /// <summary>The folders of the installs listed here (one may be gone since).</summary>
+    internal IReadOnlyList<string> InstallLocations()
+    {
+        using RegistryKey? parent = Registry.CurrentUser.OpenSubKey(_parent);
+        List<string> roots = [];
+        foreach (string name in parent?.GetSubKeyNames() ?? [])
+        {
+            if (name == DefaultKeyName || name.StartsWith(DefaultKeyName + "-", StringComparison.OrdinalIgnoreCase))
+            {
+                using RegistryKey? entry = parent!.OpenSubKey(name);
+                if (entry?.GetValue("InstallLocation") is string root && Path.IsPathFullyQualified(root))
+                {
+                    roots.Add(root);
+                }
+            }
+        }
+        return roots;
+    }
+
+    /// <summary>Whether <see cref="ParentVariable"/> keeps this run off the player's own lists.</summary>
+    internal static bool IsScratch => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ParentVariable));
+
     /// <summary>The entry's full key, for messages.</summary>
     public string Describe(string root) => $@"HKEY_CURRENT_USER\{KeyPath(root)}";
 
@@ -171,20 +193,23 @@ public sealed record UninstallResult(string? Refusal, IReadOnlyList<string> Left
 public static class Uninstaller
 {
     /// <summary>Files Mattekar writes at the root (the setup.lock this run holds goes when it closes).</summary>
-    private static readonly string[] RootFiles =
+    internal static readonly string[] RootFiles =
     [
         PlayerLayout.CurrentFileName, PlayerLayout.CurrentFileName + ".tmp",
         PlayerLayout.UpdateFileName, PlayerLayout.UpdateFileName + ".tmp",
         PreparedUpdate.FileName, PreparedUpdate.FileName + ".tmp",
         PlayerLayout.LogFileName, PlayerLayout.PreviousLogFileName,
         PlayerLayout.BackgroundLogFileName, PlayerLayout.PreviousBackgroundLogFileName,
-        "update-check.log", "frontdoor.log",
+        PlayerLayout.FoldersLogFileName, PlayerLayout.PreviousFoldersLogFileName,
+        WaitingFolders.WantedFileName, WaitingFolders.WantedFileName + WaitingFolders.DoneSuffix,
+        "update-check.log", "frontdoor.log", SystemCheck.CacheFileName,
+        InstallMove.FileName, InstallMove.FileName + ".tmp", InstallMove.LogFileName,
         PlayerLayout.FrontDoorName + ".new",
     ];
 
     /// <summary>The player's own state at the root: kept unless the player asks to remove it.</summary>
     public const string SavedDirectoryName = "Saved";
-    private const string LobbyDirectoryName = "Login";
+    internal const string LobbyDirectoryName = "Login";
 
     public static string FullRoot(string root) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
 
@@ -229,7 +254,7 @@ public static class Uninstaller
     /// <summary>
     /// Remove the install at root. setupDirectory is the folder this uninstaller runs from: when it is
     /// inside the root it cannot be removed while the uninstaller runs, so it is left for
-    /// <see cref="RemoveAfterExit"/> (named in <see cref="UninstallResult.Pending"/>).
+    /// <see cref="RemovalAfterExit"/> (named in <see cref="UninstallResult.Pending"/>).
     /// </summary>
     public static UninstallResult Remove(string root, bool removeSettings, UninstallEntry entry,
                                          StartMenuShortcut shortcut, string? setupDirectory, Action<string> log)
@@ -362,11 +387,12 @@ public static class Uninstaller
     }
 
     /// <summary>
-    /// Remove the uninstaller's own folder (and then its versions\&lt;v&gt;, versions\ and the root,
-    /// each only if empty) once this process has exited: a hidden cmd.exe retries for up to a minute.
-    /// Returns that process, or null when the paths cannot be passed to cmd safely (they are then left).
+    /// What removes the uninstaller's own folder (and then its versions\&lt;v&gt;, versions\ and the root,
+    /// each only if empty) once this process has exited: a hidden cmd.exe that retries for up to a minute, so it
+    /// is started as the last thing before the exit. Null when the paths cannot be passed to cmd safely (they are
+    /// then left).
     /// </summary>
-    public static Process? RemoveAfterExit(string folder, string root)
+    public static ProcessStartInfo? RemovalAfterExit(string folder, string root)
     {
         folder = FullRoot(folder);
         root = FullRoot(root);
@@ -394,14 +420,12 @@ public static class Uninstaller
         {
             script.Append($" & rd \"{parent}\" 2>nul");
         }
-        ProcessStartInfo start = new(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-                                     $"/d /q /s /c \"{script}\"")
+        return new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /q /s /c \"{script}\"")
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Path.GetTempPath(),
         };
-        return Process.Start(start);
     }
 
     private static string? SetAsideVersions(string root, string? running, Action<string> log)
@@ -545,7 +569,7 @@ public static class Uninstaller
         }
     }
 
-    private static bool SamePath(string left, string right) =>
+    internal static bool SamePath(string left, string right) =>
         string.Equals(FullRoot(left), FullRoot(right), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether path is strictly inside directory.</summary>
@@ -554,7 +578,8 @@ public static class Uninstaller
 
     /// <summary>Programs running from the install (the front door, a host, the game, a setup), and
     /// Asheron's Call clients with Mattekar's bridge loaded from it; never this process.</summary>
-    public static IReadOnlyList<string> ProgramsUsing(string root)
+    /// <param name="except">Processes that do not count: a move's own launchers.</param>
+    public static IReadOnlyList<string> ProgramsUsing(string root, IReadOnlySet<int>? except = null)
     {
         root = FullRoot(root);
         List<string> found = new();
@@ -562,7 +587,7 @@ public static class Uninstaller
         {
             using (process)
             {
-                if (process.Id == Environment.ProcessId || process.Id <= 4)
+                if (process.Id == Environment.ProcessId || process.Id <= 4 || except?.Contains(process.Id) == true)
                 {
                     continue;
                 }
@@ -610,7 +635,7 @@ public static class Uninstaller
         }
     }
 
-    private static string? ImagePath(int processId)
+    internal static string? ImagePath(int processId)
     {
         const uint QueryLimitedInformation = 0x1000;
         IntPtr handle = OpenProcess(QueryLimitedInformation, false, (uint)processId);

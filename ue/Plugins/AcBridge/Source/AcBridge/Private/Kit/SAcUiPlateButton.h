@@ -8,7 +8,9 @@
 #include "Kit/AcUiKitSkin.h"
 #include "Kit/AcUiKitStyle.h"
 #include "Kit/AcUiKitTypes.h"
+#include "Kit/AcUiPadLight.h"
 #include "Kit/AcUiSoftLight.h"
+#include "Layout/ArrangedChildren.h"
 #include "Layout/FlowDirection.h"
 #include "Misc/Optional.h"
 #include "Rendering/DrawElements.h"
@@ -146,6 +148,13 @@ public:
 		}
 	}
 
+	/** While the pad is on it (#10353): a glyph takes no light around it, and a bare button gets a plate. */
+	void SetPadLightShape(bool bInGlyph, bool bInBare)
+	{
+		bIsGlyph = bInGlyph;
+		bIsBare = bInBare;
+	}
+
 	void SetHoverGlow(const TOptional<FLinearColor>& InLight)
 	{
 		if (Light != InLight)
@@ -187,15 +196,8 @@ public:
 		return SButton::SupportsKeyboardFocus() || (bPadFocusable && AcGamepad::IsEnabled());
 	}
 
-	/**
-	 * Slate's own mark only where the button draws no edge (#9634): a shell button's plate carries one, but a skin's piece
-	 * does not, and one that only the pad focuses has the edge below while the pad leads.
-	 */
-	virtual const FSlateBrush* GetFocusBrush() const override
-	{
-		const bool bPlateEdge = SButton::SupportsKeyboardFocus() && Skin.Kind == FAcUiButtonSkin::EKind::None;
-		return bPlateEdge || (bPadFocusable && AcShellGamepad::IsLeading()) ? nullptr : SButton::GetFocusBrush();
-	}
+	/** The kit's edge is its only focus mark (#10350): a shell button's own plate carries it, or OnPaint draws it. */
+	virtual const FSlateBrush* GetFocusBrush() const override { return nullptr; }
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
 	{
@@ -221,9 +223,21 @@ public:
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const override
 	{
+		const bool bPadHere = FAcUiPadLight::IsOn(*this) && !Luminous;
+		const bool bGlows = bPadHere && !bIsGlyph;
+		if (bGlows)
+		{
+			LayerId = PadLight.PaintGlow(OutDrawElements, LayerId, AllottedGeometry, InWidgetStyle) + 1;
+		}
 		const int32 Layer = PaintButton(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
 			bParentEnabled);
-		if (!bPadFocusable || !AcShellGamepad::IsLeading() || !HasAnyUserFocus().IsSet())
+		if (bPadHere)
+		{
+			return PadLight.PaintEdge(OutDrawElements, Layer + 1, AllottedGeometry, InWidgetStyle, bGlows ? FAcUiPadLight::GlowEdgeOut : 0.0f);
+		}
+		// A skin's piece carries no edge, and a button that only the pad focuses has none in its style.
+		const bool bPlateEdge = SButton::SupportsKeyboardFocus() && Skin.Kind == FAcUiButtonSkin::EKind::None;
+		if (bPlateEdge || !AcShellGamepad::ShowsFocus(*this))
 		{
 			return Layer;
 		}
@@ -234,6 +248,10 @@ public:
 	}
 
 private:
+	bool bIsGlyph = false;
+	bool bIsBare = false;
+	FAcUiPadLight PadLight;
+
 	int32 PaintButton(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const
@@ -244,6 +262,12 @@ private:
 			LayerId = PaintLuminous(Args, AllottedGeometry, OutDrawElements, LayerId, InWidgetStyle) + 1;
 			return SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
 				bParentEnabled);
+		}
+		if (bIsBare && bEnabled && FAcUiPadLight::IsOn(*this))
+		{
+			PadLight.PaintPlate(OutDrawElements, LayerId, AllottedGeometry, InWidgetStyle, IsPressed());
+			return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 1,
+				InWidgetStyle, bEnabled);
 		}
 		if (Skin.Kind != FAcUiButtonSkin::EKind::None)
 		{
@@ -284,6 +308,9 @@ private:
 		LightSeconds = Now;
 		PlateLight.Hover = FMath::FInterpConstantTo(PlateLight.Hover, IsHovered() ? 1.0f : 0.0f, Step, 7.0f);
 		PlateLight.Press = FMath::FInterpConstantTo(PlateLight.Press, IsPressed() ? 1.0f : 0.0f, Step, 14.0f);
+		// The pad's place is the one that glows.
+		PlateLight.Around = FMath::FInterpConstantTo(PlateLight.Around,
+			FAcUiPadLight::IsElsewhere(*this) ? 0.0f : 1.0f, Step, 6.0f);
 		PlateLight.Glow = AcUiSoftLight::GlowAt(Now, Luminous->bStill);
 		PlateLight.bFocusEdge = Luminous->bFocusEdge;
 		return AcUiSoftLight::PaintPlate(OutDrawElements, LayerId, AllottedGeometry, PlateLight,

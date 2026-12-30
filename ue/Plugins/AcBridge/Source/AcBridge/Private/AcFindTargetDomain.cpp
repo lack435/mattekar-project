@@ -17,6 +17,7 @@
 #include "MattekarPlayerSettings.h"
 #include "Util/AcAtomicFile.h"
 
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"

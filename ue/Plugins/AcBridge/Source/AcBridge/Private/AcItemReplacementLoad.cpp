@@ -15,6 +15,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "Tasks/Task.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/Package.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 // Loading a Remastered item's payload and building its mesh (ADR 0045). A payload's first sight used to read and

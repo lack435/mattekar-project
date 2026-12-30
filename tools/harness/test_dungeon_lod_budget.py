@@ -16,7 +16,7 @@ import lod_budget
 KITS = ROOT / 'ue/Content/Mattekar/Rendition/WorldArt/Dungeons'
 
 
-def load_dungeon_lod(thresholds):
+def load_dungeon_lod(thresholds, keep_measure=False):
     """dungeon_lod with an editor stub that reports these thresholds."""
     editor = SimpleNamespace(get_lod_screen_sizes=lambda mesh: thresholds)
     stub = SimpleNamespace(StaticMeshEditorSubsystem=object, get_editor_subsystem=lambda kind: editor)
@@ -24,7 +24,8 @@ def load_dungeon_lod(thresholds):
         spec = importlib.util.spec_from_file_location('tested_dungeon_lod', ROOT / 'ue/Tools/dungeon_lod.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-    module.measure = lambda mesh: [0.1, 0.1, 0.1]
+    if not keep_measure:
+        module.measure = lambda mesh: [0.1, 0.1, 0.1]
     return module
 
 
@@ -99,6 +100,37 @@ def sheet(columns, rows, height=lambda x, y: 0.0, size=1000.0):
             triangles.append((point(i, j), point(i + 1, j), point(i, j + 1)))
             triangles.append((point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)))
     return triangles
+
+
+class BrokenLevelTests(unittest.TestCase):
+    """An import is refused when a heavy mesh's first reduced level lost its surface."""
+
+    @staticmethod
+    def measure(*levels, heavy=200):
+        module = load_dungeon_lod([], keep_measure=True)
+        module.read_level = lambda mesh, level: levels[level]
+        mesh = SimpleNamespace(get_num_lods=lambda: len(levels), get_name=lambda: 'SM_Panel',
+                               get_bounds=lambda: SimpleNamespace(sphere_radius=700.0),
+                               get_path_name=lambda: EnforcementTests.DUNGEON + 'EarthTunnel/SM_Panel.SM_Panel')
+        with patch.object(budget, 'HEAVY_TRIANGLES', heavy):
+            return module.plan(mesh)[0]
+
+    def test_a_reduced_panel_that_keeps_its_edges_is_measured(self):
+        self.assertAlmostEqual(max(self.measure(sheet(12, 12), sheet(3, 3), sheet(1, 1))), 0.0, places=6)
+
+    def test_a_panel_that_lost_its_edge_is_refused(self):
+        # 40 cm off one side of 10 m: the p95 move alone reads 0.
+        short = [tuple((.96 * x, y, z) for x, y, z in t) for t in sheet(3, 3)]
+        self.assertAlmostEqual(budget.surface_move(sheet(12, 12), short), 0.0, places=6)
+        with self.assertRaisesRegex(RuntimeError, 'SM_Panel LOD1 is a broken reduction'):
+            self.measure(sheet(12, 12), short)
+
+    def test_a_web_over_an_opening_is_refused(self):
+        web = [((1000.0, 0.0, 0.0), (1500.0, 0.0, 0.0), (1000.0, 200.0, 0.0))]
+        with self.assertRaisesRegex(RuntimeError, 'LOD1 is a broken reduction'):
+            self.measure(sheet(12, 12), sheet(3, 3) + web)
+        # A light mesh swaps later instead.
+        self.measure(sheet(12, 12), sheet(3, 3) + web, heavy=1000)
 
 
 class SurfaceMoveTests(unittest.TestCase):
@@ -186,6 +218,17 @@ class SwapRuleTests(unittest.TestCase):
         sizes = budget.screen_sizes(4000.0, [2500.0, 6000.0, 15000.0])
         self.assertGreater(sizes[0], sizes[1])
         self.assertTrue(all(a > b for a, b in zip(sizes, sizes[1:])))
+
+    def test_a_mesh_is_fitted_outward_only(self):
+        def panel(z):
+            return [((0, 0, z), (100, 0, z), (100, 100, z)), ((0, 0, z), (100, 100, z), (0, 100, z))]
+        levels = [panel(0), panel(2), panel(2.1)]
+        near = lod_budget.screen_sizes(200.0, [300.0, 9000.0])
+        fitted = lod_budget.fitted_screen_sizes(levels, 200.0, near)
+        self.assertAlmostEqual(lod_budget.distance_for_size(200.0, fitted[1]), lod_budget.distance_for_move(2), delta=1)
+        self.assertAlmostEqual(fitted[2], near[2])
+        # A chain already inside the budget keeps the sizes it has, to the last digit.
+        self.assertEqual(lod_budget.fitted_screen_sizes(levels, 200.0, fitted), fitted)
 
     def test_reference_camera_matches_a_measured_engine_switch(self):
         # The earth inlet (radius 333 cm) at threshold .35 reached LOD1 at about 13 m at 16:9.

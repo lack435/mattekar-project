@@ -889,6 +889,82 @@ bool FAcTargetHudExamineOpensDetailsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetHudInspectItemTest,
+	"Mattekar.UI.TargetHud.InspectItem",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcTargetHudInspectItemTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcTargetHudTests;
+	constexpr int64 DrudgeIid = 0x80000031;
+	constexpr int64 WandIid = 0x80000032;
+	constexpr int64 RingIid = 0x80000033;
+	FHudLayoutTestViewport Viewport;
+	UAcUiModel* Model = NewObject<UAcUiModel>();
+	UAcMagicDomain* MagicDomain = FAcUiModelTestAccess::MakeMagicDomain();
+	UAcTargetHudWidget* Hud = CreateWidget<UAcTargetHudWidget>(Viewport.World, UAcTargetHudWidget::StaticClass());
+	if (!TestNotNull(TEXT("the target frame is created"), Hud))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Hud->RemoveFromParent(); };
+	NewObject<UAcUiWindowManager>()->Present(Hud);
+	FAcTargetHudWidgetTestAccess::BindModels(*Hud, *Model, *NewObject<UAcUiInventoryModel>(), *MagicDomain->GetModel());
+	auto Lines = [Hud]() { return Hud->IsShowingDetails() ? Hud->GetDetailsContent().ToText().ToString() : FString(TEXT("folded")); };
+	auto Answer = [Model](int64 Iid, int64 Value)
+	{
+		FAcUiAppraisal Appraisal = Appraised(Iid);
+		Appraisal.bHasValue = true;
+		Appraisal.Value = Value;
+		FAcUiModelTestAccess::ReceiveAppraisal(*Model, Appraisal);
+	};
+
+	// A gamepad keeps its target in the world, so the item never becomes the selection.
+	FAcUiModelTestAccess::ChangeSelection(*Model, Selected(DrudgeIid));
+	Answer(DrudgeIid, 11);
+	TestEqual(TEXT("the target's Details are folded"), Lines(), FString(TEXT("folded")));
+	Hud->Inspect(WandIid, TEXT("Academy Wand"));
+	TestTrue(TEXT("Inspect shows the item's, which wait for the answer"), Hud->IsInspecting() &&
+		Hud->GetDisplayedIid() == WandIid && Lines() == TEXT("Appraising..."));
+	Answer(WandIid, 22);
+	TestTrue(TEXT("and then say it"), Lines().Contains(TEXT("22")));
+	FAcUiSelection Hurt = Selected(DrudgeIid);
+	Hurt.bHealthValid = true;
+	Hurt.HealthFraction = 0.5f;
+	FAcUiModelTestAccess::ChangeSelection(*Model, Hurt);
+	Answer(DrudgeIid, 11);
+	TestTrue(TEXT("the target's news leaves them"), Hud->GetDisplayedIid() == WandIid && Lines().Contains(TEXT("22")));
+	Hud->Inspect(RingIid, TEXT("Ring"));
+	Answer(RingIid, 33);
+	TestTrue(TEXT("a second item's follow the first's"), Hud->GetDisplayedIid() == RingIid && Lines().Contains(TEXT("33")));
+	Hud->EndInspect();
+	TestTrue(TEXT("back in the game the target is there"), !Hud->IsInspecting() && Hud->GetDisplayedIid() == DrudgeIid);
+	TestEqual(TEXT("folded as it was"), Lines(), FString(TEXT("folded")));
+	FAcTargetHudWidgetTestAccess::ClickExamine(*Hud);
+	Hud->Inspect(WandIid, TEXT("Academy Wand"));
+	Hud->EndInspect();
+	TestTrue(TEXT("or open, with its lines"), Lines().Contains(TEXT("11")));
+	FAcTargetHudWidgetTestAccess::ClickCloseDetails(*Hud);
+
+	// The target dies while the item is looked at.
+	Hud->Inspect(WandIid, TEXT("Academy Wand"));
+	FAcUiModelTestAccess::ChangeSelection(*Model, FAcUiSelection());
+	TestEqual(TEXT("a target that is gone leaves the item shown"), Hud->GetDisplayedIid(), WandIid);
+	Hud->EndInspect();
+	TestEqual(TEXT("and nothing after it"), Hud->GetDisplayedIid(), int64{0});
+
+	// With no target to keep, and with the mouse, the item is the selection a frame later.
+	Hud->Inspect(WandIid, TEXT("Academy Wand"));
+	FAcUiModelTestAccess::ChangeSelection(*Model, Selected(WandIid));
+	Answer(WandIid, 44);
+	TestTrue(TEXT("Inspect with nothing targeted shows the item's"), !Hud->IsInspecting() && Lines().Contains(TEXT("44")));
+	FAcTargetHudWidgetTestAccess::ClickCloseDetails(*Hud);
+	Hud->Inspect(WandIid, TEXT("Academy Wand"));
+	TestTrue(TEXT("and unfolds them on the item selected already"), Lines().Contains(TEXT("44")));
+	return true;
+}
+
 // #2299: a stack's title is its count and the client's plural name ("25 Pyreals"), as retail's toolbar
 // names its selection; anything else, or a stack whose client name has not arrived, keeps the selection's.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTargetHudStackTitleTest,

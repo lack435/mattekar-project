@@ -10,6 +10,7 @@ from cragstone_structure_materials import finish, hilltop
 from import_cottage_props import promote
 from import_tower_house import create_mesh
 from manifest_io import write_json_atomic
+import measured_lod_switches
 import material_weather_intent as intent
 from material_weather_intent import exempt
 import authored_roof_weather as weather
@@ -68,6 +69,8 @@ def save_mesh(family, name, data, material, projected_repeat_centimeters=0):
     if (family == 'Tent' and data['role'] == 1) or (family == 'Windmill' and data['role'] == 3):
         mesh.set_editor_property('positive_bounds_extension', unreal.Vector(30,30,30))
         mesh.set_editor_property('negative_bounds_extension', unreal.Vector(30,30,30))
+    # The family's sizes are the nearest a level may leave at; a part whose levels differ more leaves later (#9871).
+    measured_lod_switches.fit(mesh)
     if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
         raise RuntimeError('Failed to save '+path)
     return mesh

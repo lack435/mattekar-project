@@ -33,8 +33,10 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Containers/Set.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Util/AcConsoleVariableOverride.h"
@@ -216,6 +218,69 @@ bool FAcCharacterSceneShowLookTest::RunTest(const FString&)
 	TestTrue(TEXT("switched on, the town asked for is drawn"),
 		Frame && Frame->PresentationFrame().PlayerLandblock == AcCharacterSceneSpots::Find(2).Landblock);
 	Scene->Deinitialize();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterSceneUnknownTest,
+	"Mattekar.UI.PreWorld.CharacterScene.UnknownStandsCloaked",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterSceneUnknownTest::RunTest(const FString&)
+{
+	FHudLayoutTestViewport Fixture;
+	UAcBridgeSubsystem* Bridge = NewObject<UAcBridgeSubsystem>(Fixture.World);
+	UAcCharacterSceneFigure* Figure = NewObject<UAcCharacterSceneFigure>(Bridge);
+	const FTransform Place(FRotator(0.0, 40.0, 0.0), FVector(100.0, 200.0, 300.0));
+	const auto Stand = [&Fixture, Bridge, Figure, &Place](TOptional<FAcComposedLook> Look, int64 Key)
+	{
+		Figure->SetLook(MoveTemp(Look), FAcCharacterSceneStance(), Key);
+		// It waits for its pipelines, and no longer than any figure.
+		const double Until = FPlatformTime::Seconds() + 20.0;
+		do
+		{
+			Figure->Update(*Fixture.World, *Bridge, Place, FVector::ZeroVector, 0.0, false, true);
+			FPlatformProcess::Sleep(0.005f);
+		} while (!Figure->IsWhole() && FPlatformTime::Seconds() < Until);
+	};
+	const auto FindActors = [Figure]
+	{
+		TArray<const AActor*> Actors;
+		Figure->AppendActors(Actors);
+		return Actors;
+	};
+	FAcComposedLook Unknown;
+	Unknown.bUnknown = true;
+	Stand(Unknown, 5);
+	const TArray<const AActor*> Standing = FindActors();
+	if (!TestTrue(TEXT("with none of the game's bodies loaded it stands"), Figure->IsShown() && Standing.Num() == 1))
+	{
+		return false;
+	}
+	const UStaticMeshComponent* Cloak = Standing[0]->FindComponentByClass<UStaticMeshComponent>();
+	TestTrue(TEXT("in view"), !Standing[0]->IsHidden() && Standing[0]->GetActorLocation().Equals(Place.GetLocation()));
+	const FBox Box = Cloak && Cloak->GetStaticMesh() ? Cloak->GetStaticMesh()->GetBoundingBox() : FBox(ForceInit);
+	TestTrue(TEXT("on the ground, taller than a human and no giant"),
+		FMath::IsNearlyZero(Box.Min.Z, 0.1) && Box.Max.Z > 185.0 && Box.Max.Z < 210.0);
+	const UMaterialInterface* Solid = Cloak ? Cloak->GetMaterial(0) : nullptr;
+	TestTrue(TEXT("solid, so that no fire behind it draws over it"), Solid && !IsTranslucentBlendMode(*Solid));
+	Figure->SetCustomDepth(false);
+	TestTrue(TEXT("its light edge does not go with the veil"), Cloak && Cloak->bRenderCustomDepth);
+
+	Stand(Unknown, 6);
+	int32 Seen = 0;
+	for (const AActor* Actor : FindActors())
+	{
+		Seen += Actor->IsHidden() ? 0 : 1;
+	}
+	TestEqual(TEXT("another unknown one takes its place alone"), Seen, 1);
+	Stand(TOptional<FAcComposedLook>(), 0);
+	TestFalse(TEXT("it leaves"), Figure->IsShown());
+	for (const AActor* Actor : FindActors())
+	{
+		TestTrue(TEXT("and nothing of it stays in view"), Actor->IsHidden());
+	}
+	Figure->Clear();
+	TestEqual(TEXT("nor anywhere, once the scene ends"), FindActors().Num(), 0);
 	return true;
 }
 

@@ -7,12 +7,14 @@
 #include "AcAutomationWorldReclaim.h"
 #include "AcFirstUseWaits.h"
 #include "AcGameThreadStallWatch.h"
+#include "AcHiddenFramePacing.h"
 #include "AcLobbyNativeServerData.h"
 #include "AcGamepad.h"
 #include "AcInstancedLod.h"
 #include "AcCrowdMenu.h"
 #include "AcInputActionCatalog.h"
 #include "AcLobbyDomain.h"
+#include "AcDryGround.h"
 #include "AcMusicSampleBank.h"
 #include "AcOriginalViewIndoor.h"
 #if AC_WITH_MCP_SERVER
@@ -85,10 +87,12 @@ public:
 		AcLobbyServerData::ApplyStartupDefault();
 		AcInstancedLod::ApplyLodFadeStartupDefault();
 		AcGamepad::ApplyStartupDefault();
+		FAcDryGround::ApplyStartupDefaults();
 		AcShadowCasterRefresh::Startup();
 		AcAutomationWorldReclaim::Startup();
 		AcAutomationScalabilityHold::Startup();
 		AcGameThreadStallWatchdog::Startup();
+		AcHiddenFramePacing::StartupIfHidden();
 		AcFirstUseWaits::StartupIfRequested();
 		AcUiPresentation::InstallTestThemeHold();
 #if AC_WITH_MCP_SERVER
@@ -127,6 +131,7 @@ public:
 		AcAutomationWorldReclaim::Shutdown();
 		AcAutomationScalabilityHold::Shutdown();
 		AcGameThreadStallWatchdog::Shutdown();
+		AcHiddenFramePacing::Shutdown();
 		AcFirstUseWaits::Shutdown();
 		AcUiPresentation::UninstallTestThemeHold();
 #if !UE_BUILD_SHIPPING

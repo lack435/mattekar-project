@@ -39,7 +39,6 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tools"))
 
-from tools import commit_charge  # noqa: E402
 from tools.rendition import classic_runtime_policy_v1 as classic_runtime_policy  # noqa: E402
 from tools.content_pipeline_contract import EDITOR_RECONCILE_DEFERRED  # noqa: E402
 from tools.rendition import authority_v1 as authority  # noqa: E402
@@ -63,7 +62,8 @@ from tools.rendition import biome_family_dressing_tier_v1 as biome_family_dressi
 from tools.rendition import biome_ground_fields_tier_v1 as biome_ground_fields  # noqa: E402
 from tools.rendition import biome_town_wear_tier_v1 as biome_town_wear  # noqa: E402
 from tools.rendition import meshrep_cache_v1 as meshrep_cache  # noqa: E402
-from tools.rendition import process_speed, production_pack_v1 as production  # noqa: E402
+from tools.rendition import export_memory_v1 as export_memory, process_speed  # noqa: E402
+from tools.rendition import production_pack_v1 as production  # noqa: E402
 from tools.rendition import step_equivalence_v1 as step_equivalence  # noqa: E402
 from tools.rendition.cookless_export_cache_v1 import (  # noqa: E402  (re-exported)
     EXPORT_CACHE_SCHEMA, INPUT_HASH_CACHE_NAME, SealedInputHashCache, _evict_cache_entry,
@@ -96,10 +96,9 @@ DAT_OVERLAY_HEADER = dat_source.DAT_OVERLAY_HEADER
 
 def _default_export_workers() -> int:
     logical_cpus = os.cpu_count() or 1
-    # Eight independent DAT readers helped on a 32-thread Windows host and on a 20-thread one
-    # (an uncached export 97.5 s -> 87.5 s, about 16 GiB at its peak; #8044). Limit that path to
-    # machines that also have headroom in both physical RAM and system commit.
-    if logical_cpus >= 16 and commit_charge.available_worker_memory() >= 32 * (1 << 30):
+    # Eight steps at once beat four on a 32-thread PC (53 s against 67 s), and four are no faster than two
+    # on 8 threads (#8044). Free memory lowers this while the export runs (export_memory_v1).
+    if logical_cpus >= 16:
         return 8
     return max(1, min(4, (logical_cpus + 3) // 4))
 
@@ -136,6 +135,8 @@ class ExportStep:
     previous_output_args: tuple[str, ...] = ()
     # Bump when the same inputs now give different outputs: a developer launch re-runs the step (#5568).
     version: int = 1
+    # The most memory the step holds at once, workers included, on a PC with many cores (#8044).
+    memory_mib: int = 256
 
 
 def configure_cache(cache: Path) -> None:
@@ -263,7 +264,8 @@ def cookless_export_steps(dat, loose_root, source_dir):
     shared_corpora = [loose_root / "runtime-bound-mesh-corpus.accontent",
                       loose_root / "runtime-particle-meshes.accontent"]
     def step(label, command, outputs, *, inputs=(), producer_script=None, producer_inputs=(),
-             uses_datpipe=True, after=(), previous_output=None, previous_output_args=(), version=1):
+             uses_datpipe=True, after=(), previous_output=None, previous_output_args=(), version=1,
+             memory_mib=256):
         return ExportStep(
             label=label,
             command=tuple(str(value) for value in command),
@@ -275,6 +277,7 @@ def cookless_export_steps(dat, loose_root, source_dir):
             after=tuple(after),
             previous_output=Path(previous_output) if previous_output is not None else None,
             previous_output_args=tuple(str(value) for value in previous_output_args), version=version,
+            memory_mib=memory_mib,
         )
 
     water_script = REPO / "tools" / "water" / "reconstruction_v1.py"
@@ -292,7 +295,7 @@ def cookless_export_steps(dat, loose_root, source_dir):
               loose_root / "landblock_envcells.bin",
               loose_root / "landblock_envcell_portals.bin",
               loose_root / "landblock_terrain_cut.bin",
-              loose_root / "envcell_shapes.json"], version=2),
+              loose_root / "envcell_shapes.json"], version=2, memory_mib=1050),
         step("water reconstruction source", dp(["export-water-reconstruction-source", "--out", lr]),
              [water_source]),
         step("build water reconstruction artifacts", water_command,
@@ -306,7 +309,7 @@ def cookless_export_steps(dat, loose_root, source_dir):
                                      / "water-beach-fort-reference.json"],
              uses_datpipe=False, previous_output=previous_water_report,
              previous_output_args=["--previous-report", "{previous_output}",
-                                   "--allow-incompatible-previous"]),
+                                   "--allow-incompatible-previous"], memory_mib=1300),
         step("terrain world", dp(["export-terrain-world", "--out", lr]),
              [loose_root / "terrain_control.bin", loose_root / "terrain_world.bin"]),
         step("biome production source", dp(["export-biome-production-source", "--out", lr]),
@@ -316,7 +319,7 @@ def cookless_export_steps(dat, loose_root, source_dir):
         # whole-world tier ships in the Base (issue #1295, biome_coverage_tier_v1).
         step("biome scenery footprints",
              dp(["export-biome-scenery-footprints", "--all", "--out", lr]),
-             [loose_root / "biome_scenery_footprints_v1.acbf"]),
+             [loose_root / "biome_scenery_footprints_v1.acbf"], memory_mib=800),
         step("build biome production artifacts", biome_command,
              [biome_output / "biome_dressing.bin", biome_output / "biome_exclusions.bin",
               biome_output / "biome_species_bindings.json", biome_output / "dynamic_bounds.bin",
@@ -337,14 +340,14 @@ def cookless_export_steps(dat, loose_root, source_dir):
                               *(REPO / "ue" / "SourceArt" / "Mattekar" / "Rendition" / "Biome"
                                 / "R3" / "VolcanicFractureRelief" / f"volcanic-fracture-{name}.mesh.json"
                                 for name in ("crown", "flakes", "ribbon", "shelf", "split"))],
-             uses_datpipe=False),
+             uses_datpipe=False, memory_mib=1250),
         # --- the long runtime corpora (.accontent) ---
         step("runtime restored textures", dp(["export-runtime-restored-textures", "--out", lr]),
              [loose_root / "runtime-restored-textures.accontent",
               loose_root / "runtime-restored-particles.json",
               loose_root / "runtime-restored-spell-icons.json",
               loose_root / "runtime-restored-item-icons.json",
-              loose_root / "runtime-restored-sky.json"]),
+              loose_root / "runtime-restored-sky.json"], memory_mib=700),
         # Restored Characters (#2722): the joint tables of every human and creature Setup; the game
         # rounds the pieces itself.
         step("runtime restored characters",
@@ -352,17 +355,17 @@ def cookless_export_steps(dat, loose_root, source_dir):
                  str(REPO / "re" / "tools" / "data" / "setup_motiontable.world.json"), "--out", lr]),
              [loose_root / "runtime-restored-parts.accontent",
               loose_root / "runtime-restored-parts.json"],
-             inputs=[REPO / "re" / "tools" / "data" / "setup_motiontable.world.json"]),
+             inputs=[REPO / "re" / "tools" / "data" / "setup_motiontable.world.json"], memory_mib=300),
         # Zero-cook world-art A1: the broadened bound-mesh corpus carries every renderable 0x02 Setup
         # (composed from parts, keyed by Setup DID) so live objects render real meshes instead of cubes,
         # superseding the single-DID runtime-bound-mesh-0x02000001 slice.
         step("runtime bound mesh corpus",
              dp(["export-runtime-bound-static-mesh-corpus", "--out", lr]),
-             [loose_root / "runtime-bound-mesh-corpus.accontent"]),
+             [loose_root / "runtime-bound-mesh-corpus.accontent"], memory_mib=1100),
         step("weather coverage world", dp(["export-coverage", "--all", "--out", lr]),
-             [loose_root / "landblock_coverage.bin", loose_root / "landblock_coverage.json"]),
+             [loose_root / "landblock_coverage.bin", loose_root / "landblock_coverage.json"], memory_mib=550),
         step("runtime item icons", dp(["export-runtime-item-icons", "--out", lr]),
-             [loose_root / "runtime-item-icons.accontent"]),
+             [loose_root / "runtime-item-icons.accontent"], memory_mib=700),
         # Zero-cook world-art A2a: the broadened rig corpus carries every renderable skeletal Setup's
         # rig + idle loop (idle normalized per-Setup), so live characters/creatures render as animated
         # bodies instead of cubes -- superseding the single-DID runtime-rig-0x02000001 slice. The
@@ -372,7 +375,7 @@ def cookless_export_steps(dat, loose_root, source_dir):
              dp(["export-runtime-rig-corpus", "--map",
                  str(REPO / "re" / "tools" / "data" / "setup_motiontable.world.json"), "--out", lr]),
              [loose_root / "runtime-rig-corpus.accontent"],
-             inputs=[REPO / "re" / "tools" / "data" / "setup_motiontable.world.json"], version=2),
+             inputs=[REPO / "re" / "tools" / "data" / "setup_motiontable.world.json"], version=2, memory_mib=1200),
         # --- the small runtime corpora and DAT-authored semantics ---
         step("runtime terrain array", dp(["export-runtime-terrain-array", "--out", lr]),
              [loose_root / "runtime-terrain-array.acta"]),
@@ -380,7 +383,7 @@ def cookless_export_steps(dat, loose_root, source_dir):
         # terrain textures (DAT-derived Local content; never part of the Base).
         step("runtime restored terrain array",
              dp(["export-runtime-terrain-array-restored", "--out", lr]),
-             [loose_root / "runtime-terrain-array-restored.acta"]),
+             [loose_root / "runtime-terrain-array-restored.acta"], memory_mib=650),
         # The product cursor catalog (hotspots, roles) is a real input: a hotspot fix must re-export
         # an installed corpus, not reuse the cached one (issue #2622).
         step("runtime cursors", dp(["export-runtime-cursors", "--out", lr]),
@@ -421,10 +424,11 @@ def cookless_export_steps(dat, loose_root, source_dir):
         # the shared corpora carry byte for byte. Pure DAT exports (datpipe encodes the mip chains).
         step("runtime original view entities",
              dp(["export-runtime-original-view-entities", *shared_corpora, "--out", lr]),
-             [loose_root / "runtime-original-view-entities.accontent"], inputs=shared_corpora),
+             [loose_root / "runtime-original-view-entities.accontent"], inputs=shared_corpora, memory_mib=1200),
         step("runtime original view scenery",
              dp(["export-runtime-original-view-scenery", *shared_corpora, "--out", lr]),
-             [loose_root / "runtime-original-view-scenery.accontent"], inputs=shared_corpora, version=2),
+             [loose_root / "runtime-original-view-scenery.accontent"], inputs=shared_corpora, version=2,
+             memory_mib=1050),
         # Canonical source programs are already runtime-shaped Local JSON. They remain separate
         # from legacy flattened playback maps and use the same content hashing/staging contract.
         step("particle program catalog", dp(["export-particle-programs", "--out", str(loose_root)]),
@@ -433,8 +437,9 @@ def cookless_export_steps(dat, loose_root, source_dir):
         step("objects world", dp(["export-objects", "--all", *sidecars, "--out", lr]),
              [loose_root / "landblock_objects.bin", loose_root / "landblock_scenery.bin",
               loose_root / "landblock_object_cells.bin"],
-             # Both whole-world exporters also emit overlapping diagnostic gfxobj_*.gltf sidecars.
-             after=["runtime envcell shapes + envcell bins"]),
+             # Both whole-world exporters emit overlapping diagnostic gfxobj_*.gltf sidecars, except in
+             # a player's run, which writes none (issue #8044).
+             after=[] if sidecars else ["runtime envcell shapes + envcell bins"], memory_mib=500),
         # --- raw sources transformed or pair-staged after every producer succeeds ---
         step("setup particle source manifest", dp(["export-particles", "--out", sd]),
              [source_dir / "setup_particles.json"]),
@@ -595,6 +600,9 @@ def _step_fingerprint(step, dat_fingerprint, datpipe_fingerprint, *, loose_root=
     return fingerprint
 
 
+OUT_OF_MEMORY = "ran out of memory"
+
+
 def _execute_export_step(step, scratch_dir):
     """Run one cache miss without touching shared cache state.
 
@@ -623,6 +631,8 @@ def _execute_export_step(step, scratch_dir):
                 command.extend(value.format(previous_output=str(preserved))
                                for value in step.previous_output_args)
         if not _run(step.label, command, task_timings):
+            if task_timings and export_memory.ran_out(task_timings[-1][2]):
+                return OUT_OF_MEMORY, None, task_timings
             failure = f"exit code {task_timings[-1][2]}" if task_timings else "process failed before reporting an exit code"
             return failure, None, task_timings
     except subprocess.TimeoutExpired as exc:
@@ -691,13 +701,31 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
     completed = set()
     running = {}
     failures = []
+    waiting = {}  # cache misses, in the order found, until there is memory to start them beside the others
+    alone = {}  # steps that ran out of memory: each gets one more try, and from then on nothing runs beside another
+    retried = set()
+    memory = export_memory.MemoryBudget()
+
+    def start(miss):
+        future = executor.submit(_execute_export_step, miss[0], Path(cache_path).parent)
+        running[future] = miss
+        memory.claim(miss[0])
+
+    def start_what_fits():
+        for misses in (alone, waiting):
+            for label, miss in list(misses.items()):
+                if len(running) < max_workers and memory.fits(miss[0]):
+                    start(misses.pop(label))
 
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="cookless-export") as executor:
-        while pending or running:
+        while pending or running or waiting or alone:
             # Preserve declaration order among equally-ready work for stable submission and warm-hit order.
             made_progress = True
             while not failures and made_progress and len(running) < max_workers:
                 made_progress = False
+                start_what_fits()
+                if len(running) >= max_workers:
+                    break
                 for label, step in list(pending.items()):
                     if not dependencies[label].issubset(completed):
                         continue
@@ -745,8 +773,7 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                     if step.label in entries:
                         del entries[step.label]
                         save_cache(f"invalidating {step.label}")
-                    future = executor.submit(_execute_export_step, step, Path(cache_path).parent)
-                    running[future] = (step, fingerprint, producer_fingerprint)
+                    waiting[label] = (step, fingerprint, producer_fingerprint)
                     break
 
             if not running:
@@ -760,12 +787,19 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
 
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for future in done:
-                step, fingerprint, producer_fingerprint = running.pop(future)
+                miss = step, fingerprint, producer_fingerprint = running.pop(future)
+                memory.release(step)
                 try:
                     failure, current_stats, task_timings = future.result()
                 except Exception as exc:
                     failure, current_stats, task_timings = f"{type(exc).__name__}: {exc}", None, []
                 timings.extend(task_timings)
+                if failure == OUT_OF_MEMORY and step.label not in retried:
+                    print(f"[cookless] {step.label} ran out of memory; trying it once more on its own", flush=True)
+                    retried.add(step.label)
+                    alone[step.label] = miss
+                    max_workers = 1
+                    continue
                 if failure is not None:
                     failures.append((step.label, failure))
                     continue
@@ -792,6 +826,10 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
         sealed_hash_cache.save()
 
     # Report after the other workers finish printing.
+    if any(failure == OUT_OF_MEMORY for _, failure in failures):
+        # Setup titles this for what it is; dat_error carries the text, which an older Setup shows too.
+        print("[ACPACK] out_of_memory", flush=True)
+        _dat_validation_error(export_memory.PLAYER_MESSAGE)
     for label, failure in failures:
         _report_export_failure(label, failure, failure_lines)
     return not failures
@@ -1089,6 +1127,9 @@ def _main_body(argv, slot_stack):
     parser.add_argument("--verify-local", action="store_true",
                         help="Setup repair: bypass DAT/sealed-file reuse shortcuts and verify "
                              "cached outputs and Local loose files by SHA-256")
+    parser.add_argument("--reuse-held-slot", action="store_true",
+                        help="succeed when a running game holds this very source's finished Local slot; "
+                             "for Setup's folder worker, which runs beside the game")
     parser.add_argument("--no-export-cache", action="store_true",
                         help="run every export step and refresh the content-hash cache")
     parser.add_argument("--export-workers", type=int, default=DEFAULT_EXPORT_WORKERS,
@@ -1230,7 +1271,15 @@ def _main_body(argv, slot_stack):
             print(f"[cookless] Local DAT source: {source_record['key']}", flush=True)
         if valid and args.in_place:
             local = stage / "Mattekar" / "Content" / "Mattekar" / "Rendition" / "Local"
-            activation.require_unheld(local / source_record["key"] if source_record else local)
+            try:
+                activation.require_unheld(local / source_record["key"] if source_record else local)
+            except activation.InstallLockHeld:
+                if not (args.reuse_held_slot and source_record and dat_source.register_held_slot(
+                        local, source_record, make_default=not args.additional_dat_source)):
+                    raise
+                print("[cookless] a running game uses this source's finished Local set; nothing to prepare", flush=True)
+                _mark(phase_number, len(phases), "validate", "ok", time.monotonic() - started)
+                return 0
     except activation.InstallLockHeld as exc:
         _report_install_in_use(exc)
         valid = False

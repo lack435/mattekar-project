@@ -93,6 +93,38 @@ bool FAcEnvCellEnclosureTest::RunTest(const FString&)
 	return true;
 }
 
+// The clouds are not traced where no sky can show, and only there.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcEnvCellSkyOutOfSightTest, "Mattekar.Weather.CloudsWhereSkyShows",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcEnvCellSkyOutOfSightTest::RunTest(const FString&)
+{
+	using AcEnvCellEnclosure::IsSkyOutOfSight;
+	TMap<uint32, FAcEnvCell> Cells;
+	const auto See = [&Cells](uint16 A, uint16 B)
+	{
+		Cells[EnclosureBlock | A].Visible.Add(B);
+		Cells[EnclosureBlock | B].Visible.Add(A);
+	};
+	// An entrance room, a stair that sees it, a passage that sees the stair, a hall that sees the passage.
+	AddEnclosureCell(Cells, 0x0100, true);
+	for (uint16 Index = 0x0101; Index <= 0x0103; ++Index)
+	{
+		AddEnclosureCell(Cells, Index, false);
+		See(Index - 1, Index);
+	}
+	TestFalse(TEXT("A room that sees outside"), IsSkyOutOfSight(Cells, EnclosureBlock | 0x0100));
+	TestFalse(TEXT("A closed stair that sees the entrance room"), IsSkyOutOfSight(Cells, EnclosureBlock | 0x0101));
+	TestFalse(TEXT("The passage: its camera may stand in the stair"), IsSkyOutOfSight(Cells, EnclosureBlock | 0x0102));
+	TestTrue(TEXT("The hall below"), IsSkyOutOfSight(Cells, EnclosureBlock | 0x0103));
+	// Not loaded or not classified: the sky may show.
+	TestFalse(TEXT("A missing cell"), IsSkyOutOfSight(Cells, EnclosureBlock | 0x0199));
+	Cells.Add(EnclosureBlock | 0x0104);
+	See(0x0103, 0x0104);
+	TestFalse(TEXT("A hall that sees a cell of unknown kind"), IsSkyOutOfSight(Cells, EnclosureBlock | 0x0103));
+	return true;
+}
+
 // Lit translucent wall art keeps the sun out of buildings, their closed rooms included, and reads the light volume in
 // dungeons only (#9168).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonVolumeLightingTest, "Mattekar.SurfaceResponse.DungeonVolumeLighting",

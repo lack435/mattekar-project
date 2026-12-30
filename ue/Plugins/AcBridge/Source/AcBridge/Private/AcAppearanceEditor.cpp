@@ -5,6 +5,7 @@
 #include "AcAppearanceEditor.h"
 
 #include "AcAppearanceEditorRows.h"
+#include "AcPadRow.h"
 #include "AcPreWorldCreationAppearance.h"
 #include "AcPreWorldCreationStep.h"
 #include "AcTextStyle.h"
@@ -144,7 +145,9 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 		{
 			FindOrAddStepper(Row);
 			const bool bPicker = !bCompact && Pickers.Contains(static_cast<int32>(Row.Field));
-			if (UWidget* RowWidget = StepperRows.FindRef(AcAppearanceEditorRows::RowKey(Row.Field, Row.Index)))
+			const int32 Key = AcAppearanceEditorRows::RowKey(Row.Field, Row.Index);
+			UWidget* const Whole = PadRows.FindRef(Key);
+			if (UWidget* RowWidget = Whole ? Whole : StepperRows.FindRef(Key).Get())
 			{
 				Panel->AddChildToVerticalBox(RowWidget)->SetPadding(
 					FMargin(0.0f, Row.bStartsGroup && &Row != &Rows[0] ? 14.0f : 3.0f, 0.0f, bPicker ? 1.0f : 3.0f));
@@ -219,7 +222,16 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 			RestoreStepper = Stepper;
 		}
 	}
-	if (RestoreStepper)
+	UAcPadRow* const RestoreRow = RestoreStepper && PendingFocusDirection == 0 ? FindPadRow(*RestoreStepper) : nullptr;
+	if (RestoreRow)
+	{
+		if (!RestoreRow->HasKeyboardFocus())
+		{
+			FocusRequested.ExecuteIfBound(*RestoreRow);
+		}
+		bHasPendingFocus = false;
+	}
+	else if (RestoreStepper)
 	{
 		// The same arrow, or its sibling once it stops at a bound; while both are off (an operation
 		// pending) the memory waits for the next rebind.
@@ -414,8 +426,81 @@ UAcUiStepper* UAcAppearanceEditor::FindFocusedStepper(int32& OutDirection) const
 			OutDirection = 1;
 			return Stepper;
 		}
+		if (const UAcPadRow* const Row = PadRows.FindRef(Entry.Key); Row && Row->HasKeyboardFocus())
+		{
+			return Stepper;
+		}
 	}
 	return nullptr;
+}
+
+TArray<UAcPadRow*> UAcAppearanceEditor::GetShownPadRows() const
+{
+	TArray<UAcPadRow*> Shown;
+	for (const int32 Key : LaidOutKeys)
+	{
+		if (UAcPadRow* const Row = PadRows.FindRef(Key))
+		{
+			Shown.Add(Row);
+		}
+	}
+	return Shown;
+}
+
+UAcPadRow* UAcAppearanceEditor::FindFocusedPadRow() const
+{
+	const TArray<UAcPadRow*> Shown = GetShownPadRows();
+	UAcPadRow* const* const Row = Shown.FindByPredicate([](const UAcPadRow* Each) { return Each->HasKeyboardFocus(); });
+	return Row ? *Row : nullptr;
+}
+
+UAcPadRow* UAcAppearanceEditor::FindPadRow(const UWidget& Control) const
+{
+	const UWidget* Up = &Control;
+	while (Up && !Up->IsA<UAcPadRow>())
+	{
+		// An arrow is its stepper's, which is no panel.
+		const UWidget* const Parent = Up->GetParent();
+		Up = Parent ? Parent : Up->GetTypedOuter<UAcUiStepper>();
+	}
+	const TArray<UAcPadRow*> Shown = GetShownPadRows();
+	UAcPadRow* const* const Mine = Shown.FindByPredicate([Up](const UAcPadRow* Each) { return Each == Up; });
+	return Mine ? *Mine : nullptr;
+}
+
+UWidget* UAcAppearanceEditor::FindPadRowControl(const UAcPadRow& Row) const
+{
+	for (const int32 Key : LaidOutKeys)
+	{
+		const UAcUiStepper* const Stepper = PadRows.FindRef(Key) == &Row ? Steppers.FindRef(Key) : nullptr;
+		if (!Stepper)
+		{
+			continue;
+		}
+		const int32 Field = static_cast<int32>(Stepper->GetPayload().Id);
+		if (const FAcPreWorldAppearancePicker* const Picker = ShownPickers.Find(Field))
+		{
+			const UPanelWidget* const Swatches = PickerRows.FindRef(Field);
+			return Swatches ? Swatches->GetChildAt(FMath::Max(Picker->Selected, 0)) : nullptr;
+		}
+		return Stepper->GetIncreaseButton()->GetIsEnabled() ? Stepper->GetIncreaseButton() : Stepper->GetDecreaseButton();
+	}
+	return nullptr;
+}
+
+bool UAcAppearanceEditor::StepFocusedSwatches(int32 Direction)
+{
+	const UAcPadRow* const Row = FindFocusedPadRow();
+	const UWidget* const Chosen = Row ? FindPadRowControl(*Row) : nullptr;
+	if (!Chosen || !FindChosenSwatch(*Chosen))
+	{
+		return false;
+	}
+	if (UAcUiButton* const Beside = FindSwatchBeside(*Chosen, Direction))
+	{
+		PickSwatch(*Beside);
+	}
+	return true;
 }
 
 void UAcAppearanceEditor::ShowNumber(EAcPreWorldCreationField Field, int32 Index, int32 Value)
@@ -559,6 +644,12 @@ UAcUiStepper* UAcAppearanceEditor::FindOrAddStepper(const FAcPreWorldCreationCho
 		UHorizontalBoxSlot* StepperSlot = RowBox->AddChildToHorizontalBox(Stepper);
 		StepperSlot->SetSize(AppearanceEditorFill(0.58f));
 		StepperSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	if (bCompact && !bWindowHost)
+	{
+		UAcPadRow* const Whole = WidgetTree->ConstructWidget<UAcPadRow>(UAcPadRow::StaticClass(), FName(Stem + TEXT("PadRow")));
+		Whole->SetContent(RowBox);
+		PadRows.Add(Key, Whole);
 	}
 	Steppers.Add(Key, Stepper);
 	StepperRows.Add(Key, RowBox);

@@ -381,6 +381,9 @@ private:
 	void ExpireSalvage(double Now);
 	void SettleWatchedSalvage(double Now);
 	uint32 ExplainCraftingError(uint32 ErrorCode) const;
+	void ObserveCraftingStanceRefusal(const AcCore::FInboundMessage& Message);
+	/** Say an error in retail's words, a refusal of the player's action where it may be one. False when it has none. */
+	bool PostWeenieErrorNotice(uint32 ErrorCode, bool bMayRefuse);
 	bool IsSalvageBagUseDropped() const;
 	void ObserveConfirmation(const uint8* Data, size_t Size, double Now, uint32 DecalRecordSequence = 0);
 	void SendConfirmation(const FAcNativeConfirmationAnswer& Answer, double Now);

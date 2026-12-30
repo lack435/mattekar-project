@@ -145,7 +145,12 @@ static bool AcChatIsPortalRefusal(const FString& Text)
 		TEXT("You must complete a quest to interact with that portal."),
 		// ACE's own magic line beside QuestSolvedTooLongAgo (0x0446), which the client words with no text.
 		TEXT("You completed the quest this portal requires too long ago!"),
-		TEXT("You must be a guest in this house to interact with that portal.")};
+		TEXT("You must be a guest in this house to interact with that portal."),
+		// GDLE sends its portals' refusals as text of its own, as magic lines too.
+		TEXT("You are not powerful enough to use this portal yet."),
+		TEXT("You are too powerful to use this portal."),
+		TEXT("You try to enter the portal but there is no effect."),
+		TEXT("This portal has no destination set.")};
 	for (const TCHAR* const Refusal : Refusals)
 	{
 		if (Text.Equals(Refusal, ESearchCase::CaseSensitive))

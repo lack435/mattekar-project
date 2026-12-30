@@ -1,8 +1,10 @@
 #include "MattekarRepresentationPlanning.h"
 
 #include "Algo/Sort.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StringConv.h"
 #include "MattekarRenditionCatalog.h"
+#include "Templates/Tuple.h"
 #if !defined(MATTEKAR_BOOTSTRAP_PARSER_ONLY)
 #include "MattekarMeshRepresentation.h"
 #endif

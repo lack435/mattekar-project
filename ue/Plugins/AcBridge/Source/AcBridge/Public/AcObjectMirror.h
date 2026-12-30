@@ -557,6 +557,8 @@ public:
 		const uint32* Parent = HeldObjectParents.Find(ObjectId);
 		return Parent ? *Parent : 0;
 	}
+	/** Everything this tick's attachment records parent to HolderId (its weapon, shield and ammunition). */
+	void GetHeldObjects(uint32 HolderId, TArray<uint32>& OutObjectIds) const;
 
 private:
 	friend class FAcObjectMirrorHeldObjectsTest;

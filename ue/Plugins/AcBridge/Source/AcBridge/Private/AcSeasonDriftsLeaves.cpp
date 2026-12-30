@@ -53,12 +53,7 @@ static bool HasAutumnCrown(const UStaticMeshComponent& Mesh)
 
 static bool IsLeafyMoundMesh(const UStaticMesh* Mesh)
 {
-	if (!Mesh)
-	{
-		return false;
-	}
-	const FName Name = Mesh->GetFName();
-	return Name == TEXT("darkmoss-cushion") || Name == TEXT("darkmoss-crescent") || Name == TEXT("darkmoss-lobe");
+	return Mesh && AcSeasonVegetation::IsLeafyMoundMeshName(Mesh->GetFName());
 }
 
 void UAcWorldStreamer::VisitLeafyMounds(uint32 Word, const FBox& Search,

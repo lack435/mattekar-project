@@ -15,10 +15,18 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lod_budget
 from lod_budget import (BUDGET_PX, CAMERA_FOV_DEGREES, MINIMUM_STEP, distance_for_move,  # noqa: F401
-                        distance_for_size, move_px, screen_sizes, surface_move)
+                        distance_for_size, move_px, screen_sizes, strayed_shares, surface_distances,
+                        surface_move, typical_move)
 
 MIN_SWAP_CM = (2500.0, 6000.0, 15000.0)
 FIXTURE_MIN_SWAP_CM = (1000.0, 2500.0, 6000.0)
+# A heavy mesh's first reduced level must keep its surface: at most MOST_STRAYED of either level may
+# lie farther than STRAY_CM from the other. The p95 move cannot see a lost edge or a small web, and
+# where it does see a broken level it only swaps later, so the mesh draws in full from everywhere.
+# A light mesh reduces to a hundred triangles or so, strays by nature, and costs nothing in full.
+HEAVY_TRIANGLES = 40000
+STRAY_CM = 5.0
+MOST_STRAYED = .02
 # Every kit folder under WorldArt/Dungeons is one of these. Saving a mesh enforces its
 # floors, and a harness test fails on a kit folder listed in neither.
 KIT_FLOORS = {'EarthTunnel': MIN_SWAP_CM, 'FurnishedChamber': MIN_SWAP_CM, 'TombOfTheDead': MIN_SWAP_CM,

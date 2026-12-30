@@ -113,9 +113,8 @@
                         Asheron's Call. Nothing from the original game is downloaded or shared:
                         your game files stay on this computer.
                     </TextBlock>
-                    <TextBlock Style="{StaticResource Codex.Label}" Margin="0,14,0,4" Text="You will need"/>
-                    <!-- Replaced at start-up: the disk line with DiskSpace's figures, and the download line
-                         with the size setup-package measured from the hosted release. -->
+                    <TextBlock x:Name="NeedsLabel" Style="{StaticResource Codex.Label}" Margin="0,14,0,4" Text="You will need"/>
+                    <!-- The download line is replaced at start-up with the size setup-package measured from the hosted release. -->
                     <ItemsControl x:Name="NeedsList" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -127,11 +126,17 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                         <sys:String>Your Asheron's Call folder, the one with the .dat files</sys:String>
-                        <sys:String>Free disk space</sys:String>
                         <sys:String>An internet connection for a download of about 12 GB</sys:String>
                         <sys:String>About ten minutes</sys:String>
                     </ItemsControl>
-                    <TextBlock x:Name="TypicalHint" Style="{StaticResource Codex.Caption}" Margin="0,16,0,0"/>
+                    <!-- Where it goes, and whether there is room (#10392). -->
+                    <DockPanel Margin="0,14,0,4">
+                        <Button x:Name="ChangeFolderLink" DockPanel.Dock="Right" Style="{StaticResource Codex.LinkButton}"
+                                Content="Change folder" VerticalAlignment="Bottom" Margin="12,0,0,0" Click="OnChangeFolder"/>
+                        <TextBlock x:Name="PlaceLabel" Style="{StaticResource Codex.Label}" Text="Install folder"/>
+                    </DockPanel>
+                    <TextBlock x:Name="PlaceText" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="RoomText" Style="{StaticResource Codex.Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                     <Button Style="{StaticResource Codex.LinkButton}" Margin="0,12,0,0" Click="OnCustom"
                             Content="Choose game files or install another channel"/>
                     <!-- Only for an existing install: its mods (ADR 0050). -->
@@ -206,6 +211,8 @@
                                  VerticalContentAlignment="Center"/>
                     </DockPanel>
                     <TextBlock x:Name="DoneNote" Style="{StaticResource Codex.Caption}" Margin="0,16,0,0"/>
+                    <Button x:Name="OtherFolderBtn" Style="{StaticResource Codex.PrimaryButton}" Margin="0,16,0,0" HorizontalAlignment="Left"
+                            Content="Choose another folder" Visibility="Collapsed" Click="OnOtherFolder"/>
                     <Button x:Name="SaveLogsBtn" Style="{StaticResource Codex.PrimaryButton}" Margin="0,16,0,0"
                             HorizontalAlignment="Left" Content="Save logs for support"
                             Visibility="Collapsed" Click="OnSaveLogs"/>
@@ -282,6 +289,22 @@
                                TextWrapping="Wrap"/>
                 </StackPanel>
 
+                <!-- where Mattekar goes: a first install's folder, or a move's (#10392) -->
+                <StackPanel x:Name="StepFolder" Visibility="Collapsed">
+                    <TextBlock x:Name="FolderHeading" Style="{StaticResource Codex.Heading}" Text="Install folder"/>
+                    <Border Style="{StaticResource Codex.Rule}"/>
+                    <TextBlock x:Name="FolderIntro" Style="{StaticResource Codex.Body}" Margin="0,0,0,12"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse..." Margin="8,0,0,0" Click="OnBrowseFolder"/>
+                        <TextBox x:Name="FolderBox" TextChanged="OnFolderChanged" VerticalContentAlignment="Center"
+                                 AutomationProperties.Name="Folder"/>
+                    </DockPanel>
+                    <TextBlock x:Name="FolderStatus" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                    <Button x:Name="StandardFolderLink" Style="{StaticResource Codex.LinkButton}" Margin="0,16,0,0"
+                            Content="Use the standard folder" Click="OnStandardFolder"/>
+                    <TextBlock x:Name="FolderNote" Style="{StaticResource Codex.Caption}" Margin="0,18,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+
                 <!-- background updates setting (#9913): controls update.json's "background_updates" -->
                 <StackPanel x:Name="StepUpdates" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource Codex.Heading}" Text="Updates"/>
@@ -295,6 +318,10 @@
                                Text="Downloads slowly while you play, then prepares your game files after you quit. You can stop it at any time."/>
                     <TextBlock x:Name="BackgroundUpdatesSpaceNote" Style="{StaticResource Codex.Caption}"
                                Margin="24,8,0,0" TextWrapping="Wrap"/>
+                    <TextBlock Style="{StaticResource Codex.Label}" Margin="0,24,0,4" Text="Install folder"/>
+                    <TextBlock x:Name="UpdatesPlaceText" TextWrapping="Wrap"/>
+                    <Button x:Name="MoveLink" Style="{StaticResource Codex.LinkButton}" Margin="0,8,0,0"
+                            Content="Move Mattekar to another folder or drive" Click="OnMove"/>
                 </StackPanel>
             </Grid>
         </DockPanel>

@@ -17,6 +17,7 @@
 #include "AcUiInventoryModel.h"
 #include "AcItemShortcutPolicy.h"
 #include "AcNotificationsDomain.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"

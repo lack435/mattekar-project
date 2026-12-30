@@ -1,8 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
+#include "Containers/Set.h"
 #include "Framework/Application/IInputProcessor.h"
 
+class SWidget;
 class UAcBridgeInput;
 
 /** Windows navigation keys retain their physical numpad identity before Slate drops the extended bit. */
@@ -106,7 +109,7 @@ public:
 	~FAcGameInputPreprocessor() override;
 	void ResetForwardedMouseButtons();
 
-	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override;
 	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& Event) override;
 	virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& Event) override;
 	virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& Event) override;
@@ -125,6 +128,8 @@ private:
 	bool IsPressKeptFromWorld(const FPointerEvent& Event) const;
 	/** The event is the gamepad cursor's own, for the interface alone: not the mouse's, and nothing of the world's. */
 	bool IsGamepadCursorSending() const;
+	/** The pointer was away for the gamepad and is back: this event of the mouse is to be sent again from where it is. */
+	bool BringPointerBack();
 	bool TryForwardAuxiliaryMousePress(FSlateApplication& SlateApp, const FPointerEvent& Event);
 	void ForwardMouseButton(const FPointerEvent& Event, bool bPressed);
 	TWeakObjectPtr<UAcBridgeInput> Owner;

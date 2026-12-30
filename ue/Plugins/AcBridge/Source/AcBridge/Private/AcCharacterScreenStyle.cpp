@@ -111,23 +111,33 @@ AcCharacterScreenStyle::FColumns AcCharacterScreenStyle::FindColumns(const FVect
 	return Columns;
 }
 
-static void PaintCharacterScreenPanel(UBorder& Panel)
+static void PaintCharacterScreenPanel(UBorder& Panel, bool bInUse = false)
 {
 	const bool bHighContrast = AcUiPresentation::IsHighContrast();
 	FSlateBrush Brush;
 	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
 	Brush.TintColor = FSlateColor(AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Panel, bHighContrast ? 1.0f : 0.84f));
 	Brush.OutlineSettings.Color = FSlateColor(
-		AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Accent, bHighContrast ? 1.0f : 0.22f));
-	Brush.OutlineSettings.Width = 1.0f;
+		AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Accent, bHighContrast || bInUse ? 1.0f : 0.22f));
+	Brush.OutlineSettings.Width = bInUse ? 2.0f : 1.0f;
 	Brush.OutlineSettings.CornerRadii = FVector4(4.0f, 4.0f, 4.0f, 4.0f);
 	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 	Panel.SetBrush(Brush);
 }
 
-void AcCharacterScreenStyle::PaintPanel(UBorder& Panel)
+void AcCharacterScreenStyle::PaintPanel(UBorder& Panel, bool bInUse)
 {
-	PaintCharacterScreenPanel(Panel);
+	PaintCharacterScreenPanel(Panel, bInUse);
+}
+
+void AcCharacterScreenStyle::PaintVeil(UBorder& Veil)
+{
+	FSlateBrush Brush;
+	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+	Brush.TintColor = FSlateColor(AcTextStyle::Color(AcTextStyle::EAcPaletteRole::Panel, 1.0f));
+	Brush.OutlineSettings.CornerRadii = FVector4(4.0f, 4.0f, 4.0f, 4.0f);
+	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	Veil.SetBrush(Brush);
 }
 
 UBorder* AcCharacterScreenStyle::MakePanel(UWidgetTree& Tree, FName Name)
@@ -135,7 +145,11 @@ UBorder* AcCharacterScreenStyle::MakePanel(UWidgetTree& Tree, FName Name)
 	UBorder* Panel = Tree.ConstructWidget<UBorder>(UBorder::StaticClass(), Name);
 	Panel->SetPadding(FMargin(PanelPadding));
 	PaintCharacterScreenPanel(*Panel);
-	AcTextStyle::OnPresentationRefresh().AddWeakLambda(Panel, [Panel]() { PaintCharacterScreenPanel(*Panel); });
+	AcTextStyle::OnPresentationRefresh().AddWeakLambda(Panel, [Panel]()
+	{
+		// Its edge says whether it is in use, and stays so.
+		PaintCharacterScreenPanel(*Panel, Panel->Background.OutlineSettings.Width > 1.0f);
+	});
 	return Panel;
 }
 

@@ -1,5 +1,6 @@
 #include "AcSeasonSettingsText.h"
 
+#include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Timespan.h"
 

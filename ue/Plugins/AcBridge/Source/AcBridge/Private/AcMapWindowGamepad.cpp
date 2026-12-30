@@ -10,6 +10,7 @@
 #include "AcMapModel.h"
 #include "AcMapSurface.h"
 #include "Components/Border.h"
+#include "Kit/AcUiButton.h"
 #include "MattekarMapSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "MattekarMap"

@@ -10,6 +10,7 @@
 #include "AcNativeDatDirectory.h"
 #include "AcPreWorldArt.h"
 #include "AcProjectLinks.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "Blueprint/WidgetTree.h"
@@ -234,6 +235,7 @@ void UAcLobbyScreen::NativeDestruct()
 void UAcLobbyScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	PresentFolderWait(static_cast<float>(MyGeometry.GetLocalSize().X));
 	if (bFocusPending)
 	{
 		bFocusPending = false;
@@ -271,6 +273,7 @@ void UAcLobbyScreen::UpdateResponsivePlayLayout()
 						Row->SetStackPrimaryColumn(bStackPlayRows);
 					}
 				}
+				RefreshServerStatuses();
 			}
 		}
 	}
@@ -385,6 +388,7 @@ void UAcLobbyScreen::RefreshServerStatuses()
 				if (const FAcLobbyServer* Server = State.FindServer(Row->GetPayload().Text))
 				{
 					AcLobbySetServerStatus(*Row, 2, Domain->GetServerStatus(Server->Host, Server->Port));
+					PresentFolderNote(*Row, *Server);
 				}
 			}
 		}
@@ -462,6 +466,7 @@ void UAcLobbyScreen::RefreshPlay()
 		Row->SetCells({FText::FromString(Server.Name), FText::FromString(AcLobbyStore::EmulatorKey(Server.Emulator))});
 		Row->SetCellTone(1, EAcUiTone::Muted);
 		AcLobbySetServerStatus(*Row, 2, Domain->GetServerStatus(Server.Host, Server.Port));
+		PresentFolderNote(*Row, Server);
 		FAcUiPayload Payload;
 		Payload.Text = Server.Id;
 		Payload.Aux = Index;
@@ -524,7 +529,7 @@ void UAcLobbyScreen::RefreshPlay()
 	// During a login the button cancels it (the host closes the client it started).
 	const bool bCanLogoff = Domain->GetPhase() == EAcLobbyPhase::NativeInWorld;
 	const bool bCanCancel = Domain->GetPhase() == EAcLobbyPhase::LoggingIn || bCanLogoff;
-	const bool bLoginShown = bCanCancel || (Domain->IsPreview() && Domain->IsBusy());
+	const bool bLoginShown = (bCanCancel && !Domain->GetFolderWait()) || (Domain->IsPreview() && Domain->IsBusy());
 	PlayButton->SetIsEnabled(bCanPlay || bCanCancel);
 	PlayButton->SetRole(bLoginShown ? EAcUiButtonRole::Secondary : EAcUiButtonRole::Primary);
 	PlayButton->SetLabel(bCanLogoff ? NSLOCTEXT("MattekarLobby", "NativeLogoff", "Log Off")
@@ -940,6 +945,7 @@ void UAcLobbyScreen::ShowPage(EAcLobbyPage InPage)
 	{
 		Pages->SetActiveWidgetIndex(Index);
 	}
+	ShowStagePage();
 	if (ServerRemovePrompt)
 	{
 		ServerRemovePrompt->Dismiss();
@@ -967,13 +973,17 @@ void UAcLobbyScreen::HandleTabSelected(int32 TabIndex)
 	ShowPage(static_cast<EAcLobbyPage>(TabIndex));
 }
 
-void UAcLobbyScreen::FocusControl(UWidget* Widget)
+void UAcLobbyScreen::FocusControl(UWidget* Widget, EFocusCause Cause)
 {
-	if (!Widget)
+	if (!Widget || Widget->HasKeyboardFocus())
 	{
 		return;
 	}
-	if (APlayerController* Player = GetOwningPlayer())
+	if (const TSharedPtr<SWidget> Slate = Cause == EFocusCause::Navigation ? Widget->GetCachedWidget() : nullptr)
+	{
+		AcShellGamepad::FocusWidget(Slate.ToSharedRef());
+	}
+	else if (APlayerController* Player = GetOwningPlayer())
 	{
 		Widget->SetUserFocus(Player);
 	}
@@ -981,16 +991,6 @@ void UAcLobbyScreen::FocusControl(UWidget* Widget)
 	{
 		Widget->SetKeyboardFocus();
 	}
-}
-
-void UAcLobbyScreen::FocusPage()
-{
-	if (Page == EAcLobbyPage::Play && PlayButton && PlayButton->GetIsEnabled())
-	{
-		FocusControl(PlayButton);
-		return;
-	}
-	FocusControl(Tabs ? Tabs->GetTabButton(static_cast<int32>(Page)) : nullptr);
 }
 
 bool UAcLobbyScreen::IsTextFieldFocused() const
@@ -1085,6 +1085,10 @@ bool UAcLobbyScreen::MoveSelection(int32 Direction)
 
 FReply UAcLobbyScreen::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (FolderWaitShown)
+	{
+		return HandleFolderWaitKey(InKeyEvent) ? FReply::Handled() : FReply::Unhandled();
+	}
 	if (HandlePadKey(InKeyEvent))
 	{
 		return FReply::Handled();
@@ -1107,7 +1111,7 @@ FReply UAcLobbyScreen::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const
 	{
 		const int32 Count = static_cast<int32>(EAcLobbyPage::Count);
 		ShowPage(static_cast<EAcLobbyPage>((static_cast<int32>(Page) + PageDirection + Count) % Count));
-		FocusPage();
+		FocusPage(EFocusCause::Navigation);
 		return FReply::Handled();
 	}
 	if (!IsTextFieldFocused())
@@ -1124,6 +1128,10 @@ FReply UAcLobbyScreen::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const
 
 bool UAcLobbyScreen::DismissForEscape()
 {
+	if (FolderWaitShown)
+	{
+		return Domain && Domain->CancelFolderWait();
+	}
 	if (ServerRemovePrompt && ServerRemovePrompt->Dismiss())
 	{
 		return true;
@@ -1141,14 +1149,14 @@ bool UAcLobbyScreen::DismissForEscape()
 	{
 		bForceShowDataFolder = false;
 		ShowPage(EAcLobbyPage::Play);
-		FocusPage();
+		FocusPage(EFocusCause::Navigation);
 		return true;
 	}
 	if (Stage && bServerSaidExpanded)
 	{
 		bServerSaidExpanded = false;
 		PresentStageStatus();
-		FocusPage();
+		FocusPage(EFocusCause::Navigation);
 		return true;
 	}
 	return false;

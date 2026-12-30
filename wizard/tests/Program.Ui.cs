@@ -323,6 +323,10 @@ internal static partial class Program
         MainWindow Page(string? dat = null) => new(new StartOptions { Root = root, DatDir = dat });
 
         yield return ("01-welcome", Page());
+        foreach ((string name, Window window) in FolderScreens(root))
+        {
+            yield return (name, window);
+        }
         MainWindow missing = Page(FindRepoRoot());   // a folder, but no .dat files: the error state
         missing.Show(1);
         yield return ("02-game-files-missing", missing);

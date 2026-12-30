@@ -694,6 +694,7 @@ public static class PreparedUpdate
         try
         {
             earlierFrontDoor = PlayerLayout.PlaceFrontDoor(root, versionDir, log);
+            WaitingFolders.Installed(root, offer.Pointer.Channel, version);
             PlayerLayout.WriteCurrent(root, offer.Pointer.Channel, version, offer.Current);
             log($"switched over to prepared Mattekar {version} (from {offer.Current})");
         }
@@ -722,19 +723,7 @@ public static class PreparedUpdate
             {
                 log($"Apps & Features entry not updated: {unregistered}");
             }
-            if (PlayerLayout.IsLegacyRoot(root) || PlayerLayout.DefaultRootChannel(root) is not null)
-            {
-                StartMenuShortcut shortcut = StartMenuShortcut.ForThisUser(offer.Pointer.Channel);
-                shortcut.TryWrite(root);
-                StartMenuShortcut setupShortcut = PlayerLayout.IsLegacyRoot(root)
-                    ? StartMenuShortcut.ForThisUser() : shortcut;
-                setupShortcut.TryWriteSetup(root);
-                shortcut.TryWriteSupport(root, version);
-                if (PlayerLayout.IsLegacyRoot(root))
-                {
-                    StartMenuShortcut.ForThisUser().TryWriteSupport(root, version, onlyIfOwned: true);
-                }
-            }
+            StartMenuShortcut.WriteFor(root, offer.Pointer.Channel, version, movedFrom: null, log);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

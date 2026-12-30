@@ -3,6 +3,7 @@
 #include "AcEnvironmentPresentationState.h"
 #include "AcWeaponElementRegistry.h"
 #include "Containers/StaticArray.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"

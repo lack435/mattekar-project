@@ -87,9 +87,9 @@ internal static class LandblockObjects
         var q = frame.Orientation;
         list.Add(new ScenePlacement
         {
-            model = $"0x{modelId:X8}",
-            pos = new[] { o.X, o.Y, o.Z },
-            rot = new[] { q.W, q.X, q.Y, q.Z },
+            ModelId = modelId,
+            Position = o,
+            Rotation = q,
             SourceKind = sourceKind,
             SourceOrdinal = sourceOrdinal,
         });
@@ -118,7 +118,7 @@ internal static class LandblockObjects
         int blocks = 0, totalObjs = 0, sceneryObjs = 0;
         // model-id high-byte histogram (resolves whether models are 0x02 Setups vs 0x01 GfxObjs).
         var byType = new SortedDictionary<byte, int>();
-        var distinctModels = new HashSet<string>();
+        var distinctModels = new HashSet<uint>();
         var gfxObjIds = new SortedSet<uint>(); // 0x01 models referenced (either manifest) -- exported alongside
         // Statics standing inside one of their block's EnvCells (see LandblockObjectCells).
         var objectCells = new SortedDictionary<uint, List<(uint PlacementId, ushort Cell)>>();
@@ -126,11 +126,11 @@ internal static class LandblockObjects
 
         void Tally(ScenePlacement p)
         {
-            var id = Convert.ToUInt32(p.model.Substring(2), 16);
+            var id = p.ModelId;
             var hi = (byte)(id >> 24);
             byType.TryGetValue(hi, out var n);
             byType[hi] = n + 1;
-            distinctModels.Add(p.model);
+            distinctModels.Add(id);
             if (hi == 0x01) gfxObjIds.Add(id);
         }
 
@@ -149,9 +149,9 @@ internal static class LandblockObjects
                 var sceneryHere = SceneryGen.Generate(word, region)
                     .Select((s, i) => new ScenePlacement
                     {
-                        model = $"0x{s.ModelId:X8}",
-                        pos = new[] { s.Pos.X, s.Pos.Y, s.Pos.Z },
-                        rot = new[] { s.Rotation.W, s.Rotation.X, s.Rotation.Y, s.Rotation.Z },
+                        ModelId = s.ModelId,
+                        Position = s.Pos,
+                        Rotation = s.Rotation,
                         scale = s.Scale,
                         SourceKind = 2,
                         SourceOrdinal = (uint)i,

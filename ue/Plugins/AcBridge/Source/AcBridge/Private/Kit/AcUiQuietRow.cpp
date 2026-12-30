@@ -1,6 +1,7 @@
 #include "Kit/AcUiQuietRow.h"
 
 #include "AcTextStyle.h"
+#include "Kit/AcUiPadLight.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Rendering/DrawElements.h"
@@ -14,9 +15,11 @@ void FAcUiQuietRow::Paint(FSlateWindowElementList& OutDrawElements, int32 LayerI
 	LightSeconds = Seconds;
 	HoverLight = FMath::FInterpConstantTo(HoverLight, State.bHovered ? 1.0f : 0.0f, Step, 8.0f);
 	ChosenLight = FMath::FInterpConstantTo(ChosenLight, State.bChosen ? 1.0f : 0.0f, Step, 6.0f);
+	const float WashNow = State.bPadHere ? 0.44f : !State.bChosen ? 0.0f : !State.bPadElsewhere ? 0.30f : 0.12f;
+	WashLight = FMath::FInterpConstantTo(WashLight, WashNow, Step, 2.4f);
 	const FVector2f Size(Geometry.GetLocalSize());
 	const float Pressed = State.bPressed ? 0.06f : 0.0f;
-	const float Wash = (0.30f * ChosenLight + 0.12f * HoverLight + Pressed) * Opacity;
+	const float Wash = (WashLight + 0.12f * HoverLight + Pressed) * Opacity;
 	using EPaletteRole = AcTextStyle::EAcPaletteRole;
 	if (Wash > 0.001f)
 	{

@@ -16,6 +16,7 @@
 #include "AcFrameContext.h" // FAcFrameContextV2 -- Ctx.bInWorld; own the include (unity-blob independence)
 #include "Algo/Find.h"
 #include "Engine/Console.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SViewport.h"
@@ -488,7 +489,13 @@ void UAcChatDomain::HandleSystemMessage(const FAcUiSystemMessage& Message)
 {
 	if (ChatLog.AddSystem(Message))
 	{
+		// A copy: a listener may add to the log.
+		const FAcChatLogLine Line = ChatLog.GetLines().Last();
 		AnnounceNewestLine(UiModel->GetDispatchRetailSequence(), ResolveDecalChatTarget(Message.DecalChatTarget));
+		if (Message.bRefusal && !Message.bScreen && BoundNotifications != nullptr && !IsNewestLineInView(Line))
+		{
+			BoundNotifications->ShowChatRefusal(Line.Line);
+		}
 	}
 }
 
@@ -632,6 +639,22 @@ int32 UAcChatDomain::GetUnreadCount(const FString& TabId) const
 	return Count != nullptr ? *Count : 0;
 }
 
+bool UAcChatDomain::IsNewestLineInView(const FAcChatLogLine& Line) const
+{
+	if (MainChatWidget != nullptr && MainChatWidget->IsNewestLineInView(Line))
+	{
+		return true;
+	}
+	for (const TPair<FString, TObjectPtr<UAcChatWidget>>& Window : DetachedWindows)
+	{
+		if (Window.Value != nullptr && Window.Value->IsNewestLineInView(Line))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 UAcChatWidget* UAcChatDomain::FindWindow(const FString& WindowKey) const
 {
 	if (WindowKey.IsEmpty())
@@ -654,6 +677,11 @@ void UAcChatDomain::SelectTab(const FString& TabId)
 	if (Tab == nullptr)
 	{
 		return;
+	}
+	if (!IsShownTab(*Tab))
+	{
+		// Lines that seem to come late, all at once, may have come while another tab was open.
+		UE_LOG(LogAcUi, Log, TEXT("Chat tab %s shown: %d unread lines"), *Tab->Id, GetUnreadCount(Tab->Id));
 	}
 	ShownTabIds.Add(GetTabWindow(Tab->Id), Tab->Id);
 	UnreadCounts.Remove(Tab->Id);

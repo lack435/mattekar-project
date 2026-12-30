@@ -402,7 +402,8 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     bar); unbound, the default, the row never drags. Pool rows by slot:
     name them `<Window><List>Row<n>` (`MagicSpellRow0`), keep them, and rebind their cells,
     payload, tooltip and selection when the list changes; the payload says which data a row
-    shows. `UAcUiListRow::MakeHeader(Tree, Name, Columns, Labels)` builds the column header
+    shows. `SetNote` (C++ only) puts a few words in a tone of their own, and a small bar, after one
+    column's text. `UAcUiListRow::MakeHeader(Tree, Name, Columns, Labels)` builds the column header
     (muted captions over a rule, taking no clicks), and `UAcUiListRow::ColumnWidth(Columns,
     Index, RowWidth)` tells a plain row container (one holding a stepper or a remove button,
     which a row may not) where each column falls, so it lines up under the same header;

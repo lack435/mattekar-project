@@ -87,6 +87,14 @@ void UAcNotificationsDomain::Post(const FText& Text, EAcNotificationSeverity Sev
 	Posted.Broadcast(Text);
 }
 
+void UAcNotificationsDomain::ShowChatRefusal(const FString& Text)
+{
+	FAcNotificationLine Line;
+	Line.Text = FText::FromString(Text);
+	Line.Severity = EAcNotificationSeverity::Warning;
+	Stack.PushChatRefusal(MoveTemp(Line));
+}
+
 bool UAcNotificationsDomain::ShapeGameLine(const FAcUiSystemMessage& Message, FText& OutText)
 {
 	// The game's own words, unchanged (F6b Q2). A later filter or reword goes here.

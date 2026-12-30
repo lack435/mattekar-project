@@ -4,6 +4,7 @@
 #include "HAL/IConsoleManager.h"
 #include "RHIGlobals.h"
 #include "RenderUtils.h"
+#include "Util/AcRendererPipelines.h"
 
 static bool GAcMegaLightsActive = false;
 static bool GAcHardDungeonLocalShadowsApplied = false;
@@ -50,6 +51,21 @@ bool AcMegaLightsPolicy::IsActive()
 	// A higher-priority r.RayTracing.Enable (console, command line) can reject Apply's write;
 	// MegaLights is only active while ray tracing actually is.
 	return GAcMegaLightsActive && GIsRHIInitialized && IsRayTracingEnabled();
+}
+
+bool AcMegaLightsPolicy::ShouldPreparePipelines(bool bInDungeon, bool bPlaceOnTheWay)
+{
+	return bInDungeon || !bPlaceOnTheWay;
+}
+
+void AcMegaLightsPolicy::PreparePipelines(bool bInDungeon, bool bPlaceOnTheWay)
+{
+	static bool bAsked = false;
+	if (!bAsked && ShouldPreparePipelines(bInDungeon, bPlaceOnTheWay) && IsActive())
+	{
+		bAsked = true;
+		AcRendererPipelines::PutMegaLightsFirst();
+	}
 }
 
 bool AcMegaLightsPolicy::ShouldUseHardDungeonLocalShadows(int32 ShadowQuality, bool bInDungeon, bool bMegaLightsActive)

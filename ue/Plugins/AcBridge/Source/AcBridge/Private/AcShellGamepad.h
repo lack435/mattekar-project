@@ -3,6 +3,7 @@
 #include "AcGamepad.h"
 #include "AcGamepadRepeat.h"
 #include "Framework/Application/IInputProcessor.h"
+#include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Text.h"
 #include "Templates/Function.h"
@@ -49,6 +50,10 @@ public:
 	virtual TArray<FAcGamepadHint> GetGamepadHints() const = 0;
 	/** The field takes a name, whose words start with a capital. */
 	virtual bool TakesName(const SWidget& Field) const { return false; }
+	/** The page shown: a focus lost is not given back to a control of another page. */
+	virtual int32 GetGamepadPage() const { return 0; }
+	/** The pad's first press after a click takes the focused control over from the mouse. */
+	virtual void NotePadTakesOver() {}
 	/** Start on the on-screen keyboard: the text is typed, go on from it. */
 	virtual void FinishGamepadTyping() {}
 };
@@ -64,6 +69,11 @@ namespace AcShellGamepad
 	 * it the keyboard, and what a pad would press is named. Always false with the switch off.
 	 */
 	bool IsLeading();
+	/**
+	 * Widget holds the focus and marks it: the pad leads, or the focus came by navigation. After a click it does not. A
+	 * control that asks this draws AcUiKitStyle::MakeShellFocusOutline, and never Slate's own mark (#10350).
+	 */
+	bool ShowsFocus(const SWidget& Widget);
 	/** Mouse's words for a hint, or Pad's while a gamepad is in use. */
 	FText ForDevice(const FText& Mouse, const FText& Pad);
 	/** Runs Changed, for as long as Listener lives, when IsLeading changes: a hint set once names the other device then. One each. */
@@ -136,7 +146,7 @@ private:
 	IAcGamepadShell* FindShell() const;
 	void KeepFocus(FSlateApplication& Slate, IAcGamepadShell& Shell, float DeltaSeconds);
 	/** Gives the focused control its focus again as the pad's, or the shell its focus back; whether that was needed. */
-	bool FocusLast(FSlateApplication& Slate, const SWidget& Root);
+	bool FocusLast(FSlateApplication& Slate, const SWidget& Root, int32 Page);
 	bool RevealFocus(FSlateApplication& Slate, IAcGamepadShell& Shell);
 	void ShowHints(IAcGamepadShell* Shell);
 	void Scroll(FSlateApplication& Slate, const IAcGamepadShell& Shell, float DeltaSeconds) const;
@@ -147,8 +157,13 @@ private:
 	FStick Right;
 	FAcStickDirection Direction;
 	FInputDeviceId StickDevice;
-	/** Where the keyboard was in the shell, the latest last: what is still usable takes it back. */
-	TArray<TWeakPtr<SWidget>> LastFocuses;
+	struct FLastFocus
+	{
+		TWeakPtr<SWidget> Widget;
+		int32 Page = 0;
+	};
+	/** Where the keyboard was in the shell, the latest last: what is still usable on the page shown takes it back. */
+	TArray<FLastFocus> LastFocuses;
 	/** Keys whose press was taken here, so their release is too. */
 	TSet<FKey> TakenKeys;
 	TSharedPtr<class SAcGamepadHintBar> HintBar;

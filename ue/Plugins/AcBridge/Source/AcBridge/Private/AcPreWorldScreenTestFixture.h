@@ -46,6 +46,7 @@ struct FAcPreWorldScreenTestAccess
 	static void Initialize(UAcPreWorldScreen& Screen) { Screen.NativeOnInitialized(); }
 	/** One frame of the screen's own tick, which a painted frame does not run. */
 	static void Tick(UAcPreWorldScreen& Screen) { Screen.NativeTick(Screen.GetCachedGeometry(), 1.0f / 60.0f); }
+	static const UAcCharacterCreateStage* GetCreateStage(const UAcPreWorldScreen& Screen) { return Screen.CreateStage; }
 	/** What a model change runs. */
 	static void Refresh(UAcPreWorldScreen& Screen) { Screen.Refresh(); }
 	/** The town whose marker held the keyboard, which a rebuild of the map gives it back to. */

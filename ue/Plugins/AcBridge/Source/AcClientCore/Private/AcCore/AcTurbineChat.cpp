@@ -12,17 +12,36 @@ namespace AcCore
 {
 	static constexpr uint32_t EnvelopeSize = 2 * sizeof(uint32_t);
 
-	static bool ReadInboundEnvelope(FByteReader& Reader, const uint8_t*& OutPayload, uint32_t& OutLength)
+	/**
+	 * What a server's size words count: the bytes that follow (GDLE, as the retail writer does), or those and the
+	 * eight bytes of the outer header (ACE).
+	 */
+	enum class ESizeWords { Payload, PayloadAndHeader };
+
+	static bool ReadSizedBytes(FByteReader& Reader, uint32_t Length, ESizeWords Counts, const uint8_t*& OutBytes,
+		uint32_t& OutLength)
 	{
-		uint32_t Type = 0;
-		uint32_t Length = 0;
-		if (!Reader.ReadU32(Type) || Type != TurbineChatMessageType ||
-			!Reader.ReadU32(Length) || Length < EnvelopeSize)
+		const uint32_t Extra = Counts == ESizeWords::PayloadAndHeader ? EnvelopeSize : 0u;
+		if (Length < Extra)
 		{
 			return false;
 		}
-		OutLength = Length - EnvelopeSize;
-		return Reader.ReadBytes(OutLength, OutPayload);
+		OutLength = Length - Extra;
+		return Reader.ReadBytes(OutLength, OutBytes);
+	}
+
+	static bool ReadInboundEnvelope(FByteReader& Reader, const uint8_t*& OutPayload, uint32_t& OutLength,
+		ESizeWords& OutCounts)
+	{
+		uint32_t Type = 0;
+		uint32_t Length = 0;
+		if (!Reader.ReadU32(Type) || Type != TurbineChatMessageType || !Reader.ReadU32(Length))
+		{
+			return false;
+		}
+		// The message ends with its payload, so a size of exactly the rest counts the payload alone.
+		OutCounts = Length == Reader.GetRemaining() ? ESizeWords::Payload : ESizeWords::PayloadAndHeader;
+		return ReadSizedBytes(Reader, Length, OutCounts, OutPayload, OutLength);
 	}
 
 	bool DecodeTurbineChatBlob(const uint8_t* Message, size_t Size, FTurbineChatBlob& OutBlob)
@@ -31,7 +50,8 @@ namespace AcCore
 		FByteReader Reader(Message, Size);
 		uint32_t Length = 0;
 		const uint8_t* Payload = nullptr;
-		if (!ReadInboundEnvelope(Reader, Payload, Length))
+		ESizeWords Counts{};
+		if (!ReadInboundEnvelope(Reader, Payload, Length, Counts))
 		{
 			return false;
 		}
@@ -108,7 +128,8 @@ namespace AcCore
 		FByteReader Envelope(Message, Size);
 		const uint8_t* Payload = nullptr;
 		uint32_t PayloadSize = 0;
-		if (!ReadInboundEnvelope(Envelope, Payload, PayloadSize))
+		ESizeWords Counts{};
+		if (!ReadInboundEnvelope(Envelope, Payload, PayloadSize, Counts))
 		{
 			return false;
 		}
@@ -127,13 +148,7 @@ namespace AcCore
 			}
 		}
 		uint32_t DeclaredSize = 0;
-		// Inbound room body sizes also include the outer header's eight bytes.
-		if (!Header.ReadU32(DeclaredSize) || DeclaredSize < EnvelopeSize)
-		{
-			return false;
-		}
-		OutBodySize = DeclaredSize - EnvelopeSize;
-		return Header.ReadBytes(OutBodySize, OutBody);
+		return Header.ReadU32(DeclaredSize) && ReadSizedBytes(Header, DeclaredSize, Counts, OutBody, OutBodySize);
 	}
 
 	bool DecodeTurbineChatRoomBroadcast(const uint8_t* Message, size_t Size, FTurbineChatRoomBroadcast& OutBroadcast)
@@ -168,7 +183,8 @@ namespace AcCore
 		std::array<uint32_t, 6> HeaderWords{};
 		const uint8_t* BodyBytes = nullptr;
 		uint32_t BodySize = 0;
-		if (!ReadInboundRoomBody(Message, Size, 5, HeaderWords, BodyBytes, BodySize) || HeaderWords[0] != 1)
+		if (!ReadInboundRoomBody(Message, Size, 5, HeaderWords, BodyBytes, BodySize) ||
+			(HeaderWords[0] != 1 && HeaderWords[0] != 2)) // ACE, GDLE
 		{
 			return false;
 		}

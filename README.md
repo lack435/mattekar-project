@@ -53,7 +53,8 @@ the community server directory, saved servers and saved accounts, and can load D
 through a bundled plugin host and RynthSuite through RynthLink.
 
 To add another release channel, run that channel's current Setup and select the same Asheron's
-Call game files. Each channel has its own Start menu shortcut, settings and updates.
+Call game files. Each channel has its own Start menu shortcut, settings and updates. Setup's first
+page also chooses the install folder, and moves an install to another drive.
 
 ## Developers
 

@@ -20,7 +20,10 @@ adds no padding. The inbound messages observed on ACE carry the complete
 message size, including the eight-byte header. The receiver (`0x411C20`)
 forwards that word unchanged with a pointer to the bytes at offset 8. It
 checks only for enough bytes to read the type. The core uses the captured
-inbound counting convention and bounds all reads by actual bytes. It clears
+inbound counting convention and bounds all reads by actual bytes. GDLE counts
+only the payload, inbound as outbound, here and in the body size below. An
+envelope size equal to the bytes left is read that way, else as ACE's, and the
+body size follows the envelope's convention. The core clears
 the result on truncation or wrong type and ignores trailing bytes. The
 envelope has no GameAction sequence.
 
@@ -32,14 +35,14 @@ the message kind. A u32 body size and the body follow (`0x10001400`).
 Neither the header nor the body adds padding. The outbound size is the body
 byte count. In the inbound broadcasts and receipts captured on ACE this word
 is eight greater than the available body size, matching the adjustment to
-the outer size. The broadcast reader subtracts eight and uses both declared
-bounds before decoding fields.
+the outer size; on GDLE it is the body byte count. The broadcast reader uses
+both declared bounds before decoding fields.
 
 | Kind | Direction | Header words after kind | Body |
 |---|---|---|---|
 | 3 | Client to server | six words, `2, 1, 0, 0, 0, 0` for the room send | u32 request ID, u32 value 2, u32 value 2, u32 room ID, wide text, metadata blob |
 | 1 | Server to client | u32 subtype 1, then five words kept verbatim | u32 room ID, wide sender name, wide text, metadata blob |
-| 5 | Server to client | u32 subtype 1 on ACE, then five words | u32 request ID, u32 value 2, u32 value 2, i32 result |
+| 5 | Server to client | u32 subtype 1 on ACE, 2 on GDLE, then five words | u32 request ID, u32 value 2, u32 value 2, i32 result |
 
 The room-send body is serialized at `0x100039A0`. The first body word is
 the chat request ID, separate from GameAction sequencing. The chat component

@@ -43,6 +43,8 @@ public:
 	/** A surface began or stopped drawing, or moved (a late addition, a settled prop under another): the
 	 *  props resting within reach above it measure again. */
 	static void NotifySurfaceChanged(const UPrimitiveComponent& Surface);
+	/** Re-open Owner's settle window after its own authored presentation parts finish streaming in (#10305). */
+	static void WakeOwner(AActor& Owner);
 	/** Visual correction for a small mirrored prop above a drawn Remastered support. */
 	static double MeasureMirroredSupportLift(const AActor& Owner, const FBox& NativeBox, const FVector& PosedSize,
 		bool bTableware);
@@ -61,6 +63,7 @@ public:
 
 private:
 	friend class FAcRestingPropSettleTest;
+	friend class FAcLanternSettleTest;
 	friend struct FAcRestingPropSettleReport;
 	static UAcRestingPropSettleComponent* AttachIfResting(AActor& Actor, uint32 OutdoorModelId = 0);
 	/** Keep the whole placement fixed if water, a load or a side support makes lowering unsafe. */
@@ -82,6 +85,8 @@ private:
 		const FVector& From, const FVector& To);
 	/** Present the prop LiftCm above its native place (negative lowers it). */
 	void Apply(double LiftCm);
+	/** Run one settle tick for the given effective WorldArt choice (shared by TickComponent and tests). */
+	void StepSettle(uint8 WorldArt);
 	UStaticMeshComponent* GetMesh() const;
 	/** The retail model the prop shows, for reports. */
 	FString DescribeSource() const;

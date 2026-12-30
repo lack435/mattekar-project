@@ -22,7 +22,9 @@
 #include "Dom/JsonObject.h"
 #include "Misc/DateTime.h"
 #include "Misc/Parse.h" // FParse::HexNumber (ac.audio.Loudness)
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundAttenuation.h" // FSoundAttenuationSettings (per-voice Modern spatialization)

@@ -16,6 +16,7 @@
 #include "AcUiModel.h"
 #include "AcPresentationFrame.h"
 #include "Blueprint/UserWidget.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 
 /** Turns the Remote Arrow on or off (Settings > Controls' Toggle Remote Arrow; unbound by default). */

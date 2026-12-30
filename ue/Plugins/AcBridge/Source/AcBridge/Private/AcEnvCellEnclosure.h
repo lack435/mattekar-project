@@ -22,4 +22,9 @@ namespace AcEnvCellEnclosure
 	 *  opens onto a SeenOutside cell. A cell that is SeenOutside, unknown, or without portals is false. The walk
 	 *  stops once the region outgrows a building, so it reads at most MaxBuildingRoomCells + 1 cells. */
 	bool IsBuildingRoom(const TMap<uint32, FAcEnvCell>& Cells, uint32 FullCellId);
+
+	/** True when no sky can show to a player in FullCellId: neither it, nor a cell it lists as visible, nor a cell one
+	 *  of those lists, is SeenOutside. The second step is for the follow camera, which stands a cell or so back from the
+	 *  player and sees what that cell sees. False when any of these is missing or unclassified. */
+	bool IsSkyOutOfSight(const TMap<uint32, FAcEnvCell>& Cells, uint32 FullCellId);
 }

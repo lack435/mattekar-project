@@ -13,6 +13,7 @@ class SAcGamepadCursor;
 class SViewport;
 class UAcActionBarDomain;
 class UAcGamepadUseHintDomain;
+class UAcSelectionIndicatorDomain;
 class UAcBridgeSubsystem;
 class UAcHudPanel;
 class UGameViewportClient;
@@ -47,8 +48,11 @@ private:
 	void Show(TConstArrayView<UAcHudPanel*> Stack, float DeltaSeconds);
 	/** Which buttons answer the question that shows while the pad plays the game; none with none. */
 	void DescribeQuestionButtons(TArray<FAcGamepadHint>& Out) const;
-	/** What the buttons do while an item waits for its target and the pad plays the game; none without one. */
-	void DescribeAimButtons(TArray<FAcGamepadHint>& Out) const;
+	/** What the buttons do while an item waits for its target and the pad plays the game; none without one. True when the
+	 *  first is the use button, with what it does to the selection. */
+	bool DescribeAimButtons(TArray<FAcGamepadHint>& Out) const;
+	/** Where the use button's prompt goes at the selection, in absolute pixels; false where it stays in the line at the foot. */
+	bool FindAimPrompt(FVector2D& OutUnder) const;
 	/** In the magic stance: the selected spell and where it is on the bar, with the buttons that move on and cast it. */
 	void DescribeSpellButtons(TArray<FAcGamepadHint>& Out) const;
 	/** #10023: the use button, with what it would use. */
@@ -69,6 +73,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcBridgeSubsystem> Subsystem = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcActionBarDomain> ActionBar = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcGamepadUseHintDomain> UseHint = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcSelectionIndicatorDomain> Markers = nullptr;
 
 	TWeakObjectPtr<UGameViewportClient> OverlayViewport;
 	TSharedPtr<SAcGamepadCursor> Overlay;

@@ -337,8 +337,7 @@ void UAcVegetationWindDomain::AddWorldArt(UStaticMeshComponent& Mesh, bool bShel
 	const int32 WinterWindIndex = bLiftBranches ? FindWinterWindIndex(Mesh) : INDEX_NONE;
 	const int32 WinterBakedIndex = WinterWindIndex != INDEX_NONE ? FindWinterBakedIndex(Mesh, true) : INDEX_NONE;
 	FTracked Entry{Class == AcVegetationWind::EClass::Tree, true, WinterWindIndex, WinterBakedIndex};
-	if (Asset->GetFName() == TEXT("darkmoss-cushion") || Asset->GetFName() == TEXT("darkmoss-crescent") ||
-		Asset->GetFName() == TEXT("darkmoss-lobe"))
+	if (AcSeasonVegetation::IsLeafyMoundMeshName(Asset->GetFName()))
 	{
 		static const FName MoundWindParameter(TEXT("MoundWindRadiusCm"));
 		Entry.MoundWindIndex = Mesh.GetCustomPrimitiveDataIndexForScalarParameter(MoundWindParameter);

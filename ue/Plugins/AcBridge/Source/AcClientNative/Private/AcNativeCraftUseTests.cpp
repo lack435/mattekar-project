@@ -79,6 +79,16 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeCraftUseTestAccessTag>
 	void Refuse(uint32 Item, uint32 Code) { Inbound({0xF7B0, Player, 1, 0x00A0, Item, Code}); }
 	void UseUpOnePot() { Inbound({0xF7B0, Player, 1, 0x0197, 1, Dye, 1, 0}); }
 
+	/** A cast waits for its answer too, or no longer does. */
+	void WaitForCast(bool bWaits) { Worker->CastAwaitingDone = bWaits ? 1u : 0u; }
+
+	/** The server sends an error on its own. */
+	void SayError(uint32 Code)
+	{
+		const uint32 Words[] = {0x028Au, Code};
+		Worker->HandleGameplayText(reinterpret_cast<const uint8*>(Words), sizeof(Words));
+	}
+
 	/** The server ends the use: how it went, then what the player reads. */
 	FString Done(uint32 Code = 0)
 	{
@@ -87,7 +97,13 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeCraftUseTestAccessTag>
 			TEXT("worked") : TEXT("failed"), *Lines());
 	}
 
-	FString Lines()
+	/** The lines since the last read that refuse the player's own action. */
+	FString Refusals()
+	{
+		return Lines(true);
+	}
+
+	FString Lines(bool bRefusalsOnly = false)
 	{
 		uint32 Dropped = 0;
 		TArray<FAcNativeUiEvent> Events;
@@ -95,7 +111,8 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeCraftUseTestAccessTag>
 		TArray<FString> Said;
 		for (const FAcNativeUiEvent& Event : Events)
 		{
-			if (const FAcNativeGameplayText* Text = std::get_if<FAcNativeGameplayText>(&Event.Payload))
+			if (const FAcNativeGameplayText* Text = std::get_if<FAcNativeGameplayText>(&Event.Payload);
+				Text && (Text->bRefusal || !bRefusalsOnly))
 			{
 				Said.Add(Text->Text);
 			}
@@ -154,10 +171,57 @@ bool FAcNativeCraftUseTest::RunTest(const FString&)
 	Access Later(false, 3);
 	Later.Use(EInventoryActionType::UseWithTarget);
 	TestEqual(TEXT("a server that explains itself is taken at its word"), Later.Done(), Worked);
+	Later.Use(EInventoryActionType::UseWithTarget);
+	Later.Inbound({0xF7B0, Access::Player, 1, 0x028A, CombatStance});
+	TestEqual(TEXT("a combat stance refused on its own, before a use that ends well, is named"), Later.Done(),
+		FString(TEXT("worked: You must be at rest in peace mode to do trade skills.")));
+	Later.Inbound({0xF7B0, Access::Player, 1, 0x028A, CombatStance});
+	TestEqual(TEXT("and says nothing with no craft waiting"), Later.Lines(), FString());
+	Access LaterTool(false, 3, 0x4000);
+	LaterTool.Use(EInventoryActionType::UseWithTarget);
+	LaterTool.Inbound({0xF7B0, Access::Player, 1, 0x028A, CombatStance});
+	TestEqual(TEXT("nor for a tool of another kind"), LaterTool.Done(), Worked);
 	Access LaterFull(false, 2);
 	LaterFull.Use(EInventoryActionType::UseWithTarget);
 	LaterFull.Refuse(Access::EmptyPot, NotAcceptingGifts);
 	TestEqual(TEXT("and over a full pack too"), LaterFull.Done(), Worked);
+	return true;
+}
+
+// #10364: a refusal of the player's own action is told by its error code and by an action that waits for its answer,
+// never by the words.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRefusalLinesTest,
+	"Mattekar.NativeCore.Gameplay.RefusalLines",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeRefusalLinesTest::RunTest(const FString& Parameters)
+{
+	using Access = FAcNativeCraftUseTestAccess;
+	constexpr AcCore::EInventoryActionType UseOnTarget = AcCore::EInventoryActionType::UseWithTarget;
+	const FString WrongKey = TEXT("The key doesn't fit this lock.\n");
+	Access Session(true, 10);
+	Session.Use(UseOnTarget);
+	Session.Inbound({0xF7B0, Access::Player, 1, 0x01C7, 0x04B2});
+	TestEqual(TEXT("a use that ends with an error is refused"), Session.Refusals(), WrongKey);
+
+	Session.Use(UseOnTarget);
+	Session.Inbound({0xF7B0, Access::Player, 1, 0x01C7, 0});
+	TestEqual(TEXT("one that ends without is not"), Session.Refusals(), FString());
+
+	Session.Use(UseOnTarget);
+	Session.SayError(0x04B2);
+	TestEqual(TEXT("an error that comes before the use ends refuses it too"), Session.Refusals(), WrongKey);
+	Session.SayError(0x04E1);
+	TestEqual(TEXT("a success said by the same message does not"), Session.Refusals(), FString());
+	Session.SayError(0x001D);
+	TestEqual(TEXT("nor a line the game shows centre-screen itself"), Session.Refusals(), FString());
+	Session.WaitForCast(true);
+	Session.SayError(0x04B2);
+	TestEqual(TEXT("nor one that may be a spell's"), Session.Refusals(), FString());
+	Session.WaitForCast(false);
+	Session.Done();
+	Session.SayError(0x04B2);
+	TestEqual(TEXT("nor one with no action waiting"), Session.Refusals(), FString());
 	return true;
 }
 

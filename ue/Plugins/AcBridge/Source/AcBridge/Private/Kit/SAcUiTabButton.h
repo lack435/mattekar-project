@@ -129,11 +129,8 @@ public:
 		return SButton::OnFocusReceived(MyGeometry, InFocusEvent);
 	}
 
-	/** Slate's own mark only on a skin's piece, which carries no edge (#9634). */
-	virtual const FSlateBrush* GetFocusBrush() const override
-	{
-		return SkinFamily.IsNone() && !IsSkinSegment() ? nullptr : SButton::GetFocusBrush();
-	}
+	/** The kit's edge is its only focus mark (#10350): the style's or SetOutline's, or OnPaint's over a skin's piece. */
+	virtual const FSlateBrush* GetFocusBrush() const override { return nullptr; }
 
 	/** Called when a key reaches the tab while it holds a pointer's focus: the keyboard has it now. */
 	void SetOnKeyboardTookFocus(const FSimpleDelegate& InDelegate) { KeyboardTookFocus = InDelegate; }
@@ -302,6 +299,13 @@ public:
 			Layer = SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
 				bParentEnabled);
 		}
+		if ((!SkinFamily.IsNone() || IsSkinSegment()) && AcShellGamepad::ShowsFocus(*this))
+		{
+			FocusOutline = AcUiKitStyle::MakeShellFocusOutline(AcUiPresentation::IsHighContrast());
+			++Layer;
+			FSlateDrawElement::MakeBox(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), &FocusOutline,
+				ESlateDrawEffect::None, FocusOutline.GetTint(InWidgetStyle));
+		}
 		if (!Outline.IsSet())
 		{
 			return Layer;
@@ -332,6 +336,7 @@ private:
 	bool bFocusedByPointer = false;
 	/** SetOutline's brush (a draw element keeps a pointer to it, so it lives here). */
 	TOptional<FSlateBrush> Outline;
+	mutable FSlateBrush FocusOutline;
 	/** SetHoverGlow's light. */
 	TOptional<FLinearColor> Light;
 	/** SetSkinTab's family (None: the style's plate), and whether it is the open tab and draws its whole face. */

@@ -3,6 +3,7 @@
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/Map.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UAcObjectMirror;

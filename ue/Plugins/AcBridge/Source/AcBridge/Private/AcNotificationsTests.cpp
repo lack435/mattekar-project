@@ -68,6 +68,30 @@ bool FAcNotificationStackTest::RunTest(const FString& Parameters)
 	Stack.Push(AcTestLine(TEXT("  ")));
 	TestEqual(TEXT("a blank line is never shown"), Stack.GetLines()[0].Text.ToString(), FString(TEXT("Three")));
 
+	// #10364: refusals that Chat does not show now.
+	Stack.Clear();
+	Stack.PushChatRefusal(AcTestLine(TEXT("The key doesn't fit this lock.")));
+	Stack.Push(AcTestLine(TEXT("You're too busy!")));
+	Stack.Tick(2.0f);
+	Stack.PushChatRefusal(AcTestLine(TEXT("The key doesn't fit this lock.")));
+	TestEqual(TEXT("the same refusal does not stack, under another line either"), AcTestTexts(Stack),
+		TArray<FString>{TEXT("You're too busy!"), TEXT("The key doesn't fit this lock.")});
+	TestEqual(TEXT("it starts its time again"), Stack.GetLines()[1].AgeSeconds, 0.0f);
+	Stack.PushChatRefusal(AcTestLine(TEXT("You're too busy!")));
+	TestEqual(TEXT("one that the game shows already is not doubled, and takes the older refusal's place"), AcTestTexts(Stack),
+		TArray<FString>{TEXT("You're too busy!")});
+	Stack.PushChatRefusal(AcTestLine(TEXT("You do not own that item!")));
+	TestEqual(TEXT("another refusal takes the first one's place"), AcTestTexts(Stack),
+		TArray<FString>{TEXT("You do not own that item!"), TEXT("You're too busy!")});
+	Stack.Clear();
+	for (int32 Try = 0; Try < 6; ++Try)
+	{
+		Stack.Push(AcTestLine(TEXT("Using the Key with the Chest")));
+		Stack.PushChatRefusal(AcTestLine(TEXT("The key doesn't fit this lock.")));
+	}
+	TestEqual(TEXT("six tries keep one line of each"), AcTestTexts(Stack),
+		TArray<FString>{TEXT("Using the Key with the Chest"), TEXT("The key doesn't fit this lock.")});
+
 	Stack.Clear();
 	Stack.Push(AcTestLine(TEXT("Held")));
 	Stack.Tick(FAcNotificationStack::HoldSeconds - 0.1f);

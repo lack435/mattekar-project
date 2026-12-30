@@ -14,6 +14,7 @@
 #include "AcSeasonDomain.h"
 #include "AcSeasonAssets.h"
 #include "AcCameraCVars.h"                 // ac.ExposureEV / ac.BloomIntensity (camera domain)
+#include "AcCharacterSceneDomain.h"
 #include "AcCharacterSceneVeil.h"
 #include "AcDungeonMode.h"
 #include "AcMegaLightsPolicy.h"
@@ -26,6 +27,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcCinematicCameraDomain.h"
 #include "AcFrameContext.h"
+#include "AcTeleportGate.h"
 #include "AcWeatherDomain.h"
 #include "AcWorldStreamer.h"
 #include "AcPrefabLightService.h"
@@ -583,7 +585,12 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	UpdateAcLighting(Ctx.WorldPresentation().bSuppressOverworld); // kill the sun + fill the interior indoors; restore outdoors (edge-triggered)
 	// High and Medium keep soft 4/2 local shadows in towns, buildings and outdoors (#9847),
 	// falling back to hard local shadows only in dungeons that do not run MegaLights (#3816).
-	AcMegaLightsPolicy::SyncDungeonLocalShadows(Ctx.WorldPresentation().bSuppressOverworld && !Ctx.bCharacterScene);
+	const bool bInDungeon = Ctx.WorldPresentation().bSuppressOverworld && !Ctx.bCharacterScene;
+	AcMegaLightsPolicy::SyncDungeonLocalShadows(bInDungeon);
+	const UAcCharacterSceneDomain* Scene = Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr;
+	const UAcTeleportGate* Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
+	AcMegaLightsPolicy::PreparePipelines(bInDungeon,
+		Ctx.bCharacterScene ? !Scene || !Scene->IsPlaceInView() : Gate && Gate->IsCoveringOrStartingHold(Ctx));
 	UpdateDungeonViewerLight(Ctx, Ctx.WorldPresentation().bSuppressOverworld);
 	UpdateAcMoons(Ctx, Ctx.WorldPresentation().bSuppressOverworld); // draw Auberean's two moons (#1437); publishes the dominant moon for UpdateAcSun (#1468)
 	UpdateStars(Ctx);           // the retail star layer behind them (#1832)

@@ -9,6 +9,7 @@ from preview_holtburg_tavern_patch import material
 from holtburg_town_remaster_source import validate
 import authored_roof_weather as weather
 from material_weather_intent import exempt
+import measured_lod_switches
 import section_preserving_lods
 
 ROOT='/Game/Mattekar/Rendition/Holtburg/Town/Remaster'
@@ -70,6 +71,7 @@ def import_prop(path,mat):
         settings=mesh_tools.get_lod_build_settings(mesh,lod)
         settings.set_editor_property('use_full_precision_u_vs',True)
         mesh_tools.set_lod_build_settings(mesh,lod,settings)
+    measured_lod_switches.fit(mesh)
     if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):raise RuntimeError('Cannot save '+name)
     print('TOWN_PROP_SAVED',name,len(data['triangles'])//3)
 

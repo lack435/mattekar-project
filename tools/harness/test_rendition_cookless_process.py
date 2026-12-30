@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tools import commit_charge
 from tools.rendition import cookless_content_pack_v1 as pack
 
 
@@ -19,9 +20,9 @@ class CooklessProcessTests(unittest.TestCase):
             step = pack.ExportStep("test corpus", command, (root / "corpus.accontent",))
             failures = []
             log = io.StringIO()
-            memory = pack.commit_charge.AvailableMemory(2 << 30, 1 << 30)
+            memory = commit_charge.AvailableMemory(2 << 30, 1 << 30)
             with contextlib.redirect_stdout(log), mock.patch.object(
-                    pack.commit_charge, "available_memory", return_value=memory):
+                    commit_charge, "available_memory", return_value=memory):
                 self.assertFalse(pack._run_cached_export_steps(
                     [step], root / "cache.json", "dat-v1", "datpipe-v1", [], failure_lines=failures))
             self.assertIn("available RAM 2.00 GiB, commit headroom 1.00 GiB", log.getvalue())

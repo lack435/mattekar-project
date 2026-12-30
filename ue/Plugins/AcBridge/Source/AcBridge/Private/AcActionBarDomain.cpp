@@ -13,6 +13,8 @@
 #include "AcInventoryDomain.h"
 #include "AcInventoryHelpers.h"
 #include "AcUiInventoryModel.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "AcUiModel.h"
 #include "AcMagicDomain.h"

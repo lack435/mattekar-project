@@ -1,6 +1,8 @@
 #include "AcMapSurface.h"
 
 #include "Engine/GameInstance.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/Reply.h"

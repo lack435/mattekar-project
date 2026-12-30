@@ -4,7 +4,9 @@
 #include "Containers/ArrayView.h"
 #include "Kit/AcUiKitChrome.h"
 #include "Kit/AcUiKitTypes.h"
+#include "Misc/Optional.h"
 #include "Styling/SlateBrush.h"
+#include "Styling/SlateTypes.h"
 #include "Templates/Function.h"
 
 #include "AcUiListRow.generated.h"
@@ -14,6 +16,7 @@ DECLARE_DELEGATE_RetVal(FAcUiRichTooltipContent, FAcUiListRowTooltipProvider);
 
 class SBox;
 class SImage;
+class SProgressBar;
 class STextBlock;
 class SWidget;
 class UAcUiItemSlot;
@@ -136,6 +139,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Mattekar|Kit|List Row")
 	EAcUiTone GetCellTone(int32 Column) const;
+
+	/**
+	 * A few words after the text of one text column, in a tone of their own, with a small bar when Share (0 to 1) is
+	 * set: what goes on with the row's thing now (a server being prepared). One note a row; empty Note clears it. C++ only.
+	 */
+	void SetNote(int32 Column, const FText& Note, EAcUiTone Tone, TOptional<float> Share = {});
+	const FText& GetNote() const { return NoteText; }
 
 	/** Mark the row as the window's choice: the selection plate with its 2 px edge. */
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Kit|List Row")
@@ -290,6 +300,9 @@ private:
 	void BuildCells();
 	/** Paint the plate and every cell from the theme, contrast, Text Scale and the row's state. */
 	void ApplyTheme();
+	/** Text with the row's note after it, and the note's words, colour and bar. */
+	TSharedRef<SWidget> BuildNote(const TSharedRef<STextBlock>& Text);
+	void ApplyNote();
 	/** Paint one cell (its font, colour, text and icon) without rebuilding the row. */
 	void ApplyCell(int32 Column);
 
@@ -338,6 +351,14 @@ private:
 	TArray<TSharedPtr<SBox>> CellBoxes;
 	TArray<TSharedPtr<STextBlock>> CellTextBlocks;
 	TArray<TSharedPtr<SImage>> CellImages;
+	FText NoteText;
+	TOptional<float> NoteShare;
+	EAcUiTone NoteTone = EAcUiTone::Muted;
+	int32 NoteColumn = 0;
+	TSharedPtr<STextBlock> NoteBlock;
+	TSharedPtr<SProgressBar> NoteBar;
+	/** What NoteBar draws from. */
+	FProgressBarStyle NoteBarStyle;
 	/** A header's rule under its labels. */
 	TSharedPtr<SWidget> HeaderRule;
 	/** The list a header steps in for (FollowScrollBarRoom); none keeps the header's full width. */

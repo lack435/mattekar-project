@@ -42,6 +42,11 @@ public:
 	void Withdraw(const FText& Text) { Stack.Withdraw(Text); }
 	/** Broadcast once per Post, after the line is on the stack. */
 	FAcOnNotificationPosted& OnPosted() { return Posted; }
+	/**
+	 * #10364: a line of Chat's that refuses the player's own action, while no chat window shows it (the chat domain
+	 * decides). Chat has it already, so it is not posted there again.
+	 */
+	void ShowChatRefusal(const FString& Text);
 	/** One line the game showed; screen lines only reach the stack. */
 	void AddGameLine(const FAcUiSystemMessage& Message);
 

@@ -36,6 +36,7 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkinnedAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
@@ -45,6 +46,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 
 #include "AcBridgeLog.h"
 

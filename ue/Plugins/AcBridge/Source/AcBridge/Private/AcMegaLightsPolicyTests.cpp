@@ -67,19 +67,38 @@ bool FAcMegaLightsPolicyDecisionTest::RunTest(const FString&)
 	TestFalse(TEXT("A GPU without ray tracing keeps the shadow-map lights"),
 		AcMegaLightsPolicy::ShouldUse(3, NoRayTracing));
 
-	// The RTX 5050 Laptop that ran out of video memory outdoors reports 7910 MB.
+	// What an 8 GB card (RTX 5050 Laptop) reports.
 	AcMegaLightsPolicy::FAvailability EightGigabytes = Capable;
 	EightGigabytes.DedicatedVideoMemoryBytes = 7910ull * 1024 * 1024;
-	TestFalse(TEXT("An 8 GB GPU keeps the shadow-map lights"), AcMegaLightsPolicy::ShouldUse(3, EightGigabytes));
+	TestTrue(TEXT("An 8 GB GPU qualifies"), AcMegaLightsPolicy::ShouldUse(2, EightGigabytes));
+
+	AcMegaLightsPolicy::FAvailability SixGigabytes = Capable;
+	SixGigabytes.DedicatedVideoMemoryBytes = 6 * GiB;
+	TestFalse(TEXT("A 6 GB GPU keeps the shadow-map lights"), AcMegaLightsPolicy::ShouldUse(3, SixGigabytes));
+
+	AcMegaLightsPolicy::FAvailability Limit = Capable;
+	Limit.DedicatedVideoMemoryBytes = 7 * GiB;
+	TestTrue(TEXT("7 GB is enough"), AcMegaLightsPolicy::ShouldUse(2, Limit));
+	--Limit.DedicatedVideoMemoryBytes;
+	TestFalse(TEXT("Anything under 7 GB is not"), AcMegaLightsPolicy::ShouldUse(2, Limit));
 
 	AcMegaLightsPolicy::FAvailability Unreported = Capable;
 	Unreported.DedicatedVideoMemoryBytes = 0;
 	TestFalse(TEXT("Unreported video memory keeps the shadow-map lights"),
 		AcMegaLightsPolicy::ShouldUse(3, Unreported));
+	return true;
+}
 
-	AcMegaLightsPolicy::FAvailability TenGigabytes = Capable;
-	TenGigabytes.DedicatedVideoMemoryBytes = 10 * GiB;
-	TestTrue(TEXT("A 10 GB GPU qualifies"), AcMegaLightsPolicy::ShouldUse(2, TenGigabytes));
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMegaLightsPipelinesTimingTest,
+	"Mattekar.Settings.Shadows.MegaLightsPipelinesWaitForThePlace",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMegaLightsPipelinesTimingTest::RunTest(const FString&)
+{
+	TestFalse(TEXT("Not while the player waits for a place that draws without them"),
+		AcMegaLightsPolicy::ShouldPreparePipelines(false, true));
+	TestTrue(TEXT("Once the place stands"), AcMegaLightsPolicy::ShouldPreparePipelines(false, false));
+	TestTrue(TEXT("At once on the way into a dungeon"), AcMegaLightsPolicy::ShouldPreparePipelines(true, true));
 	return true;
 }
 

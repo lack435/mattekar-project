@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO.Compression;
@@ -46,7 +47,11 @@ internal sealed class DatContainer : IDisposable
     private readonly int BlockSize;
     private readonly SortedDictionary<uint, DatEntry> Entries = new();
     private readonly List<uint> DirectoryWalkIds = new();
-    private readonly ConcurrentDictionary<uint, object> Cache = new();
+    // Parsed objects take several times their stored size, and a world-wide export passes over most of a
+    // DAT once: past this many stored bytes the kept objects are dropped and parsed again if asked for (#8044).
+    private const long CacheBudgetBytes = 64L << 20;
+    private ConcurrentDictionary<uint, object> Cache = new();
+    private long CachedBytes;
     private readonly SafeFileHandle? OverlayHandle;
     private readonly Dictionary<uint, long> OverlayOffsets = new();
     private readonly HashSet<uint> PurgedIds = new();
@@ -189,9 +194,27 @@ internal sealed class DatContainer : IDisposable
     /// <summary>The object's bytes, or null when the file has no such id.</summary>
     public byte[]? TryReadBytes(uint id) => Entries.ContainsKey(id) ? ReadBytes(id) : null;
 
-    /// <summary>Parse an object once and keep it; later calls return the same instance.</summary>
-    public ObjectType Get<ObjectType>(uint id) where ObjectType : class, IDatObject<ObjectType> =>
-        (ObjectType)Cache.GetOrAdd(id, static (key, dat) => dat.Read<ObjectType>(key), this);
+    /// <summary>Parse an object and keep it for later calls, within the cache's budget. Callers share the
+    /// instance, so none may change it.</summary>
+    public ObjectType Get<ObjectType>(uint id) where ObjectType : class, IDatObject<ObjectType>
+    {
+        var cache = Volatile.Read(ref Cache);
+        if (cache.TryGetValue(id, out var kept))
+        {
+            return (ObjectType)kept;
+        }
+        var value = Read<ObjectType>(id);
+        if (!cache.TryAdd(id, value))
+        {
+            return (ObjectType)cache[id];  // another thread read it meanwhile
+        }
+        if (Interlocked.Add(ref CachedBytes, Entries[id].Size) > CacheBudgetBytes &&
+            Interlocked.CompareExchange(ref Cache, new ConcurrentDictionary<uint, object>(), cache) == cache)
+        {
+            Interlocked.Exchange(ref CachedBytes, 0);
+        }
+        return value;
+    }
 
     /// <summary>Parse an object without keeping it (for large, rarely repeated reads).</summary>
     public ObjectType Read<ObjectType>(uint id) where ObjectType : class, IDatObject<ObjectType> =>
@@ -287,25 +310,52 @@ internal sealed class DatContainer : IDisposable
 
     private bool IsInFile(uint offset) => offset + 4L <= FileLength;
 
+    // The most a chain read takes in one go.
+    private const int ReadAheadBytes = 256 * 1024;
+
+    /// <summary>An object's payload, gathered from its block chain. A chain nearly always lies in one piece in
+    /// the file, so the blocks still to come are read along with the one asked for and used while the links
+    /// follow on; one read per block made every thread wait on the one file handle (issue #8044). After a
+    /// jump the read-ahead starts small again, so a scattered chain costs little more than its own blocks.</summary>
     private byte[] ReadChain(uint offset, int size)
     {
         var output = new byte[size];
-        var block = new byte[BlockSize];
         var written = 0;
         var next = offset;
-        while (written < size)
+        byte[]? window = null;
+        long windowStart = 0;
+        var windowBytes = 0;
+        try
         {
-            var take = Math.Min(BlockSize - 4, size - written);
-            if (next == 0 || (next & FreeBlockBit) != 0 || next + 4L + take > FileLength)
+            while (written < size)
             {
-                throw new InvalidDataException(
-                    $"{Path}: block chain from 0x{offset:X} breaks at 0x{next:X} after {written} of {size} bytes");
+                var take = Math.Min(BlockSize - 4, size - written);
+                if (next == 0 || (next & FreeBlockBit) != 0 || next + 4L + take > FileLength)
+                {
+                    throw new InvalidDataException(
+                        $"{Path}: block chain from 0x{offset:X} breaks at 0x{next:X} after {written} of {size} bytes");
+                }
+                if (next < windowStart || next + 4L + take > windowStart + windowBytes)
+                {
+                    var jumped = window is not null && next != windowStart + windowBytes;
+                    var blocksLeft = (size - written + BlockSize - 5) / (BlockSize - 4);
+                    var blocks = Math.Min(blocksLeft, jumped ? 4 : Math.Max(1, ReadAheadBytes / BlockSize));
+                    // The last block's payload may end before the block does.
+                    var wanted = Math.Min((long)blocks * BlockSize, size - written + 4L * blocks);
+                    window ??= ArrayPool<byte>.Shared.Rent(checked((int)wanted));
+                    windowStart = next;
+                    windowBytes = (int)Math.Min(Math.Min(wanted, window.Length), FileLength - next);
+                    ReadExactly(next, window.AsSpan(0, windowBytes));
+                }
+                var span = window.AsSpan((int)(next - windowStart), 4 + take);
+                span[4..].CopyTo(output.AsSpan(written));
+                written += take;
+                next = BinaryPrimitives.ReadUInt32LittleEndian(span);
             }
-            var span = block.AsSpan(0, 4 + take);
-            ReadExactly(next, span);
-            span[4..].CopyTo(output.AsSpan(written));
-            written += take;
-            next = BinaryPrimitives.ReadUInt32LittleEndian(span);
+        }
+        finally
+        {
+            if (window is not null) ArrayPool<byte>.Shared.Return(window);
         }
         return output;
     }

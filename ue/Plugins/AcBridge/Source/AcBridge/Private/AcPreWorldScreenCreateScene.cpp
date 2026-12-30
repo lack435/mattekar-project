@@ -6,6 +6,7 @@
 #include "AcPreWorldScreen.h"
 
 #include "AcAppearanceEditor.h"
+#include "AcPadRow.h"
 #include "AcAppearanceEditorRows.h"
 #include "AcCharacterCreateChoices.h"
 #include "AcCharacterCreateStage.h"
@@ -323,7 +324,7 @@ void UAcPreWorldScreen::PresentCreateChoices(EAcPreWorldCreationField Field)
 		}
 		Strip.SetSelectedIndex(Values.Find(Selected));
 		// One gender is no choice. The Olthoi have two of the same body, and retail offers both.
-		Strip.SetVisibility(Values.Num() > 1 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		CreateStage->GetGenderRow().SetVisibility(Values.Num() > 1 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 		return;
 	}
 	TArray<FAcCharacterCreateChoice> Choices;
@@ -566,7 +567,14 @@ static bool IsShownInTree(const UWidget& Widget)
 
 bool UAcPreWorldScreen::HandleCreateSceneKey(const FKeyEvent& KeyEvent)
 {
+	SettlePadRow();
 	const FKey Key = KeyEvent.GetKey();
+	const FKey MovingKeys[] = {EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right, EKeys::Tab};
+	if (MakeArrayView(MovingKeys).Contains(Key) && IsPadRowHeld())
+	{
+		// The pad led until this key, which only hands over: the row's own control has the keyboard from the next frame.
+		return true;
+	}
 	const bool bTyping = NameBox->HasKeyboardFocus() || NameBox->HasUserFocusedDescendants(GetOwningPlayer());
 	if (Key == EKeys::Gamepad_LeftTrigger)
 	{
@@ -617,9 +625,10 @@ bool UAcPreWorldScreen::HandleCreateSceneKey(const FKeyEvent& KeyEvent)
 
 TArray<UWidget*> UAcPreWorldScreen::GatherCreateControls() const
 {
+	const bool bPad = AcShellGamepad::IsLeading();
 	TArray<UWidget*> Controls = {NameBox, CancelCreateButton, RandomizeButton, SubmitCreateButton,
 		ConfirmAttributesButton, &CreateStage->GetBack(), &CreateStage->GetNext()};
-	if (!AcShellGamepad::IsLeading())
+	if (!bPad)
 	{
 		// The pad's right stick does what these do.
 		for (const TCHAR* Name : {TEXT("PreviewRotateLeft"), TEXT("PreviewRotateRight"), TEXT("PreviewZoomIn"),
@@ -630,8 +639,12 @@ TArray<UWidget*> UAcPreWorldScreen::GatherCreateControls() const
 	}
 	Controls.Add(CreationNav->GetTabButton(CreationPage));
 	// Hidden with their strip on the other pages, which their own tree does not say.
-	const int32 GenderCount = CreateStage->GetGenders().IsVisible() ? CreateStage->GetGenders().GetTabCount() : 0;
-	for (int32 Index = 0; Index < GenderCount; ++Index)
+	const int32 GenderCount = CreateStage->GetGenderRow().IsVisible() ? CreateStage->GetGenders().GetTabCount() : 0;
+	if (bPad && GenderCount > 0)
+	{
+		Controls.Add(&CreateStage->GetGenderRow());
+	}
+	for (int32 Index = 0; !bPad && Index < GenderCount; ++Index)
 	{
 		Controls.Add(CreateStage->GetGenders().GetTabButton(Index));
 	}
@@ -642,6 +655,12 @@ TArray<UWidget*> UAcPreWorldScreen::GatherCreateControls() const
 	}
 	for (const UAcAppearanceEditor* Editor : {AppearanceEditor.Get(), ClothingEditor.Get()})
 	{
+		if (bPad)
+		{
+			// One stop a row: left and right change it.
+			Controls.Append(Editor->GetShownPadRows());
+			continue;
+		}
 		for (UAcUiStepper* Stepper : Editor->GetShownSteppers())
 		{
 			Controls.Add(Stepper->GetDecreaseButton());
@@ -654,6 +673,11 @@ TArray<UWidget*> UAcPreWorldScreen::GatherCreateControls() const
 		UAcUiButton* const Lower = CreationSkillLowerButtons.FindRef(Entry.Key);
 		UAcUiButton* const Raise = CreationSkillRaiseButtons.FindRef(Entry.Key);
 		UAcUiListRow* const Row = CreationSkillRows.FindRef(Entry.Key);
+		if (bPad)
+		{
+			Controls.Add(Row);
+			continue;
+		}
 		Controls.Add(Lower);
 		Controls.Add(Raise);
 		// The row itself where neither button is on, or where a click left the keyboard on it.
@@ -662,7 +686,11 @@ TArray<UWidget*> UAcPreWorldScreen::GatherCreateControls() const
 			Controls.Add(Row);
 		}
 	}
-	Controls.Append(TownMarkerButtons);
+	if (!bPad)
+	{
+		// The list beside the map has the same towns.
+		Controls.Append(TownMarkerButtons);
+	}
 	Controls.Add(&CreateStage->GetUnspent().GetPointsButton());
 	Controls.Add(&CreateStage->GetUnspent().GetCreditsButton());
 	// A page left behind is taken off the screen, not hidden, and its controls still say where they were drawn last.

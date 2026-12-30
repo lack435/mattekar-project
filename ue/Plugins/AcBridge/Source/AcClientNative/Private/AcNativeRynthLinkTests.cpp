@@ -28,6 +28,10 @@
 // RynthLink (re/wire/native-rynthlink.md): the native session's connection to a RynthHost, tested against a fake
 // Rynth listening on loopback, with its own discovery file.
 
+// How long to look for a connection that must not come. The link opens one inside Pump, over loopback, so it would be
+// there within the first few.
+static constexpr double RynthTestNoConnectionSeconds = 0.2;
+
 static TSharedPtr<FJsonObject> RynthTestParseJson(const RynthFrames::FFrame& Frame)
 {
 	const FUTF8ToTCHAR Text(reinterpret_cast<const ANSICHAR*>(Frame.Body.data()), static_cast<int32>(Frame.Body.size()));
@@ -155,7 +159,7 @@ bool FAcNativeRynthLinkConnectionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and it is no longer ready"), Broken.bReadyChanged && Link.GetCommandPrefixes().empty());
 	Link.SendCommand(TEXT("/ra help")); // no Rynth: dropped
 	Rynth.Drop();
-	TestFalse(TEXT("no retry before its time"), Rynth.Accept(Link, Now + 1.0, Requests));
+	TestFalse(TEXT("no retry before its time"), Rynth.Accept(Link, Now + 1.0, Requests, RynthTestNoConnectionSeconds));
 	Now += FAcNativeRynthLink::RetrySeconds + 1.0;
 	if (TestTrue(TEXT("it reconnects later"), Rynth.Accept(Link, Now, Requests)))
 	{
@@ -889,10 +893,10 @@ bool FAcNativeRynthPanelsTest::RunTest(const FString& Parameters)
 
 /** Accepts the link's next connection, answers its hello and hands it the view; false when a step fails. */
 static bool RynthTestConnectAndShow(FFakeRynth& Rynth, FAcNativeRynthLink& Link, double Now, const FAcNativeRynthUiView& View,
-	FAcRynthLinkRequests& Requests, float (&OutView)[3])
+	FAcRynthLinkRequests& Requests, float (&OutView)[3], double WaitSeconds = 3.0)
 {
 	RynthFrames::FFrame Frame;
-	if (!Rynth.Accept(Link, Now, Requests) || Rynth.ReadType(Link, Now, Requests, Frame) != RynthFrames::Hello)
+	if (!Rynth.Accept(Link, Now, Requests, WaitSeconds) || Rynth.ReadType(Link, Now, Requests, Frame) != RynthFrames::Hello)
 	{
 		return false;
 	}
@@ -1064,7 +1068,9 @@ bool FAcNativeRynthKeepsDroppingTest::RunTest(const FString& Parameters)
 	{
 		Connections = 0;
 		float Sent[3] = {};
-		while (Connections < 6 && RynthTestConnectAndShow(Rynth, Link, Now, View, Requests, Sent))
+		// Three connections are expected, and then none.
+		while (Connections < 6 && RynthTestConnectAndShow(Rynth, Link, Now, View, Requests, Sent,
+			Connections < 3 ? 3.0 : RynthTestNoConnectionSeconds))
 		{
 			++Connections;
 			bSmallerEachTime &= Sent[2] < LastScale;

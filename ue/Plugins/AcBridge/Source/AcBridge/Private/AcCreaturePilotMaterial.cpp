@@ -10,6 +10,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/Package.h"
 
 THIRD_PARTY_INCLUDES_START
 #define BCDEC_STATIC

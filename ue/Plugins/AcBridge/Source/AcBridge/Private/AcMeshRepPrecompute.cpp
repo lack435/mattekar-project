@@ -117,7 +117,8 @@ namespace AcMeshRepPrecompute
 			const FAcMeshRepPrecomputeOptions& Options, FAcMeshRepPrecomputeClassStats& Stats,
 			TSet<FString>& VisitedNames, FString& OutError)
 		{
-			const FString ArchivePath = AcUtil::AcLooseArtifactPath(ArtifactName);
+			const FString ArchivePath = Options.SourceDirectory.IsEmpty()
+				? AcUtil::AcLooseArtifactPath(ArtifactName) : Options.SourceDirectory / ArtifactName;
 			FString LoadError;
 			TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Archive =
 				ArchivePath.IsEmpty() ? nullptr : FAcRuntimeContentArchive::Load(ArchivePath, LoadError);
@@ -246,6 +247,10 @@ namespace AcMeshRepPrecompute
 			{
 				Selected.Add(Words[Index]);
 			}
+			if (!Options.TerrainBlocks.IsEmpty())
+			{
+				Selected = Options.TerrainBlocks;
+			}
 			const int32 Total = ApplyLimit(Selected.Num(), Options);
 			const float ResolutionScale = AcTerrainMeshRep::GetTerrainDistanceFieldResolutionScale();
 			UE_LOG(LogAcRuntimeContent, Display,
@@ -300,6 +305,13 @@ namespace AcMeshRepPrecompute
 					Outcome.bHit = Built.bDistanceFieldFromDisk && Built.bCardsFromDisk;
 					Outcome.bGenerated = !Outcome.bFailed && !Outcome.bHit;
 					Outcome.Seconds = FPlatformTime::Seconds() - Start;
+					if (!Options.TerrainBlocks.IsEmpty())
+					{
+						UE_LOG(LogAcRuntimeContent, Display,
+							TEXT("meshrep precompute terrain 0x%04X: distance field %.3f s, cards %.3f s, triangles %d, carve boxes %d, key %016llx"),
+							Work.Word, Built.DistanceFieldSeconds, Built.CardSeconds, Work.Indices.Num() / 3,
+							CarveBoxes.Num(), Built.GeometryHash);
+					}
 					if (Outcome.bFailed)
 					{
 						UE_LOG(LogAcRuntimeContent, Warning,
@@ -307,7 +319,7 @@ namespace AcMeshRepPrecompute
 							Work.Word, Built.DistanceField.IsValid() ? 1 : 0,
 							Built.Cards.IsValid() ? 1 : 0, Built.bStoreFailed ? 1 : 0);
 					}
-				}, EParallelForFlags::Unbalanced);
+				}, Options.TerrainBlocks.IsEmpty() ? EParallelForFlags::Unbalanced : EParallelForFlags::ForceSingleThread);
 				for (const FItemOutcome& Outcome : Outcomes)
 				{
 					Accumulate(Stats, Outcome);

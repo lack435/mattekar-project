@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 import struct
 import sys
+from array import array
+from bisect import bisect_left
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
@@ -69,6 +71,27 @@ def _records(parsed: ParsedArtifact, kind: int,
     if section is None or section.record_bytes != layout.size:
         _fail(f"{parsed.name} section {kind} layout is unavailable")
     return _RecordView(section.payload, layout)
+
+
+_SAMPLE_VALID_OFFSET = struct.calcsize("<QHH")   # the valid byte of a MASK_SAMPLE_RECORD row
+
+
+def _validity_counts(samples: _RecordView, first: int, count: int) -> tuple[int, int]:
+    """How many of a span's mask samples are not valid, and how many are."""
+    valid = samples.raw(first, first + count)[_SAMPLE_VALID_OFFSET::MASK_SAMPLE_RECORD.size].tobytes()
+    missing = valid.count(0)
+    return missing, len(valid) - missing
+
+
+def _samples_are_plain(columns: Sequence[tuple[int, ...]], body_index: int, region_index: int,
+                       tile_index: int, band: int) -> bool:
+    """Whether a region's samples, as columns, are all valid ones that pass every per-sample rule."""
+    (_, _, _, valid, water, bank, _, distance, bodies, regions, tiles, dispositions,
+     _, reserved0, reserved1) = columns
+    return (all(valid) and set(bodies) == {body_index} and set(regions) == {region_index} and
+            set(tiles) == {tile_index} and set(dispositions) == {CoverageDisposition.MANAGED_EXTERIOR} and
+            not any(reserved0) and not any(reserved1) and max(water) <= 255 and
+            list(bank) == [0 <= value <= band for value in distance])
 
 
 _COVERAGE_DISPOSITIONS = frozenset(int(value) for value in CoverageDisposition)
@@ -338,10 +361,9 @@ def validate_contract_semantics(blobs: Mapping[str, bytes]) -> dict[str, int]:
                 tile_count != 1 or mask_index >= len(mask_metas) or
                 mask_metas[mask_index][0] != region[0]):
             _fail("managed ACWB region owner, tile, or mask is invalid")
-        if (region[10] != sum(1 for sample in samples[
-                mask_metas[mask_index][6]:
-                mask_metas[mask_index][6] + mask_metas[mask_index][11]
-        ] if sample[3]) or region[13] != mask_metas[mask_index][15]):
+        first_sample, sample_count = mask_metas[mask_index][6], mask_metas[mask_index][11]
+        valid_count = sum(_validity_counts(samples, first_sample, sample_count)[1:])
+        if region[10] != valid_count or region[13] != mask_metas[mask_index][15]:
             _fail("ACWB region and ACWM metadata disagree")
         managed_region_ids.append(region[0])
         if ZERO_HASH == region[12]:
@@ -423,7 +445,8 @@ def validate_contract_semantics(blobs: Mapping[str, bytes]) -> dict[str, int]:
         _fail("ACWM must contain one mask metadata record per managed region")
     if [row[0] for row in mask_metas] != managed_region_ids:
         _fail("ACWM mask metadata order does not match ACWB regions")
-    sample_key_buckets = [bytearray() for _ in range(256)]
+    # Keys by their top byte: a whole world has millions, and one set of them all is too large.
+    sample_key_buckets = [array("Q") for _ in range(256)]
     mask_sample_spans = []
     for mask_index, mask in enumerate(mask_metas):
         if mask[0] not in region_by_id:
@@ -438,14 +461,21 @@ def validate_contract_semantics(blobs: Mapping[str, bytes]) -> dict[str, int]:
         if len(span) != sample_count or _sha(
                 samples.raw(first_sample, first_sample + sample_count)) != mask[15]:
             _fail("ACWM sample span or digest is invalid")
-        if [row[0] for row in span] != sorted(row[0] for row in span):
+        columns = list(zip(*span)) or [()] * 15
+        sample_keys = array("Q", columns[0])
+        if columns[0] != tuple(sorted(sample_keys)):
             _fail("ACWM samples are not canonical within their region")
-        for row in span:
-            sample_key_buckets[row[0] & 0xFF].extend(struct.pack("<Q", row[0]))
-        coordinates = {(row[1], row[2]) for row in span}
-        if len(coordinates) != sample_count:
+        start = 0
+        for top, bucket in enumerate(sample_key_buckets):
+            stop = bisect_left(sample_keys, (top + 1) << 56, start)
+            bucket.extend(sample_keys[start:stop])
+            start = stop
+        if len(set(zip(columns[1], columns[2]))) != sample_count:
             _fail("ACWM sample coordinates collide within a region")
-        for sample in span:
+        # Whole columns settle the usual region; one that differs is walked for what is wrong with it.
+        plain = _samples_are_plain(
+            columns, body_by_id[region[1]][0], region_index, region[6], mask[14])
+        for sample in () if plain else span:
             (sample_key, sx, sy, valid, water, bank, route_boundary,
              distance, body_index, sample_region_index, tile_index,
              disposition_value, _base_z, reserved0, reserved1) = sample
@@ -471,8 +501,7 @@ def validate_contract_semantics(blobs: Mapping[str, bytes]) -> dict[str, int]:
             _fail("ACWB tile sample cursor or mask digest disagrees with ACWM")
     _require_exact_partition(mask_sample_spans, len(samples), "ACWM sample")
     for bucket in sample_key_buckets:
-        keys = [row[0] for row in struct.iter_unpack("<Q", bucket)]
-        if len(keys) != len(set(keys)):
+        if len(bucket) != len(set(bucket)):
             _fail("ACWM sample key collision")
 
     if len(coverage) != len(bodies) or [row[0] for row in coverage] != [
@@ -486,8 +515,8 @@ def validate_contract_semantics(blobs: Mapping[str, bytes]) -> dict[str, int]:
         )
         existing_count = 0
         missing_count = sum(
-            not sample[3] for mask in mask_metas if mask[1] == body[0]
-            for sample in samples[mask[6]:mask[6] + mask[11]]
+            _validity_counts(samples, mask[6], mask[11])[0]
+            for mask in mask_metas if mask[1] == body[0]
         )
         if (row[1] != body[8] or row[2] != missing_count or
                 row[3] != body[9] or row[4] != body[10] or

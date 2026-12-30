@@ -4,7 +4,7 @@
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Misc/Optional.h"
-#include "UObject/WeakObjectPtrTemplates.h"
+#include "UObject/WeakObjectPtr.h"
 
 class UAcBridgeSubsystem;
 class UAcRetailOptionsDomain;

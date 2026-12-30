@@ -3,7 +3,9 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Math/Color.h"
 #include "Math/MathFwd.h"
+#include "Math/Vector.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
@@ -201,6 +203,9 @@ struct FAcNativeGameplayText
 	bool bSpeech = false;
 	bool bDirect = false;
 	bool bScreen = false;
+	// #10364: this line says why the player's own item action (a use, a gift, a move) did not go through. Told by the
+	// server's error code, never by the words.
+	bool bRefusal = false;
 	bool bChannelBroadcast = false;
 	// TextboxString, the server's own text: only the global chat filter hides it (#9655).
 	bool bServerText = false;

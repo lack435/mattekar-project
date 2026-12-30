@@ -182,12 +182,65 @@ static std::vector<FDeparture> RunOffPlateau(const std::filesystem::path& Folder
 	return Departures;
 }
 
+// The rate the player runs at when the server moves it to an object on the plateau with a run rate of 2.
+static float ServerMoveRunRate(const std::filesystem::path& Folder, bool bQualitiesKnown)
+{
+	using namespace AcCore;
+	constexpr uint32_t PlayerId = 0x50000001u;
+	constexpr uint32_t TargetId = 0x80000001u;
+	constexpr uint32_t MoveToObject = 0x003D0006u;
+	constexpr uint32_t RunTowards = 0x603u;
+	FShadowState World;
+	FPlayerMovement Player;
+	assert(Player.Open(Folder));
+	const auto Consume = [&](std::initializer_list<uint32_t> Words)
+	{
+		std::vector<uint8_t> Bytes;
+		AppendWords(Bytes, Words);
+		FInboundMessage Message;
+		assert(World.Consume(Bytes.data(), Bytes.size(), Message) == EInboundDecode::Decoded);
+		Player.Observe(World, Message, 1.0);
+	};
+	const auto Create = [&](uint32_t Id, float North)
+	{
+		Consume({CreateObjectMessageType, Id, 0x11, PhysicsDescFlags::HasPosition | PhysicsDescFlags::HasSetup,
+			0x400, StartCell, FloatBits(4.0f), FloatBits(North), FloatBits(PlateauHeight), FloatBits(1.0f), 0, 0, 0,
+			SetupId, 0, 0, 0, 0, 1, 0, 0, 1, 0x10, 0});
+	};
+	Consume({CreatePlayerMessageType, PlayerId});
+	Create(PlayerId, 4.0f);
+	Create(TargetId, 20.0f);
+	if (bQualitiesKnown)
+	{
+		// A player description without skills or attributes: a Run skill of 0, so a run rate of 1.
+		Consume({0xF7B0, PlayerId, 1, 0x0013, 0, 1, 0, PlayerId, 0, 0, 0, 0, 0});
+	}
+	double Now = 1.0;
+	for (int Index = 0; Index < 6; ++Index)
+	{
+		Player.Advance(World, Now += 1.0 / 30.0);
+	}
+	Consume({UpdateMotionMessageType, PlayerId, 0x00010001u, 0, MoveToObject, TargetId, StartCell, FloatBits(4.0f),
+		FloatBits(20.0f), FloatBits(PlateauHeight), RunTowards, FloatBits(1.0f), 0, FloatBits(100.0f), FloatBits(1.0f),
+		FloatBits(1.0f), 0, FloatBits(2.0f)});
+	for (int Index = 0; Index < 15; ++Index)
+	{
+		Player.Advance(World, Now += 1.0 / 30.0);
+	}
+	const FMotionCommandRate Forward = Player.GetSnapshot().Movement.Forward;
+	assert(Forward.Command == MotionCommand::RunForward);
+	return Forward.Rate;
+}
+
 int main()
 {
 	const std::filesystem::path Folder = std::filesystem::temp_directory_path() /
 		("mattekar-player-leave-ground-" + std::to_string(std::random_device{}()));
 	assert(std::filesystem::create_directory(Folder));
 	WriteDats(Folder);
+	// A server's move runs at the player's own rate, and at the rate it brings only before that is known.
+	assert(ServerMoveRunRate(Folder, true) == 1.0f);
+	assert(ServerMoveRunRate(Folder, false) == 2.0f);
 	{
 		// Forward held: running off the plateau keeps run speed into the air (the physical velocity on the ground is
 		// zero), and the bounce after the landing trades the slide's speed for run speed with no vertical part.

@@ -170,7 +170,7 @@ internal static partial class RuntimeContentArchive
         identity.AppendData("AC-RESTORED-PARTS-V2\0"u8);
         foreach (var record in records.OrderBy(r => r.SourceId))
         {
-            identity.AppendData(record.Payload.Span);
+            record.AppendPayloadTo(identity);
         }
         string archivePath = Path.Combine(outDir, "runtime-restored-parts.accontent");
         Write(archivePath, records, identity.GetHashAndReset());

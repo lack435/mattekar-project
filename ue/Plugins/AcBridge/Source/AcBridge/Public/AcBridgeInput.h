@@ -6,6 +6,7 @@
 #include "AcGamepad.h"
 #include "AcGamepadCross.h"
 #include "AcGamepadCursor.h"
+#include "AcGamepadPointer.h"
 #include "AcGamepadFocus.h"
 #include "AcGamepadLockOn.h"
 #include "AcGamepadMovement.h"
@@ -15,6 +16,7 @@
 #include "AcGamepadSpellWalk.h"
 #include "AcGamepadWheel.h"
 #include "AcHeldKeyReport.h"
+#include "AcLastPress.h"
 #include "AcLookCursorHold.h"
 #include "AcRetailUserPreferences.h"
 #include "Engine/EngineBaseTypes.h"
@@ -152,6 +154,8 @@ public:
 	const FAcGamepadCursor& GetGamepadCursor() const { return GamepadCursor; }
 	/** Whether a target may be locked on: the native world, seen from behind or through the character's eyes. */
 	bool CanUseGamepadLockOn() const;
+	/** The setting that shows at a thing in the world what the use button does to it, and a view that has room for it. */
+	bool ShowsGamepadUseInWorld() const { return GamepadSettings.bShowUse && CanUseGamepadLockOn(); }
 	FAcGamepadLockOn& GetGamepadLockOn() { return GamepadLockOn; }
 	const FAcGamepadLockOn& GetGamepadLockOn() const { return GamepadLockOn; }
 	/** The windows' mark, which has the pad's buttons while it is on. */
@@ -209,6 +213,9 @@ public:
 	/** The wheel of spell tabs, on the right stick alone. */
 	FAcGamepadWheel& GetGamepadTabWheel() { return GamepadTabWheel; }
 	const FAcGamepadWheel& GetGamepadTabWheel() const { return GamepadTabWheel; }
+	/** Its button let go before the wheel opened: the nearest target, as in the other stances, if that is on it too. A press
+	 *  that was the placer's waits for it, and is dropped once it has stopped. */
+	void TakeGamepadTabTap();
 	FAcGamepadWheel& GetGamepadWheel() { return GamepadWheel; }
 	const FAcGamepadWheel& GetGamepadWheel() const { return GamepadWheel; }
 	/** A wheel that has every button and both sticks. */
@@ -217,8 +224,8 @@ public:
 	/** The button the wheel of windows is on does something else when tapped. */
 	bool IsGamepadWheelShared() const;
 	float GetStickDeadZone() const { return GamepadSettings.StickDeadZone; }
-	/** Hide the mouse's pointer while a gamepad plays. */
-	void SetMouseHiddenForGamepad(bool bHidden);
+	/** The system's pointer, away while a gamepad plays. */
+	const FAcGamepadPointer& GetGamepadPointer() const { return GamepadPointer; }
 	/** The pad button that runs ActionId now, for its picture; invalid when none does. */
 	FKey FindGamepadKey(FName ActionId) const;
 	/** The same, and invalid while the spell bar has that button (the magic stance). */
@@ -469,6 +476,8 @@ public:
 	/** Record a physical key-down, including Options modifiers for deferred Enhanced Input dispatch. */
 	void NotifyPhysicalKeyPressed(const FKey& Key, bool bIsRepeat = false);
 	void NotifyAnalogInput(const FKey& Key, float Value);
+	/** The newest key or mouse press, for a log line that says what started an action. */
+	FString DescribeLastPress() const;
 	const FAcInputBindingSet& GetCommittedBindingsForDiagnostics() const { return CommittedBindings; }
 	int32 GetDigitalReleaseGateCountForDiagnostics() const { return KeysRequiringRelease.Num(); }
 	int32 GetAnalogReleaseGateCountForDiagnostics() const { return AnalogAxesRequiringNeutral.Num(); }
@@ -582,10 +591,13 @@ private:
 	 * waits for the pad. It only hands the window over; the character does nothing.
 	 */
 	bool HandGamepadOver(const FKey& Key, bool bRepeat);
+	/** A frame of Slate's, in the shells too: the system's pointer goes while a pad plays. */
+	void TickGamepadPointer();
 	/** A key press on its way to the game: true when the wheel of windows takes it, before all else of the pad's. */
 	bool HandleGamepadWheelPress(const FKeyEvent& Event);
 	/** The same while spells are put on the spell bar. */
 	bool HandleGamepadPlacePress(const FKeyEvent& Event);
+	void HoldGamepadTabWheel(const FKeyEvent& Event, bool bForPlacer);
 	/** The same for a held trigger's set. */
 	bool HandleGamepadCrossPress(const FKey& Key, bool bRepeat, bool bGameHasPad);
 	bool IsGamepadButtonOf(FName ActionId, const FKey& Key) const;
@@ -831,10 +843,13 @@ private:
 	FAcGamepadMovement GamepadMovement;
 	FAcGamepadCrosses GamepadCrosses;
 	FAcGamepadCursor GamepadCursor;
+	FAcGamepadPointer GamepadPointer;
 	FAcGamepadLockOn GamepadLockOn;
 	FAcGamepadFocus GamepadFocus;
 	FAcGamepadWheel GamepadWheel;
 	FAcGamepadWheel GamepadTabWheel{true};
+	/** Its button was pressed for GamepadSpellPlacer; HoldGamepadTabWheel sets it. */
+	bool bTabWheelForPlacer = false;
 	FAcGamepadSpellWalk GamepadSpellWalk;
 	FAcGamepadSpellAim GamepadSpellAim;
 	FAcGamepadWheel GamepadPlayerWheel{false, false};
@@ -853,7 +868,6 @@ private:
 	bool bGamepadInspects = false;
 	/** That target was given something, so the press may come after the pad is back in the windows. */
 	bool bGamepadAimGave = false;
-	bool bMouseHiddenForGamepad = false;
 	FGamepadStick MoveStick;
 	FGamepadStick LookStick;
 	TOptional<float> CameraHeadingDeg;
@@ -945,6 +959,7 @@ private:
 	uint32 GamepadPlayerForTest = 0;
 	TFunction<bool(FName ActionId)> GamepadActionForTest;
 #endif
+	FAcLastPress LastPress;
 	/** Rate limit for "World click dropped" (#7462, #8422). */
 	FAcRepeatLogThrottle DroppedWorldClickLog{2.0, 30.0};
 	/** The last left press began the click gesture; a later cancel leaves this set until the release (#8422). */

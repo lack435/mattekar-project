@@ -20,6 +20,7 @@ int32 UAcMeshRepPrecomputeCommandlet::Main(const FString& Params)
 		Options.OutputDirectory =
 			MattekarMeshRepresentation::GetMeshRepresentationShippedCacheDirectory();
 	}
+	FParse::Value(*Params, TEXT("Source="), Options.SourceDirectory);
 	FString ClassList;
 	// bShouldStopOnSeparator=false: the value is itself comma-separated.
 	if (FParse::Value(*Params, TEXT("Classes="), ClassList, /*bShouldStopOnSeparator*/ false) &&
@@ -60,6 +61,16 @@ int32 UAcMeshRepPrecomputeCommandlet::Main(const FString& Params)
 	}
 	FParse::Value(*Params, TEXT("TerrainStride="), Options.TerrainStride);
 	FParse::Value(*Params, TEXT("MaxItems="), Options.MaxItemsPerClass);
+	FString BlockList;
+	if (FParse::Value(*Params, TEXT("TerrainBlocks="), BlockList, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Blocks;
+		BlockList.ParseIntoArray(Blocks, TEXT(","), /*CullEmpty*/ true);
+		for (const FString& Block : Blocks)
+		{
+			Options.TerrainBlocks.Add(FParse::HexNumber(*Block));
+		}
+	}
 	// A smoke run or a size projection must not land in the directory the runtime reads and
 	// the staging tools mirror: its files would sit beside (or stand in for) the shippable tier.
 	const FString ShippedDirectory = FPaths::ConvertRelativePathToFull(

@@ -804,6 +804,13 @@ def build_specs():
                for setup, asset in (CONIFER_ALIASES | BROADLEAF_ALIASES | MUSHROOM_ALIASES
                                     | JUNGLE_ALIASES | EXACT_ALIASES).items()}
     primary = {setup: (asset, None) for setup, asset in (CORNER_CONIFERS | CORNER_FOLIAGE).items()}
+    alternate = {
+        'temperate-small-twin-broadleaf': 'east',
+        'temperate-twin-trunk-broadleaf': 'east',
+        'temperate-marae-broadleaf': 'west',
+        'temperate-green-birch': 'east',
+        'temperate-autumn-birch': 'east',
+    }
     for setup, (asset, bundle_slug) in (aliases | primary).items():
         mesh = f'/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}'
         revision = (3 if asset == 'academy-strap-leaf-rosette' else
@@ -811,12 +818,20 @@ def build_specs():
                     4 if asset in ('temperate-world-fern', 'temperate-giant-fern') else
                     3 if asset in ('temperate-shrub-stones', 'temperate-fern-stones') else
                     2 if asset in ('darkmoss-crescent', 'darkmoss-cushion', 'darkmoss-lobe',
+                                   'temperate-violet-mound', 'temperate-gold-mound',
                                    'temperate-low-bush', 'temperate-green-birch',
                                    'temperate-autumn-birch', 'temperate-small-twin-broadleaf') else 1)
         extra = _tree_specs(SOURCE.with_name('TemperateCorner'), asset, mesh, setup,
                             f'mattekar-{asset}-v{revision}', revision, bundle_slug)
         records += extra[0]
         bundles += extra[1]
+        if asset in alternate:
+            other = f'{asset}-{alternate[asset]}'
+            slug = f'{other}-for-{setup:08x}' if bundle_slug else None
+            second = _tree_specs(SOURCE.with_name('TemperateCorner'), other, mesh.replace(asset, other),
+                                 setup, f'mattekar-{asset}-v{revision}', revision, slug, placement_variant=1)
+            records += second[0]
+            bundles += second[1]
     for asset, setup, variant in CORNER_PLACEMENT_VARIANTS:
         mesh = f'/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}'
         extra = _tree_specs(SOURCE.with_name('TemperateCorner'), asset, mesh, setup,

@@ -49,6 +49,8 @@ private:
 	void FeedTeleport(const FAcFrameContextV2& Ctx);
 	/** #10120: the recalls the Map offers, and the one chosen there, sent as the player would type it. */
 	void FeedRecall();
+	/** #10340: Dereth's date and hour by the server's clock, once a second while the Map is open. */
+	void FeedDerethTime(const FAcFrameContextV2& Ctx);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMattekarMapSubsystem> MapSubsystem;
@@ -74,6 +76,9 @@ private:
 	/** When the seen places were last fed (FPlatformTime): twice a second is enough for things that stand still. */
 	double LastSeenPlacesFeedSeconds = -1.0;
 	static constexpr double SeenPlacesFeedSeconds = 0.5;
+	/** When Dereth's date was last fed (FPlatformTime); negative while the Map is closed. */
+	double LastDerethTimeFeedSeconds = -1.0;
+	static constexpr double DerethTimeFeedSeconds = 1.0;
 	/** The seen places were written when the character last left the world. */
 	bool bSeenPlacesFlushedAtExit = false;
 };

@@ -1,6 +1,7 @@
 #include "AcRaisedFloors.h"
 
 #include "AcEnvCellPatch.h"
+#include "Math/Vector.h"
 #include "Templates/Function.h"
 #include "Util/AcFrameMath.h"
 #include "Util/AcTerrainMath.h"

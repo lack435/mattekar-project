@@ -438,7 +438,7 @@ void UAcInventoryWidget::RequestSelectedDetails()
 	{
 		// ADR 0017 P9b2 invariant 11: an explicit Inspect retries the owned appraisal; the domain
 		// also lets the background queue retry the occupant appraisals it gave up on.
-		Domain->RequestItemDetails(SelectedItemIid);
+		Domain->ExamineItem(SelectedItemIid);
 	}
 }
 
@@ -489,7 +489,10 @@ void UAcInventoryWidget::UseItemFromDoubleClick(int64 Iid)
 	if (Domain != nullptr && (!IsItemActionEnabled(Iid, EAcInventoryItemAction::Use) || !Domain->UseItemByDoubleClick(Iid)))
 	{
 		// Using an item says its result centre-screen (F6b), not in the footer.
-		Domain->Notify(LOCTEXT("DoubleClickUseUnavailable", "That item can't be used right now."));
+		// While another change is still running that is retail's sentence for it.
+		Domain->Notify(BoundModel && BoundModel->IsOperationPending() ?
+			LOCTEXT("DoubleClickBusy", "You can only move or use one item at a time.") :
+			LOCTEXT("DoubleClickUseUnavailable", "That item can't be used right now."));
 	}
 	RefreshSelectionPresentation();
 }

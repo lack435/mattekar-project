@@ -1,6 +1,7 @@
 #include "AcWinterSnowField.h"
 
 #include "Containers/BitArray.h"
+#include "Math/IntRect.h"
 #include "Math/UnrealMathUtility.h"
 
 // Which tops people walk on. They hold a worn film (AcWinterRoofSnowMesh), or none on open stairs.

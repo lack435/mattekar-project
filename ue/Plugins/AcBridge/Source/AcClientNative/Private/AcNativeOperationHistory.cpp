@@ -3,6 +3,7 @@
 
 #include "AcCore/AcGameEnvelopes.h"
 #include "HAL/UnrealMemory.h"
+#include "Logging/LogMacros.h"
 #include "Misc/ScopeLock.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAcOperations, Log, All);
@@ -73,7 +74,7 @@ static const TCHAR* CombatModeName(uint32 Mode)
 }
 
 // The game actions kept, and what their first words are. Chat, movement, attacks and item moves are left out: they
-// are either private or so frequent they would push the rest out.
+// are either private or so frequent they would push the rest out. A gift and a refused item move are neither.
 struct FAcKeptGameAction
 {
 	uint32 Type = 0;
@@ -92,6 +93,7 @@ static const FAcKeptGameAction GAcKeptGameActions[] = {
 	{0x0048, TEXT("CastUntargetedSpell"), TEXT("spell"), nullptr},
 	{0x004A, TEXT("CastTargetedSpell"), TEXT("target"), TEXT("spell")},
 	{0x0053, TEXT("ChangeCombatMode"), nullptr, nullptr},
+	{0x00CD, TEXT("GiveObject"), TEXT("target"), TEXT("item")},
 	{0x0195, TEXT("StopViewingContents"), TEXT("container"), nullptr},
 };
 
@@ -132,6 +134,10 @@ bool AcNativeOperationText::DescribeGameAction(const uint8* Data, size_t Size, F
 		{
 			OutText += DescribeWord(Kept.SecondWord, Word);
 		}
+		if (ActionType == 0x00CD && ReadWord(Data, Size, 5, Word))
+		{
+			OutText += FString::Printf(TEXT(" amount=%u"), Word);
+		}
 		return true;
 	}
 	return false;
@@ -160,6 +166,16 @@ bool AcNativeOperationText::DescribeGameEvent(const uint8* Data, size_t Size, FS
 	case 0x01C7:
 		OutText = Word ? FString::Printf(TEXT("Got UseDone error 0x%04X"), Word) : FString(TEXT("Got UseDone (no error)"));
 		return true;
+	case 0x00A0:
+	{
+		uint32 Code = 0;
+		OutText = FString::Printf(TEXT("Got InventoryServerSaveFailed item=0x%08X"), Word);
+		if (ReadWord(Data, Size, 5, Code))
+		{
+			OutText += FString::Printf(TEXT(" error 0x%04X"), Code);
+		}
+		return true;
+	}
 	case 0x0196:
 		OutText = FString::Printf(TEXT("Got ViewContents container=0x%08X"), Word);
 		return true;

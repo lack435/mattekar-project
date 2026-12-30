@@ -5,7 +5,8 @@ import section_preserving_lods
 
 
 def build_lods(mesh, needle_cards=False):
-    if mesh.get_name() in ('temperate-autumn-birch', 'temperate-green-birch', 'temperate-forked-weeping-tree',
+    from painted_broadleaf import FORMS
+    if mesh.get_name() in FORMS.values() or mesh.get_name() in ('temperate-autumn-birch', 'temperate-green-birch', 'temperate-forked-weeping-tree',
                            'temperate-twin-trunk-broadleaf', 'temperate-small-twin-broadleaf',
                            'temperate-marae-broadleaf',
                            'temperate-wind-broadleaf', 'temperate-wind-broadleaf-west',

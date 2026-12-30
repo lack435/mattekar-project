@@ -13,6 +13,7 @@
 #include "AcHousingDomain.h"
 #include "AcLobbyDomain.h"
 #include "AcMagicDomain.h"
+#include "AcTargetHudDomain.h"
 #include "AcUiWindowManager.h"
 #include "AcWorldTooltipDomain.h"
 #include "AcBridgeInput.h"
@@ -954,14 +955,16 @@ bool UAcInventoryDomain::RequestItemDetails(int64 Iid)
 void UAcInventoryDomain::ExamineItem(int64 Iid)
 {
 	FAcUiInventoryItem Item;
-	if (Model != nullptr && Model->FindItem(Iid, Item))
+	const bool bOwned = Model != nullptr && Model->FindItem(Iid, Item);
+	// While another item's answer is out this one is asked about beside it.
+	if (!bOwned || (!RequestItemDetails(Iid) && PendingDetailIid != Iid))
 	{
-		if (RequestItemDetails(Iid))
-		{
-			return;
-		}
+		SendClientObjectCommand(AC_USE_VERB_EXAMINE, Iid);
 	}
-	SendClientObjectCommand(AC_USE_VERB_EXAMINE, Iid);
+	if (UAcTargetHudDomain* const TargetHud = Subsystem ? Subsystem->GetDomain<UAcTargetHudDomain>() : nullptr)
+	{
+		TargetHud->Inspect(Iid, FindObjectName(Iid));
+	}
 }
 
 void UAcInventoryDomain::SelectOtherItem(int64 Iid)

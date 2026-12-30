@@ -141,7 +141,12 @@ UAcRestingPropSettleComponent* UAcRestingPropSettleComponent::AttachIfResting(AA
 		return nullptr;
 	}
 	const FVector Size = Mesh->GetStaticMesh()->GetBoundingBox().GetSize() * Mesh->GetComponentScale().GetAbs();
-	const bool bLarge = Size.GetMax() > CVarPropSettleMaxSizeCm.GetValueOnGameThread();
+	if (UAcAuthoredPropComponent::IsHeldLantern(Actor))
+	{
+		return nullptr;
+	}
+	const bool bUnheldLantern = UAcAuthoredPropComponent::IsUnheldStandingLantern(Actor);
+	const bool bLarge = !bUnheldLantern && Size.GetMax() > CVarPropSettleMaxSizeCm.GetValueOnGameThread();
 	if ((bLarge && !IsLargeRestingModel(OutdoorModelId)) || Size.GetMin() <= 0.0)
 	{
 		return nullptr;
@@ -185,6 +190,18 @@ static uint32 GAcSurfaceRevision = 0;
 uint32 UAcRestingPropSettleComponent::GetSurfaceRevision()
 {
 	return GAcSurfaceRevision;
+}
+
+void UAcRestingPropSettleComponent::WakeOwner(AActor& Owner)
+{
+	UAcRestingPropSettleComponent* Settle = Owner.FindComponentByClass<UAcRestingPropSettleComponent>();
+	const UWorld* World = Settle ? Settle->GetWorld() : nullptr;
+	if (!Settle || !World)
+	{
+		return;
+	}
+	Settle->SettleUntilSeconds = FMath::Max(Settle->SettleUntilSeconds, World->GetTimeSeconds() + SettleSeconds);
+	Settle->NextMeasureSeconds = 0.0;
 }
 
 void UAcRestingPropSettleComponent::NotifySurfaceChanged(const UPrimitiveComponent& Surface)
@@ -373,12 +390,15 @@ bool UAcRestingPropSettleComponent::ComputeNativeDrawnBounds(FBox& OutNativeBox,
 	// The prop as drawn: its own mesh, or the authored parts presenting it. An effect riding on the prop (the
 	// Snow Pie's falling snow and its glow spheres, metres across, #4328) casts no shadow and is not its body:
 	// counted, it stretched the footprint far past the prop, and the columns measured whatever lay under that.
+	// Authored lamp housings (MattekarLampHousing) also disable shadows so the cage never shadows its own light,
+	// yet they are the lamp's physical body (#10305).
 	const UStaticMeshComponent* Root = GetMesh();
 	FBox Box(ForceInit);
 	TInlineComponentArray<UStaticMeshComponent*> Meshes(Owner);
 	for (UStaticMeshComponent* Part : Meshes)
 	{
-		if (Part->IsVisible() && Part->GetStaticMesh() && (Part == Root || Part->CastShadow))
+		if (Part->IsVisible() && Part->GetStaticMesh() &&
+			(Part == Root || Part->CastShadow || Part->ComponentHasTag(TEXT("MattekarLampHousing"))))
 		{
 			if (OutDrawn)
 			{
@@ -704,6 +724,16 @@ void UAcRestingPropSettleComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	}
 	const uint8 WorldArt = CVarPropSettleEnable.GetValueOnGameThread()
 		? AcEffectiveWorldArt(World) : static_cast<uint8>(EMattekarRenditionChoiceV1::Classic);
+	StepSettle(WorldArt);
+}
+
+void UAcRestingPropSettleComponent::StepSettle(uint8 WorldArt)
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
 	const double Now = World->GetTimeSeconds();
 	if (!bObserved || WorldArt != ObservedWorldArt)
 	{
@@ -719,7 +749,8 @@ void UAcRestingPropSettleComponent::TickComponent(float DeltaTime, ELevelTick Ti
 		return;
 	}
 	if (WorldArt == static_cast<uint8>(EMattekarRenditionChoiceV1::Classic) ||
-		(GetOwner() && UAcAuthoredPropComponent::HasSettledSupport(*GetOwner())))
+		(GetOwner() && (UAcAuthoredPropComponent::HasSettledSupport(*GetOwner()) ||
+			UAcAuthoredPropComponent::IsHeldLantern(*GetOwner()))))
 	{
 		LastGapCm.Reset();
 		LargeSkipReason = TEXT("disabled or separately supported");

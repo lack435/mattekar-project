@@ -10,6 +10,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -99,17 +100,52 @@ bool ConnectFilmFields(UMaterial& Material, UMaterialExpressionCustom& Wet)
     return true;
 }
 
+// Reuse a sky bake only where the material already reads it. Other trees
+// use UV3 for unrelated data such as the limb collar projection.
+static const TCHAR* ConnectRainExposure(UMaterial& Material, UMaterialExpressionCustom& Wet)
+{
+	TakePin(Wet, TEXT("RainSky"));
+	for (UMaterialExpression* Expression : Material.GetExpressions())
+	{
+		const UMaterialExpressionCustom* Custom = Cast<UMaterialExpressionCustom>(Expression);
+		if (!Custom || Custom == &Wet)
+		{
+			continue;
+		}
+		for (const FCustomInput& Existing : Custom->Inputs)
+		{
+			if (Existing.InputName != TEXT("Sky"))
+			{
+				continue;
+			}
+			UMaterialExpressionTextureCoordinate* Coordinates = Cast<UMaterialExpressionTextureCoordinate>(Existing.Input.Expression);
+			if (Coordinates && Coordinates->CoordinateIndex == 3)
+			{
+				FCustomInput& Pin = Wet.Inputs.AddDefaulted_GetRef();
+				Pin.InputName = TEXT("RainSky");
+				Pin.Input.Connect(0, Coordinates);
+				return TEXT("float RainExposure = smoothstep(0.1, 0.6, RainSky.x);\n");
+			}
+		}
+	}
+	return TEXT("float RainExposure = 0.0;\n");
+}
+
 bool SetVegetationCode(UMaterial* Material, UMaterialExpressionCustom* Wet, bool bTree, bool bGrassFoliage,
     bool bAllLeaf)
 {
     Wet->Modify();
     Wet->Code = bTree ? FString(bAllLeaf ? AcVegetationWeatherCode::TreeAllLeaf
-            : AcVegetationWeatherCode::TreeLeafFromColor) + AcVegetationWeatherCode::Tree
+            : AcVegetationWeatherCode::TreeLeafFromColor) + ConnectRainExposure(*Material, *Wet) + AcVegetationWeatherCode::Tree
         : FString(AcVegetationWeatherCode::GrassHead) + (bGrassFoliage
             ? AcVegetationWeatherCode::GrassWetFoliage : AcVegetationWeatherCode::GrassWetDressing) +
             AcVegetationWeatherCode::GrassTail + (bGrassFoliage
             ? AcVegetationWeatherCode::GrassFoliageColor : AcVegetationWeatherCode::GrassDressingColor);
     if (!ConnectFilmFields(*Material, *Wet)) { return false; }
+	if (bTree)
+	{
+		Wet->IncludeFilePaths.AddUnique(TEXT("/Plugin/AcBridge/Private/AcTreeRainFilm.ush"));
+	}
     if (bTree && !HasPin(*Wet, TEXT("LocalPosition")))
     {
         auto* Local = CastChecked<UMaterialExpressionLocalPosition>(

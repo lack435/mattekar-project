@@ -29,6 +29,7 @@
 #include "AcUiInventoryModel.h"
 #include "AcWorldTooltipDomain.h"
 #include "MattekarRenditionSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"

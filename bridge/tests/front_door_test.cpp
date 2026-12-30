@@ -143,6 +143,13 @@ int wmain() {
                                       L"--background-update", L"--root", L"C:\\M",
                                       L"--watch-pid", L"4242"}));
 
+    // A moved install's earlier copy goes only once a game has closed normally, and only when there is one (#10392).
+    assert(MoveRecordPath(L"D:\\M") == L"D:\\M\\move.json");
+    assert(ShouldFinishMove(0, FILE_ATTRIBUTE_NORMAL));
+    assert(!ShouldFinishMove(1, FILE_ATTRIBUTE_NORMAL));
+    assert(!ShouldFinishMove(0, INVALID_FILE_ATTRIBUTES));
+    assert(!ShouldFinishMove(0, FILE_ATTRIBUTE_DIRECTORY));
+
     // The updater gets the root and nothing of the launcher's (the login stays with the host).
     const std::wstring updater =
         SetupCommandLine(L"C:\\Users\\p q\\Mattekar\\versions\\2026.09.26.1\\setup\\MattekarSetup.exe",

@@ -18,6 +18,7 @@
 
 #include "AcAssetLibrary.h"
 #include "AcDistanceFieldRebuild.h"
+#include "AcDryGround.h"
 #include "AcGroundCards.h"
 #include "AcMeshTextureDensity.h"
 #include "AcRegionalScenery.h"
@@ -65,8 +66,9 @@ namespace
 	// the same capped grid and this knob only bites when the scale is raised above 1 (which also
 	// doubles the builder's cap) or the per-mesh maximum is changed. Kept as the tuning lever the
 	// ADR 0041 s5/s6 passes will want; hash-relevant, so changing it orphans cached terrain
-	// entries and regenerates on next visit. Measured at the default cap: ~1.5s per block
-	// uncontended on the background pool, first-ever visit only (ADR 0041 s4 disk cache).
+	// entries and regenerates on next visit. At the default cap a block
+	// takes 0.5 to 1.3 s, 3 to 5 s with many building cuts (one i9-14900K core, #10415), on the
+	// background pool and on the first-ever visit only (ADR 0041 s4 disk cache).
 	TAutoConsoleVariable<float> CVarTerrainDistanceFieldResolutionScale(
 		TEXT("ac.TerrainDistanceFieldResolutionScale"),
 		0.5f,
@@ -492,6 +494,7 @@ namespace AcTerrainMeshRep
 			{
 				Out.DistanceField.Reset();
 			}
+			Out.DistanceFieldSeconds = DfResult.BuildSeconds;
 			bGeneratedAnything |= DfResult.bGenerated;
 		}
 		if (bWantCards && !Out.bCardsFromDisk)
@@ -503,6 +506,7 @@ namespace AcTerrainMeshRep
 			{
 				Out.Cards.Reset();
 			}
+			Out.CardSeconds = CardResult.BuildSeconds;
 			bGeneratedAnything |= CardResult.bGenerated;
 		}
 		if (bDiskCache && bGeneratedAnything)
@@ -944,6 +948,7 @@ void UAcWorldStreamer::UpdateGroundCards()
 		}
 	}
 	Scenery->GetGroundCards().Update(Blocks, Camera->GetCameraLocation());
+	Scenery->GetDryGround().Update(Camera->GetCameraLocation(), FPlatformTime::Seconds());
 }
 
 void UAcWorldStreamer::DrainTerrainMeshRepresentation()

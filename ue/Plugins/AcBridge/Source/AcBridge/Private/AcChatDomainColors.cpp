@@ -8,6 +8,7 @@
 #include "AcUiWindowManager.h"
 #include "MattekarPlayerSettings.h"
 
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Misc/ConfigCacheIni.h"
 

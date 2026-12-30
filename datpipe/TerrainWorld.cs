@@ -123,38 +123,32 @@ internal static class TerrainWorld
 
             var index = new byte[words.Count * 20];
             int done = 0;
-            var idxRg = new byte[controlRes * controlRes * 2];
-            var wtRg = new byte[controlRes * controlRes * 2];
-            foreach (var word in words)
+            // The blocks bake and compress on every core, a batch at a time so that a batch is all the memory
+            // it takes, and are written in the sorted order (issue #8044).
+            int batchBlocks = (int)Math.Clamp(ControlBatchBytes / (controlRes * controlRes * 4L), 1, 4096);
+            foreach (var batch in words.Chunk(batchBlocks))
             {
-                var (idx, wt) = baker.BakeBlockControl(word, controlRes);
-                PackRg(idx, idxRg);
-                PackRg(wt, wtRg);
-                int e = done * 20;
-                index[e] = (byte)(word & 0xFF);
-                index[e + 1] = (byte)((word >> 8) & 0xFF);
-                if (IsUniform(idxRg) && IsUniform(wtRg))
+                foreach (var record in ParallelExport.Map(batch, word => BakeControlRecord(baker, word, controlRes)))
                 {
-                    index[e + 2] = 0;                       // kind UNIFORM
-                    index[e + 4] = idxRg[0]; index[e + 5] = idxRg[1];
-                    index[e + 6] = wtRg[0]; index[e + 7] = wtRg[1];
-                    uniformBlocks++;
-                }
-                else
-                {
-                    long offset = f.Position;
-                    using (var z = new System.IO.Compression.ZLibStream(
-                               f, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+                    int e = done * 20;
+                    index[e] = (byte)(batch[done % batchBlocks] & 0xFF);
+                    index[e + 1] = (byte)((batch[done % batchBlocks] >> 8) & 0xFF);
+                    if (record.Payload is not { } payload)
                     {
-                        z.Write(idxRg, 0, idxRg.Length);
-                        z.Write(wtRg, 0, wtRg.Length);
+                        index[e + 2] = 0;                       // kind UNIFORM
+                        index[e + 4] = record.IdxR; index[e + 5] = record.IdxG;
+                        index[e + 6] = record.WtR; index[e + 7] = record.WtG;
+                        uniformBlocks++;
                     }
-                    uint compLen = (uint)(f.Position - offset);
-                    index[e + 2] = 1;                       // kind ZLIB
-                    BitConverter.GetBytes(compLen).CopyTo(index, e + 8);
-                    BitConverter.GetBytes(offset).CopyTo(index, e + 12);
+                    else
+                    {
+                        index[e + 2] = 1;                       // kind ZLIB
+                        BitConverter.GetBytes((uint)payload.Length).CopyTo(index, e + 8);
+                        BitConverter.GetBytes(f.Position).CopyTo(index, e + 12);
+                        f.Write(payload);
+                    }
+                    if (++done % 5000 == 0) Console.WriteLine($"  control: {done:N0}/{words.Count:N0} baked");
                 }
-                if (++done % 5000 == 0) Console.WriteLine($"  control: {done:N0}/{words.Count:N0} baked");
             }
             ctrlBytes = f.Position;
             f.Position = indexPos;
@@ -204,6 +198,20 @@ internal static class TerrainWorld
         Console.WriteLine($"  height table: {table.Count} entries, Z range [{Min(table):0.##}..{Max(table):0.##}] m");
         Console.WriteLine($"terrain control: res {controlRes} -> {ctrlPath} ({ctrlBytes:N0} bytes)");
         return 0;
+    }
+
+    private const long ControlBatchBytes = 64L << 20;   // uncompressed texels baked before their records are written
+
+    /// <summary>One block's control record: its zlib payload, or null and the one value of every texel.</summary>
+    private readonly record struct ControlRecord(byte[]? Payload, byte IdxR, byte IdxG, byte WtR, byte WtG);
+
+    private static ControlRecord BakeControlRecord(TerrainBaker baker, uint word, int controlRes)
+    {
+        var (idx, wt) = baker.BakeBlockControl(word, controlRes);
+        var idxRg = PackRg(idx, new byte[controlRes * controlRes * 2]);
+        var wtRg = PackRg(wt, new byte[controlRes * controlRes * 2]);
+        var payload = IsUniform(idxRg) && IsUniform(wtRg) ? null : ZlibPayload.Compress(idxRg, wtRg);
+        return new ControlRecord(payload, idxRg[0], idxRg[1], wtRg[0], wtRg[1]);
     }
 
     /// <summary>Drop the constant B/A channels of an RGBA control plane (BakeBlockControl writes

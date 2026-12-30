@@ -25,6 +25,7 @@
 #include "AcSettingsModel.h"
 #include "MattekarSettingsSubsystem.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"

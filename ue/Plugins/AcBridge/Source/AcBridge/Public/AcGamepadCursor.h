@@ -21,6 +21,8 @@ public:
 	/** The player's own on and off. */
 	void Toggle();
 	void Dismiss();
+	/** The mouse was used: off until the pad is used again. Whether it had been on. */
+	bool GiveWay();
 	bool IsOn() const { return bOn; }
 	/** It comes on as soon as the pad is in use. */
 	bool IsWanted() const { return bWanted; }

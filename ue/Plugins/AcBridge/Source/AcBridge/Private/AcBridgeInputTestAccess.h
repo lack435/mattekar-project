@@ -161,6 +161,8 @@ struct FAcBridgeInputTestAccess
 		Input.GamepadPlayerForTest = PlayerIid;
 		Input.GamepadActionForTest = MoveTemp(Action);
 	}
+	/** Who takes a button's own action. */
+	static void SetGamepadAction(UAcBridgeInput& Input, TFunction<bool(FName)> Action) { Input.GamepadActionForTest = MoveTemp(Action); }
 	static bool PressForPlayer(UAcBridgeInput& Input, const FKey& Key)
 	{
 		const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
@@ -239,6 +241,15 @@ struct FAcBridgeInputTestAccess
 	static FAcInputDeviceTracker& DeviceTracker(UAcBridgeInput& Input)
 	{
 		return Input.DeviceTracker;
+	}
+
+	static FAcGamepadPointer& GamepadPointer(UAcBridgeInput& Input)
+	{
+		return Input.GamepadPointer;
+	}
+	static void TickGamepadPointer(UAcBridgeInput& Input)
+	{
+		Input.TickGamepadPointer();
 	}
 
 	/** Enhanced Input's Started and Completed for a digital binding. */

@@ -400,18 +400,15 @@ void UAcSelectionIndicatorDomain::TickDomain(const FAcFrameContextV2& Ctx, float
 	FAcSelectionIndicatorState State;
 	if (Reader->ReadSelectionIndicator(LastSeq, State))
 	{
-		if (State.bValid && State.bDisplayOn && State.bHasTarget)
+		SelectedIid = State.bValid && State.bHasTarget ? State.TargetIid : 0;
+		TargetIid = State.bDisplayOn ? SelectedIid : 0;
+		if (SelectedIid != 0)
 		{
-			TargetIid = State.TargetIid;
 			Color = State.Color;
 			// The sphere is in the object's own frame; C = (x, -y, z) matches the actor transform.
 			SphereCenter = FVector(State.SphereCenter.X, -State.SphereCenter.Y, State.SphereCenter.Z)
 				* AcUtil::AcToUe;
 			SphereRadius = static_cast<double>(State.SphereRadius) * AcUtil::AcToUe;
-		}
-		else
-		{
-			TargetIid = 0;
 		}
 	}
 	UpdateOverlayForView(Subsystem->GetDomain<UAcLegacyViewDomain>());
@@ -448,6 +445,10 @@ bool UAcSelectionIndicatorDomain::ResolvePlacement(
 
 bool UAcSelectionIndicatorDomain::ResolveUseMark(const FVector2f& LocalSize, FAcSelectionIndicatorPlacement& OutPlacement) const
 {
+	if (AimedAt != 0)
+	{
+		return TargetIid == 0 && ResolveAimMark(LocalSize, OutPlacement);
+	}
 	if (!UseHint)
 	{
 		return false;
@@ -461,6 +462,13 @@ bool UAcSelectionIndicatorDomain::ResolveUseMark(const FVector2f& LocalSize, FAc
 	const FVector Center = FVector(Shown.SphereCenter.X, -Shown.SphereCenter.Y, Shown.SphereCenter.Z) * AcUtil::AcToUe;
 	return ResolveMarked({Shown.ObjectId, Center, Shown.SphereRadius * AcUtil::AcToUe}, LocalSize, false, OutPlacement) &&
 		OutPlacement.bOnScreen;
+}
+
+bool UAcSelectionIndicatorDomain::ResolveAimMark(const FVector2f& LocalSize, FAcSelectionIndicatorPlacement& OutPlacement) const
+{
+	OutPlacement.Color = Color.CopyWithNewOpacity(1.0f);
+	return AimedAt != 0 && AimedAt == SelectedIid &&
+		ResolveMarked({SelectedIid, SphereCenter, SphereRadius}, LocalSize, false, OutPlacement) && OutPlacement.bOnScreen;
 }
 
 bool UAcSelectionIndicatorDomain::ResolveMarked(const FMarked& Marked, const FVector2f& LocalSize, bool bRetail,
@@ -628,5 +636,6 @@ void UAcSelectionIndicatorDomain::ResetTarget()
 {
 	LastSeq = 0;
 	TargetIid = 0;
+	SelectedIid = 0;
 	LockShown = 0.0f;
 }

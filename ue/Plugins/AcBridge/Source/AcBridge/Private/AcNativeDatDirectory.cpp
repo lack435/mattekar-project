@@ -5,12 +5,15 @@
 #include "AcLobbyDomain.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "MattekarContentBootstrap.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/Function.h"
@@ -22,6 +25,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/OutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeExit.h"
 #endif
 
@@ -74,18 +79,14 @@ static FAcInstalledDatDirectory ResolveInstalledDatDirectory(const FString& Sett
 	TFunctionRef<FString(const TCHAR*, const TCHAR*)> ReadRegistry = ReadNativeDatRegistryPath,
 	const FString& FolderId = {});
 
-static TSharedPtr<FJsonObject> ReadDatFolderSettings(const FString& SettingsDirectory)
+/** What update.json says about DAT folders. */
+struct FAcDatFolderSettings
 {
-	FString Text;
-	TSharedPtr<FJsonObject> Settings;
-	if (!SettingsDirectory.IsEmpty() &&
-		FFileHelper::LoadFileToString(Text, *(SettingsDirectory / TEXT("update.json"))) &&
-		FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings))
-	{
-		return Settings;
-	}
-	return nullptr;
-}
+	/** The single folder of an older Setup. */
+	FString Directory;
+	TArray<FAcNativeDatFolder> Folders;
+	bool bHasFolders = false;
+};
 
 static FString NativeSettingsDirectory()
 {
@@ -118,33 +119,90 @@ static TArray<FAcNativeDatFolder> ReadConfiguredDatFolders(const FJsonObject& Se
 	return Folders;
 }
 
+/**
+ * The server list asks several times a frame (#10348), so an unchanged file is read once. Setup may rewrite it while the
+ * game runs: its stamp is looked at on every call, and a file that can't be read has no folders, never those before it.
+ */
+static TSharedPtr<const FAcDatFolderSettings> ReadDatFolderSettings(const FString& SettingsDirectory)
+{
+	static FCriticalSection Mutex;
+	static FString ReadPath;
+	static FFileStatData ReadStat;
+	static TSharedPtr<const FAcDatFolderSettings> Read;
+	if (SettingsDirectory.IsEmpty())
+	{
+		return nullptr;
+	}
+	const FString Path = SettingsDirectory / TEXT("update.json");
+	const FScopeLock Lock(&Mutex);
+	// Before the text: a change in between is then seen by the next call.
+	const FFileStatData Stat = IFileManager::Get().GetStatData(*Path);
+	if (Read && Stat.bIsValid && ReadPath == Path && ReadStat.FileSize == Stat.FileSize &&
+		ReadStat.ModificationTime == Stat.ModificationTime && ReadStat.CreationTime == Stat.CreationTime &&
+		TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*Path, FILEREAD_Silent)))
+	{
+		return Read;
+	}
+	Read.Reset();
+	FString Text;
+	TSharedPtr<FJsonObject> Json;
+	if (!Stat.bIsValid || !FFileHelper::LoadFileToString(Text, *Path) ||
+		!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Json) || !Json)
+	{
+		return nullptr;
+	}
+	const TSharedRef<FAcDatFolderSettings> Settings = MakeShared<FAcDatFolderSettings>();
+	Json->TryGetStringField(TEXT("dat"), Settings->Directory);
+	Settings->bHasFolders = Json->HasField(TEXT("dat_folders"));
+	Settings->Folders = ReadConfiguredDatFolders(*Json);
+	ReadPath = Path;
+	ReadStat = Stat;
+	Read = Settings;
+	return Read;
+}
+
+/** Whether a folder's answer differs from the one before, so the log names each once. */
+static bool IsNewAnswer(const FString& FolderId, const FAcInstalledDatDirectory& Resolved)
+{
+	static FCriticalSection Mutex;
+	static TMap<FString, FString> Answers;
+	const FString Answer = FString::Printf(TEXT("%s|%s"), Resolved.Source, *Resolved.Directory);
+	const FScopeLock Lock(&Mutex);
+	FString& Before = Answers.FindOrAdd(FolderId);
+	if (Before.Equals(Answer, ESearchCase::CaseSensitive))
+	{
+		return false;
+	}
+	Before = Answer;
+	return true;
+}
+
 static FAcInstalledDatDirectory ResolveInstalledDatDirectory(const FString& SettingsDirectory,
 	TFunctionRef<FString(const TCHAR*, const TCHAR*)> ReadRegistry, const FString& FolderId)
 {
 	FString Directory;
-	if (const TSharedPtr<FJsonObject> Settings = ReadDatFolderSettings(SettingsDirectory))
+	if (const TSharedPtr<const FAcDatFolderSettings> Settings = ReadDatFolderSettings(SettingsDirectory))
 	{
-		if (Settings->HasField(TEXT("dat_folders")))
+		if (Settings->bHasFolders)
 		{
 			FString Legacy;
 			const FString Wanted = FolderId.IsEmpty() ? TEXT("retail") : FolderId;
-			for (FAcNativeDatFolder& Folder : ReadConfiguredDatFolders(*Settings))
+			for (const FAcNativeDatFolder& Folder : Settings->Folders)
 			{
 				if (Folder.Id.Equals(Wanted, ESearchCase::CaseSensitive))
 				{
-					return { MoveTemp(Folder.Directory), TEXT("update.json (named DAT folder)") };
+					return { Folder.Directory, TEXT("update.json (named DAT folder)") };
 				}
 				if (FolderId.IsEmpty() && Folder.Id.Equals(TEXT("legacy"), ESearchCase::CaseSensitive))
 				{
-					Legacy = MoveTemp(Folder.Directory);
+					Legacy = Folder.Directory;
 				}
 			}
 			return { MoveTemp(Legacy), TEXT("update.json (legacy DAT folder)") };
 		}
-		if (FolderId.IsEmpty() && Settings->TryGetStringField(TEXT("dat"), Directory) &&
-			!Directory.TrimStartAndEnd().IsEmpty())
+		if (FolderId.IsEmpty() && !Settings->Directory.TrimStartAndEnd().IsEmpty())
 		{
-			return { MoveTemp(Directory), TEXT("update.json (dat)") };
+			return { Settings->Directory, TEXT("update.json (dat)") };
 		}
 	}
 	if (!FolderId.IsEmpty())
@@ -168,8 +226,8 @@ static FAcInstalledDatDirectory ResolveInstalledDatDirectory(const FString& Sett
 
 TArray<FAcNativeDatFolder> AcConfiguredDatFolders()
 {
-	const TSharedPtr<FJsonObject> Settings = ReadDatFolderSettings(NativeSettingsDirectory());
-	return Settings ? ReadConfiguredDatFolders(*Settings) : TArray<FAcNativeDatFolder>();
+	const TSharedPtr<const FAcDatFolderSettings> Settings = ReadDatFolderSettings(NativeSettingsDirectory());
+	return Settings ? Settings->Folders : TArray<FAcNativeDatFolder>();
 }
 
 FString AcResolveNativeDatDirectory(const FString& FolderId)
@@ -190,7 +248,10 @@ FString AcResolveNativeDatDirectory(const FString& FolderId)
 #endif
 	FAcInstalledDatDirectory Resolved = ResolveInstalledDatDirectory(NativeSettingsDirectory(),
 		ReadNativeDatRegistryPath, FolderId);
-	UE_LOG(LogAcUi, Log, TEXT("Native DAT directory from %s: %s"), Resolved.Source, *Resolved.Directory);
+	if (IsNewAnswer(FolderId, Resolved))
+	{
+		UE_LOG(LogAcUi, Log, TEXT("Native DAT directory from %s: %s"), Resolved.Source, *Resolved.Directory);
+	}
 	return MoveTemp(Resolved.Directory);
 }
 
@@ -312,6 +373,60 @@ bool FAcNativeDatDirectoryTest::RunTest(const FString&)
 		FPlatformMisc::SetEnvironmentVar(RetailVariable, *LegacyFolder);
 		TestEqual(TEXT("retail launcher chat paths use its assigned DAT directory"),
 			AcResolveSessionDatDirectory(nullptr), LegacyFolder);
+	}
+	{
+		// As the server list asks, every frame (#10348).
+		struct FFolderLines final : public FOutputDevice
+		{
+			virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type, const FName&) override
+			{
+				Lines += FCString::Strstr(Text, TEXT("Native DAT directory from")) ? 1 : 0;
+			}
+			int32 Lines = 0;
+		};
+		const TCHAR* RootVariable = TEXT("MATTEKAR_INSTALL_ROOT");
+		const FString Before = FPlatformMisc::GetEnvironmentVariable(RootVariable);
+		FFolderLines Log;
+		GLog->FlushThreadedLogs();
+		GLog->AddOutputDevice(&Log);
+		ON_SCOPE_EXIT
+		{
+			GLog->RemoveOutputDevice(&Log);
+			FPlatformMisc::SetEnvironmentVar(RootVariable, *Before);
+		};
+		FPlatformMisc::SetEnvironmentVar(RootVariable, *SettingsDirectory);
+		const auto AskOften = [this, &Log](const TCHAR* What, const FString& FolderId, const FString& Expected, int32 Lines)
+		{
+			Log.Lines = 0;
+			bool bSame = true;
+			for (int32 Frame = 0; Frame < 100; ++Frame)
+			{
+				bSame &= AcResolveNativeDatDirectory(FolderId) == Expected;
+			}
+			GLog->FlushThreadedLogs();
+			TestTrue(What, bSame);
+			TestEqual(FString::Printf(TEXT("%s: lines in the log"), What), Log.Lines, Lines);
+		};
+		AskOften(TEXT("the default folder"), FString(), RetailFolder, 1);
+		AskOften(TEXT("another server's folder"), TEXT("legacy"), LegacyFolder, 1);
+		AskOften(TEXT("back to the default folder"), FString(), RetailFolder, 0);
+		const FString MovedFolder = FPaths::ConvertRelativePathToFull(Fixture / TEXT("moved"));
+		TestTrue(TEXT("move the server's folder while the game runs"), FFileHelper::SaveStringToFile(
+			FString::Printf(TEXT("{\"dat_folders\":\"[{\\\"id\\\":\\\"legacy\\\",\\\"path\\\":\\\"%s\\\"}]\"}"), *MovedFolder),
+			*SettingsPath));
+		AskOften(TEXT("the folder it moved to"), TEXT("legacy"), MovedFolder, 1);
+		{
+			// Held open by a writer: neither its size nor its times change.
+			const TUniquePtr<IFileHandle> Writer(IPlatformFile::GetPlatformPhysical().OpenWrite(*SettingsPath, true, false));
+			if (TestTrue(TEXT("hold the settings open"), Writer.IsValid()))
+			{
+				TestTrue(TEXT("settings that can't be read name no folder, not the one before"), AcConfiguredDatFolders().IsEmpty());
+			}
+		}
+		TestEqual(TEXT("the folders are back once they can be read"), AcConfiguredDatFolders().Num(), 1);
+		TestTrue(TEXT("damage the settings"), FFileHelper::SaveStringToFile(FString(TEXT("{\"dat_folders\":")), *SettingsPath));
+		TestTrue(TEXT("damaged settings name no folder, not the one before"), AcConfiguredDatFolders().IsEmpty());
+		AskOften(TEXT("a server's folder in damaged settings"), TEXT("legacy"), FString(), 1);
 	}
 	TestEqual(TEXT("a side-by-side game reads the settings in its own install root"),
 		InstalledSettingsDirectory(SettingsDirectory / TEXT("versions/2026.12.08.1/game/Mattekar/"), Fixture),

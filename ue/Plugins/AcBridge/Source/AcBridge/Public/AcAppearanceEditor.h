@@ -136,7 +136,7 @@ public:
 	/** Give up the remembered focus (another control took the keyboard, or the host changed page). */
 	void ForgetFocus();
 
-	/** The shown choice stepper whose arrow holds the keyboard, and which arrow (-1, +1); null when none. */
+	/** The shown choice stepper whose arrow holds the keyboard, and which arrow (-1, +1; 0: the pad is on its row); null when none. */
 	UAcUiStepper* FindFocusedStepper(int32& OutDirection) const;
 	/**
 	 * Show Value again on a number row (its stepper and slider) and measure its next change from it: the host
@@ -155,6 +155,16 @@ public:
 	UAcUiButton* FindSwatchBeside(const UWidget& Swatch, int32 Direction) const;
 	/** Pick a shown swatch, as a click on it does. */
 	void PickSwatch(UAcUiButton& Swatch);
+	/** The shown rows, top to bottom, each one stop for a gamepad (SetCompact); else none. */
+	TArray<class UAcPadRow*> GetShownPadRows() const;
+	/** The row the pad is on; null when it is on none of this editor's. */
+	UAcPadRow* FindFocusedPadRow() const;
+	/** The row Control is in; null when it is in none of this editor's. */
+	UAcPadRow* FindPadRow(const UWidget& Control) const;
+	/** Where the keyboard goes on in Row once the pad is put down: its chosen swatch, or an arrow that is on. */
+	UWidget* FindPadRowControl(const UAcPadRow& Row) const;
+	/** Moves the choice along the swatches of the row the pad is on, to its ends; false where that row has none. */
+	bool StepFocusedSwatches(int32 Direction);
 	/** How many rows and pickers the panel holds now. */
 	int32 GetLaidOutCount() const { return LaidOutKeys.Num(); }
 
@@ -196,6 +206,8 @@ private:
 	/** Longest shown choice label / value text recorded on the last ShowRows for dynamic sizing at large text scales. */
 	FString WidestChoiceLabel;
 	FString WidestChoiceValue;
+	/** Each compact row whole, by row key. */
+	UPROPERTY(Transient) TMap<int32, TObjectPtr<UAcPadRow>> PadRows;
 	/** A number row's slider, by row key. */
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<UAcUiSlider>> Sliders;
 	/** The editor is setting a slider's range or value itself: its change event is not the player's drag. */

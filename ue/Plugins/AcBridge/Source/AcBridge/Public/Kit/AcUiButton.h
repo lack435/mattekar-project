@@ -237,7 +237,7 @@ public:
 	bool HasHoverGlow() const { return bHoverGlow; }
 
 	/** The built Slate button, which takes the press (a title-bar control's cached widget is the box around it). */
-	TSharedPtr<SWidget> GetSlateButton() const { return MyButton; }
+	TSharedPtr<SWidget> GetSlateButton() const;
 
 	/** The label's text block, once the button has a label. */
 	UTextBlock* GetLabelText() const { return LabelText; }

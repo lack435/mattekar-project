@@ -5,6 +5,7 @@
 #include "HAL/Platform.h"
 #include "Math/Rotator.h"
 #include "Math/Vector.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 struct FImage;

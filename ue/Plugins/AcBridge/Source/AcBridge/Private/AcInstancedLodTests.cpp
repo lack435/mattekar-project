@@ -29,10 +29,13 @@ bool FAcInstancedLodMatchTest::RunTest(const FString&)
 	// High's foliage scale, whatever tier the editor runs at (#8798: PIE adopts the developer's saved tier).
 	FAcConsoleVariableOverride FullFoliage;
 	FullFoliage.Apply(TEXT("foliage.LODDistanceScale"), TEXT("1.0"));
+	FAcConsoleVariableOverride MeshScale;
+	MeshScale.Apply(TEXT("r.StaticMeshLODDistanceScale"), TEXT("1.0"));
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 	ON_SCOPE_EXIT
 	{
 		FullFoliage.Restore();
+		MeshScale.Restore();
 		IConsoleManager::Get().CallAllConsoleVariableSinks();
 	};
 
@@ -61,6 +64,21 @@ bool FAcInstancedLodMatchTest::RunTest(const FString&)
 	TestEqual(TEXT("a GPU-scene copy swaps at the asset sphere's distance"),
 		static_cast<float>(Fern->GetBounds().BoxExtent.Length()) * Gpu->GetLODDistanceScale(),
 		static_cast<float>(Fern->GetBounds().SphereRadius), 1.0f);
+
+	// The engine divides a GPU-scene copy's screen size by r.StaticMeshLODDistanceScale and multiplies it
+	// back by the copy's own scale, so carrying it keeps the swap in place; a hierarchical copy never sees it.
+	{
+		const float GpuAtOne = Gpu->GetLODDistanceScale();
+		const float PaddedAtOne = Padded->GetLODDistanceScale();
+		FAcConsoleVariableOverride Nearer;
+		Nearer.Apply(TEXT("r.StaticMeshLODDistanceScale"), TEXT("0.5"));
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		TestEqual(TEXT("the mesh scale leaves the GPU-scene copy's swaps in place"), Gpu->GetLODDistanceScale(), GpuAtOne * .5f, 1.0e-4f);
+		TestEqual(TEXT("the hierarchical copy ignores the mesh scale"), Padded->GetLODDistanceScale(), PaddedAtOne, 1.0e-4f);
+		Nearer.Restore();
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		TestEqual(TEXT("restoring the mesh scale restores the copy's"), Gpu->GetLODDistanceScale(), GpuAtOne, 1.0e-4f);
+	}
 
 	// Low and Medium quality pull foliage LODs in with foliage.LODDistanceScale, which the engine
 	// applies to hierarchical components only: the GPU-scene copy takes it, the hierarchical one not.

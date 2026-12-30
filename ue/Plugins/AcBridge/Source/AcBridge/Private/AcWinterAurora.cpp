@@ -55,7 +55,7 @@ static float ResolveAuroraNight(const FAcFrameContextV2& Context)
 	if (Force < 0)
 	{
 		const TOptional<double> Time = AcRegionCalendarSource::ReadGameTime(Context);
-		const AcCore::FRegionCalendar* Calendar = AcRegionCalendarSource::Find();
+		const AcCore::FRegionCalendar* Calendar = AcRegionCalendarSource::FindForSession(Context.Reader);
 		if (!Time.IsSet() || !Calendar || !(Calendar->DayLength > 0.0f))
 		{
 			return 0.0f;

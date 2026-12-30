@@ -1110,6 +1110,23 @@ namespace AcUiKitStyle
 		return Style;
 	}
 
+	FProgressBarStyle MakeProgressStyle(float Height, bool bHighContrast)
+	{
+		const FAcUiResolvedTheme& Theme = AcUiTheme::Get();
+		FSlateBrush Track = MakePlate(Theme.Get(TEXT("control.trackFill"), bHighContrast),
+			Theme.Get(TEXT("control.fieldEdge"), bHighContrast), 1.0f, Height * 0.5f);
+		Track.ImageSize = FVector2D(Height, Height);
+		FSlateBrush Fill = MakePlate(Theme.Get(TEXT("color.accent"), bHighContrast), FLinearColor::Transparent, 0.0f,
+			Height * 0.5f);
+		Fill.ImageSize = Track.ImageSize;
+		FProgressBarStyle Style;
+		Style.SetBackgroundImage(Track);
+		Style.SetFillImage(Fill);
+		Style.SetMarqueeImage(Fill);
+		Style.SetEnableFillAnimation(false);
+		return Style;
+	}
+
 	FItemSlotPaint ResolveItemSlotPaint(const FItemSlotState& State, bool bHighContrast)
 	{
 		const FAcUiResolvedTheme& Theme = AcUiTheme::Get();
@@ -1280,5 +1297,27 @@ namespace AcUiKitStyle
 	{
 		return MakePlate(FLinearColor::Transparent, ShellFocusEdge(bHighContrast), AcUiKitMetrics::ShellFocusEdgeWidth,
 			AcUiKitMetrics::ShellFocusOutsetRadius);
+	}
+
+	FSlateBrush MakeShellFocusPlate(bool bHighContrast)
+	{
+		if (const FSlateBrush* const Selected = AcUiClassicArt::FindSelectedRow())
+		{
+			return *Selected;
+		}
+		return MakePlate(ResolveListRow(true, bHighContrast).Fill, FLinearColor::Transparent, 0.0f,
+			AcUiKitMetrics::ShellFocusOutsetRadius);
+	}
+
+	FSlateBrush MakeQuietChoice(bool bHighContrast)
+	{
+		const FListRowPaint Selected = ResolveListRow(true, bHighContrast);
+		constexpr float Strength = 0.45f;
+		// Over the other rows' plate, where they have one.
+		const FLinearColor Idle = ResolveListRow(false, bHighContrast).Fill;
+		const bool bBare = AcUiClassicArt::FindSelectedRow() != nullptr;
+		return MakePlate(bBare ? WithAlpha(Selected.Fill, Strength) : FMath::Lerp(Idle, Selected.Fill, Strength),
+			WithAlpha(Selected.Edge, 0.6f), AcUiKitMetrics::ListRowEdgeWidth,
+			AcUiKitMetrics::ListRowRadius);
 	}
 }

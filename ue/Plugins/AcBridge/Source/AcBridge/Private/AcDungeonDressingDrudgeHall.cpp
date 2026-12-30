@@ -107,9 +107,17 @@ void UAcDungeonDressing::DressDrudgeHall(UStaticMeshComponent& Shell, const FAcE
 	const int32 Placement = (Citadel.Slots || (Mask & (FloorMask | CeilingMask))) ? AcDrudgeHall::FloorPlacement(Cell) : 0;
 	// The two slots masks identify the finishes laid on this geometry. Reserve the low end of the
 	// placement word for these meshes, clear of both signed hall grid indices (+/- four million).
+	// Cells with a hanging-blocked doorway lintel (#10303) pack their blocked doorway mask into the
+	// upper positive half (bit 30 set) so unblocked cells of the same shape keep sharing one cached mesh.
+	const uint32 BlockedDoorways = Citadel.Slots ? 0u : AcDrudgeHall::BlockedDoorwayMask(Cell, Mask);
+	const bool bTallUpper = AcDrudgeHall::UsesTallUpperPanel(Cell);
+	const int32 HallKeyW = BlockedDoorways
+		? static_cast<int32>((1u << 30) | ((BlockedDoorways & 0x7Fu) << 23) | (bTallUpper ? (1u << 22) : 0u) |
+			(static_cast<uint32>(Placement) & 0x3FFFFFu))
+		: (bTallUpper ? -1 - Placement : Placement);
 	const FIntVector4 Key = Citadel.Slots
 		? FIntVector4(Cell.ShapeKey, Citadel.Flagstones, Citadel.Timber, MIN_int32 + Placement)
-		: FIntVector4(Cell.ShapeKey, Mask, Upper, AcDrudgeHall::UsesTallUpperPanel(Cell) ? -1 - Placement : Placement);
+		: FIntVector4(Cell.ShapeKey, Mask, Upper, HallKeyW);
 	Shell.ComponentTags.Add(DrudgeHallBoundTag);
 	if (const TObjectPtr<UStaticMesh>* Mesh = DrudgeHallMeshes.Find(Key))
 	{

@@ -12,6 +12,7 @@ from glow_gain_graph import connect_emission
 from preview_holtburg_tavern_patch import material as authored_material
 from material_weather_intent import exempt, exterior
 import authored_roof_weather as weather
+import measured_lod_switches
 
 SOURCE = Path(__file__).resolve().parents[1] / 'SourceArt/Mattekar/Rendition/Holtburg/StandingCandle'
 ROOT = '/Game/Mattekar/Rendition/Holtburg/Fixtures/StandingCandle/'
@@ -100,6 +101,7 @@ def build(roles=None):
                                       for p, s in ((1, 1), (.32, .28), (.1, .09), (.025, .025))]
         if editor.set_lods(mesh, options) < 0 or mesh.get_num_lods() != 4:
             raise RuntimeError('Candle LOD failure ' + path)
+        measured_lod_switches.fit(mesh)
         if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
             raise RuntimeError('Cannot save ' + path)
         print('CANDLE_SAVED', role, [mesh.get_num_triangles(i) for i in range(4)])

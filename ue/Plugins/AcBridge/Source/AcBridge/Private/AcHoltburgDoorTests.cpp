@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcDrudgeDoorHeader.h"
 #include "AcDungeonAmbientChannels.h"
+#include "AcPrimitiveDataSlots.h"
 #include "AcRuntimeSkeletalMesh.h"
 #include "AcTownDecorationAssets.h"
 #include "Animation/Skeleton.h"
@@ -49,7 +50,8 @@ bool FAcHoltburgDoorTest::RunTest(const FString&)
 	TestFalse(TEXT("Unrelated setup is rejected"), UAcHoltburgDoorComponent::Supports(0x020019FE));
 
 	const FString Root(TEXT("/Game/Mattekar/Rendition/WorldArt/OakDoors/"));
-	for (const TCHAR* Name : {TEXT("SM_OakLeaf"), TEXT("SM_OakFrontPull"), TEXT("SM_OakBackPull")})
+	for (const TCHAR* Name : {TEXT("SM_OakLeaf"), TEXT("SM_OakFrontPull"), TEXT("SM_OakBackPull"),
+		TEXT("SM_AluvianSingleLeaf"), TEXT("SM_ArchedLeaf"), TEXT("SM_ArchStop")})
 	{
 		if (!TestNotNull(Name, AcTownDecorationAssets::ObjectPath(Root + Name).TryLoad()))
 		{
@@ -63,9 +65,8 @@ bool FAcHoltburgDoorTest::RunTest(const FString&)
 		return false;
 	}
 
-	// Verify both single-part Aluvian wooden doors attach all three oak pieces onto Part00,
-	// seat SM_OakLeaf and both pulls at 0x020019FF's closed doorway pose, hide the retail leaf
-	// on a 1-socket rig, and restore cleanly on teardown.
+	// Verify both single-part Aluvian wooden doors attach SM_AluvianSingleLeaf onto Part00,
+	// seat it at the closed doorway pose, hide the retail leaf on a 1-socket rig, and restore on teardown.
 	struct FSingleHingedCase
 	{
 		uint32 SetupId = 0;
@@ -103,33 +104,27 @@ bool FAcHoltburgDoorTest::RunTest(const FString&)
 		UAcHoltburgDoorComponent* Owner = Owners[0];
 		Owner->RequestPieces();
 		Owner->CreatePieces();
-		if (!TestEqual(TEXT("Single-part door creates leaf and both pulls"), Owner->Pieces.Num(), 3))
+		if (!TestEqual(TEXT("Single-part door creates one Aluvian single leaf"), Owner->Pieces.Num(), 1))
 		{
 			World->DestroyWorld(false);
 			return false;
 		}
 		for (UStaticMeshComponent* Piece : Owner->Pieces)
 		{
-			TestEqual(TEXT("All single-part pieces follow Part00"), Piece->GetAttachSocketName(), FName(TEXT("Part00")));
+			TestEqual(TEXT("Single-part piece follows Part00"), Piece->GetAttachSocketName(), FName(TEXT("Part00")));
 			TestTrue(TEXT("Piece uses prop ambient channel"),
 				AcDungeonAmbientChannels::ReceiverFor(GetLightingChannelMaskForStruct(Piece->LightingChannels)) ==
 				AcDungeonAmbientChannels::EReceiver::Prop);
+			const TArray<float>& CustomData = Piece->GetCustomPrimitiveData().Data;
+			TestTrue(TEXT("Piece sets stable DoorLeafSeed custom primitive data"),
+				CustomData.IsValidIndex(AcPrimitiveDataSlots::DoorLeafSeed));
 		}
 		const FTransform Part00Closed(FRotator(0.0, Case.ClosedPartYawDeg, 0.0), FVector(-95.0, 0.0, 124.5));
 		const FTransform LeafClosed = Owner->Pieces[0]->GetRelativeTransform() * Part00Closed;
 		TestTrue(TEXT("Leaf seats at closed doorway center"),
-			LeafClosed.GetLocation().Equals(FVector(0.0, Case.ExpectedLeafYCm, 118.0), 1e-2));
+			LeafClosed.GetLocation().Equals(FVector(0.0, Case.ExpectedLeafYCm, 124.5), 1e-2));
 		TestTrue(TEXT("Leaf sits square to the doorway when closed"),
 			LeafClosed.GetRotation().Equals(FQuat::Identity, 1e-4));
-
-		const FTransform FrontPullClosed = Owner->Pieces[1]->GetRelativeTransform() * Part00Closed;
-		TestTrue(TEXT("Front pull seats on front staple bridge"),
-			FrontPullClosed.GetLocation().Equals(FVector(70.0, Case.ExpectedLeafYCm + 13.14, 118.0), 1e-2));
-		const FTransform BackPullClosed = Owner->Pieces[2]->GetRelativeTransform() * Part00Closed;
-		TestTrue(TEXT("Back pull seats on back staple bridge"),
-			BackPullClosed.GetLocation().Equals(FVector(70.0, Case.ExpectedLeafYCm - 11.58, 118.0), 1e-2));
-		TestTrue(TEXT("Back pull faces the opposite leaf face"),
-			BackPullClosed.GetRotation().Equals(FRotator(0.0, 180.0, 0.0).Quaternion(), 1e-4));
 
 		TestTrue(TEXT("Single-part door hides retail leaf with only Part00"), Owner->HideLeafSections());
 		TestFalse(TEXT("Retail slot 0 is hidden while remastered"), Source->IsMaterialSectionShown(0, 0));
@@ -160,6 +155,37 @@ bool FAcHoltburgDoorTest::RunTest(const FString&)
 		{
 			TestFalse(TEXT("Three-part door does not hide retail leaf when Part01/Part02 are absent"),
 				ThreePartOwner->HideLeafSections());
+		}
+	}
+
+	// Verify double oak door assigns distinct stable DoorLeafSeed values to its paired leaves.
+	AActor* DoubleActor = World->SpawnActor<AActor>();
+	USkeletalMeshComponent* DoubleSource = NewObject<USkeletalMeshComponent>(DoubleActor);
+	DoubleActor->AddInstanceComponent(DoubleSource);
+	DoubleActor->SetRootComponent(DoubleSource);
+	FString DoubleRigError;
+	USkeletalMesh* DoubleRig = MakeDoorTestRig(*World, 3, DoubleRigError);
+	if (TestNotNull(*FString::Printf(TEXT("Three-part rig builds (%s)"), *DoubleRigError), DoubleRig))
+	{
+		DoubleSource->SetSkeletalMesh(DoubleRig);
+		DoubleSource->RegisterComponent();
+		UAcHoltburgDoorComponent::AttachIfSupported(*DoubleActor, AcDrudgeDoorHeader::DoubleDoorSetup);
+		UAcHoltburgDoorComponent* DoubleOwner = DoubleActor->FindComponentByClass<UAcHoltburgDoorComponent>();
+		if (TestNotNull(TEXT("Double door attaches"), DoubleOwner))
+		{
+			DoubleOwner->RequestPieces();
+			DoubleOwner->CreatePieces();
+			if (TestEqual(TEXT("Double door creates two leaves and arch stop"), DoubleOwner->Pieces.Num(), 3))
+			{
+				const TArray<float>& LeftData = DoubleOwner->Pieces[0]->GetCustomPrimitiveData().Data;
+				const TArray<float>& RightData = DoubleOwner->Pieces[1]->GetCustomPrimitiveData().Data;
+				TestTrue(TEXT("Left and right leaves carry distinct DoorLeafSeed"),
+					LeftData.IsValidIndex(AcPrimitiveDataSlots::DoorLeafSeed) &&
+					RightData.IsValidIndex(AcPrimitiveDataSlots::DoorLeafSeed) &&
+					!FMath::IsNearlyEqual(LeftData[AcPrimitiveDataSlots::DoorLeafSeed],
+						RightData[AcPrimitiveDataSlots::DoorLeafSeed]));
+			}
+			DoubleOwner->DestroyComponent();
 		}
 	}
 

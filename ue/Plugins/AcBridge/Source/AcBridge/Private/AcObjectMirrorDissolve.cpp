@@ -6,6 +6,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcAssetLibrary.h"
 #include "AcBridgeReader.h"
+#include "AcObjectMirror.h"
 #include "AcParticlePresentation.h"
 #include "AcBridgeLog.h"
 #include "AcNativeOriginalViewFrame.h"
@@ -21,6 +22,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/Package.h"
@@ -218,6 +220,31 @@ void UAcEffectsDomain::TickDissolves()
 void UAcEffectsDomain::SetCameraDissolve(uint32 ObjectId, float Dissolve)
 {
 	Dissolve = FMath::Clamp(Dissolve, 0.0f, 1.0f);
+	HoldCameraDissolve(ObjectId, Dissolve);
+
+	// What the character holds fades with it, as retail's CPhysicsObj::SetTranslucencyHierarchical takes the
+	// children along: a bow or shield is its own object here, and stayed solid in front of a faded body.
+	TArray<uint32> Held;
+	if (Mirror && Dissolve > KINDA_SMALL_NUMBER)
+	{
+		Mirror->GetHeldObjects(ObjectId, Held);
+	}
+	for (const uint32 Faded : CameraFadedHeldItems)
+	{
+		if (!Held.Contains(Faded))
+		{
+			HoldCameraDissolve(Faded, 0.0f);
+		}
+	}
+	for (const uint32 Item : Held)
+	{
+		HoldCameraDissolve(Item, Dissolve);
+	}
+	CameraFadedHeldItems = MoveTemp(Held);
+}
+
+void UAcEffectsDomain::HoldCameraDissolve(uint32 ObjectId, float Dissolve)
+{
 	if (Dissolve > KINDA_SMALL_NUMBER)
 	{
 		CameraDissolveHold.Add(ObjectId, Dissolve);

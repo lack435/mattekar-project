@@ -704,12 +704,37 @@ static bool IsPendingSalvageBagUse(const AcCore::FInventoryDecision& Pending, co
 	return Tool && (Tool->ItemType & SalvageBagItemType) != 0 && World.IsItemOwned(Use->ToolId);
 }
 
+static constexpr uint32 CantMoveInCombat = 0x0042u;
+static constexpr uint32 PeaceModeOnly = 0x043Au;
+
+// Every item type a trade skill works with: cooking, alchemy, fletching, their intermediates and the tinkering ones.
+static bool IsCraftingTool(const AcCore::FShadowState& World, uint32 ToolId)
+{
+	constexpr uint32 CraftingItemTypes = 0x00400000u | 0x00800000u | 0x01000000u | 0x04000000u | 0x08000000u |
+		0x20000000u | SalvageBagItemType;
+	const AcCore::FPublicWeenieDesc* Tool = FindDescription(World, ToolId);
+	return Tool && (Tool->ItemType & CraftingItemTypes) != 0;
+}
+
+// GDLE refuses the motion of a craft in a combat stance with the same wordless code as classic GDL, but as an error
+// of its own, and then ends the use as if it had worked.
+void FAcNativeSessionWorker::ObserveCraftingStanceRefusal(const AcCore::FInboundMessage& Message)
+{
+	const auto* Event = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload);
+	const auto* Said = Event && Event->Type == AcCore::ECommunicationEventType::WeenieError
+		? std::get_if<AcCore::FCommunicationError>(&Event->Payload) : nullptr;
+	const auto* Use = PendingInventoryItem && PendingInventory.Type == AcCore::EInventoryActionType::UseWithTarget
+		? std::get_if<AcCore::FUseWithTarget>(&PendingInventory.Payload) : nullptr;
+	if (Said && Said->ErrorCode == CantMoveInCombat && Use && IsCraftingTool(WorldState, Use->ToolId))
+	{
+		PostWeenieErrorNotice(PeaceModeOnly, true);
+	}
+}
+
 // Classic GDL plays a motion before it reads a recipe, and that motion fails in a combat stance with a code the
 // client has no words for. Later servers send the peace mode refusal instead.
 uint32 FAcNativeSessionWorker::ExplainCraftingError(uint32 ErrorCode) const
 {
-	constexpr uint32 CantMoveInCombat = 0x0042u;
-	constexpr uint32 PeaceModeOnly = 0x043Au;
 	return ErrorCode == CantMoveInCombat && !GetClientRules().bExplainsCraftingRefusals &&
 		PendingInventory.Type == AcCore::EInventoryActionType::UseWithTarget ? PeaceModeOnly : ErrorCode;
 }

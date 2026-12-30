@@ -3,6 +3,7 @@
 #include "Containers/Array.h"
 #include "Math/Box.h"
 #include "Math/Transform.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UAcFoliageCanopy;

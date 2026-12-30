@@ -231,6 +231,8 @@ public:
 	{
 		WriteMaterialDriverTo(World, Collection);
 	}
+	/** Read Ctx's Dereth clock, as a tick does. */
+	void UpdateDerethClockForTesting(const FAcFrameContextV2& Ctx) { UpdateDerethClock(Ctx); }
 	/** Run the preload state sync without a full frame tick. */
 	void UpdatePreloadsForTesting() { UpdatePreloads(); }
 	bool IsSpringPreloadRequestedForTesting() const { return SpringPreload.IsRequested(); }
@@ -257,6 +259,8 @@ private:
 	void WriteMaterialDriver();
 	/** Winter's light at Weight, less of it where the player's place is sheltered. */
 	FAcSeasonLightingOverlay GetWinterLighting(float Weight) const;
+	/** Read the session's calendar at this frame's game time. */
+	void UpdateDerethClock(const FAcFrameContextV2& Ctx);
 	/** Ease PlayerWinterShelter toward the shelter at the player's position. */
 	void UpdatePlayerWinterShelter(const FAcFrameContextV2& Ctx, float Dt);
 	/** Write the season weights to World's instance of Collection wherever the value it holds differs. */
@@ -275,8 +279,10 @@ private:
 	FAcSeasonSetting SeasonSetting;
 	/** The schedule at the last gather. */
 	AcSeasonSchedule::FResult Schedule;
-	/** The server's game time at the last tick, for the Dereth pace; unset before it is known. */
-	TOptional<double> GameTime;
+	/** The server's calendar at its last known game time, for the Dereth pace; unset before both are known. */
+	TOptional<AcSeasonSchedule::FDerethClock> DerethClock;
+	/** The session DerethClock was read in (FAcFrameContextV2::BridgeEpoch). */
+	uint32 DerethClockEpoch = 0;
 	/** Set by SetSeasonSetting until the next publish: the player asked for that change, so it takes the quick ease. */
 	bool bPlayerChangePending = false;
 	/** Set while an ease the player did not ask for runs: it takes ac.Seasons.ScheduleEaseSeconds. */

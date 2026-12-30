@@ -7,10 +7,19 @@ void FAcNotificationStack::Push(FAcNotificationLine Line)
 		return;
 	}
 	// gmSpewBoxUI::Update: a line equal to the newest is removed before the new one goes in, so a
-	// repeat restarts the newest line instead of stacking copies of it.
-	if (!Lines.IsEmpty() && Lines[0].Text.ToString().Equals(Line.Text.ToString(), ESearchCase::CaseSensitive))
+	// repeat restarts the newest line instead of stacking copies of it. A refusal that Chat hides is not the game's line,
+	// so it does not come between two equal ones: trying a key again keeps one "Using the ..." line.
+	for (int32 Index = 0; Index < Lines.Num(); ++Index)
 	{
-		Lines.RemoveAt(0);
+		if (Lines[Index].Text.ToString().Equals(Line.Text.ToString(), ESearchCase::CaseSensitive))
+		{
+			Lines.RemoveAt(Index);
+			break;
+		}
+		if (!Lines[Index].bChatRefusal)
+		{
+			break;
+		}
 	}
 	Line.AgeSeconds = 0.0f;
 	Lines.Insert(MoveTemp(Line), 0);
@@ -18,6 +27,23 @@ void FAcNotificationStack::Push(FAcNotificationLine Line)
 	{
 		Lines.SetNum(MaxLines);
 	}
+}
+
+void FAcNotificationStack::PushChatRefusal(FAcNotificationLine Line)
+{
+	const auto SaysTheSame = [&Line](const FAcNotificationLine& Shown)
+	{
+		return Shown.Text.ToString().Equals(Line.Text.ToString(), ESearchCase::CaseSensitive);
+	};
+	// Only the newest refusal stays, also where the game's own line says it already.
+	Lines.RemoveAll([&SaysTheSame](const FAcNotificationLine& Shown) { return Shown.bChatRefusal && !SaysTheSame(Shown); });
+	if (FAcNotificationLine* const Same = Lines.FindByPredicate(SaysTheSame))
+	{
+		Same->AgeSeconds = 0.0f;
+		return;
+	}
+	Line.bChatRefusal = true;
+	Push(MoveTemp(Line));
 }
 
 bool FAcNotificationStack::Tick(float DeltaSeconds)

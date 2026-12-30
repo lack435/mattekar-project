@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Math/Box2D.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UTextBlock;

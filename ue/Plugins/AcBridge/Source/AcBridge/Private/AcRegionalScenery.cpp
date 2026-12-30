@@ -9,6 +9,7 @@
 #include "AcBiomeDressingMaterial.h"
 #include "AcCanyonRelief.h"
 #include "AcDungeonAmbientChannels.h"
+#include "AcDryGround.h"
 #include "AcGroundCards.h"
 #include "AcQuietVolcanicGround.h"
 #include "AcRegionalSceneryData.h"
@@ -605,6 +606,15 @@ FAcGroundCards& UAcRegionalScenerySubsystem::GetGroundCards()
 	return *GroundCards;
 }
 
+FAcDryGround& UAcRegionalScenerySubsystem::GetDryGround()
+{
+	if (!DryGround)
+	{
+		DryGround = MakeShared<FAcDryGround>(*this);
+	}
+	return *DryGround;
+}
+
 bool UAcRegionalScenerySubsystem::HasGroundShaders(const UMaterialInterface& Material)
 {
 #if WITH_EDITOR
@@ -651,6 +661,7 @@ void UAcRegionalScenerySubsystem::RequestFirstViewPipelines()
 				if (UMaterialInterface* Material = Cast<UMaterialInterface>(Path.ResolveObject()))
 				{
 					FirstViewPipelines.Append(AcUtil::RequestMeshPipelines(*Material, Params, EPSOPrecachePriority::High));
+					FirstViewMaterials.Emplace(Material, Params);
 					EarlySurfaces.Add(Material);
 				}
 			}
@@ -676,7 +687,21 @@ void UAcRegionalScenerySubsystem::RequestFirstViewPipelines()
 
 uint32 UAcRegionalScenerySubsystem::CountFirstViewPipelines()
 {
-	return FirstViewLoads + AcUtil::CountCompiling(FirstViewPipelines);
+	if (AcUtil::CountCompiling(FirstViewPipelines) > 0)
+	{
+		// Asked for again until they are ready. The engine forgets every request when a console variable makes it recreate
+		// the render state, as FSR's do on the first frame: one it was still collecting then stays at the lowest priority,
+		// where FAcOtherPipelinesHold holds it back, and the first place waited 90 s for it. Asking again raises it.
+		FirstViewPipelines.Reset();
+		for (const TPair<TWeakObjectPtr<UMaterialInterface>, FPSOPrecacheParams>& Asked : FirstViewMaterials)
+		{
+			if (UMaterialInterface* Material = Asked.Key.Get())
+			{
+				FirstViewPipelines.Append(AcUtil::RequestMeshPipelines(*Material, Asked.Value, EPSOPrecachePriority::High));
+			}
+		}
+	}
+	return FirstViewLoads + FirstViewPipelines.Num();
 }
 
 #if WITH_EDITOR
@@ -822,11 +847,11 @@ void UAcRegionalScenerySubsystem::UpdateGround(UAcWorldStreamer& Streamer, const
 			Parent = Region->TerrainVariants.FindRef(Current->Parent);
 		}
 		UMaterialInterface* Quiet = nullptr;
-		if (Parent && Surface->GetNumMaterials() > AcQuietVolcanicGround::QuietSlot && !QuietGround->IsLoaded(*Parent, Quiet))
+		if (Parent && FAcDryGround::DrawsSlot(*Surface, AcQuietVolcanicGround::QuietSlot) && !QuietGround->IsLoaded(*Parent, Quiet))
 		{
 			continue;
 		}
-		if (Parent && IsGroundMaterialReady(*Parent, *Surface) && (!Quiet || IsGroundMaterialReady(*Quiet, *Surface)))
+		if (Parent && (!FAcDryGround::DrawsSlot(*Surface, AcQuietVolcanicGround::FullSlot) || IsGroundMaterialReady(*Parent, *Surface)) && (!Quiet || IsGroundMaterialReady(*Quiet, *Surface)))
 		{
 			UMaterialInstanceDynamic* Applied = UMaterialInstanceDynamic::Create(Parent, Surface);
 			Applied->CopyInterpParameters(Current);

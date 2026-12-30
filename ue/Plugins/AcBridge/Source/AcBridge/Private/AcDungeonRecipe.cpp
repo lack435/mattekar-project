@@ -6,6 +6,7 @@
 #include "Algo/Unique.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "UObject/Package.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "HAL/Platform.h"
+
 class UInstancedStaticMeshComponent;
 class UObject;
 class UStaticMesh;

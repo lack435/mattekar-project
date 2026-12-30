@@ -1010,12 +1010,11 @@ internal static partial class BiomeSceneryFootprints
                 {
                     rows.Add(new Placement(
                         word, checked((uint)rows.Count), row.ModelId,
-                        new Vector3(row.pos[0], row.pos[1], row.pos[2]),
+                        row.Position,
                         0.0f, row.scale,
                         PlacementKindFor(row, buildings))
                     {
-                        // ScenePlacement.rot is (w, x, y, z).
-                        Rotation = new Quaternion(row.rot[1], row.rot[2], row.rot[3], row.rot[0]),
+                        Rotation = row.Rotation,
                     });
                 }
                 foreach (SceneryGen.Placement row in generated)
@@ -1188,7 +1187,10 @@ internal static partial class BiomeSceneryFootprints
         IReadOnlyList<uint> presentModels,
         IReadOnlyDictionary<uint, TargetStatus> statuses)
     {
-        using var stream = new MemoryStream();
+        // Hashed as it is written: a world's input is over 100 MB (issue #8044).
+        using var hash = SHA256.Create();
+        using var hashing = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
+        using var stream = new BufferedStream(hashing, 64 * 1024);
         // V3 (#4469): statics and buildings carry their kind and rotation, and each model its
         // contact geometry. The terrain the contact is tested against binds through the payload.
         stream.Write("MATTEKAR-BIOME-SCENERY-FOOTPRINT-V3\0"u8);
@@ -1240,7 +1242,9 @@ internal static partial class BiomeSceneryFootprints
                 WriteFloat(stream, corner.Z);
             }
         }
-        return SHA256.HashData(stream.ToArray());
+        stream.Flush();
+        hashing.FlushFinalBlock();
+        return hash.Hash!;
     }
 
     private static void WriteUInt32(Stream stream, uint value)

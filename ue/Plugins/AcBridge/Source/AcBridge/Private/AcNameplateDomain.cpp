@@ -29,6 +29,7 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/HitResult.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"

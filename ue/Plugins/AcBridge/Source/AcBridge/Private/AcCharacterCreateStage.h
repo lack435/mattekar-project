@@ -15,7 +15,9 @@
 class UAcCharacterCreateChoices;
 class UAcCharacterCreateRail;
 class UAcCharacterScreenLoading;
+class UAcPadRow;
 class UAcUiButton;
+class UAcUiButtonPrompt;
 class UAcUiTabStrip;
 class UBorder;
 class UEditableTextBox;
@@ -109,6 +111,8 @@ public:
 	/** The skill the right panel is about. */
 	void ShowSkill(const FText& Name, const FAcCharacterCreateSkillWords& Words);
 	UAcUiTabStrip& GetGenders() const { return *Genders; }
+	/** The strip's own row: what is shown or hidden, and a gamepad's one stop for it. */
+	UAcPadRow& GetGenderRow() const { return *GenderRow; }
 	/** The box the clothing's choice rows go in. */
 	UVerticalBox& GetClothingBox() const { return *ClothingBox; }
 	UAcUiButton& GetBack() const { return *Back; }
@@ -136,6 +140,11 @@ public:
 	bool IsOverPanels(const FVector2D& ScreenPosition) const;
 	/** One of the stage's controls, or one of the screen's in it, holds the keyboard. */
 	bool HasFocus() const;
+	/** The panel that holds the keyboard: -1 the left one, 1 the right one, 0 neither. */
+	int32 FindFocusedPanel() const;
+	FText GetPanelTitle(bool bRight) const;
+	/** Shows which trigger leads to which panel, and which of them the pad is in; bShow false: neither. */
+	void ShowPadPanels(bool bShow);
 	/** So does one in the parts a step moves to another place: the rows' column, the figure's buttons. */
 	bool HasFocusInMovedParts() const;
 	/** The name of the stage's own control that holds the keyboard; empty for none. */
@@ -145,6 +154,7 @@ public:
 	void ApplyTheme(UScrollBox& Rows);
 
 private:
+	void PaintPanelEdges();
 	USizeBox* BuildPanel(UOverlay& Frame, const TCHAR* Stem, bool bLeft);
 	void BuildSkillFacts(UVerticalBox& Stack);
 	void BuildBottom(UOverlay& Frame);
@@ -162,6 +172,12 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcCharacterCreateRail> Rail = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> LeftPanel = nullptr;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> RightPanel = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UBorder> LeftBorder = nullptr;
+	/** Over the panel the pad is not in. */
+	UPROPERTY(Transient) TObjectPtr<UBorder> LeftVeil = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UBorder> RightVeil = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButtonPrompt> LeftTrigger = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiButtonPrompt> RightTrigger = nullptr;
 	/** The right panel itself, over the gear's own and the skills'. */
 	UPROPERTY(Transient) TObjectPtr<USizeBox> RightFrame = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UBorder> RightBorder = nullptr;
@@ -173,6 +189,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LeftTitle = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> RightTitle = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiTabStrip> Genders = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcPadRow> GenderRow = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> ChoiceScroll = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> HeritageBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ProfessionBox = nullptr;
@@ -235,6 +252,9 @@ private:
 	uint32 SeenSteps = 0;
 	/** 0 to 1: the panels' arrival since the step changed. */
 	float Change = 1.0f;
+	/** ShowPadPanels' last, and the panel in use then. */
+	bool bPadPanels = false;
+	int32 PadPanel = 0;
 	float FigureFraction = 0.5f;
 	float WantedFigureFraction = 0.5f;
 	float MapEdge = 300.0f;

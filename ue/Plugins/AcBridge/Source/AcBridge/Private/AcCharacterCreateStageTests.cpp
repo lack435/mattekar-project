@@ -141,9 +141,9 @@ bool FAcCharacterCreateStageTest::RunTest(const FString& Parameters)
 	Settle();
 	const FString Clothes = ChildNames(*Screen, TEXT("PreWorldCreateRightClothing"));
 	const FString Face = ChildNames(*Screen, TEXT("PreWorldCreationSteps"));
-	TestTrue(FString::Printf(TEXT("the shirt is on the right (%s)"), *Clothes), Clothes.Contains(TEXT("CreationShirtStyleRow")) &&
-		Clothes.Contains(TEXT("CreationShirtColorRow")) && !Clothes.Contains(TEXT("Hair")) && !Clothes.Contains(TEXT("Eye")));
-	TestTrue(FString::Printf(TEXT("the hair on the left (%s)"), *Face), Face.Contains(TEXT("CreationHairColorRow")) &&
+	TestTrue(FString::Printf(TEXT("the shirt is on the right (%s)"), *Clothes), Clothes.Contains(TEXT("CreationShirtStylePadRow")) &&
+		Clothes.Contains(TEXT("CreationShirtColorPadRow")) && !Clothes.Contains(TEXT("Hair")) && !Clothes.Contains(TEXT("Eye")));
+	TestTrue(FString::Printf(TEXT("the hair on the left (%s)"), *Face), Face.Contains(TEXT("CreationHairColorPadRow")) &&
 		!Face.Contains(TEXT("Shirt")));
 
 	// Swatches are the whole of their row, and the keyboard's way too.

@@ -1124,7 +1124,8 @@ bool FAcTargetedUseGamepadTest::RunTest(const FString&)
 
 	Access::SetAim(*Input, Aim, Friend);
 	Aim.Begin(KitIid);
-	TestFalse(TEXT("the line names a target that fits"), Aim.DescribeGamepadAim(Friend).Press.IsEmpty());
+	TestEqual(TEXT("a target that fits is offered the kit"), Aim.DescribeGamepadAim(Friend).Press.ToString(),
+		FString(TEXT("Use Handy Healing Kit on Target")));
 	TestTrue(TEXT("and the use button uses the kit on it"), Press(A) && Window.Sent.Num() == 2 &&
 		IsUseOn(Window.Sent[1], KitIid, Friend));
 	Finish();
@@ -1251,7 +1252,11 @@ bool FAcTargetedUseGamepadGiveTest::RunTest(const FString&)
 
 	Window.Inventory->ExecuteItemAction(CapIid, EAcInventoryItemAction::Give);
 	Target(Collector, TEXT("Collector"));
-	TestEqual(TEXT("the line names who gets it"), Aim.DescribeGamepadAim(Collector).Press.ToString(), FString(TEXT("Give to Collector")));
+	TestEqual(TEXT("the line names who gets it"), Aim.DescribeGamepadAim(Collector).Press.ToString(), FString(TEXT("Give Leather Cap to Collector")));
+	Target(Collector, TEXT("Collector of Drudge Charms and Other Trophies"));
+	TestEqual(TEXT("two long names would run wide"), Aim.DescribeGamepadAim(Collector).Press.ToString(),
+		FString(TEXT("Give to Collector of Drudge Charms and Other Trophies")));
+	Target(Collector, TEXT("Collector"));
 	TestTrue(TEXT("A gives it"), Access::PressForAim(*Input, A) && !Aim.IsArmed() && Window.Sent.Num() == 2 &&
 		IsGift(Window.Sent[1], CapIid));
 	Finish();

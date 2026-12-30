@@ -129,6 +129,8 @@ struct FAcUiSystemTextEvent
 	uint32 ChatType = 0;
 	/** Retail also showed it centre-screen (AC_UI_SYSTEM_TEXT_SCREEN). */
 	bool bScreen = false;
+	/** #10364: why the player's own item action did not go through (the native session knows it by its error code). */
+	bool bRefusal = false;
 	FString Text;
 	/**
 	 * v118 (AC_UI_SYSTEM_TEXT_SPEAKER): the speaker a room line names -- the shown name's span in Text, in

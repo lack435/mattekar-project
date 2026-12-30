@@ -198,6 +198,11 @@ namespace AcUiKitMetrics
 	inline constexpr float SliderTrackHoverScale = 1.35f;
 	inline constexpr float SliderThumbHoverScale = 1.15f;
 
+	/** A list row's note (UAcUiListRow::SetNote): the gap before it, and its bar. */
+	inline constexpr float ListNoteGap = 12.0f;
+	inline constexpr float ListNoteBarWidth = 72.0f;
+	inline constexpr float ListNoteBarHeight = 7.0f;
+
 	/** A vital meter (UAcUiVitalMeter): its height, corner radius and 1 px edge; the fill sits inside the edge. */
 	inline constexpr float VitalMeterHeight = 6.0f;
 	inline constexpr float VitalMeterRadius = 1.0f;

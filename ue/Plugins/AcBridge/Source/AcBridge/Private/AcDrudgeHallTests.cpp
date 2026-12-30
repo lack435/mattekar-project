@@ -812,6 +812,78 @@ bool FAcDrudgeHallTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDrudgeHallBlockedLintelTest, "AcBridge.DrudgeHall.BlockedLintel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDrudgeHallBlockedLintelTest::RunTest(const FString&)
+{
+	UStaticMesh* Donor = Cast<UStaticMesh>(AcDrudgeHall::DonorPath().TryLoad());
+	UStaticMesh* DoorwayDonor = Cast<UStaticMesh>(AcDrudgeHall::DoorwayDonorPath().TryLoad());
+	AcDrudgeHall::FDonorLods DonorLods;
+	AcDrudgeHall::FDonorLods DoorwayLods;
+	const AcDrudgeHall::FDonorLods NoFloorDonor;
+	if (!TestTrue(TEXT("hall and doorway donors load"), Donor && DoorwayDonor &&
+		AcDrudgeHall::ReadDonor(*Donor, DonorLods) && AcDrudgeHall::ReadDonor(*DoorwayDonor, DoorwayLods)))
+	{
+		return false;
+	}
+	const FAcEnvCell Doored = DrudgeHallDoorwayCell(3.3333, 3.0);
+	TestEqual(TEXT("clean doorway cell has no blocked lintels"), AcDrudgeHall::BlockedDoorwayMask(Doored, 2u), 0u);
+	// #10303: a retail wall hanging (0x0100061D, DAT z = +0.5..+3.0 m) centred on the doorway wall at
+	// y = 2.99 m, z = 1.92 m crosses the doorway lintel: keep the same strapped oak lintel at the same
+	// height, set back flush with the hall stone so the hanging hangs free in front while the beam still
+	// covers the adjacent passage's ceiling plank ends and corner timbers.
+	FAcEnvCell HungDoor = Doored;
+	FAcScenePlacement& Pennon = HungDoor.Statics.AddDefaulted_GetRef();
+	Pennon.ModelId = 0x0100061Du;
+	Pennon.AcPos = FVector(5.08, 2.99, 1.92);
+	Pennon.Scale = 1.f;
+	TestEqual(TEXT("hanging over doorway flags its lintel blocked (#10303)"),
+		AcDrudgeHall::BlockedDoorwayMask(HungDoor, 2u), 1u);
+	FProcMeshSection Plain;
+	FProcMeshSection NormalFramed;
+	FProcMeshSection BlockedFramed;
+	if (TestTrue(TEXT("normal and hanging-blocked doorways both build with full surround"),
+		AcDrudgeHall::Build(Doored, 2u, 0u, DonorLods, NoFloorDonor, NoFloorDonor, NoFloorDonor, 0, Plain) &&
+		AcDrudgeHall::Build(Doored, 2u, 0u, DonorLods, NoFloorDonor, NoFloorDonor, DoorwayLods, 0, NormalFramed) &&
+		AcDrudgeHall::Build(HungDoor, 2u, 0u, DonorLods, NoFloorDonor, NoFloorDonor, DoorwayLods, 0, BlockedFramed)))
+	{
+		// In DrudgeHallDoorwayCell, the doorway wall sits at UE Y = -300 cm facing +Y into the room (Proud = Y + 300).
+		double NormalCenterProud = -1000.0;
+		double BlockedCenterProud = -1000.0;
+		double BlockedLintelBack = 1000.0;
+		double BlockedLintelMaxZ = 0.0;
+		for (int32 Index = Plain.ProcVertexBuffer.Num(); Index < NormalFramed.ProcVertexBuffer.Num(); ++Index)
+		{
+			const FVector& P = NormalFramed.ProcVertexBuffer[Index].Position;
+			if (P.Z >= 274.0 && FMath::Abs(P.X - 500.0) < 100.0)
+			{
+				NormalCenterProud = FMath::Max(NormalCenterProud, P.Y + 300.0);
+			}
+		}
+		for (int32 Index = Plain.ProcVertexBuffer.Num(); Index < BlockedFramed.ProcVertexBuffer.Num(); ++Index)
+		{
+			const FVector& P = BlockedFramed.ProcVertexBuffer[Index].Position;
+			if (P.Z >= 274.0)
+			{
+				BlockedLintelMaxZ = FMath::Max(BlockedLintelMaxZ, P.Z);
+				BlockedLintelBack = FMath::Min(BlockedLintelBack, P.Y + 300.0);
+				if (FMath::Abs(P.X - 500.0) < 100.0)
+				{
+					BlockedCenterProud = FMath::Max(BlockedCenterProud, P.Y + 300.0);
+				}
+			}
+		}
+		TestTrue(*FString::Printf(TEXT("blocked doorway keeps oak beam at full height (MaxZ=%.1f) set back flush with stone (CenterProud=%.1f vs Normal=%.1f, Back=%.1f)"),
+				BlockedLintelMaxZ, BlockedCenterProud, NormalCenterProud, BlockedLintelBack),
+			BlockedLintelMaxZ > 325.0 &&
+			NormalCenterProud > 18.0 &&
+			BlockedCenterProud > 6.5 && BlockedCenterProud <= 8.5 &&
+			BlockedLintelBack < -12.0);
+	}
+	return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDrudgeHallTorchSpacingTest, "AcBridge.DrudgeHall.TorchSpacing",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
