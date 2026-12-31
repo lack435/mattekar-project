@@ -187,6 +187,9 @@ private:
 	/** The desktop size, and Windows' display scale, of the display the settings open the game on, before there is a game window. */
 	FIntPoint GetStartupDesktopResolution(float& OutScale, TArray<FIntPoint>& OutModes) const;
 
+	/** Whether the loaded file is from before the game handled display scaling (#10487). */
+	bool IsFileFromScaledDesktop() const;
+
 	/** Confirms the running mode and remembers its size as that mode's. */
 	void ConfirmAndRememberVideoMode();
 
@@ -213,7 +216,7 @@ private:
 	/** The full screen size larger than the desktop that the player kept in Settings; zero for none. */
 	UPROPERTY(Config)
 	FIntPoint PickedLargerResolution = FIntPoint(0, 0);
-	/** The saved sizes are in real pixels; a file from before #10487 does not say so. */
+	/** The saved sizes are in real pixels; a file from before #10487 lacks the line (IsFileFromScaledDesktop). */
 	UPROPERTY(Config)
 	bool bSizesInRealPixels = false;
 

@@ -14,6 +14,7 @@
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 
@@ -258,6 +259,62 @@ bool FAcDisplayResolutionScalingTest::RunTest(const FString&)
 	TestEqual(TEXT("never raised"), ScaleAfter(EWindowMode::WindowedFullscreen, 30.0f, 1.75f), 30.0f, Close);
 	TestEqual(TEXT("full screen was in real pixels already"), ScaleAfter(EWindowMode::Fullscreen, 70.0f, 1.75f), 70.0f, Close);
 	TestEqual(TEXT("nothing changes at 100%"), ScaleAfter(EWindowMode::WindowedFullscreen, 70.0f, 1.0f), 70.0f, Close);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDisplayResolutionStartsTest,
+	"Mattekar.Settings.DisplayResolution.CarriedOnceOverStarts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDisplayResolutionStartsTest::RunTest(const FString&)
+{
+	// Starts and saves on a settings file that is only in memory.
+	const FString File = TEXT("MattekarDisplayResolutionStartsTest.ini");
+	const FString Section = UMattekarGameUserSettings::StaticClass()->GetPathName();
+	const TGuardValue<FString> UseFile(GGameUserSettingsIni, File);
+	ON_SCOPE_EXIT { GConfig->Remove(File); };
+	const auto Store = [&File](const FString& Text)
+	{
+		FConfigFile Contents;
+		Contents.ProcessInputFileContents(Text, File);
+		Contents.NoSave = true;
+		GConfig->SetFile(File, &Contents);
+	};
+	const auto Start = [&](float Played)
+	{
+		// As the engine starts: the defaults, then the file. Its validation, which also reads the real file, stamps the version.
+		UMattekarGameUserSettings* Settings = NewObject<UMattekarGameUserSettings>();
+		Settings->SetToDefaults();
+		Settings->LoadSettings();
+		Settings->SetFullscreenMode(EWindowMode::WindowedFullscreen);
+		Settings->SetResolutionScaleValueEx(Played);
+		Settings->CarrySizesOverScaling(1.75f, FIntPoint(3840, 2160), {});
+		float Normalized = 0.0f;
+		float Value = 0.0f;
+		float Min = 0.0f;
+		float Max = 0.0f;
+		Settings->GetResolutionScaleInformationEx(Normalized, Value, Min, Max);
+		Settings->SaveConfig(CPF_Config, *File, GConfig, false);
+		GConfig->SetInt(*Section, TEXT("Version"), 5, File);
+		return Value;
+	};
+	constexpr float Close = 0.01f;
+	const FString Header = FString::Printf(TEXT("[%s]\nResolutionSizeX=3840\nResolutionSizeY=2160\nFullscreenMode=1\n"), *Section);
+
+	Store(FString());
+	TestEqual(TEXT("a new player keeps the render scale on the first start"), Start(70.0f), 70.0f, Close);
+	TestEqual(TEXT("and on the second"), Start(70.0f), 70.0f, Close);
+
+	Store(Header + TEXT("Version=5\n"));
+	TestEqual(TEXT("a file from before display scaling is carried over"), Start(70.0f), 40.0f, Close);
+	TestEqual(TEXT("once"), Start(40.0f), 40.0f, Close);
+
+	Store(Header + TEXT("Version=5\nbSizesInRealPixels=False\n"));
+	TestEqual(TEXT("one 2026.12.31.1 saved for a new player is not"), Start(70.0f), 70.0f, Close);
+
+	Store(Header);
+	TestEqual(TEXT("nor one without a version, which the engine drops"), Start(70.0f), 70.0f, Close);
+	TestEqual(TEXT("on the next start either"), Start(70.0f), 70.0f, Close);
 	return true;
 }
 

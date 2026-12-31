@@ -41,6 +41,7 @@ namespace
 		TEXT("FullscreenMode=1\n")
 		TEXT("LastConfirmedFullscreenMode=1\n")
 		TEXT("PreferredFullscreenMode=1\n")
+		TEXT("bSizesInRealPixels=True\n")
 		TEXT("Version=5\n")
 		TEXT("FrameRateLimit=0.000000\n")
 		TEXT("\n")

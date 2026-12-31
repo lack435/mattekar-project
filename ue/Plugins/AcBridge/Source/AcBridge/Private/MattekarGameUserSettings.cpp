@@ -499,6 +499,16 @@ bool UMattekarGameUserSettings::SaveMattekarPair(FString& OutError)
 	return UMattekarPlayerSettings::CommitCurrentPair(*this, OutError);
 }
 
+bool UMattekarGameUserSettings::IsFileFromScaledDesktop() const
+{
+	const FString Section = GetClass()->GetPathName();
+	FString Value;
+	// The engine drops a file without its version for the defaults, which are in real pixels. The line alone says enough:
+	// 2026.12.31.1 wrote False for a new player's first start, whose sizes were in real pixels too.
+	return GConfig && GConfig->GetString(*Section, TEXT("Version"), Value, GGameUserSettingsIni)
+		&& !GConfig->GetString(*Section, TEXT("bSizesInRealPixels"), Value, GGameUserSettingsIni);
+}
+
 void UMattekarGameUserSettings::LoadSettings(bool bForceReload)
 {
 	// #8707: the base loader writes a converted deprecated window position with SaveConfig, which flushes
@@ -515,9 +525,9 @@ void UMattekarGameUserSettings::LoadSettings(bool bForceReload)
 			File->NoSave = true;
 		}
 	}
-	// The engine sets the defaults before it loads: a file without the line is from before it.
-	bSizesInRealPixels = false;
+	const bool bFromScaledDesktop = IsFileFromScaledDesktop();
 	Super::LoadSettings(false);
+	bSizesInRealPixels = !bFromScaledDesktop;
 	// The engine asked for the saved size before it made this object, and makes the window after this.
 	if (!GIsEditor && IsVersionValid())
 	{
