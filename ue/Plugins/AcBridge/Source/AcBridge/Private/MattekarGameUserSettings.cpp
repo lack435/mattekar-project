@@ -35,6 +35,12 @@ float MattekarResolutionScale::Normalize(
 	return FMath::Clamp(IsUnset(RawValue) ? Default : RawValue, SafeMin, SafeMax);
 }
 
+float MattekarResolutionScale::FromScaledDesktop(float Value, float DisplayScale)
+{
+	return IsUnset(Value) || DisplayScale <= 1.0f ? Value
+		: FMath::Min(Value, FMath::Max(Value / DisplayScale, ScaledDesktopMin));
+}
+
 bool MattekarDisplaySize::IsUsable(FIntPoint Size)
 {
 	return Size.X >= MinWidth && Size.Y >= MinHeight;
@@ -65,6 +71,37 @@ FIntPoint MattekarDisplaySize::ForMode(EWindowMode::Type Mode, FIntPoint LastUse
 		}
 	}
 	return FIntPoint(FMath::Max(Room.X, MinWidth), FMath::Max(Room.Y, MinHeight));
+}
+
+bool MattekarDisplaySize::Fits(FIntPoint Size, FIntPoint Desktop)
+{
+	return !IsUsable(Desktop) || (Size.X <= Desktop.X && Size.Y <= Desktop.Y);
+}
+
+FIntPoint MattekarDisplaySize::ForToggle(
+	EWindowMode::Type Mode, FIntPoint LastUsed, FIntPoint Desktop, FIntPoint PickedLarger)
+{
+	const bool bPicked = Mode == EWindowMode::Fullscreen && LastUsed == PickedLarger;
+	return ForMode(Mode, bPicked || Fits(LastUsed, Desktop) ? LastUsed : FIntPoint(0, 0), Desktop);
+}
+
+FIntPoint MattekarDisplaySize::FromScaledDesktop(EWindowMode::Type Mode, FIntPoint Size, float Scale, FIntPoint Desktop)
+{
+	if (Scale <= 1.0f || !IsUsable(Size) || !IsUsable(Desktop))
+	{
+		return Size;
+	}
+	const FIntPoint Real(FMath::RoundToInt(Size.X * Scale), FMath::RoundToInt(Size.Y * Scale));
+	if (Mode != EWindowMode::Windowed)
+	{
+		// The scaled desktop's size was rounded to whole pixels.
+		const bool bWasDesktop = FMath::Abs(Real.X - Desktop.X) <= Scale && FMath::Abs(Real.Y - Desktop.Y) <= Scale;
+		return bWasDesktop ? Desktop : Size;
+	}
+	// Leaves room for the title bar and the taskbar.
+	const float Room = 0.9f * FMath::Min(static_cast<float>(Desktop.X) / Real.X, static_cast<float>(Desktop.Y) / Real.Y);
+	const float Fit = FMath::Min(1.0f, Room);
+	return FIntPoint(FMath::Max(Size.X, FMath::RoundToInt(Real.X * Fit)), FMath::Max(Size.Y, FMath::RoundToInt(Real.Y * Fit)));
 }
 
 bool MattekarFrameRate::IsValid(float Limit)
@@ -127,6 +164,8 @@ void UMattekarGameUserSettings::SetToDefaults()
 	BackgroundFrameRateLimit = 0.0f;
 	LastFullscreenResolution = FIntPoint(0, 0);
 	LastWindowedResolution = FIntPoint(0, 0);
+	PickedLargerResolution = FIntPoint(0, 0);
+	bSizesInRealPixels = true;
 }
 
 float UMattekarGameUserSettings::GetEffectiveFrameRateLimit()
@@ -213,6 +252,11 @@ bool UMattekarGameUserSettings::KeepMattekarDisplayPreview()
 	}
 	bDisplayPreviewPending = false;
 	ConfirmAndRememberVideoMode();
+	if (GetFullscreenMode() == EWindowMode::Fullscreen)
+	{
+		const bool bFits = MattekarDisplaySize::Fits(LastFullscreenResolution, GetGameDesktopResolution());
+		PickedLargerResolution = bFits ? FIntPoint(0, 0) : LastFullscreenResolution;
+	}
 	return true;
 }
 
@@ -282,28 +326,167 @@ FIntPoint UMattekarGameUserSettings::GetLastResolution(EWindowMode::Type Mode) c
 		: Mode == EWindowMode::Windowed ? LastWindowedResolution : FIntPoint(0, 0);
 }
 
+#if PLATFORM_WINDOWS
+/** The monitor's own desktop mode in real pixels, whatever mode a full screen game put it in; zero when unknown. */
+static FIntPoint ReadDesktopMode(HMONITOR Monitor)
+{
+	MONITORINFOEXW Info{};
+	Info.cbSize = sizeof(Info);
+	DEVMODEW Mode{};
+	Mode.dmSize = sizeof(Mode);
+	if (Monitor && ::GetMonitorInfoW(Monitor, &Info)
+		&& ::EnumDisplaySettingsW(Info.szDevice, ENUM_REGISTRY_SETTINGS, &Mode))
+	{
+		return FIntPoint(static_cast<int32>(Mode.dmPelsWidth), static_cast<int32>(Mode.dmPelsHeight));
+	}
+	return FIntPoint(0, 0);
+}
+
+/** The sizes the monitor offers for full screen. */
+static TArray<FIntPoint> ReadDisplayModes(HMONITOR Monitor)
+{
+	TArray<FIntPoint> Sizes;
+	MONITORINFOEXW Info{};
+	Info.cbSize = sizeof(Info);
+	DEVMODEW Mode{};
+	Mode.dmSize = sizeof(Mode);
+	if (Monitor && ::GetMonitorInfoW(Monitor, &Info))
+	{
+		for (DWORD Index = 0; ::EnumDisplaySettingsW(Info.szDevice, Index, &Mode); ++Index)
+		{
+			Sizes.AddUnique(FIntPoint(static_cast<int32>(Mode.dmPelsWidth), static_cast<int32>(Mode.dmPelsHeight)));
+		}
+	}
+	return Sizes;
+}
+
+static HMONITOR FindGameMonitor()
+{
+	const TSharedPtr<SWindow> Window = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr;
+	const TSharedPtr<FGenericWindow> NativeWindow = Window ? Window->GetNativeWindow() : nullptr;
+	return NativeWindow ? ::MonitorFromWindow(
+		static_cast<HWND>(NativeWindow->GetOSWindowHandle()), MONITOR_DEFAULTTONEAREST) : nullptr;
+}
+#endif
+
+FIntPoint UMattekarGameUserSettings::GetToggleResolution(EWindowMode::Type Mode) const
+{
+	FIntPoint Desktop = GetGameDesktopResolution();
+#if PLATFORM_WINDOWS
+	// A full screen mode is in real pixels, which the window's own coordinates may not be on a scaled display.
+	if (Mode == EWindowMode::Fullscreen)
+	{
+		if (const FIntPoint RealDesktop = ReadDesktopMode(FindGameMonitor()); MattekarDisplaySize::IsUsable(RealDesktop))
+		{
+			Desktop = RealDesktop;
+		}
+	}
+#endif
+	return MattekarDisplaySize::ForToggle(Mode, GetLastResolution(Mode), Desktop, PickedLargerResolution);
+}
+
+FIntPoint UMattekarGameUserSettings::GetStartupDesktopResolution(float& OutScale, TArray<FIntPoint>& OutModes) const
+{
+	OutScale = 1.0f;
+	OutModes.Reset();
+#if PLATFORM_WINDOWS
+	FDisplayMetrics Metrics;
+	FDisplayMetrics::RebuildDisplayMetrics(Metrics);
+	const int32 MonitorIndex = Metrics.GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+	if (Metrics.MonitorInfo.IsValidIndex(MonitorIndex))
+	{
+		OutScale = static_cast<float>(Metrics.MonitorInfo[MonitorIndex].DPI) / USER_DEFAULT_SCREEN_DPI;
+		const HMONITOR Monitor = static_cast<HMONITOR>(Metrics.MonitorInfo[MonitorIndex].NativeHandle);
+		OutModes = ReadDisplayModes(Monitor);
+		return ReadDesktopMode(Monitor);
+	}
+#endif
+	return FIntPoint(0, 0);
+}
+
+bool UMattekarGameUserSettings::CarrySizesOverScaling(float Scale, FIntPoint Desktop, const TArray<FIntPoint>& Modes)
+{
+	if (bSizesInRealPixels || !MattekarDisplaySize::IsUsable(Desktop))
+	{
+		return false;
+	}
+	bSizesInRealPixels = true;
+	bValidationRepairsPending = true;
+	const auto Carry = [Scale, Desktop, &Modes](EWindowMode::Type Mode, FIntPoint Size)
+	{
+		// The player may have picked a full screen size the monitor offers, even one the scaled desktop also had.
+		return Mode == EWindowMode::Fullscreen && Modes.Contains(Size) ? Size
+			: MattekarDisplaySize::FromScaledDesktop(Mode, Size, Scale, Desktop);
+	};
+	LastFullscreenResolution = Carry(EWindowMode::Fullscreen, LastFullscreenResolution);
+	LastWindowedResolution = Carry(EWindowMode::Windowed, LastWindowedResolution);
+	if (GetFullscreenMode() != EWindowMode::Fullscreen)
+	{
+		// Full screen was in real pixels already; these modes now draw more of them.
+		float Normalized = 0.0f;
+		float Value = 0.0f;
+		float Min = 0.0f;
+		float Max = 0.0f;
+		GetResolutionScaleInformationEx(Normalized, Value, Min, Max);
+		if (const float Carried = MattekarResolutionScale::FromScaledDesktop(Value, Scale); Carried < Value)
+		{
+			UE_LOG(LogAcUi, Log, TEXT("The render scale %.0f%% was for a desktop scaled by %.2f; it is %.0f%% now"), Value, Scale, Carried);
+			SetResolutionScaleValueEx(Carried);
+			bScalabilityRepairsPending = true;
+		}
+	}
+	const FIntPoint Size = Carry(GetFullscreenMode(), GetScreenResolution());
+	if (Size == GetScreenResolution())
+	{
+		return false;
+	}
+	UE_LOG(LogAcUi, Log, TEXT("The saved size %dx%d was for a desktop scaled by %.2f; it is %dx%d now"),
+		GetScreenResolution().X, GetScreenResolution().Y, Scale, Size.X, Size.Y);
+	SetScreenResolution(Size);
+	ConfirmAndRememberVideoMode();
+	return true;
+}
+
+bool UMattekarGameUserSettings::RepairLargeFullscreenResolution(FIntPoint Desktop)
+{
+	const auto IsUnpicked = [this, Desktop](FIntPoint Size)
+	{
+		return Size != PickedLargerResolution && !MattekarDisplaySize::Fits(Size, Desktop);
+	};
+	if (IsUnpicked(LastFullscreenResolution))
+	{
+		LastFullscreenResolution = FIntPoint(0, 0);
+		bValidationRepairsPending = true;
+	}
+	if (GetFullscreenMode() != EWindowMode::Fullscreen || !IsUnpicked(GetScreenResolution()))
+	{
+		return false;
+	}
+	UE_LOG(LogAcUi, Log, TEXT("The saved full screen size %dx%d is larger than the %dx%d desktop; using the desktop's"),
+		GetScreenResolution().X, GetScreenResolution().Y, Desktop.X, Desktop.Y);
+	SetScreenResolution(Desktop);
+	ConfirmAndRememberVideoMode();
+	bValidationRepairsPending = true;
+	return true;
+}
+
 FIntPoint UMattekarGameUserSettings::GetGameDesktopResolution() const
 {
 #if PLATFORM_WINDOWS
-	const TSharedPtr<SWindow> Window = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr;
-	const TSharedPtr<FGenericWindow> NativeWindow = Window ? Window->GetNativeWindow() : nullptr;
-	if (NativeWindow)
+	if (const HMONITOR Monitor = FindGameMonitor())
 	{
-		const HMONITOR Monitor = ::MonitorFromWindow(
-			static_cast<HWND>(NativeWindow->GetOSWindowHandle()), MONITOR_DEFAULTTONEAREST);
-		MONITORINFOEXW Info{};
-		Info.cbSize = sizeof(Info);
-		if (Monitor && ::GetMonitorInfoW(Monitor, &Info))
+		// Exclusive fullscreen changes the display's mode; the desktop's own is the one Windows goes back to.
+		if (GEngine->GameViewport->GetWindow()->GetWindowMode() == EWindowMode::Fullscreen)
 		{
-			// Exclusive fullscreen changes the display's mode; the desktop's own is the one Windows goes back to.
-			DEVMODEW Mode{};
-			Mode.dmSize = sizeof(Mode);
-			if (Window->GetWindowMode() == EWindowMode::Fullscreen
-				&& ::EnumDisplaySettingsW(Info.szDevice, ENUM_REGISTRY_SETTINGS, &Mode)
-				&& Mode.dmPelsWidth > 0 && Mode.dmPelsHeight > 0)
+			if (const FIntPoint Desktop = ReadDesktopMode(Monitor); Desktop.X > 0 && Desktop.Y > 0)
 			{
-				return FIntPoint(static_cast<int32>(Mode.dmPelsWidth), static_cast<int32>(Mode.dmPelsHeight));
+				return Desktop;
 			}
+		}
+		MONITORINFO Info{};
+		Info.cbSize = sizeof(Info);
+		if (::GetMonitorInfoW(Monitor, &Info))
+		{
 			return FIntPoint(Info.rcMonitor.right - Info.rcMonitor.left, Info.rcMonitor.bottom - Info.rcMonitor.top);
 		}
 	}
@@ -332,7 +515,21 @@ void UMattekarGameUserSettings::LoadSettings(bool bForceReload)
 			File->NoSave = true;
 		}
 	}
+	// The engine sets the defaults before it loads: a file without the line is from before it.
+	bSizesInRealPixels = false;
 	Super::LoadSettings(false);
+	// The engine asked for the saved size before it made this object, and makes the window after this.
+	if (!GIsEditor && IsVersionValid())
+	{
+		float Scale = 1.0f;
+		TArray<FIntPoint> Modes;
+		const FIntPoint Desktop = GetStartupDesktopResolution(Scale, Modes);
+		const bool bCarried = CarrySizesOverScaling(FMattekarSettingsBootstrap::HadScalingOverride() ? 1.0f : Scale, Desktop, Modes);
+		if (RepairLargeFullscreenResolution(Desktop) || bCarried)
+		{
+			RequestResolutionChange(GetScreenResolution().X, GetScreenResolution().Y, GetFullscreenMode(), true, GetClosestMonitorIndex());
+		}
+	}
 }
 
 void UMattekarGameUserSettings::SaveSettings()

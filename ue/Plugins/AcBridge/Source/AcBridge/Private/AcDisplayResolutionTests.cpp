@@ -133,6 +133,134 @@ bool FAcDisplayResolutionKeptTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDisplayResolutionToggleTest,
+	"Mattekar.Settings.DisplayResolution.AltEnter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDisplayResolutionToggleTest::RunTest(const FString&)
+{
+	using namespace MattekarDisplaySize;
+	const FIntPoint None(0, 0);
+	const FIntPoint Monitor(2560, 1440);
+	// What Virtual Super Resolution adds to the driver's list, and Alt+Enter used to pick (#10489).
+	const FIntPoint Largest(7680, 4320);
+	TestEqual(TEXT("full screen starts at the desktop's"), ForToggle(EWindowMode::Fullscreen, None, Monitor, None), Monitor);
+	TestEqual(TEXT("and goes back to the last size"),
+		ForToggle(EWindowMode::Fullscreen, FIntPoint(1920, 1080), Monitor, None), FIntPoint(1920, 1080));
+	TestEqual(TEXT("but not to one larger than the monitor"),
+		ForToggle(EWindowMode::Fullscreen, Largest, Monitor, None), Monitor);
+	TestEqual(TEXT("unless the player picked it"), ForToggle(EWindowMode::Fullscreen, Largest, Monitor, Largest), Largest);
+	TestEqual(TEXT("Borderless is the desktop's"), ForToggle(EWindowMode::WindowedFullscreen, Largest, Monitor, Largest), Monitor);
+	TestEqual(TEXT("a window goes back to its last size"),
+		ForToggle(EWindowMode::Windowed, FIntPoint(1717, 933), Monitor, None), FIntPoint(1717, 933));
+	TestEqual(TEXT("and never one larger than the monitor"),
+		ForToggle(EWindowMode::Windowed, Largest, Monitor, Largest), FIntPoint(1920, 1080));
+
+	// Valid settings, as a file gives them; a new object's have no version.
+	UMattekarGameUserSettings* Owner = GEngine ? Cast<UMattekarGameUserSettings>(GEngine->GetGameUserSettings()) : nullptr;
+	UMattekarGameUserSettings* Settings = Owner && Owner->HasValidVersionForProof()
+		? DuplicateObject<UMattekarGameUserSettings>(Owner, GetTransientPackage()) : nullptr;
+	if (!TestNotNull(TEXT("a copy of the engine's settings"), Settings))
+	{
+		return false;
+	}
+	const auto Save = [Settings](EWindowMode::Type Mode, FIntPoint Size)
+	{
+		Settings->SetFullscreenMode(Mode);
+		Settings->SetScreenResolution(Size);
+		Settings->ConfirmVideoMode();
+	};
+	Save(EWindowMode::Fullscreen, Largest);
+	TestTrue(TEXT("a file with the size Alt+Enter saved is repaired"), Settings->RepairLargeFullscreenResolution(Monitor));
+	TestEqual(TEXT("to the desktop's"), Settings->GetScreenResolution(), Monitor);
+	TestEqual(TEXT("as the last full screen size too"), Settings->GetLastResolution(EWindowMode::Fullscreen), Monitor);
+	TestEqual(TEXT("and the one a revert goes to"), Settings->GetLastConfirmedScreenResolution(), Monitor);
+	TestFalse(TEXT("once"), Settings->RepairLargeFullscreenResolution(Monitor));
+	TestTrue(TEXT("an unknown desktop repairs nothing"),
+		(Save(EWindowMode::Fullscreen, Largest), !Settings->RepairLargeFullscreenResolution(None)));
+
+	Save(EWindowMode::Windowed, FIntPoint(1600, 900));
+	TestFalse(TEXT("a window keeps its size"), Settings->RepairLargeFullscreenResolution(Monitor));
+	TestEqual(TEXT("which is still the window's"), Settings->GetScreenResolution(), FIntPoint(1600, 900));
+	TestEqual(TEXT("while the full screen size is forgotten"), Settings->GetLastResolution(EWindowMode::Fullscreen), None);
+
+	// Larger than any desktop, so the pick stands whatever monitor the test runs on.
+	const FIntPoint Picked(15360, 8640);
+	Settings->BeginMattekarDisplayPreview();
+	Settings->SetFullscreenMode(EWindowMode::Fullscreen);
+	Settings->SetScreenResolution(Picked);
+	Settings->KeepMattekarDisplayPreview();
+	TestFalse(TEXT("a size kept in Settings is the player's"), Settings->RepairLargeFullscreenResolution(Monitor));
+	TestEqual(TEXT("and stays"), Settings->GetScreenResolution(), Picked);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDisplayResolutionScalingTest,
+	"Mattekar.Settings.DisplayResolution.CarriedOverScaling",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDisplayResolutionScalingTest::RunTest(const FString&)
+{
+	using namespace MattekarDisplaySize;
+	// A 3840x2160 monitor at 175% looked 2194x1234 to the game (#10487).
+	const FIntPoint Monitor(3840, 2160);
+	const FIntPoint Small(1280, 720);
+	TestEqual(TEXT("a window keeps its size on the screen"), FromScaledDesktop(EWindowMode::Windowed, Small, 1.75f, Monitor), FIntPoint(2240, 1260));
+	TestEqual(TEXT("as far as the monitor has room"),
+		FromScaledDesktop(EWindowMode::Windowed, FIntPoint(2194, 1234), 1.75f, Monitor), FIntPoint(3456, 1944));
+	TestEqual(TEXT("and is never made smaller"),
+		FromScaledDesktop(EWindowMode::Windowed, FIntPoint(3800, 2100), 1.75f, Monitor), FIntPoint(3800, 2100));
+	TestEqual(TEXT("the scaled desktop becomes the real one"),
+		FromScaledDesktop(EWindowMode::Fullscreen, FIntPoint(2194, 1234), 1.75f, Monitor), Monitor);
+	TestEqual(TEXT("another full screen size was real already"),
+		FromScaledDesktop(EWindowMode::Fullscreen, FIntPoint(1920, 1080), 1.75f, Monitor), FIntPoint(1920, 1080));
+	TestEqual(TEXT("nothing changes at 100%"), FromScaledDesktop(EWindowMode::Windowed, Small, 1.0f, Monitor), Small);
+	TestEqual(TEXT("a size never used stays unset"), FromScaledDesktop(EWindowMode::Windowed, FIntPoint(0, 0), 1.75f, Monitor), FIntPoint(0, 0));
+
+	UMattekarGameUserSettings* Settings = NewObject<UMattekarGameUserSettings>();
+	Settings->SetFullscreenMode(EWindowMode::Windowed);
+	Settings->SetScreenResolution(Small);
+	Settings->ConfirmVideoMode();
+	TestTrue(TEXT("a file from before is carried over"), Settings->CarrySizesOverScaling(1.75f, Monitor, {}));
+	TestEqual(TEXT("its window size too"), Settings->GetLastResolution(EWindowMode::Windowed), FIntPoint(2240, 1260));
+	TestFalse(TEXT("once"), Settings->CarrySizesOverScaling(1.75f, Monitor, {}));
+	TestEqual(TEXT("and stays"), Settings->GetScreenResolution(), FIntPoint(2240, 1260));
+
+	const FIntPoint Picked(2560, 1440);
+	for (const bool bOffered : {true, false})
+	{
+		UMattekarGameUserSettings* Full = NewObject<UMattekarGameUserSettings>();
+		Full->SetFullscreenMode(EWindowMode::Fullscreen);
+		Full->SetScreenResolution(Picked);
+		Full->CarrySizesOverScaling(1.5f, Monitor, bOffered ? TArray<FIntPoint>{Picked, Monitor} : TArray<FIntPoint>{Monitor});
+		TestEqual(TEXT("a full screen size stays when the monitor offers it"), Full->GetScreenResolution(), bOffered ? Picked : Monitor);
+	}
+
+	const auto ScaleAfter = [Monitor](EWindowMode::Type Mode, float RenderScale, float DisplayScale)
+	{
+		UMattekarGameUserSettings* Before = NewObject<UMattekarGameUserSettings>();
+		Before->SetFullscreenMode(Mode);
+		Before->SetScreenResolution(Mode == EWindowMode::Windowed ? FIntPoint(1280, 720) : Monitor);
+		Before->SetResolutionScaleValueEx(RenderScale);
+		Before->CarrySizesOverScaling(DisplayScale, Monitor, {});
+		Before->CarrySizesOverScaling(DisplayScale, Monitor, {});
+		float Normalized = 0.0f;
+		float Value = 0.0f;
+		float Min = 0.0f;
+		float Max = 0.0f;
+		Before->GetResolutionScaleInformationEx(Normalized, Value, Min, Max);
+		return Value;
+	};
+	constexpr float Close = 0.01f;
+	TestEqual(TEXT("a borderless game draws as many pixels as before"), ScaleAfter(EWindowMode::WindowedFullscreen, 70.0f, 1.75f), 40.0f, Close);
+	TestEqual(TEXT("a window too"), ScaleAfter(EWindowMode::Windowed, 100.0f, 1.25f), 80.0f, Close);
+	TestEqual(TEXT("never below a third"), ScaleAfter(EWindowMode::WindowedFullscreen, 50.0f, 2.25f), 33.0f, Close);
+	TestEqual(TEXT("never raised"), ScaleAfter(EWindowMode::WindowedFullscreen, 30.0f, 1.75f), 30.0f, Close);
+	TestEqual(TEXT("full screen was in real pixels already"), ScaleAfter(EWindowMode::Fullscreen, 70.0f, 1.75f), 70.0f, Close);
+	TestEqual(TEXT("nothing changes at 100%"), ScaleAfter(EWindowMode::WindowedFullscreen, 70.0f, 1.0f), 70.0f, Close);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDisplayResolutionRowTest,
 	"Mattekar.UI.Settings.ResolutionFollowsDisplayMode",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

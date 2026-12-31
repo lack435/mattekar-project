@@ -3,9 +3,14 @@
 #include "AcBridgeInput.h"
 #include "AcBridgeSubsystem.h"
 #include "Engine/Console.h"
+#include "Engine/GameEngine.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/InputSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "MattekarCursorSubsystem.h"
+#include "MattekarGameUserSettings.h"
 #include "MattekarViewportRenderTarget.h"
 #include "RenderingThread.h"
 #include "UnrealClient.h"
@@ -143,8 +148,56 @@ bool UMattekarGameViewportClient::IsWheelOverMattekarUi(const FKey& Key) const
 	return Input != nullptr && Input->IsWheelKeyOverHud(Key);
 }
 
+bool UMattekarGameViewportClient::ToggleFullscreen()
+{
+	UMattekarGameUserSettings* Settings = Cast<UGameEngine>(GEngine)
+		? Cast<UMattekarGameUserSettings>(GEngine->GetGameUserSettings()) : nullptr;
+	if (!Settings || !Viewport)
+	{
+		return false;
+	}
+	if (Settings->IsTemporaryWindow())
+	{
+		// The Status Only tile has a size of its own; the way out of it is its button.
+		return true;
+	}
+	static const TConsoleVariableData<int32>* FullscreenModeVariable =
+		IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FullScreenMode"));
+	const bool bExclusive = FullscreenModeVariable && FullscreenModeVariable->GetValueOnGameThread() == 0
+		&& Viewport->IsExclusiveFullscreenSupported();
+	EWindowMode::Type Mode = Viewport->IsFullscreen() ? EWindowMode::Windowed
+		: bExclusive ? EWindowMode::Fullscreen : EWindowMode::WindowedFullscreen;
+
+	const int32 MonitorIndex = Viewport->GetCurrentMonitorIndex();
+	const FDisplayMetrics& Metrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
+	if (Metrics.MonitorInfo.IsValidIndex(MonitorIndex))
+	{
+		Settings->SetDisplayProperties(Metrics.MonitorInfo[MonitorIndex].ID, MonitorIndex);
+	}
+	FIntPoint Size = Settings->GetToggleResolution(Mode);
+	UGameEngine::DetermineGameWindowResolution(Size.X, Size.Y, Mode, true, MonitorIndex);
+	Settings->SetScreenResolution(Size);
+	Settings->SetFullscreenMode(Mode);
+	Settings->ConfirmVideoMode();
+	Settings->ApplySettings(false);
+	OnToggleFullscreen().Broadcast(Mode != EWindowMode::Windowed);
+	return true;
+}
+
 bool UMattekarGameViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
 {
+	if (EventArgs.Event == IE_Pressed && (EventArgs.Key == EKeys::Enter || EventArgs.Key == EKeys::F11))
+	{
+		const FModifierKeysState Modifiers = FSlateApplication::Get().GetModifierKeys();
+		const UInputSettings* InputSettings = GetDefault<UInputSettings>();
+		const bool bToggle = EventArgs.Key == EKeys::Enter
+			? Modifiers.IsAltDown() && InputSettings->bAltEnterTogglesFullscreen
+			: InputSettings->bF11TogglesFullscreen && !Modifiers.IsAltDown() && !Modifiers.IsControlDown();
+		if (bToggle && ToggleFullscreen())
+		{
+			return true;
+		}
+	}
 	// #2430: a scroll box at its end leaves the wheel unhandled and Slate bubbles it here; over Mattekar UI it is
 	// the UI's, so the player's input (camera.zoom) never sees it. FSceneViewport::OnMouseWheel sends MouseScrollUp
 	// or MouseScrollDown here and MouseWheelAxis to InputAxis.
@@ -214,6 +267,12 @@ bool UMattekarGameViewportClient::Exec(
 			return true;
 		}
 		Ar.Log(TEXT("usage: ac.CursorP0 Status | Stress [Count=1000] | Certify"));
+		return true;
+	}
+	const TCHAR* Toggle = Cmd;
+	if ((FParse::Command(&Toggle, TEXT("TOGGLE_FULLSCREEN")) || FParse::Command(&Toggle, TEXT("FULLSCREEN")))
+		&& ToggleFullscreen())
+	{
 		return true;
 	}
 	return Super::Exec(InWorld, Cmd, Ar);

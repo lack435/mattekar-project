@@ -16,7 +16,8 @@ class UMattekarCursorSubsystem;
  * authority has installed a complete resource for this viewport. Draw preserves
  * the engine target names needed by Streamline in Shipping builds.
  * A mouse wheel over Mattekar UI that the UI left unhandled never reaches the
- * player's input (#2430).
+ * player's input (#2430). Alt+Enter and F11 take their size from our settings
+ * rather than the graphics driver's largest mode (#10489).
  */
 UCLASS(Transient)
 class ACBRIDGE_API UMattekarGameViewportClient final : public UGameViewportClient
@@ -50,6 +51,8 @@ private:
 #endif
 
 	UMattekarCursorSubsystem* GetCursorSubsystem() const;
+	/** The engine's full screen toggle, with the settings' size; false where the engine's own applies (Play in the editor). */
+	bool ToggleFullscreen();
 	/** The wheel event arriving is over Mattekar UI (UAcBridgeInput::IsWheelKeyOverHud) and Key is a wheel key. */
 	bool IsWheelOverMattekarUi(const FKey& Key) const;
 };

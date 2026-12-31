@@ -1,4 +1,5 @@
 #include "MattekarSettingsSubsystem.h"
+#include "AcFullScreenKey.h"
 #include "AcGamepadControls.h"
 #include "AcGamepadFocusGate.h"
 #include "AcUiZBands.h"
@@ -39,8 +40,11 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "GameFramework/PlayerController.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
 #include "MattekarGameUserSettings.h"
 #include "MattekarQuietGpuCheck.h"
 #include "MattekarCursorSubsystem.h"
@@ -265,6 +269,8 @@ void UMattekarSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection
 		FSlateApplication::Get().RegisterInputPreProcessor(GamepadFocusGate, EInputPreProcessorType::PreEngine);
 		ShellInputPreprocessor = MakeShared<FAcSettingsInputPreprocessor>(this);
 		FSlateApplication::Get().RegisterInputPreProcessor(ShellInputPreprocessor, 2);
+		FullScreenKey = MakeShared<FAcFullScreenKey>([this] { return SendFullScreenKey(); });
+		FSlateApplication::Get().RegisterInputPreProcessor(FullScreenKey, 2);
 		FocusGuard = AcUiFocusPolicy::Install(*this);
 		ActivationChangedHandle = FSlateApplication::Get().
 			OnApplicationActivationStateChanged().AddUObject(
@@ -341,6 +347,10 @@ void UMattekarSettingsSubsystem::Deinitialize()
 		{
 			FSlateApplication::Get().UnregisterInputPreProcessor(GamepadFocusGate);
 		}
+		if (FullScreenKey)
+		{
+			FSlateApplication::Get().UnregisterInputPreProcessor(FullScreenKey);
+		}
 		if (ShellInputPreprocessor.IsValid())
 		{
 			FSlateApplication::Get().UnregisterInputPreProcessor(ShellInputPreprocessor);
@@ -353,6 +363,7 @@ void UMattekarSettingsSubsystem::Deinitialize()
 	}
 	GamepadFocusGate.Reset();
 	ShellInputPreprocessor.Reset();
+	FullScreenKey.Reset();
 	ActivationChangedHandle.Reset();
 	if (UGameViewportClient* Viewport = WindowCloseViewport.Get())
 	{
@@ -645,6 +656,25 @@ bool UMattekarSettingsSubsystem::HandleWindowCloseRequested()
 	}
 	BeginQuit(true);
 	return false;
+}
+
+bool UMattekarSettingsSubsystem::SendFullScreenKey() const
+{
+	UGameViewportClient* Client = GetGameInstance()->GetGameViewportClient();
+	if (!Client || !Client->Viewport)
+	{
+		return false;
+	}
+#if WITH_EDITOR
+	// The editor's own windows and every other game in it hear the same filter.
+	if (GIsEditor && !AcUiFocusPolicy::IsFocusInGame(*this))
+	{
+		return false;
+	}
+#endif
+	Client->InputKey(FInputKeyEventArgs(Client->Viewport, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+		EKeys::Enter, IE_Pressed, FPlatformTime::Cycles64()));
+	return true;
 }
 
 bool UMattekarSettingsSubsystem::HasGamepadFocus() const

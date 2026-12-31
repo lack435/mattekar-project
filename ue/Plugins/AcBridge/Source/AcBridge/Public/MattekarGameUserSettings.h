@@ -23,6 +23,12 @@ namespace MattekarResolutionScale
 
 	/** Resolve a raw engine scale into Mattekar's range, mapping the unset sentinel to Default. */
 	ACBRIDGE_API float Normalize(float RawValue, float EngineMin = Min, float EngineMax = Max);
+
+	/** The lowest scale the change from a scaled desktop gives: FSR and DLSS go down to a third. */
+	inline constexpr float ScaledDesktopMin = 33.0f;
+
+	/** The scale that draws as many pixels on the real desktop as Value did on one Windows showed DisplayScale times smaller. */
+	ACBRIDGE_API float FromScaledDesktop(float Value, float DisplayScale);
 }
 
 /**
@@ -76,6 +82,21 @@ namespace MattekarDisplaySize
 
 	/** The size a mode uses: what the player last had in it (LastUsed), else the desktop's, or a window that fits on it. */
 	ACBRIDGE_API FIntPoint ForMode(EWindowMode::Type Mode, FIntPoint LastUsed, FIntPoint Desktop);
+
+	/** Whether Size is no larger than the desktop either way. Everything fits an unknown desktop. */
+	ACBRIDGE_API bool Fits(FIntPoint Size, FIntPoint Desktop);
+
+	/**
+	 * The size Alt+Enter and F11 go to (#10489): ForMode's, but a last size larger than the desktop counts only when it
+	 * is the full screen size the player picked in Settings (PickedLarger).
+	 */
+	ACBRIDGE_API FIntPoint ForToggle(EWindowMode::Type Mode, FIntPoint LastUsed, FIntPoint Desktop, FIntPoint PickedLarger);
+
+	/**
+	 * A size saved while Windows scaled the game by Scale (#10487), in real pixels: a window keeps its size on the screen
+	 * as far as there is room, and a full screen size that was the scaled desktop's becomes the real desktop's.
+	 */
+	ACBRIDGE_API FIntPoint FromScaledDesktop(EWindowMode::Type Mode, FIntPoint Size, float Scale, FIntPoint Desktop);
 }
 
 /** Engine-owned video/scalability settings and the sole display recovery record. */
@@ -97,10 +118,24 @@ public:
 	 */
 	void BeginTemporaryWindow();
 	void EndTemporaryWindow();
+	bool IsTemporaryWindow() const { return HeldResolution.IsSet(); }
 	/** The size last kept in a mode, zero when none was. Borderless has none. */
 	FIntPoint GetLastResolution(EWindowMode::Type Mode) const;
 	/** The desktop size of the display the game window is on. */
 	FIntPoint GetGameDesktopResolution() const;
+	/** The size Alt+Enter and F11 go to in this mode, on the display the game window is on. */
+	FIntPoint GetToggleResolution(EWindowMode::Type Mode) const;
+	/**
+	 * Alt+Enter used to pick the largest mode the graphics driver lists, which can be far larger than the monitor (AMD
+	 * Virtual Super Resolution, NVIDIA DSR), and it was saved (#10489). Forgets such a full screen size unless the player
+	 * picked it in Settings; true when the size in use changed, to the desktop's.
+	 */
+	bool RepairLargeFullscreenResolution(FIntPoint Desktop);
+	/**
+	 * Turns the sizes saved before the game handled display scaling into real pixels, once; true when the size in use
+	 * changed. A full screen size among Modes, the monitor's own, stays. Borderless and windowed games also lower their render scale, so the frame costs about what it did.
+	 */
+	bool CarrySizesOverScaling(float Scale, FIntPoint Desktop, const TArray<FIntPoint>& Modes);
 	/** Publish and persist repairs discovered by ValidateSettings from an owning caller. */
 	bool CommitMattekarValidationRepairs(FString& OutError);
 	/** Route the current engine and Mattekar config candidates through the pair owner. */
@@ -149,6 +184,9 @@ public:
 	virtual float GetEffectiveFrameRateLimit() override;
 
 private:
+	/** The desktop size, and Windows' display scale, of the display the settings open the game on, before there is a game window. */
+	FIntPoint GetStartupDesktopResolution(float& OutScale, TArray<FIntPoint>& OutModes) const;
+
 	/** Confirms the running mode and remembers its size as that mode's. */
 	void ConfirmAndRememberVideoMode();
 
@@ -172,6 +210,12 @@ private:
 	FIntPoint LastFullscreenResolution = FIntPoint(0, 0);
 	UPROPERTY(Config)
 	FIntPoint LastWindowedResolution = FIntPoint(0, 0);
+	/** The full screen size larger than the desktop that the player kept in Settings; zero for none. */
+	UPROPERTY(Config)
+	FIntPoint PickedLargerResolution = FIntPoint(0, 0);
+	/** The saved sizes are in real pixels; a file from before #10487 does not say so. */
+	UPROPERTY(Config)
+	bool bSizesInRealPixels = false;
 
 	/** The player's size while the window is temporary. */
 	TOptional<FIntPoint> HeldResolution;

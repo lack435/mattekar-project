@@ -21,6 +21,7 @@ class USoundClass;
 class USoundMix;
 class USoundSubmix;
 class UAcAudioAccessibilityPreset;
+class FAcFullScreenKey;
 class FAcGamepadFocusGate;
 class FAcSettingsInputPreprocessor;
 class FAcUiFocusGuard;
@@ -487,7 +488,11 @@ private:
 	TSharedPtr<FAcSettingsInputPreprocessor> ShellInputPreprocessor;
 	/** #9732: the pad is the game's only while its window is in front. */
 	TSharedPtr<FAcGamepadFocusGate> GamepadFocusGate;
+	/** #10490: takes Alt+Enter before any widget. */
+	TSharedPtr<FAcFullScreenKey> FullScreenKey;
 	bool HasGamepadFocus() const;
+	/** Alt+Enter goes to the game viewport, which switches full screen; false when the game does not have the keyboard. */
+	bool SendFullScreenKey() const;
 	/** ADR 0046 focus policy: returns HUD-held keyboard focus to gameplay; Tab never navigates. */
 	TSharedPtr<FAcUiFocusGuard> FocusGuard;
 	TWeakObjectPtr<APlayerController> CapturedPlayerController;

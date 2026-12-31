@@ -76,6 +76,9 @@ namespace AcUiFocusPolicy
 	/** Keyboard focus is in Owner's game viewport or nowhere, never in an editor window beside it. */
 	bool IsFocusInGameOrNowhere(const UMattekarSettingsSubsystem& Owner);
 
+	/** Whether it is inside Owner's own game viewport: of several games in one editor, at most one. */
+	bool IsFocusInGame(const UMattekarSettingsSubsystem& Owner);
+
 	/**
 	 * ADR 0046 P1 tooling: where keyboard focus sits for one game instance (its viewport,
 	 * a panel, a text field, a shell surface, or outside the game) and whether gameplay

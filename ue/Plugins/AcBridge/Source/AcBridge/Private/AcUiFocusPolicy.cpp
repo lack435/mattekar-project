@@ -326,6 +326,11 @@ bool AcUiFocusPolicy::IsFocusInGameOrNowhere(const UMattekarSettingsSubsystem& O
 	return State.bInGameViewport || State.bNoFocus;
 }
 
+bool AcUiFocusPolicy::IsFocusInGame(const UMattekarSettingsSubsystem& Owner)
+{
+	return CaptureFocus(&Owner).bInGameViewport;
+}
+
 /**
  * The nearest surface the panel registry names -- a HUD panel, the System Menu, or a
  * pre-world screen -- that contains the widget.

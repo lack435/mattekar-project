@@ -27,6 +27,11 @@ class MATTEKARSETTINGSBOOTSTRAP_API FMattekarSettingsBootstrap final
 {
 public:
 	static const FMattekarSettingsBootstrapStatus& GetStatus();
+	/**
+	 * Whether Windows left display scaling to this process before the game asked it to: the player ticked "Override high
+	 * DPI scaling behavior" on the exe, so their saved sizes were in real pixels before #10487 too.
+	 */
+	static bool HadScalingOverride();
 	/** Resolve the one generated-config directory owned by both settings files. */
 	static bool ResolveGeneratedConfigRoot(FString& OutRoot, FString& OutError);
 	/** Prove the config-cache keys used by the runtime target the owned generated files. */

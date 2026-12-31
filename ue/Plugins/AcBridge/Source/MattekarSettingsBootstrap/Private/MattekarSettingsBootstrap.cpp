@@ -6,10 +6,17 @@
 #include "MattekarIntelXe.h"
 #include "MattekarSwapchainProviderArbiter.h"
 
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogMattekarSettingsBootstrapOwner, Log, All);
 
@@ -138,6 +145,13 @@ namespace
 		}
 		return true;
 	}
+}
+
+static bool bHadScalingOverride = false;
+
+bool FMattekarSettingsBootstrap::HadScalingOverride()
+{
+	return bHadScalingOverride;
 }
 
 const FMattekarSettingsBootstrapStatus& FMattekarSettingsBootstrap::GetStatus()
@@ -376,11 +390,39 @@ bool FMattekarSettingsBootstrap::CommitPair(
 	return true;
 }
 
+/**
+ * A game reads this before it makes its first window, splash included, and then tells Windows it handles display scaling
+ * itself, per monitor. Without it Windows stretches the game on a scaled display: it sees a smaller desktop, draws at that
+ * size, and full screen covers part of the screen (#10487). Only games read it; the editor has its own setting and
+ * commandlets never ask Windows. Set here and nowhere else, not in DefaultEngine.ini, so that a code-only release can
+ * carry it. A dynamic layer is never written to the player's Engine.ini.
+ */
+static void RequestDisplayScalingAwareness()
+{
+#if PLATFORM_WINDOWS
+	bHadScalingOverride = ::IsProcessDPIAware() != 0;
+#if !WITH_EDITOR
+	// The engine turns it on only after it has checked the saved window size against the desktop, which is the smaller
+	// scaled one until then: a larger window was replaced by one of 5/6 of that. The same conditions as the engine's.
+	if (!FApp::IsUnattended() && !FParse::Param(FCommandLine::Get(), TEXT("nohighdpi")))
+	{
+		::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE);
+	}
+#endif
+#endif
+	if (FConfigBranch* Branch = GConfig ? GConfig->FindBranch(TEXT("Engine"), GEngineIni) : nullptr)
+	{
+		Branch->AddDynamicLayerStringToHierarchy(TEXT("MattekarDisplayScaling"),
+			TEXT("[/Script/Engine.UserInterfaceSettings]\nbAllowHighDPIInGameMode=True\n"));
+	}
+}
+
 class FMattekarSettingsBootstrapModule final : public IModuleInterface
 {
 public:
 	virtual void StartupModule() override
 	{
+		RequestDisplayScalingAwareness();
 		// Before any PostConfigInit module asks which RHI the engine picked (#8128).
 		MattekarGpuPreflight::RunAtStartup();
 		FMattekarSettingsBootstrap::RecoverBeforeConfigConsumers();
