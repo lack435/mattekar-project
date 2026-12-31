@@ -27,9 +27,9 @@ bool FAcLegacyViewTextModeTest::RunTest(const FString& Parameters)
 	FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("move.forward"), EKeys::W);
 	FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("move.jump"), EKeys::SpaceBar);
 	const FModifierKeysState NoModifiers;
-	const auto Key = [Input, &NoModifiers](const FKey& Pressed, bool bDown)
+	const auto Key = [Input, &NoModifiers](const FKey& Pressed, bool bDown, bool bRepeat = false)
 	{
-		return Input->NotifyLegacyViewPhysicalKey(Pressed, bDown, NoModifiers);
+		return Input->NotifyLegacyViewPhysicalKey(Pressed, bDown, NoModifiers, bRepeat);
 	};
 	const auto Movement = [Input]()
 	{
@@ -58,6 +58,28 @@ bool FAcLegacyViewTextModeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("forward again"), Movement(), static_cast<uint32>(AC_IN_FORWARD));
 	TestTrue(TEXT("and its release stops it"), Key(EKeys::W, false));
 	TestEqual(TEXT("stopped"), Movement(), 0u);
+
+	// #10564: the free camera's keys never reach the client, only the view key does.
+	FAcBridgeInputTestAccess::AddBinding(*Input, TEXT("original_view.toggle"), EKeys::G);
+	Key(EKeys::W, true);
+	Input->SetCinematicInputBlocked(true);
+	TestEqual(TEXT("a take-off stops the held W"), Movement(), 0u);
+	TestTrue(TEXT("flying, W is kept from the client"), Key(EKeys::W, true));
+	TestTrue(TEXT("and so is any other key"), Key(EKeys::K, true));
+	TestEqual(TEXT("with no movement"), Movement(), 0u);
+	TestFalse(TEXT("the view key goes through"), Key(EKeys::G, true));
+	Input->SetCinematicInputBlocked(false);
+	TestEqual(TEXT("landing resumes no movement"), Movement(), 0u);
+	TestTrue(TEXT("a W still held repeats"), Key(EKeys::W, true, true));
+	TestTrue(TEXT("as does the other key"), Key(EKeys::K, true, true));
+	TestEqual(TEXT("and neither moves the character"), Movement(), 0u);
+	Input->SetCinematicInputBlocked(true);
+	Input->SetCinematicInputBlocked(false);
+	TestTrue(TEXT("a second short flight changes nothing for the held W"), Key(EKeys::W, true, true));
+	TestEqual(TEXT("which still moves nothing"), Movement(), 0u);
+	Key(EKeys::W, false);
+	TestTrue(TEXT("pressed again, W moves"), Key(EKeys::W, true));
+	TestEqual(TEXT("forward after the flight"), Movement(), static_cast<uint32>(AC_IN_FORWARD));
 	return true;
 }
 

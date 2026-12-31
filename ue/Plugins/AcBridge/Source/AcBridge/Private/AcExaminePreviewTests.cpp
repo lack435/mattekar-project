@@ -24,6 +24,7 @@
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
+#include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 

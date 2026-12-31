@@ -4,9 +4,12 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Math/Color.h"
 #include "Math/Transform.h"
 
+class UMaterialInterface;
 class UMeshComponent;
+class UWorld;
 
 /**
  * Where each authored prop role's art lives: the parts its kit draws and each part's asset path.
@@ -27,6 +30,17 @@ FString PropAsset(AcAuthoredProp::ERole Role, const FString& Part);
 FTransform OrientPart(AcAuthoredProp::ERole Role, const FString& Part, const FTransform& Mount);
 /** Optional slot-0 material override for a colour-variant role that reuses another role's mesh; empty otherwise. */
 FString RoleMaterialOverridePath(AcAuthoredProp::ERole Role);
+/** Shared creature payload material for a posed static corpse that reuses the living creature's textures and master. */
+struct FCreaturePayloadMaterialSpec
+{
+	const TCHAR* Directory = nullptr;
+	bool bDarkenEyes = false;
+	FLinearColor EyeRect1 = FLinearColor(0.f, 0.f, 1.f, 1.f);
+	FLinearColor EyeRect2 = FLinearColor(0.f, 0.f, 1.f, 1.f);
+};
+FCreaturePayloadMaterialSpec CreaturePayloadMaterial(AcAuthoredProp::ERole Role);
+/** Cached per-world dynamic material for a creature-backed prop role, or null if not a creature-backed role / unavailable. */
+UMaterialInterface* ResolveCreaturePropMaterial(UWorld* World, AcAuthoredProp::ERole Role);
 /** The light profile of a lamp whose own housing shades its light (#10201), or empty. */
 FString LightProfilePath(AcAuthoredProp::ERole Role);
 /** The road arrow sign's per-destination material for its weenie class. */

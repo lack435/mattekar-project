@@ -21,6 +21,7 @@
 #include "Misc/AutomationTest.h"
 #include "MeshCardBuild.h"
 #include "StaticMeshResources.h"
+#include "UObject/Package.h"
 #if WITH_EDITOR
 #include "DistanceFieldAtlas.h"
 #endif
@@ -256,19 +257,39 @@ bool FAcStandingLanternTest::RunTest(const FString&)
 	Entry.NativeLocation = FVector(3, 4, 150); Entry.NativeColor = OriginalColor;
 	Service->UpdateSpawnedLights();
 	const float NativeIntensity = Light->Intensity;
+	auto CheckLanternGlow = [&](float Expected, const TCHAR* Label)
+	{
+		TestTrue(TEXT("standing lantern creates glass heat material"), !Prop->HeatMaterials.IsEmpty());
+		for (UMaterialInstanceDynamic* Material : Prop->HeatMaterials)
+		{
+			float Lit = -1.f;
+			TestTrue(Label, Material->GetScalarParameterValue(FName(TEXT("FixtureLit")), Lit) && Lit == Expected);
+		}
+	};
 	Prop->UpdateStandingLantern(true, true);
 	TestTrue(TEXT("retained light fitted to flame"), Light->GetRelativeLocation().Equals(FVector(0, 0, 117)));
 	TestEqual(TEXT("bounded throw"), Light->AttenuationRadius, 400.f);
 	TestEqual(TEXT("native intensity retains its owner"), Light->Intensity, NativeIntensity);
 	TestTrue(TEXT("authored flame follows lit source"), Prop->Parts.Num() == 3 && Prop->Parts[2]->IsVisible());
-	Light->SetIntensity(0); Prop->UpdateStandingLantern(true, true);
+	CheckLanternGlow(1.f, TEXT("lit glass glows with Effects Remastered"));
+	Prop->UpdateStandingLantern(true, false);
+	TestFalse(TEXT("Effects Classic hides authored flame to avoid double flames"), Prop->Parts[2]->IsVisible());
+	CheckLanternGlow(1.f, TEXT("lit glass keeps glowing under Effects Classic (#10587)"));
+	Light->SetIntensity(0); Prop->UpdateStandingLantern(true, false);
+	TestFalse(TEXT("unlit source hides authored flame under Effects Classic"), Prop->Parts[2]->IsVisible());
+	CheckLanternGlow(0.f, TEXT("unlit glass stays dark under Effects Classic"));
+	Prop->UpdateStandingLantern(true, true);
 	TestFalse(TEXT("unlit source hides authored flame"), Prop->Parts[2]->IsVisible());
+	CheckLanternGlow(0.f, TEXT("unlit glass stays dark under Effects Remastered"));
+	Light->SetIntensity(NativeIntensity);
+	Prop->UpdateStandingLantern(true, true);
 	Variables[2].Key->Set(23.f, ECVF_SetByConsole);
 	Service->UpdateSpawnedLights();
 	TestEqual(TEXT("native service retains authored source size while styled"), Light->SourceRadius,
 		AcFixtureLight::FindLamp(0x0200071A, false)->SourceRadiusCm);
 	Light->SetIntensity(0);
 	Prop->Restore();
+	CheckLanternGlow(0.f, TEXT("Classic restores lantern glass to dark"));
 	TestEqual(TEXT("restoration never writes intensity"), Light->Intensity, 0.f);
 	Service->UpdateSpawnedLights();
 	TestEqual(TEXT("Classic takes current native policy rather than stale snapshot"), Light->SourceRadius, 23.f);

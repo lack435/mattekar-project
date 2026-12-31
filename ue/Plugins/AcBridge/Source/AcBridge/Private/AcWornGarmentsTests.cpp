@@ -1,5 +1,6 @@
 #include "AcWornGarments.h"
 #include "AcCharacterTextureRemaps.h"
+#include "AcGarmentSeams.h"
 #include "AcRuntimeSkeletalAssembly.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

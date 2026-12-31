@@ -2,6 +2,7 @@
 #include "AcSceneryAmbientAudit.h"
 
 #include "AcDungeonAmbientChannels.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"

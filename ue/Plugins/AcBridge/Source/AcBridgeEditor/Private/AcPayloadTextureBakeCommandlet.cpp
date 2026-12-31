@@ -14,6 +14,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Templates/UniquePtr.h"
 #include "AssetCompilingManager.h"
+#include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 

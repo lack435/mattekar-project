@@ -756,14 +756,18 @@ void UAcBridgeInput::ReconcileActivePhysicalState()
 
 bool UAcBridgeInput::IsRuntimeBindingSuppressed(int32 BindingIndex) const
 {
-	if (!RuntimeBindings.IsValidIndex(BindingIndex) || IsGameplayInputSuppressedOutsideRetailKeyboard())
+	if (!RuntimeBindings.IsValidIndex(BindingIndex))
 	{
 		return true;
 	}
 	const FRuntimeBinding& Binding = RuntimeBindings[BindingIndex];
+	const bool bViewSwitch = Binding.ActionId == AcLegacyViewPrivate::OriginalViewToggleAction;
+	if (bViewSwitch ? IsViewSwitchSuppressed() : IsGameplayInputSuppressedOutsideRetailKeyboard())
+	{
+		return true;
+	}
 	// These also close the keyboard dialog if the player has clicked back into the viewport.
-	if (bRetailKeyboardInputBlocked && Binding.ActionId != AcLegacyViewPrivate::OriginalViewToggleAction &&
-		Binding.ActionId != TEXT("ui.options"))
+	if (bRetailKeyboardInputBlocked && !bViewSwitch && Binding.ActionId != TEXT("ui.options"))
 	{
 		return true;
 	}

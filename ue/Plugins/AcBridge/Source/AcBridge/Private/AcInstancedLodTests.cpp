@@ -8,6 +8,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "UObject/Package.h"
 #include "Util/AcConsoleVariableOverride.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInstancedLodMatchTest, "Mattekar.WorldArt.InstancedLodMatch",

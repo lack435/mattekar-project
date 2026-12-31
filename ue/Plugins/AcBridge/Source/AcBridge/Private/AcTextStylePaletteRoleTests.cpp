@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 // #8845: ACUI high contrast gives color.text and color.accentStrong the same RGB. A legacy (MakeText) block keeps the

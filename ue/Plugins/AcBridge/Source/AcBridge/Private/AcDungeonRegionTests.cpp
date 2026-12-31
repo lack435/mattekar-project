@@ -12,6 +12,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "ProceduralMeshComponent.h"
+#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonRegionTest,
 	"Mattekar.Rendering.DungeonRegions.GeometryFinishAndRestoration",

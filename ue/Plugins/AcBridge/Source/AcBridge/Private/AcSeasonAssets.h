@@ -74,6 +74,7 @@ namespace AcSeasonAssets
 				TEXT("temperate-autumn-birch-east"),
 				TEXT("temperate-columnar-broadleaf-tree"),
 				TEXT("temperate-forked-weeping-tree"),
+				TEXT("temperate-forked-weeping-tree-v1"),
 				TEXT("temperate-green-birch"),
 				TEXT("temperate-green-birch-east"),
 				TEXT("temperate-marae-broadleaf"),

@@ -4,6 +4,7 @@
 
 #include "MattekarRenditionSubsystem.h"
 #include "MattekarContentBootstrap.h"
+#include "MattekarDesertGround.h"
 
 #include "Algo/Sort.h"
 #include "HAL/IConsoleManager.h"
@@ -886,6 +887,11 @@ namespace
 				TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_Herb%s.SM_Herb%s"), Name, Name);
 			AddSpecies(TEXT("herb-") + FString(Name).ToLower(), *MeshPath);
 		}
+		MattekarDesertGround::ForEachShape([&](const FString& Slug, const FString& Mesh, const FString& Surface)
+		{
+			AddSpecies(Slug, *Mesh);
+			OutProjection.Species.Last().MaterialPath = Surface;
+		});
 		for (const FString& Slug : MesoSpecies)
 		{
 			AddSpecies(Slug, Slug == TEXT("dry-tuft")

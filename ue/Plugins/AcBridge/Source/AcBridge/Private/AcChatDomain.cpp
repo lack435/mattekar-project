@@ -529,6 +529,37 @@ void UAcChatDomain::AddToolingChat(const FAcUiChatMessage& Message)
 	}
 }
 
+void UAcChatDomain::AddModLocalLine(const FString& Line, EAcUiChatLineTone Tone)
+{
+	if (Line.IsEmpty())
+	{
+		return;
+	}
+	FName ColorToken = TEXT("color.info");
+	int32 RetailTextType = 14;
+	switch (Tone)
+	{
+	case EAcUiChatLineTone::Positive:
+		ColorToken = TEXT("color.positive");
+		RetailTextType = 0;
+		break;
+	case EAcUiChatLineTone::Warning:
+		ColorToken = TEXT("color.warning");
+		RetailTextType = 18;
+		break;
+	case EAcUiChatLineTone::Error:
+		ColorToken = TEXT("color.negative");
+		RetailTextType = 6;
+		break;
+	case EAcUiChatLineTone::Normal:
+	default:
+		break;
+	}
+	ChatLog.AddModLine(Line, ColorToken, RetailTextType);
+	// On Original View's retail surface, route to main chat (bit 0).
+	AnnounceNewestLine({}, uint8{1});
+}
+
 void UAcChatDomain::AnnounceNewestLine(TOptional<uint32> RetailSequence, TOptional<uint8> RetailRoutes)
 {
 	// Chat events arrive before the Settings domain projects player options for this frame.

@@ -1042,10 +1042,10 @@ private:
 	/** #8743: the Compass's zoomed-out radius (0: the game's own range); the radar frame adds its far contacts. */
 	std::atomic<float> CompassRadarRange{0.0f};
 	std::atomic<uint32> AdminFogColor{0}; // EnvironmentOverride's fog colour, for the game thread
-	/** #8743: Find Target's nearby list, built from a world frame while asked for (AcNativeNearby.h). */
+	/** #8743/#10580: shared nearby list, built from a world frame while asked for (AcNativeNearby.h). */
 	mutable std::atomic<bool> bNearbyRequested{false};
 	mutable TArray<FAcNativeNearbyObject> NearbySnapshot; // UpdateMutex
-	mutable uint32 NearbySerial = 0; // UpdateMutex
+	mutable uint32 NearbySerial = 0; mutable bool bNearbyValid = false; // UpdateMutex; bNearbyValid cleared on portal/exit
 	std::atomic<uint32> RequestedCharacter{0};
 	std::atomic<uint32> LastActionSequence{0};
 	mutable FCriticalSection UpdateMutex;

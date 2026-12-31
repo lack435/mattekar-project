@@ -1,153 +1,250 @@
-"""Build both wetland and green finishes on the same fork and wind frames."""
+"""Build both green (0x020004BE) and wetland olive (0x020012FF) finishes on the forked weeping
+broadleaf V0 + V1 using public willow spray atlas textures, accepted T_TwinElmWood bark,
+zero-stretch pendulum strand wind (still limbs), and shared seasonal vegetation response."""
+import hashlib
+import json
 from pathlib import Path
 
-import unreal
+try:
+    import unreal
+except ImportError:
+    unreal = None
 
-from material_graph_edit import batch, quiet
+ROOT = '/Game/Mattekar/Rendition/WorldArt/TemperateCorner'
+TWIN_ELM_WOOD = f'{ROOT}/T_TwinElmWood'
+TWIN_ELM_GRAIN = f'{ROOT}/T_TwinElmGrain'
+WILLOW_ATLAS_NAME = 'T_WeepingWillowSpray_Atlas'
+WILLOW_FIELDS_NAME = 'T_WeepingWillowSpray_Fields'
+WEEPING_MANIFEST_PREFIXES = (
+    'temperate-forked-weeping-tree',
+    'temperate-forked-weeping-tree-v1',
+)
 
-
-# The first three levels have a full diamond UV chart. The last two have
-# cluster cards with corner u = .08, .20, .34. Classify at vertices only.
-BLADE_VERTEX = """
-float u=UV.x;
-return (u<=1 && abs(2*u-round(2*u))<.01) ? 1.0 : 0.0;
-"""
-
-# A signed transverse coordinate, length, half-width and role. Keep the stem
-# anchor, then drift the tip and the widest point independently. The chart is
-# shared by the outline, raised rib, normals, tissue and transmission.
-BLADE_CHART = """
-if (Full<.5) {
-    if (UV.x>=1.5) return float4(0,0,1,0);
-    // Distant sprays are tall diamonds. Break up their solid faces with
-    // tapered gaps between hanging strands. Keep the attachment along x=0.
-    float x=(UV.x-.2)*(UV.x<.2 ? 8.33333 : 7.14286);
-    float y=(UV.y-.1)*1.25;
-    float sweep=abs(x)/max(.025,1-abs(2*y-1));
-    float notch=abs(frac(4.7*y+.31*x+17*Color.g)-.5);
-    float width=.31+.49*smoothstep(.05,.28,notch);
-    float strand=abs(frac(3.6*x+.35*y+4*Color.r)-.5);
-    width*=.51+.49*smoothstep(.015,.157,strand);
-    return float4(sweep,0,width,0);
-}
-float t=1-UV.y;
-float a=sin(93*Color.r+42*Color.g);
-float b=sin(114*Color.g-99*Color.r+1.5);
-float y=t/(.938+.058*b);
-float x=UV.x-.5-a*t*(.035+.073*(1-b))*(.3+.7*t);
-float arch=saturate(4*y*(1-y));
-float w=arch*(.313+.018*b-.038*a*(y-.5));
-w*=1-.18*(2*y-1)*(2*y-1)+.018*sin(38*y+a*3+sign(x));
-return float4(x,y,w,1);
-"""
-
-RELIEF = """
-float3 N=normalize(Normal);
-float3 X=ddx(P),Y=ddy(P);
-float3 A=ddx(Local),B=ddy(Local);
-float scale=sqrt((dot(X,X)+dot(Y,Y))/max(1e-7,dot(A,A)+dot(B,B)));
-// Soften the change of slope from the trunk cap to the leader.
-float roll=(1-smoothstep(38.,95.,abs(Local.x+12.)))*
-           (1-smoothstep(11.,57.,abs(Local.z-410.)))*smoothstep(4.,31.,-Local.y);
-N.z=lerp(N.z,.34*length(N.xy),.78*roll);
-N=normalize(N);
-float3 S=cross(Y,N),T=cross(N,X);
-float D=dot(X,S);
-float3 G=(S*ddx(Field.a)+T*ddy(Field.a))*scale*sign(D)/max(abs(D),.0001);
-if (Blade.w>.5) {
-    // Orient the roll along the moving blade. Its amplitude is independent
-    // of placement scale, including the large hanging leaves on 12FF.
-    float3 across=S*ddx(Blade.x)+T*ddy(Blade.x);
-    across*=sign(D)*rsqrt(max(1e-12,dot(across,across)));
-    float x=clamp(Blade.x/max(.045,Blade.z),-1.,1.);
-    float curl=.50*x+.21*x*x*x+.12*sin(8*Blade.y+2*x);
-    N=normalize(N+across*curl);
-}
-return normalize(N-G*(1-.44*roll)*rsqrt(1+dot(G,G)));
-"""
+# Rigid pendulum wind around each hanging strand's top twig attachment (Pivot):
+# wood limbs carry Mask=0 (100% still), hanging willow curtains sway softly with zero stretching.
+PENDULUM_TURN_HLSL = (
+    'float3 Rest=normalize(End-Pivot); float3 Down=float3(0,0,-1); '
+    'float3 Gust=Force+Rest*(length(Force.xy)*.22); '
+    'float3 Torque=cross(Down,Gust); float A=length(Torque); '
+    'return float4(Torque/max(A,.0001),.19*tanh(A/34.0)*saturate(Mask));'
+)
 
 
-def finish(material, source, vertex, uv, turn, moved, position):
-    """Connect the dry surface before the wet film wraps its roughness."""
+def verify_willow_texture_hashes(source):
+    """Verify both public willow spray PNGs exist and match the SHA-256 hashes recorded in
+    every forked weeping broadleaf provenance manifest under source."""
+    source = Path(source)
+    albedo_png = source / f'{WILLOW_ATLAS_NAME}.png'
+    fields_png = source / f'{WILLOW_FIELDS_NAME}.png'
+    if not albedo_png.is_file() or not fields_png.is_file():
+        raise RuntimeError(f'Missing public willow spray textures under {source}')
+
+    actual_albedo = hashlib.sha256(albedo_png.read_bytes()).hexdigest()
+    actual_fields = hashlib.sha256(fields_png.read_bytes()).hexdigest()
+
+    manifests = []
+    for base in WEEPING_MANIFEST_PREFIXES:
+        for suffix in ('', '-lod1', '-lod2', '-lod3', '-lod4',
+                       '-bare-lod0', '-bare-lod1', '-bare-lod2', '-bare-lod3', '-bare-lod4'):
+            path = source / f'{base}{suffix}.provenance.json'
+            if not path.is_file():
+                raise RuntimeError(f'Missing forked weeping provenance manifest: {path}')
+            manifests.append(path)
+
+    for path in manifests:
+        record = json.loads(path.read_text(encoding='ascii'))
+        spray = record.get('spray_atlas')
+        if not isinstance(spray, dict):
+            raise RuntimeError(f'Missing spray_atlas provenance in {path}')
+        if spray.get('file') != albedo_png.name or spray.get('sha256') != actual_albedo:
+            raise RuntimeError(
+                f'Willow spray atlas hash mismatch in {path.name}: '
+                f'expected {spray.get("sha256")}, got {actual_albedo}'
+            )
+        if spray.get('fields_file') != fields_png.name or spray.get('fields_sha256') != actual_fields:
+            raise RuntimeError(
+                f'Willow spray fields hash mismatch in {path.name}: '
+                f'expected {spray.get("fields_sha256")}, got {actual_fields}'
+            )
+    return albedo_png, fields_png
+
+
+def ensure_willow_textures():
+    """Import or reload the public willow strand atlas and per-leaflet fields map."""
+    import swamp_spray_leaf_material as spray_mat
+
+    source = Path(unreal.Paths.project_dir()) / 'SourceArt/Mattekar/Rendition/WorldArt/TemperateCorner'
+    albedo_png, fields_png = verify_willow_texture_hashes(source)
+    albedo = spray_mat.import_spray_texture(albedo_png, WILLOW_ATLAS_NAME, is_albedo=True, root=ROOT)
+    fields = spray_mat.import_spray_texture(fields_png, WILLOW_FIELDS_NAME, is_albedo=False, root=ROOT)
+    return albedo, fields
+
+
+def finish(material, source, spray_albedo, spray_fields, vertex, uv, turn, moved, position):
+    """Connect the dry willow spray + TwinElm V-collar bark surface before seasonal & wet-film layers."""
     from autumn_birch_material import custom
-    from seasonal_vegetation_material import SPRING_PALETTE_INDEX, instance_position
+    from bark_micro_detail import ensure_bark_micro_detail_mf
+    from material_graph_edit import quiet
+    from seasonal_vegetation_material import SPRING_PALETTE_INDEX, WORLD_MPC, instance_position
 
-    editing = unreal.MaterialEditingLibrary
-    output = unreal.CustomMaterialOutputType
+    mel = unreal.MaterialEditingLibrary
+    cmot = unreal.CustomMaterialOutputType
     prop = unreal.MaterialProperty
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
 
-    def node(kind):
-        return editing.create_material_expression(material, kind)
+    wood_tex = unreal.load_asset(TWIN_ELM_WOOD)
+    grain_tex = unreal.load_asset(TWIN_ELM_GRAIN)
+    if wood_tex is None or grain_tex is None:
+        raise RuntimeError('Missing accepted T_TwinElmWood or T_TwinElmGrain')
 
-    def connect(expression, target):
-        if not editing.connect_material_property(expression, '', target):
-            raise RuntimeError(f'Cannot connect forked tree {target}')
+    def node(cls, x=0, y=0):
+        return mel.create_material_expression(material, cls, x, y)
 
-    code = turn.get_editor_property('code')
-    original = '.20*tanh(A/45.0)'
-    if original not in code:
-        raise RuntimeError('Base tree spring expression changed')
-    quiet(turn, 'code', code.replace(original, '.30*tanh(A/28.0)'))
+    quiet(turn, 'code', PENDULUM_TURN_HLSL)
 
-    # CPD 13 is free here. The Dark Destiny spring palette is on other meshes.
-    olive = node(unreal.MaterialExpressionScalarParameter)
+    # CPD 13 selects the wetland olive 0x020012FF finish (written by AcSeasonVegetation).
+    olive = node(unreal.MaterialExpressionScalarParameter, -1600, 520)
     quiet(olive, 'parameter_name', 'OliveFork')
     quiet(olive, 'use_custom_primitive_data', True)
     quiet(olive, 'primitive_data_index', SPRING_PALETTE_INDEX)
-    rest = node(unreal.MaterialExpressionWorldPosition)
+
+    night_blend = node(unreal.MaterialExpressionCollectionParameter, -1600, 600)
+    night_blend.set_editor_property('collection', unreal.load_asset(WORLD_MPC))
+    night_blend.set_editor_property('parameter_name', 'NightBlend')
+
+    rest = node(unreal.MaterialExpressionWorldPosition, -1600, 680)
     quiet(rest, 'world_position_shader_offset',
           unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
     local = instance_position(material, rest, False, -1400, 680)
-    full = custom(material, 'Individual willow blades', BLADE_VERTEX, [('UV', uv, '')], output.CMOT_FLOAT1)
-    interpolator = node(unreal.MaterialExpressionVertexInterpolator)
-    if not editing.connect_material_expressions(full, '', interpolator, ''):
-        raise RuntimeError('Cannot interpolate willow leaf role')
-    blade = custom(material, 'Weeping blade contour', BLADE_CHART,
-                   [('Full', interpolator, ''), ('UV', uv, ''), ('Color', vertex, '')], output.CMOT_FLOAT4)
-    mask = custom(material, 'Blade edge within the whole leaf',
-                  'return step(abs(Blade.x),Blade.z)*step(Blade.y,1.0);',
-                  [('Blade', blade, '')], output.CMOT_FLOAT1)
-    quiet(material, 'blend_mode', unreal.BlendMode.BLEND_MASKED)
-    connect(mask, prop.MP_OPACITY_MASK)
 
-    field = custom(material, 'Forked bark and pendant leaf pigment and relief',
-                   source.read_text(encoding='ascii'),
-                   [('UV', uv, ''), ('Color', vertex, ''), ('MotionMask', vertex, 'A'),
-                    ('LocalPosition', local, ''), ('Blade', blade, ''), ('Olive', olive, '')],
-                   output.CMOT_FLOAT4)
-    connect(custom(material, 'Forked tree pigment', 'return Field.rgb;', [('Field', field, '')]),
-            prop.MP_BASE_COLOR)
-    connect(custom(material, 'Light through the tissue between veins', """
-        float strength=lerp(.44,.31,Olive)*(1-.58*saturate(Field.a*7));
-        return UV.x<1.5 ? Field.rgb*strength : float3(0,0,0);
-    """, [('UV', uv, ''), ('Field', field, ''), ('Olive', olive, '')]), prop.MP_SUBSURFACE_COLOR)
-    # The east curtain ends below the tall leader. Keep the outer tips open
-    # to the sky, and leave the green form and the bare wood unchanged.
-    connect(custom(material, 'Olive curtain shelter', """
-        float top=lerp(1520.,1120.,smoothstep(140.,430.,Local.x));
-        float rim=smoothstep(480.,740.,length(Local.xy));
-        float openSky=max(rim,smoothstep(top-540.,top,Local.z));
-        return lerp(1.,lerp(.38,.91,openSky),Olive*step(UV.x,1.5));
-    """, [('UV', uv, ''), ('Local', local, ''), ('Olive', olive, '')], output.CMOT_FLOAT1),
-            prop.MP_AMBIENT_OCCLUSION)
-    connect(custom(material, 'Rough fissures and smoother ridges', """
-        return UV.x<1.5 ? .69+.10*saturate(Field.a*7) : clamp(.96-.065*Field.a,.90,.99);
-    """, [('UV', uv, ''), ('Field', field, '')], output.CMOT_FLOAT1), prop.MP_ROUGHNESS)
-    connect(custom(material, 'Dry bark has a matte finish',
-                   'return UV.x<1.5 ? .20 : .055;', [('UV', uv, '')], output.CMOT_FLOAT1),
-            prop.MP_SPECULAR)
-    connect(custom(material, 'Rest-space grain and cambered blades', RELIEF,
-                   [('Normal', moved, ''), ('P', position, ''), ('Local', local, ''),
-                    ('Field', field, ''), ('Blade', blade, '')]), prop.MP_NORMAL)
+    albedo_s = node(unreal.MaterialExpressionTextureSample, -1200, 40)
+    quiet(albedo_s, 'texture', spray_albedo)
+    quiet(albedo_s, 'sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    if not mel.connect_material_expressions(uv, '', albedo_s, 'UVs'):
+        raise RuntimeError('Cannot connect willow albedo UVs')
+
+    fields_s = node(unreal.MaterialExpressionTextureSample, -1200, 260)
+    quiet(fields_s, 'texture', spray_fields)
+    quiet(fields_s, 'sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    if not mel.connect_material_expressions(uv, '', fields_s, 'UVs'):
+        raise RuntimeError('Cannot connect willow fields UVs')
+
+    mask = custom(material, 'Willow spray alpha or solid wood',
+                  'return UV.x < 1.5 ? Coverage : 1.0;',
+                  [('UV', uv, ''), ('Coverage', albedo_s, 'A')], cmot.CMOT_FLOAT1)
+    quiet(material, 'blend_mode', unreal.BlendMode.BLEND_MASKED)
+    quiet(material, 'opacity_mask_clip_value', 0.333)
+    quiet(material, 'shading_model', unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    quiet(material, 'two_sided', True)
+    if not mel.connect_material_property(mask, '', prop.MP_OPACITY_MASK):
+        raise RuntimeError('Cannot connect forked tree opacity mask')
+
+    uv3 = node(unreal.MaterialExpressionTextureCoordinate, -1200, 460)
+    quiet(uv3, 'coordinate_index', 3)
+    uv4 = node(unreal.MaterialExpressionTextureCoordinate, -1200, 560)
+    quiet(uv4, 'coordinate_index', 4)
+    page_obj = node(unreal.MaterialExpressionTextureObject, -1200, 660)
+    quiet(page_obj, 'texture', wood_tex)
+
+    surf = node(unreal.MaterialExpressionCustom, -500, 100)
+    quiet(surf, 'description', 'Forked weeping willow atlas and TwinElm bark')
+    quiet(surf, 'output_type', cmot.CMOT_FLOAT3)
+    quiet(surf, 'code', source.read_text(encoding='ascii').strip())
+    bindings = [
+        ('UV', uv, ''),
+        ('ParentUV', uv3, ''),
+        ('Collar', uv4, ''),
+        ('Color', vertex, ''),
+        ('NormalWS', moved, ''),
+        ('WorldPos', position, ''),
+        ('LocalPos', local, ''),
+        ('SprayRGB', albedo_s, 'RGB'),
+        ('Fields', fields_s, 'RGBA'),
+        ('Page', page_obj, ''),
+        ('Olive', olive, ''),
+        ('NightBlend', night_blend, ''),
+    ]
+    pins = []
+    for pname, _, _ in bindings:
+        ci = unreal.CustomInput()
+        quiet(ci, 'input_name', pname)
+        pins.append(ci)
+    surf.set_editor_property('inputs', pins)
+
+    outs = []
+    for oname, otype in (
+        ('OutSubsurface', cmot.CMOT_FLOAT3),
+        ('OutRoughness', cmot.CMOT_FLOAT1),
+        ('OutSpecular', cmot.CMOT_FLOAT1),
+        ('OutNormalWS', cmot.CMOT_FLOAT3),
+        ('OutTangentWS', cmot.CMOT_FLOAT3),
+        ('OutBitangentWS', cmot.CMOT_FLOAT3),
+    ):
+        co = unreal.CustomOutput()
+        co.set_editor_property('output_name', oname)
+        co.set_editor_property('output_type', otype)
+        outs.append(co)
+    surf.set_editor_property('additional_outputs', outs)
+
+    for pname, src, spin in bindings:
+        if not mel.connect_material_expressions(src, spin, surf, pname):
+            raise RuntimeError('Cannot bind forked tree surface input: ' + pname)
+
+    grain = node(unreal.MaterialExpressionMaterialFunctionCall, 120, -180)
+    if not grain.set_material_function(unreal.load_asset(ensure_bark_micro_detail_mf(tools))):
+        raise RuntimeError('Cannot bind bark micro detail MF')
+    grain_obj = node(unreal.MaterialExpressionTextureObject, -260, -420)
+    quiet(grain_obj, 'texture', grain_tex)
+    quiet(grain_obj, 'sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+
+    detail_uv = custom(material, 'Bark grain UV',
+                       'return float2(UV.x*8.0,(UV.y-1.0)*1.282*8.0);',
+                       [('UV', uv, '')], cmot.CMOT_FLOAT2)
+    wood_mask = custom(material, 'Wood mask', 'return step(1.5, UV.x);',
+                       [('UV', uv, '')], cmot.CMOT_FLOAT1)
+    alb_str = node(unreal.MaterialExpressionConstant, -160, -520)
+    quiet(alb_str, 'r', 0.24)
+    nrm_str = node(unreal.MaterialExpressionConstant, -160, -600)
+    quiet(nrm_str, 'r', 0.36)
+
+    for pin_name, src, spin in (
+        ('DetailTex', grain_obj, ''),
+        ('BaseColor', surf, ''),
+        ('WorldNormal', surf, 'OutNormalWS'),
+        ('TangentWS', surf, 'OutTangentWS'),
+        ('BitangentWS', surf, 'OutBitangentWS'),
+        ('DetailUV', detail_uv, ''),
+        ('WoodMask', wood_mask, ''),
+        ('AlbedoStrength', alb_str, ''),
+        ('NormalStrength', nrm_str, ''),
+    ):
+        if not mel.connect_material_expressions(src, spin, grain, pin_name):
+            raise RuntimeError('Cannot bind bark micro detail pin: ' + pin_name)
+
+    for src, spin, target in (
+        (grain, 'OutBaseColor', prop.MP_BASE_COLOR),
+        (grain, 'OutWorldNormal', prop.MP_NORMAL),
+        (surf, 'OutSubsurface', prop.MP_SUBSURFACE_COLOR),
+        (surf, 'OutRoughness', prop.MP_ROUGHNESS),
+        (surf, 'OutSpecular', prop.MP_SPECULAR),
+    ):
+        if not mel.connect_material_property(src, spin, target):
+            raise RuntimeError(f'Cannot connect forked tree {target}')
 
 
 def build(material, source=None):
     from autumn_birch_material import build as build_base
+    from material_graph_edit import batch
     import seasonal_vegetation_material
 
     source = source or Path(__file__).with_name('forked_weeping_tree_fields.hlsl')
+    spray_albedo, spray_fields = ensure_willow_textures()
     with batch(material) as graph:
-        build_base(material, finish=lambda *args: finish(material, source, *args))
+        build_base(
+            material,
+            leaf_mask_from_uv=True,
+            finish=lambda *args: finish(material, source, spray_albedo, spray_fields, *args),
+        )
         seasonal_vegetation_material.apply(material, 'temperate-forked-weeping-tree')
     if graph.errors:
         raise RuntimeError('Forked tree shaders: ' + str(graph.errors))

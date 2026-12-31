@@ -10,6 +10,9 @@
 #include "AcFrameContext.h"
 #include "AcLobbyDomain.h"
 #include "AcObjectMirror.h"
+#include "AcUiChat.h"
+#include "AcUiNearby.h"
+#include "AcUiPlayer.h"
 #include "Containers/StringConv.h"
 #include "HAL/PlatformTime.h"
 
@@ -712,6 +715,11 @@ void UAcUiModel::ExamineSelected()
 	}
 }
 
+UAcUiPlayer* UAcUiModel::GetPlayer() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcUiPlayer>() : nullptr;
+}
+
 bool UAcUiModel::CastSpell(int64 SpellId)
 {
 	return Subsystem != nullptr && AcIsValidObjectId(SpellId, /*bAllowZero=*/false) &&
@@ -837,6 +845,16 @@ void UAcUiModel::ShowLocalNotice(const FString& Text)
 bool UAcUiModel::SendChat(const FString& Text)
 {
 	return SendChatWithRecipient(Text, 0);
+}
+
+UAcUiNearby* UAcUiModel::GetNearby() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcUiNearby>() : nullptr;
+}
+
+UAcUiChat* UAcUiModel::GetChat() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcUiChat>() : nullptr;
 }
 
 bool UAcUiModel::SendChatWithRecipient(const FString& Text, uint32 RecipientId)

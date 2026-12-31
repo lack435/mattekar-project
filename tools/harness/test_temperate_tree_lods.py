@@ -11,7 +11,8 @@ TOOLS = Path(__file__).resolve().parents[2] / 'ue' / 'Tools'
 class ConiferLodTests(unittest.TestCase):
     def test_authored_broadleaves_install_their_supplied_lods(self):
         install = Mock()
-        for name in ('temperate-autumn-birch', 'temperate-green-birch', 'temperate-forked-weeping-tree',
+        for name in ('temperate-autumn-birch', 'temperate-green-birch',
+                     'temperate-forked-weeping-tree', 'temperate-forked-weeping-tree-v1',
                      'temperate-twin-trunk-broadleaf', 'temperate-small-twin-broadleaf',
                      'temperate-marae-broadleaf', 'temperate-marae-broadleaf-west',
                      'temperate-small-twin-broadleaf-east', 'temperate-green-birch-east',
@@ -115,6 +116,39 @@ class ConiferLodTests(unittest.TestCase):
         for kwargs in [dict(full_uv=False), dict(lightmap=True)]:
             with self.subTest(kwargs=kwargs), self.assertRaisesRegex(RuntimeError, 'semantic UV'):
                 self.run_builder(**kwargs)
+
+    def test_willow_texture_hash_check_rejects_stale_pngs(self):
+        import hashlib
+        import json
+        import tempfile
+
+        spec = importlib.util.spec_from_file_location(
+            'tested_forked_weeping_mat', TOOLS / 'forked_weeping_tree_material.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            atlas = root / f'{module.WILLOW_ATLAS_NAME}.png'
+            fields = root / f'{module.WILLOW_FIELDS_NAME}.png'
+            atlas.write_bytes(b'atlas-bytes')
+            fields.write_bytes(b'fields-bytes')
+            spray = {
+                'file': atlas.name,
+                'sha256': hashlib.sha256(b'atlas-bytes').hexdigest(),
+                'fields_file': fields.name,
+                'fields_sha256': hashlib.sha256(b'fields-bytes').hexdigest(),
+            }
+            for base in module.WEEPING_MANIFEST_PREFIXES:
+                for suffix in ('', '-lod1', '-lod2', '-lod3', '-lod4',
+                               '-bare-lod0', '-bare-lod1', '-bare-lod2', '-bare-lod3', '-bare-lod4'):
+                    (root / f'{base}{suffix}.provenance.json').write_text(
+                        json.dumps({'spray_atlas': spray}), encoding='ascii')
+
+            self.assertEqual(module.verify_willow_texture_hashes(root), (atlas, fields))
+            atlas.write_bytes(b'mutated-atlas')
+            with self.assertRaisesRegex(RuntimeError, 'hash mismatch'):
+                module.verify_willow_texture_hashes(root)
 
 if __name__ == '__main__':
     unittest.main()

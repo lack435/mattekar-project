@@ -474,6 +474,18 @@ bool UAcBridgeInput::RequestCombatToggle(int32 Frames)
 	return false;
 }
 
+bool UAcBridgeInput::RequestCombatMode(uint32 Mode)
+{
+	if (!UsesNativeGameplayInput())
+	{
+		return false;
+	}
+	FAcNativeCombatInput Request;
+	Request.Kind = EAcNativeCombatInputKind::Mode;
+	Request.CombatMode = Mode;
+	return RequestNativeCombat(Request);
+}
+
 bool UAcBridgeInput::RequestSpellSelection(int64 SpellId)
 {
 	if (RefuseUnsupportedNativeGameplay() || Writer == nullptr || SpellId <= 0 || SpellId > MAX_uint32)

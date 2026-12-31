@@ -38,6 +38,16 @@ bool FAcNativeSession::CopyCombatSnapshot(uint32 PlayerId, FAcNativeCombatSnapsh
 	return Worker && Worker->CopyCombatSnapshot(PlayerId, Out);
 }
 
+bool FAcNativeSession::CopyCasts(FAcNativeCastSnapshot& Out) const
+{
+	if (!Worker)
+	{
+		return false;
+	}
+	Worker->GetNextCast().GetLog().Copy(FPlatformTime::Seconds(), Out);
+	return true;
+}
+
 bool FAcNativeSession::CopySpellbook(uint32& InOutRevision, FAcNativeSpellbook& Out) const
 {
 	return Worker && Worker->CopySpellbook(InOutRevision, Out);

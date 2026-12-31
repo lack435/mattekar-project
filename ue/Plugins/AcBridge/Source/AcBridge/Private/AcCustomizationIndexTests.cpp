@@ -10,6 +10,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "MattekarRenditionSubsystem.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ac_bridge_protocol.h"
 

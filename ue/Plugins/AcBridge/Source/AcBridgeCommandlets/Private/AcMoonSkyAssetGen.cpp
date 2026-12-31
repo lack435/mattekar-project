@@ -1,6 +1,8 @@
 #include "AcMoonSkyAssetGen.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Texture.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionCustom.h"

@@ -8,13 +8,17 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Actor.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 void UAcAuthoredPropComponent::UpdateStoneBrazier(bool bEnabled, bool bEffects)
 {
 	if (!bEnabled)
 	{
+		if (AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::StoneBrazier)
+		{
+			for (int32 Index = 2; Index < Parts.Num(); ++Index) { Parts[Index]->SetVisibility(false); }
+			SetAuthoredGlow(TEXT("FixtureLit"), 0.f);
+		}
 		for (const TPair<TWeakObjectPtr<UPointLightComponent>, FVector>& Original : BrazierLightLocations)
 		{
 			if (UPointLightComponent* Light = Original.Key.Get())
@@ -50,17 +54,17 @@ void UAcAuthoredPropComponent::UpdateStoneBrazier(bool bEnabled, bool bEffects)
 	// A game fire set in the bowl lights it too (#3668): the bare setup 0x02000104 has no light of its
 	// own, and its fire is that one (UAcFireplaceFireComponent, SetFireplaceBurning).
 	bLit |= IsFireplaceBurning();
+	// Authored embers and coal glow belong to the remastered model (#10587); Effects gates only
+	// the kit fire and retail particle suppression so Effects Original never draws double flames.
 	const bool bFireVisible = bEffects && bLit;
 	const bool bMagic = AcAuthoredProp::IsMagicalStoneBrazier(Identity);
+	const bool bEmbersVisible = bLit && !bMagic;
 	for (int32 Index = 2; Index < Parts.Num(); ++Index)
 	{
-		Parts[Index]->SetVisibility(bFireVisible && !bMagic);
+		Parts[Index]->SetVisibility(bEmbersVisible);
 	}
-	for (UMaterialInstanceDynamic* Material : HeatMaterials)
-	{
-		// The kit supplies tinted embers; the saved orange coals stay cold under magical fire.
-		if (Material) { Material->SetScalarParameterValue(TEXT("FixtureLit"), bFireVisible && !bMagic ? 1.f : 0.f); }
-	}
+	// The kit supplies tinted embers; the saved orange coals stay cold under magical fire.
+	SetAuthoredGlow(TEXT("FixtureLit"), bEmbersVisible ? 1.f : 0.f);
 	// The fire kit draws the flame, embers, crackle and smoke; this fixture only says when it
 	// burns. Instanced scenery carries one fire per brazier it places.
 	if (Fires.IsEmpty() && bFireVisible)

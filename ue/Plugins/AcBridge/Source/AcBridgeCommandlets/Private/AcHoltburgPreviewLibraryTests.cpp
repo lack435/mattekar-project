@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Interfaces/Interface_CollisionDataProvider.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "MeshUVChannelInfo.h"
 #include "Misc/AutomationTest.h"

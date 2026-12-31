@@ -1,4 +1,5 @@
 #include "AcWeatherDomain.h"
+#include "AcWeatherDomainInternal.h"
 #include "AcSnowWeather.ush"
 
 #include "AcBridgeLog.h"
@@ -17,6 +18,13 @@ static TAutoConsoleVariable<float> CVarDungeonWindStrength(TEXT("ac.weather.Dung
 	TEXT("Normalized breeze strength in enclosed cells, which wanders a sixth either side of this. 0 = still air. The ForceWind overrides still win."));
 static TAutoConsoleVariable<int32> CVarDebugWind(TEXT("ac.weather.DebugWind"), 0,
 	TEXT("Log resolved wind travel direction and normalized strength once per second."));
+
+namespace AcWeatherDomainInternal
+{
+	TAutoConsoleVariable<float> CVarCalmCloudSpeed(TEXT("ac.weather.CalmCloudSpeed"), 73.5f,
+		TEXT("Cloud and cloud shadow speed in calm weather, in m/s (24.5 to 115). A full storm stays at\n")
+		TEXT("200 m/s, with one smooth curve between; ac.weather.ForceWindStrength 0 still stops the clouds."));
+}
 
 static FVector2D MakeWindVector(float HeadingDegrees, float Strength)
 {

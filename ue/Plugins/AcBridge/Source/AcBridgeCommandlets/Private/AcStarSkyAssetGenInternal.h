@@ -1,7 +1,9 @@
 #pragma once
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Texture.h"
 #include "Logging/LogMacros.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"

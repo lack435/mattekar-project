@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Layout/Geometry.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"

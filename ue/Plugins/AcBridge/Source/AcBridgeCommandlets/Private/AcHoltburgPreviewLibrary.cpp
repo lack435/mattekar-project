@@ -425,6 +425,7 @@ static UStaticMesh* CreatePreviewMesh(
 			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertCurledLeafLitter")) &&
 			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertPalmFrondLitter")) &&
 			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertPavement/SM_DesertPavement_")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SM_DesertDryFrond_")) &&
 			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertWindfall/SM_Desert")) &&
 			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertPans/SM_Desert")) &&
            !AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertSandstone/")) &&

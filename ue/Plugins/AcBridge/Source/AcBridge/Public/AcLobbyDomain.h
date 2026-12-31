@@ -46,6 +46,7 @@ struct FAcNativeInscriptionResult;
 struct FAcNativeAppraisal;
 struct FAcNativeSpellFavorites;
 struct FAcNativeCombatSnapshot;
+struct FAcNativeCastSnapshot;
 struct FAcNativePlayerState;
 struct AcVendorSnapshot;
 struct AcTradeSession;
@@ -160,6 +161,8 @@ public:
 	bool CopyNativeInventory(uint32& InOutRevision, AcInventorySnapshot& Out) const;
 	bool ReadNativeCombatBar(uint32& InOutRevision, uint32& OutMode, AcCombatBar& Out, FAcNativeSpellFavorites& OutFavorites) const;
 	bool ReadNativeCombatSnapshot(uint32 PlayerId, FAcNativeCombatSnapshot& Out) const;
+	/** #10576: the character's casts under way and how the latest ended; false when not native in world. */
+	bool CopyNativeCasts(FAcNativeCastSnapshot& Out) const;
 	EAcNativeGameplayResult RequestNativeCombat(const FAcNativeCombatInput& Input);
 	uint32 ReadNativePhysicalAttackBindingMode() const;
 	/** #7432: the stance a native change is on its way to (retail's combat-mode value); 0 when none, or not native in world. */

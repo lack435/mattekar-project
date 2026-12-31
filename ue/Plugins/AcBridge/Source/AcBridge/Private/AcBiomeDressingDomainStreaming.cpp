@@ -158,6 +158,60 @@ void UAcBiomeDressingDomain::ApplySmallCoverDistanceScaleIfChanged()
 
 UAcBiomeDressingDomain::FPendingBlock::~FPendingBlock() = default;
 
+// New ground pieces must still sit on one plane if the rendered dunes
+// differ from the source used to admit their sites.
+static double DesertSupportRadiusCm(const FString& Species)
+{
+	if (!Species.StartsWith(TEXT("species/desert-"))) { return 0.0; }
+	if (Species.StartsWith(TEXT("species/desert-pavement-"))) { return 145.0; }
+	if (Species.StartsWith(TEXT("species/desert-layered-slab-"))) { return 105.0; }
+	if (Species.StartsWith(TEXT("species/desert-clay-pan-"))) { return 145.0; }
+	if (Species.StartsWith(TEXT("species/desert-fallen-limb-"))) { return 130.0; }
+	if (Species.StartsWith(TEXT("species/desert-broken-branch-"))) { return 80.0; }
+	if (Species.StartsWith(TEXT("species/desert-cushion-"))) { return 70.0; }
+	if (Species.StartsWith(TEXT("species/desert-succulent-"))) { return 60.0; }
+	if (Species.StartsWith(TEXT("species/desert-dry-frond-"))) { return 225.0; }
+	return 0.0;
+}
+
+static bool HasDesertSupport(const UAcWorldStreamer& Streamer,
+	const FAcBiomeDressingPlacement& Placement, double Radius, bool bPavement, bool bClay)
+{
+	const double BlockCm = AcUtil::AcLandblockMeters * 100.0;
+	const double East = (Placement.Landblock >> 8) * BlockCm + Placement.LocalXcm;
+	const double North = (Placement.Landblock & 255) * BlockCm + Placement.LocalYcm;
+	float Centre = 0.0f;
+	float EastZ = 0.0f;
+	float NorthZ = 0.0f;
+	if (!Streamer.GetTerrainHeightAtAcCm(East, North, Centre) ||
+		!Streamer.GetTerrainHeightAtAcCm(East + Radius, North, EastZ) ||
+		!Streamer.GetTerrainHeightAtAcCm(East, North + Radius, NorthZ))
+	{
+		return false;
+	}
+	const double RiseX = EastZ - Centre;
+	const double RiseY = NorthZ - Centre;
+	const double MaximumSlope = bPavement ? 0.088 : bClay ? 0.018 : 0.287;
+	if (RiseX * RiseX + RiseY * RiseY > FMath::Square(MaximumSlope * Radius))
+	{
+		return false;
+	}
+	for (int32 X = -1; X <= 1; ++X)
+	{
+		for (int32 Y = -1; Y <= 1; ++Y)
+		{
+			if ((X == 0 && Y >= 0) || (Y == 0 && X == 1)) { continue; }
+			float Height = 0.0f;
+			if (!Streamer.GetTerrainHeightAtAcCm(East + X * Radius, North + Y * Radius, Height) ||
+				FMath::Abs(Height - (Centre + X * RiseX + Y * RiseY)) > (bPavement ? 0.25 : 0.6))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 static bool IsDesertStone(const FString& Species)
 {
 	return Species == TEXT("species/desert-ironstone-chips") || Species == TEXT("species/desert-mineral-fragments") ||
@@ -203,8 +257,20 @@ bool UAcBiomeDressingDomain::StartBlock(uint32 Landblock, UWorld& World)
 	{
 		check(SpeciesBindings.IsValidIndex(Group.BindingIndex));
 		Group.Binding = &SpeciesBindings[Group.BindingIndex];
+		const FString& Species = Group.Binding->SpeciesKey;
+		const double Radius = DesertSupportRadiusCm(Species);
+		if (Radius > 0.0)
+		{
+			const bool bPavement = Species.StartsWith(TEXT("species/desert-pavement-"));
+			const bool bClay = Species.StartsWith(TEXT("species/desert-clay-pan-"));
+			Group.Placements.RemoveAll([&](const FAcBiomeDressingPlacement& Placement)
+			{
+				return !Streamer || !HasDesertSupport(*Streamer, Placement, Radius, bPavement, bClay);
+			});
+		}
 		InstanceCount += Group.Placements.Num();
 	}
+	Groups.RemoveAll([](const FGroupPlan& Group) { return Group.Placements.IsEmpty(); });
 	// Residency may have changed while the worker ran; enforce its limits at admission.
 	int32 ReplacedComponents = 0;
 	int32 ReplacedInstances = 0;
@@ -308,7 +374,7 @@ bool UAcBiomeDressingDomain::StartBlock(uint32 Landblock, UWorld& World)
 		Component->SetMobility(Group.FlowerSlot == INDEX_NONE ? EComponentMobility::Static : EComponentMobility::Movable);
 		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		if (IsDesertStone(Group.Binding->SpeciesKey) || IsDesertLitter(Group.Binding->SpeciesKey) ||
-			IsDesertHerb(Group.Binding->SpeciesKey))
+			IsDesertHerb(Group.Binding->SpeciesKey) || DesertSupportRadiusCm(Group.Binding->SpeciesKey) > 0.0)
 		{
 			Component->SetCastContactShadow(false);
 		}
@@ -493,7 +559,8 @@ void UAcBiomeDressingDomain::AdvancePendingBlock()
 			CustomData.Reserve(BatchCount * Component->NumCustomDataFloats);
 			const bool bWallGroup = AcVolcanicWall::IsSpecies(Group.Binding->SpeciesKey);
 			const FString& Species = Group.Binding->SpeciesKey;
-			const bool bHugGround = IsDesertStone(Species) || IsDesertLitter(Species);
+			const bool bHugGround = IsDesertStone(Species) || IsDesertLitter(Species) ||
+				DesertSupportRadiusCm(Species) > 0.0;
 			const bool bDesertPlant = Species == TEXT("species/desert-wind-grass") ||
 				Species == TEXT("species/dry-tuft") || Species == TEXT("species/desert-shrub") ||
 				Species == TEXT("species/desert-dead-scrub") || IsDesertHerb(Species);

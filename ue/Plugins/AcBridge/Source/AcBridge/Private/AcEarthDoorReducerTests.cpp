@@ -18,6 +18,7 @@
 #include "Misc/ScopeExit.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
+#include "UObject/Package.h"
 
 static UStaticMesh* ReducerFixture(int32 Part, UMaterialInterface& Material, bool bMissingFace = false, bool bExtraFace = false)
 {

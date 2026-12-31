@@ -12,6 +12,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshResources.h"
+#include "UObject/Package.h"
 #include "AcSavedMeshSlotTestHelpers.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShoArcanumTest, "Mattekar.Rendering.ShoArcanum.SavedBundleAndRestoration",

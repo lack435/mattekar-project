@@ -7,6 +7,7 @@
 #include "AcFarTerrainMesh.h"
 #include "AcMusicNamedRegionTable.h"
 #include "AcSeasonCover.ush"
+#include "AcSeasonDomain.h"
 #include "Util/AcWinterCap.h"
 #include "Util/AcWinterShelter.h"
 
@@ -118,6 +119,17 @@ bool FAcWinterShelterRegionsTest::RunTest(const FString&)
 	TestTrue(TEXT("Aphus Lassel, 0xEA77, is warm"), IsWarm(0xEA77));
 	TestTrue(TEXT("the Vesayen Isles, 0xF61E, are warm"), IsWarm(0xF61E));
 	TestTrue(TEXT("Freebooter Isle, 0xF732, is warm"), IsWarm(0xF732));
+	TestTrue(TEXT("Vissidal's reef stays tropical"), IsWarm(0xD4DE));
+	TestTrue(TEXT("Dark Isle's shore stays tropical"), IsWarm(0xC6EA));
+	TestFalse(TEXT("The block south of the Dark Isle shore stays outside"), IsWarm(0xC6E9));
+	// Check every mapped Dark Isle location through the climate gate, including the outer islets.
+	for (uint32 Word = 0; Word <= 0xffff; ++Word)
+	{
+		if (Table.Find(Word) == EAcMusicNamedRegion::DarkIsle && !UAcSeasonDomain::IsClimateProtectedLandblock(Word))
+		{
+			AddError(FString::Printf(TEXT("Dark Isle block 0x%04X admitted seasonal snow"), Word));
+		}
+	}
 	TestFalse(TEXT("Holtburg, 0xA9B4, keeps its Winter"), IsWarm(0xA9B4));
 	TestFalse(TEXT("the Halaetan Isles keep their snow"),
 		AcWinterShelter::IsTropicalIsland(EAcMusicNamedRegion::HalaetanIsles));

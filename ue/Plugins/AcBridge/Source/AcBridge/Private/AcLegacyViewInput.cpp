@@ -110,7 +110,7 @@ bool UAcLegacyViewDomain::HandleClientKey(const FKeyEvent& Event, bool bDown)
 	if (UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : nullptr)
 	{
 		if (Input->NotifyLegacyViewPhysicalKey(
-			Event.GetKey(), bDown, Event.GetModifierKeys()))
+			Event.GetKey(), bDown, Event.GetModifierKeys(), Event.IsRepeat()))
 		{
 			return true;
 		}

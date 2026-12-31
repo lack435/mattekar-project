@@ -17,6 +17,7 @@
 #include "ac_bridge_protocol.h"
 #include "Misc/AutomationTest.h"
 #include "Styling/SlateBrush.h"
+#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRetailOptionsRemembersTabTest,
 	"Mattekar.UI.OriginalView.Options.RemembersTab",

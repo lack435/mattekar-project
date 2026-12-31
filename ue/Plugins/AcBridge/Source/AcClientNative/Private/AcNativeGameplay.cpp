@@ -1,5 +1,6 @@
 #include "AcNativeGameplay.h"
 #include "AcNativeChatRooms.h"
+#include "AcNativeSession.h"
 #include "AcNativeWireText.h"
 
 #include "AcCore/AcCommunicationEvents.h"
@@ -1037,4 +1038,33 @@ bool FAcNativeGameplayQueue::Dequeue(FAcNativeGameplayCommand& Out)
 	Out = MoveTemp(Pending[0]);
 	Pending.RemoveAt(0, EAllowShrinking::No);
 	return true;
+}
+
+bool AcIsNativeBuiltInCommandVerb(FStringView Verb)
+{
+	if (Verb.IsEmpty())
+	{
+		return false;
+	}
+	if (HasRetailCommandHandler(Verb)
+		|| FindNativeRoomVerb(Verb) != EAcNativeChatRoom::None
+		|| FindGroupChannel(Verb) != EAcNativeGroupChatChannel::None
+		|| FindLegacyBroadcastChannel(Verb) != 0
+		|| FindTravelRecallVerb(Verb).IsSet()
+		|| FindPlayerKillerVerb(Verb).IsSet()
+		|| IsTextEmoteVerb(Verb)
+		|| AcParseNativeLocalCommand(Verb, FString()).IsSet())
+	{
+		return true;
+	}
+	static constexpr const TCHAR* DirectChatVerbs[] = {
+		TEXT("say"), TEXT("s"), TEXT("tell"), TEXT("t"), TEXT("send"), TEXT("whisper"), TEXT("w"),
+		TEXT("reply"), TEXT("r"), TEXT("rp"), TEXT("retell"), TEXT("rt"),
+		TEXT("permit"), TEXT("consent"), TEXT("index"), TEXT("clist"), TEXT("on"), TEXT("off"),
+		TEXT("fillcomps"), TEXT("afk"),
+	};
+	return Algo::AnyOf(DirectChatVerbs, [Verb](const TCHAR* Name)
+	{
+		return Verb.Equals(Name, ESearchCase::IgnoreCase);
+	});
 }

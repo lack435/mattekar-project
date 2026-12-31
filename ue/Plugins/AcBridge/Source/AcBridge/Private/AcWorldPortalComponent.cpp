@@ -122,11 +122,11 @@ bool UAcWorldPortalComponent::ApplyMaterial()
 	AcRemasterSourceMaterials::Visit(*Source, [this, &bReady](int32 Slot)
 	{
 		UMaterialInterface* Bound = Source->GetMaterial(Slot);
-		if (Bound != HiddenMaterial)
+		if (!AcRemasterSourceMaterials::MatchesInstalledMaterial(Bound, HiddenMaterial))
 		{
 			UMaterialInterface* Stable = UAcEffectsDomain::ResolveStableMaterial(this, Bound);
 			// Leave an active dissolve wrapper in control of the surface.
-			if (!Stable || Stable != Bound || Stable == HiddenMaterial)
+			if (!Stable || Stable != Bound || AcRemasterSourceMaterials::MatchesInstalledMaterial(Stable, HiddenMaterial))
 			{
 				bReady = false;
 				return;
@@ -166,7 +166,7 @@ bool UAcWorldPortalComponent::IsPresenting() const
 	{
 		AcRemasterSourceMaterials::Visit(*Source, [this, &bPresenting](int32 Slot)
 		{
-			bPresenting &= Source->GetMaterial(Slot) == HiddenMaterial;
+			bPresenting &= AcRemasterSourceMaterials::MatchesInstalledMaterial(Source->GetMaterial(Slot), HiddenMaterial);
 		});
 	}
 	return bPresenting;
@@ -205,7 +205,9 @@ void UAcWorldPortalComponent::Restore()
 	{
 		AcRemasterSourceMaterials::Visit(*Source, [this](int32 Slot)
 		{
-			if (SourceMaterials.IsValidIndex(Slot) && Source->GetMaterial(Slot) == HiddenMaterial && SourceMaterials[Slot])
+			if (SourceMaterials.IsValidIndex(Slot)
+				&& AcRemasterSourceMaterials::MatchesInstalledMaterial(Source->GetMaterial(Slot), HiddenMaterial)
+				&& SourceMaterials[Slot])
 			{
 				Source->SetMaterial(Slot, SourceMaterials[Slot]);
 			}

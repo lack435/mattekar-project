@@ -7,6 +7,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcAssetLibrary.h"
 #include "Components/StaticMeshComponent.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"

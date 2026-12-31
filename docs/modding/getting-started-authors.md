@@ -75,7 +75,37 @@ Start the editor and the mod appears in the Content Browser under its name.
    - **Subscribe to events** such as **On Selection Changed**, **On Combat Hit**,
      **On Chat Message**.
    - **Read** getters such as **Get Selection** and **Get Radar**.
-   - **Act** only through the provided actions (**Select**, **Examine**, **Send Chat**).
+   - **Act** only through the provided actions (**Select**, **Examine**, **Send Chat**,
+     **Cast Spell**).
+   - **Your own character** (version 17): **Get Player** gives the active buffs with their time
+     left, the spells you know, attributes, skills and your items, with events such as
+     **On Effects Changed** and **On Cast Ended**, and the actions **Equip Item**,
+     **Unequip Item**, **Use Item** and **Request Combat Mode**. Each getter answers false
+     while its list is not loaded yet: treat that as "unknown", never as "none". A buffing
+     mod, for example, waits for **Get Active Effects** to answer true, compares each buff's
+     **Remaining Seconds** with a threshold, equips a wand with **Equip Item**, enters magic
+     with **Request Combat Mode**, casts with **Cast Spell**, and on the native client (where
+     **Get Activity** reports **Casting Known** as true) waits for **On Cast Ended** before the
+     next cast; on the retail client **Casting Known** is false and **On Cast Ended** never
+     arrives, so pace casts with a timer or watch **On Effects Changed** instead. Set
+     `MinUiModelVersion=17` for such a mod.
+   - **Nearby world objects** (version 18): **Get Nearby** gives the named objects the session
+     knows around the character (up to 240 m on native, cleared on portal and logoff), with
+     getters **Is Loaded**, **Get Objects** and **Find Object** (returning false while not
+     loaded), live **Distance** and **Relative** offsets as of the call, and events **On Object
+     Appeared**, **On Object Left**, **On Object Changed** and **On Loaded Changed**. Set
+     `MinUiModelVersion=18` for such a mod.
+   - **Chat commands, local lines and system messages** (version 19): **Get Chat** lets your
+     panel register its own slash commands (**Register Command** / **Unregister Command** /
+     **Get Registered Commands**), write local-only lines prefixed `[Mod: <YourMod>]` into the
+     player's chat (**Write Local Line**, with `Normal`, `Positive`, `Warning` and `Error` tones,
+     a 300-character limit and flood protection), and read recent game system messages (**Get
+     Recent System Messages**, returning false while out of world, with **bRefusal** exposed on
+     `FAcUiSystemMessage`). Mod commands take only `/word` (never `@word`, which always bypasses
+     mods so players can reach plugins or custom server commands), cannot override built-in
+     game/server commands or another mod's word, are never triggered by **Send Chat**, and are
+     removed automatically when your panel closes or you log off. Set `MinUiModelVersion=19` for
+     such a mod.
 
 The full list of events, getters and actions, with the version each arrived in, is in
 [The contract mods build against](https://github.com/lack435/mattekar-project/blob/main/docs/ui-mods.md#the-contract-mods-build-against).

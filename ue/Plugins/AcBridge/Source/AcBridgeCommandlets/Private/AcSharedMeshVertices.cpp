@@ -14,6 +14,7 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshCompiler.h"
 #include "StaticMeshOperations.h"
+#include "StaticMeshResources.h"
 
 // A finish's charts are private when the UVs alone multiply its unique corners this much (an ordinary unwrap's seams stay
 // under 1.3), or when nearly every corner is unique with them and some would not be without (many small flat pieces).

@@ -49,6 +49,37 @@ struct FAcNativeCombatSnapshot
 	bool bAwaitingAttackReply = false;
 };
 
+/** How one of the character's casts ended (UAcUiPlayer's OnCastEnded). */
+enum class EAcNativeCastEnd : uint8
+{
+	Succeeded,
+	Fizzled,
+	/** The client did not send it, or the server turned it down or broke it off. */
+	Refused,
+	/** Sent, and the server never said how it ended. */
+	Unanswered
+};
+
+struct FAcNativeCastResult
+{
+	/** Rises by one with each result of the session. */
+	uint32 Sequence = 0;
+	uint32 SpellId = 0;
+	EAcNativeCastEnd End = EAcNativeCastEnd::Succeeded;
+	/** Why it was refused, for the player. */
+	FString Reason;
+};
+
+struct FAcNativeCastSnapshot
+{
+	/** The first of the casts asked for and not ended, 0 for none. */
+	uint32 CastingSpellId = 0;
+	/** The last result's Sequence, 0 before any. */
+	uint32 LastSequence = 0;
+	/** The latest results, oldest first. */
+	TArray<FAcNativeCastResult> Results;
+};
+
 struct FAcNativeUiEvent;
 struct FAcNativeAppraisal;
 using FAcNativeAppraisalRef = TSharedRef<const FAcNativeAppraisal>;
@@ -315,7 +346,9 @@ enum class EAcNativeCombatInputKind : uint8
 	Release,
 	Cancel,
 	/** Another height (#9506): of the attack still held, and with none held of the next one the bar shows. */
-	Height
+	Height,
+	/** The stance CombatMode names, whatever the current one is: asking for it twice changes nothing. */
+	Mode
 };
 
 /** What the native world knows of one object, for the world-name query (#5706). */
@@ -351,8 +384,16 @@ struct FAcNativeNearbyObject
 	uint32 OverlayIconId = 0;
 	/** A pet's owner, else 0. */
 	uint32 PetOwnerId = 0;
+	/** Weenie class id (0 when unknown). */
+	uint32 Wcid = 0;
+	/** Live stack count (0 when non-stackable). */
+	uint32 StackSize = 0;
+	/** Physics instance stamp (Timestamps[8]), distinguishing a reused ObjectId. */
+	uint16 Instance = 0;
 	bool bFellow = false;
 	bool bAttackable = false;
+	/** True for a house hook (never a loose pickable item). */
+	bool bHook = false;
 };
 
 struct FAcNativeCombatInput
@@ -369,6 +410,8 @@ struct FAcNativeCombatInput
 	uint32 TargetId = 0;
 	/** With bDrawsWeapon: cast on TargetId once that stance is magic. */
 	uint32 OpeningSpellId = 0;
+	/** Mode only: retail's combat-mode value (1 peace, 2 melee, 4 missile, 8 magic). */
+	uint32 CombatMode = 0;
 };
 
 struct FAcNativeInventoryResult

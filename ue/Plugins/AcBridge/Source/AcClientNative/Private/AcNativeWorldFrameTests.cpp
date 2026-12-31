@@ -1251,7 +1251,8 @@ bool FAcNativeNearbyTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("nearest first: the drudge, east and attackable"), Nearby[0].ObjectId == 0x80000001 &&
 		Nearby[0].Name == TEXT("Drudge Skulker") && FMath::IsNearlyEqual(Nearby[0].East, 10.0f) &&
-		FMath::IsNearlyEqual(Nearby[0].Distance, 10.0f) && Nearby[0].bAttackable && Nearby[0].ItemType == Creature);
+		FMath::IsNearlyEqual(Nearby[0].Distance, 10.0f) && Nearby[0].bAttackable && Nearby[0].ItemType == Creature &&
+		Nearby[0].Wcid == 1u && Nearby[0].Instance == 1u && !Nearby[0].bHook);
 	TestTrue(TEXT("then the portal, north, with its flags"), Nearby[1].ObjectId == 0x80000002 &&
 		FMath::IsNearlyEqual(Nearby[1].North, 30.0f) && Nearby[1].ItemType == Portal &&
 		Nearby[1].DescriptionFlags == 0x40000 && !Nearby[1].bAttackable);

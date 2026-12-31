@@ -13,6 +13,7 @@ namespace AcBiomeP2AssetGenPrivate
 	bool AddDesertCornerBindings(UAcBiomeProfileAsset& Profile, UMaterialInterface* Material);
 	bool AddDesertBroadStrokesBindings(UAcBiomeProfileAsset& Profile, UMaterialInterface* Material);
 	bool AddDesertUnderstoryBindings(UAcBiomeProfileAsset& Profile, UMaterialInterface* Material);
+	bool AddDesertGroundBindings(UAcBiomeProfileAsset& Profile);
 	bool AddSpellBotanicalBindings(UAcBiomeProfileAsset& Profile, UMaterialInterface* Material);
 	bool AddCornerAccentBindings(UAcBiomeProfileAsset& Profile, UMaterialInterface* Material);
 	bool AddVolcanicReliefBindings(UAcBiomeProfileAsset& Profile);

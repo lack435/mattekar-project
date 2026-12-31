@@ -77,9 +77,8 @@ bool FAcNativeSessionWorker::Poll(FAcNativeSessionUpdate& InOutUpdate) const
 bool FAcNativeSessionWorker::CopyNearby(uint32& InOutSerial, TArray<FAcNativeNearbyObject>& Out) const
 {
 	FScopeLock Lock(&UpdateMutex);
-	// Serial 0: this session has built no list yet, so its empty one is not a list (a caller's serial may be an
-	// earlier session's). A later build that happens to match that serial is only taken one build late.
-	if (NearbySerial == 0 || NearbySerial == InOutSerial)
+	// Serial 0 or !bNearbyValid: this session has no current list for this place (never hand out a pre-portal snapshot).
+	if (!bNearbyValid || NearbySerial == 0 || NearbySerial == InOutSerial)
 	{
 		return false;
 	}
@@ -348,12 +347,17 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 		if (bReady)
 		{
 			AcBuildNativeNearby(WorldState, Out, NearbySnapshot);
+			bNearbyValid = true;
+			if (++NearbySerial == 0)
+			{
+				++NearbySerial;
+			}
 		}
 		else
 		{
 			NearbySnapshot.Reset();
+			bNearbyValid = false;
 		}
-		++NearbySerial;
 	}
 	if (bTrackingEntry)
 	{

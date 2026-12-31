@@ -15,6 +15,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "RHIGlobals.h"
 #include "Widgets/SWindow.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"

@@ -32,6 +32,7 @@
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 
 #include "AcHudLayoutTestViewport.h"
 #include "AcSettingsWidgetTestAccess.h"

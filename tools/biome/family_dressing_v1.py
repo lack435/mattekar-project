@@ -129,6 +129,7 @@ from tools.biome.family_dressing_placement_v1 import (
     _volcanic_wall_terrain_types,
 )
 
+from tools.biome import desert_ground_v1 as desert_ground
 from tools.biome.family_dressing_desert_v1 import (
     desert_rows as _desert_rows_impl,
     desert_stream_rows as _desert_stream_rows_impl,
@@ -163,6 +164,7 @@ def recipe_document() -> dict[str, object]:
         "forest_variants": dict(sorted(FOREST_VARIANTS.items())),
         "desert_tuft_threshold": DESERT_TUFT_THRESHOLD,
         "desert_variants": [list(row) for row in DESERT_VARIANTS],
+        "desert_ground": desert_ground.recipe(),
         "temperate_slope_max_q16": TEMPERATE_SLOPE_MAX_Q16,
         # The ACBF footprint rule the scenery mask was projected with (statics: contact, #4469).
         "scenery_footprints": production.SCENERY_PRODUCER_REVISION,
@@ -750,6 +752,11 @@ def _build_block(task) -> tuple[int, int, bytes, bytes, int, dict[int, int]]:
         )
         rows.extend(outcrop_rows)
         candidates += outcrop_candidates
+        if family.DESERT in stream_families:
+            rows, attempts = desert_ground.ground_rows(
+                block, parent_admitted, scenery_mask, control, destinations,
+                task[7] if len(task) > 7 else (), rows)
+            candidates += attempts
     rows.sort(key=lambda row: (row[2], row[3], row[0], row[1]))
     # The reader requires (x, y, kit, species) strictly increasing and fails the whole block
     # otherwise; two meadow tufts may land on one centimetre, so keep the first of a tie.
@@ -810,6 +817,9 @@ def write_tier(inputs: compact.Inputs, tier_directory: Path, *, chunk_side: int 
     chunk_side = chunk_side or tier.WORLD_CHUNK_SIDE
     started = time.perf_counter()
     tier_directory = Path(tier_directory)
+    desert_blocks = {word for word in inputs.source.blocks if _block_may_hold(inputs.control, word, family.DESERT)}
+    inputs.desert_canopy = desert_ground.canopy_index(
+        Path(inputs.control_path).parent, desert_blocks, required=bool(desert_blocks))
     reports, keys, reused = tier_chunks.write_chunks(
         tier_chunks.Producer("family dressing tier", tier, "biome_family_dressing.acbk", _worker_init,
                              _build_region, region_tasks, chunk_recipe),
@@ -885,6 +895,9 @@ def _block_outdoor_destinations(town_idx, word: int, margin_cm: int = 1200) -> t
 def region_tasks(inputs, targets) -> tuple[list, frozenset[int]]:
     """The block tasks a region sends its workers, and the targets whose footprints failed."""
     source, scenery = inputs.source, inputs.scenery
+    if not hasattr(inputs, "desert_canopy"):
+        inputs.desert_canopy = desert_ground.canopy_index(
+            Path(inputs.control_path).parent, inputs.source.blocks, required=False)
     if set(targets) - set(source.blocks):
         _fail("family dressing source does not cover the region")
     fine_masks = scenery.fine_masks.get(LATTICE_SIDE)
@@ -899,7 +912,8 @@ def region_tasks(inputs, targets) -> tuple[list, frozenset[int]]:
         (word, source.blocks[word], _neighbourhood(source, word),
          compact._parent_admitted(source.blocks[word], inputs.building_cells,
                                   inputs.care_destinations), fine_masks[word],
-         scenery_masks[word], _block_outdoor_destinations(getattr(inputs, "town_index", None), word))
+         scenery_masks[word], _block_outdoor_destinations(getattr(inputs, "town_index", None), word),
+         inputs.desert_canopy.get(word, ()))
         for word in targets if word not in failed_words
     ]
     return tasks, failed_words

@@ -405,4 +405,41 @@ bool FAcNativeHiddenStateScriptTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeNearbyTeleportClearTest,
+	"Mattekar.NativeCore.WorldPublication.NearbyClearsOnTeleport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeNearbyTeleportClearTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using Access = FAcNativePlayScriptTestAccess;
+	const TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+	Access::Inbound(*Worker, {AcCore::CreatePlayerMessageType, Access::Player});
+	Access::Inbound(*Worker, {
+		AcCore::CreateObjectMessageType, Access::Player, 0x11,
+		AcCore::PhysicsDescFlags::HasPosition | AcCore::PhysicsDescFlags::HasSetup, 0,
+		0xA9B40019u, 0, 0, 0, 0x3F800000u, 0, 0, 0, 0x02000001u,
+		0, 0, 0, 0, 1,
+		0, 0, 0, 0x10u, 0x8u, 0u});
+	Access::ObserveTeleportStamp(*Worker, 1);
+
+	Worker->RequestNearby();
+	Access::TeleportParticleSequence(*Worker); // triggers CopyWorldFrame, building NearbySnapshot
+	uint32 Serial = 0;
+	TArray<FAcNativeNearbyObject> Snapshot;
+	TestTrue(TEXT("CopyNearby delivers snapshot built before teleport"), Worker->CopyNearby(Serial, Snapshot));
+
+	// A new teleport stamp drops the pre-portal snapshot so no caller can read old-place objects.
+	Access::ObserveTeleportStamp(*Worker, 2);
+	uint32 FreshCallerSerial = 0;
+	TestFalse(TEXT("CopyNearby refuses pre-portal snapshot after teleport"),
+		Worker->CopyNearby(FreshCallerSerial, Snapshot));
+
+	// A gather requested after the teleport publishes cleanly with a newer serial.
+	Worker->RequestNearby();
+	Access::TeleportParticleSequence(*Worker);
+	TestTrue(TEXT("CopyNearby delivers fresh post-teleport snapshot"), Worker->CopyNearby(Serial, Snapshot));
+	return true;
+}
+
 #endif

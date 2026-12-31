@@ -6,6 +6,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/Parse.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace

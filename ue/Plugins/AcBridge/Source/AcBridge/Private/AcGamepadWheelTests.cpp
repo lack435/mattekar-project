@@ -12,6 +12,7 @@
 
 #include "Layout/ArrangedChildren.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
 
 static constexpr int32 PlaceCount = 8;
 static constexpr float DeadZone = 0.24f;

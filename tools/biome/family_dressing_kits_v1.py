@@ -137,6 +137,20 @@ SPECIES = (
         if key not in {row.key for row in SPECIES}
     ),
 )
+# Preserve the original candidate codes (including story scatter and roots)
+# so older tiers keep working and neighbouring streams keep their clearances.
+DESERT_GROUND_VARIANTS = {
+    "fallen-limb": 1, "broken-branch": 1, "layered-slab": 3,
+    "clay-pan": 3, "cushion": 3, "succulent": 3, "pavement": 16,
+    "dry-frond": 6,
+}
+# The matching edges make a single field. Thinning individual tiles at lower
+# quality leaves square holes and cuts off the transition to bare sand.
+SPECIES += tuple(
+    Species(f"species/desert-{name}-{i:02d}", _MICRO, _AGGREGATE, ALIGN_SURFACE,
+            _FINE_FLAGS | contracts.PLACEMENT_FLAG_REQUIRED if name == "pavement" else _FINE_FLAGS)
+    for name, count in DESERT_GROUND_VARIANTS.items() for i in range(count)
+)
 SPECIES_INDEX = {row.key: index for index, row in enumerate(SPECIES)}
 
 # Index order is the on-disk kit code; append, never reorder. The two temperate kits share
@@ -257,6 +271,7 @@ KIT_TEMPERATE_LAWN_CLUTTER = Kit("kit/temperate-lawn-clutter", family.TEMPERATE,
 KIT_TEMPERATE_HILLSIDE_OUTCROP = Kit(
     "kit/temperate-hillside-outcrop", family.TEMPERATE, temperate_outcrop.REVISION, 256, 0, .35, 1.25,
 )
+KIT_DESERT_GROUND = Kit("kit/desert-ground", family.DESERT, 5, 256, 0, .50, 1.10)
 KITS: tuple[Kit, ...] = (
     KIT_TEMPERATE_BASE, KIT_TEMPERATE_ACCENT, KIT_DESERT_FINE, KIT_DESERT_POCKETS,
     KIT_DESERT_BROAD_STROKES, KIT_DESERT_UNDERSTORY, KIT_DESERT_GROUND_BASELINE,
@@ -264,6 +279,7 @@ KITS: tuple[Kit, ...] = (
     KIT_VOLCANIC_WALL, KIT_VOLCANIC_RELIEF, KIT_TEMPERATE_MEADOW, KIT_TEMPERATE_MEADOW_ACCENT,
     KIT_TEMPERATE_LAWN, KIT_TEMPERATE_FOREST_ACCENT, KIT_TUNDRA_FOREGROUND, KIT_TUNDRA_RIBBON,
     KIT_VOLCANIC_OUTCROP_FIELD, KIT_TEMPERATE_LAWN_CLUTTER, KIT_TEMPERATE_HILLSIDE_OUTCROP,
+    KIT_DESERT_GROUND,
 )
 KIT_INDEX = {kit.key: index for index, kit in enumerate(KITS)}
 VOLCANIC_WALL_DOMAIN = "MattekarBiomeFamilyVolcanicWallV1"

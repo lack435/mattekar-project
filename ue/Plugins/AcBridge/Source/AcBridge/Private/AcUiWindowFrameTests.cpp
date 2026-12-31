@@ -40,6 +40,7 @@
 #include "Misc/ScopeExit.h"
 #include "Rendering/DrawElements.h"
 #include "Types/PaintArgs.h"
+#include "UObject/Package.h"
 #include "Widgets/SVirtualWindow.h"
 
 #include "AcHudLayoutTestViewport.h"

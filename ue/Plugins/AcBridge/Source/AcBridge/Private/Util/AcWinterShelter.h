@@ -27,7 +27,7 @@ namespace AcWinterShelter
 	/** Where an on-or-off Winter decision (the weather's snow climate, the snow gates, footstep crunch) turns. */
 	inline constexpr float ShelteredAt = 0.5f;
 
-	// Only Aphus Lassel and the Vesayen Isles are tropical throughout.
+	// Use the named land components so neighbouring islands keep their own climate.
 	EAcMusicNamedRegion RegionAt(uint32 LandblockWord);
 
 	FLinearColor ShelterCorners(const UAcWorldStreamer& Streamer, uint32 Word);
@@ -45,7 +45,8 @@ namespace AcWinterShelter
 
 	inline bool IsTropicalIsland(EAcMusicNamedRegion Region)
 	{
-		return Region == EAcMusicNamedRegion::AphusLassel || Region == EAcMusicNamedRegion::VesayenIsles;
+		return Region == EAcMusicNamedRegion::AphusLassel || Region == EAcMusicNamedRegion::VesayenIsles ||
+			Region == EAcMusicNamedRegion::Vissidal || Region == EAcMusicNamedRegion::DarkIsle;
 	}
 
 	/**

@@ -1,5 +1,7 @@
 #include "AcAuthoredPropCatalog.h"
 
+#include "AcBridgeLog.h"
+#include "AcCreaturePilotMaterial.h"
 #include "AcOlthoiTunnel.h"
 #include "AcShoBlackSwan.h"
 #include "AcShoFletcher.h"
@@ -15,6 +17,9 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/Paths.h"
+#include "UObject/ObjectKey.h"
 
 static const TCHAR* TimberBridgeModule(AcAuthoredProp::ERole Role)
 {
@@ -150,6 +155,7 @@ static const TCHAR* SingleBakedPropPart(AcAuthoredProp::ERole Role)
 	case ERole::SteppingStoneMed: return TEXT("stepping_stone_med");
 	case ERole::SteppingStoneSmall: return TEXT("stepping_stone_small");
 	case ERole::DarkBasaltSlab: return TEXT("dark_basalt_slab");
+	case ERole::UndeadSlab: return TEXT("undead_slab");
 	default: return nullptr;
 	}
 }
@@ -1137,6 +1143,66 @@ FString RoleMaterialOverridePath(AcAuthoredProp::ERole Role)
 	default:
 		return FString();
 	}
+}
+
+FCreaturePayloadMaterialSpec CreaturePayloadMaterial(AcAuthoredProp::ERole Role)
+{
+	switch (Role)
+	{
+	case AcAuthoredProp::ERole::UndeadSlab:
+		return {
+			TEXT("undead"),
+			true,
+			FLinearColor(0.3095f, 0.5850f, 0.0062f, 0.0076f),
+			FLinearColor(0.4632f, 0.2200f, 0.0082f, 0.0070f)
+		};
+	default:
+		return {};
+	}
+}
+
+UMaterialInterface* ResolveCreaturePropMaterial(UWorld* World, AcAuthoredProp::ERole Role)
+{
+	const FCreaturePayloadMaterialSpec Spec = CreaturePayloadMaterial(Role);
+	if (!World || !Spec.Directory || !Spec.Directory[0])
+	{
+		return nullptr;
+	}
+	static TMap<FObjectKey, TMap<FName, TWeakObjectPtr<UMaterialInstanceDynamic>>> Cache;
+	const FObjectKey WorldKey(World);
+	const FName DirKey(Spec.Directory);
+	TMap<FName, TWeakObjectPtr<UMaterialInstanceDynamic>>& ByDir = Cache.FindOrAdd(WorldKey);
+	if (const TWeakObjectPtr<UMaterialInstanceDynamic>* Existing = ByDir.Find(DirKey))
+	{
+		if (UMaterialInstanceDynamic* Alive = Existing->Get())
+		{
+			return Alive;
+		}
+	}
+	for (auto It = Cache.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().ResolveObjectPtr())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	const FString PayloadDir = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Mattekar/CreaturePayloads"), Spec.Directory);
+	FString Error;
+	UMaterialInstanceDynamic* Material = AcLoadCreaturePilotMaterial(PayloadDir, Error);
+	if (!Material)
+	{
+		UE_LOG(LogAcWorldStream, Warning, TEXT("Missing shared creature prop material %s (%s); retaining source visuals"),
+			*PayloadDir, *Error);
+		return nullptr;
+	}
+	if (Spec.bDarkenEyes)
+	{
+		Material->SetScalarParameterValue(TEXT("DeadEyeDarken"), 1.0f);
+		Material->SetVectorParameterValue(TEXT("DeadEyeRect1"), Spec.EyeRect1);
+		Material->SetVectorParameterValue(TEXT("DeadEyeRect2"), Spec.EyeRect2);
+	}
+	Cache.FindOrAdd(WorldKey).Add(DirKey, Material);
+	return Material;
 }
 
 FString RoadSignMaterialPath(uint32 WeenieClassId)

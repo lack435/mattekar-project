@@ -5,6 +5,7 @@
 #include "AcBiomeBarkMaterial.h"
 #include "AcBiomeStoneMaterial.h"
 
+#include "Engine/Texture.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"

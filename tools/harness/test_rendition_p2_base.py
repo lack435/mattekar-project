@@ -516,7 +516,8 @@ class GeneratedBaseTests(unittest.TestCase):
                           temperate_tree_catalog.CORNER_FOLIAGE).values(),
                         "temperate-small-twin-broadleaf-east", "temperate-twin-trunk-broadleaf-east",
                         "temperate-marae-broadleaf-west", "temperate-green-birch-east",
-                        "temperate-autumn-birch-east", "temperate-woodland-broadleaf-tree-east"))
+                        "temperate-autumn-birch-east", "temperate-woodland-broadleaf-tree-east",
+                        "temperate-forked-weeping-tree-v1"))
         expected.extend({
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",

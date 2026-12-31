@@ -242,6 +242,7 @@ private:
 	friend class FAcChatEntryToggleTest;
 	friend class FAcChatStartKeyActionsTest;
 	friend class FAcChatHiddenComposeTest;
+	friend struct FAcUiModelTestAccess;
 	/** Build the window's tree (AcChatLayout.cpp). */
 	void BuildChatTree();
 	/** The return control's drawn glyph: a tray with an arrow down into it (AcChatLayout.cpp). */
@@ -492,6 +493,7 @@ private:
 	/** Stay in Chat Mode (player option 11) in Original View: Enter leaves the keyboard with the entry. */
 	bool IsStayInChatModeOn() const;
 	bool HandleLocalChatCommand(UEditableTextBox& Entry, const FString& Draft);
+	bool HandleModChatCommand(const FString& Draft) const;
 	void RestoreChatEntryFocusToGameplay();
 	void BuildTalkFocusControls(UHorizontalBox& EntryRow);
 	/** What the empty entry says: the key that opens it, but none with a gamepad. */

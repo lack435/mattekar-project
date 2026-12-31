@@ -13,6 +13,7 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -172,16 +173,55 @@ bool FAcSharedFortificationsTest::RunTest(const FString&)
 			TorchSource->GetOwner()->AddInstanceComponent(Light);
 			Light->RegisterComponent();
 			Light->SetIntensity(100.f);
-			Torch->UpdateFortFixture(true);
+			Torch->UpdateFortFixture(true, true);
 			TestTrue(TEXT("Lit authored flame visible"), Torch->Parts[3]->IsVisible());
 			Light->SetVisibility(false);
-			Torch->UpdateFortFixture(true);
+			Torch->UpdateFortFixture(true, true);
 			TestFalse(TEXT("Unlit authored flame hidden"), Torch->Parts[3]->IsVisible());
 			Light->SetVisibility(true);
-			Torch->UpdateFortFixture(false);
+			Torch->UpdateFortFixture(true, false);
 			TestFalse(TEXT("Classic Effects hides authored flame"), Torch->Parts[3]->IsVisible());
 			Torch->Restore();
 			TestEqual(TEXT("Restored housing cannot block camera"), Torch->Parts[0]->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+		}
+	}
+	// Fort brazier keeps glowing coals under Effects Original while hiding its authored flame (#10587).
+	UStaticMeshComponent* BrazierSource = Spawn();
+	UAcAuthoredPropComponent::Attach(*BrazierSource, 0x0200034C);
+	UAcAuthoredPropComponent* Brazier = BrazierSource->GetOwner()->FindComponentByClass<UAcAuthoredPropComponent>();
+	if (TestNotNull(TEXT("Brazier owner"), Brazier))
+	{
+		Brazier->PrepareAssets();
+		FlushAsyncLoading();
+		if (TestTrue(TEXT("Fort brazier bundle loads"), Brazier->PrepareAssets() && Brazier->LoadParts()))
+		{
+			UPointLightComponent* Light = NewObject<UPointLightComponent>(BrazierSource->GetOwner());
+			BrazierSource->GetOwner()->AddInstanceComponent(Light);
+			Light->RegisterComponent();
+			Light->SetIntensity(100.f);
+			auto CheckHeat = [&](float Expected, const TCHAR* Label)
+			{
+				TestTrue(TEXT("Fort brazier creates heat materials"), !Brazier->HeatMaterials.IsEmpty());
+				for (UMaterialInstanceDynamic* Material : Brazier->HeatMaterials)
+				{
+					float Heat = -1.f;
+					Material->GetScalarParameterValue(FMaterialParameterInfo(TEXT("HeatEnabled")), Heat);
+					TestEqual(Label, Heat, Expected);
+				}
+			};
+			Brazier->UpdateFortFixture(true, true);
+			TestTrue(TEXT("Fort brazier flame visible with Effects Remastered"), Brazier->Parts[3]->IsVisible());
+			CheckHeat(1.f, TEXT("Fort brazier coals glow with Effects Remastered"));
+			Brazier->UpdateFortFixture(true, false);
+			TestFalse(TEXT("Fort brazier flame hidden with Effects Original"), Brazier->Parts[3]->IsVisible());
+			CheckHeat(1.f, TEXT("Fort brazier coals keep glowing with Effects Original"));
+			Light->SetIntensity(0.f);
+			Brazier->UpdateFortFixture(true, false);
+			TestFalse(TEXT("Unlit fort brazier hides flame"), Brazier->Parts[3]->IsVisible());
+			CheckHeat(0.f, TEXT("Unlit fort brazier stays dark"));
+			Light->SetIntensity(100.f);
+			Brazier->Restore();
+			CheckHeat(0.f, TEXT("Classic restores fort brazier coals to dark"));
 		}
 	}
 	World->DestroyWorld(false);

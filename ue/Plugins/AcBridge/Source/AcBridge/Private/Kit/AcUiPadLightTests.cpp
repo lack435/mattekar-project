@@ -4,6 +4,7 @@
 
 #include "AcUiPresentation.h"
 #include "AcUiSlateTestHost.h"
+#include "AcUiTheme.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiDropdown.h"
 #include "Kit/AcUiKitStyle.h"

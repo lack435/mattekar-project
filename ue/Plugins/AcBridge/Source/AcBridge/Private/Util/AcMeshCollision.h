@@ -24,6 +24,9 @@ namespace AcUtil
 	// hanging cloth and rotating sails, or art whose CameraProxyTag source already blocks for it. An
 	// owner that hides its source must still leave something blocking (#3682).
 	inline constexpr const TCHAR* NoCameraCollisionTag = TEXT("MattekarNoCameraCollision");
+	// Passable outdoor models still answer picking and sight queries on ECC_Camera.
+	// Only the follow camera ignores these placements.
+	inline constexpr const TCHAR* PassablePlacementTag = TEXT("MattekarPassablePlacement");
 	// ArtPreviewCameraBodyTag: a source an editor art audition (ue/Tools/art_preview_session.py) hides
 	// under collision-free copies stays the camera body, like CameraProxyTag (#4009). Only that tool
 	// writes it, so a presentation owner reconciling CameraProxyTag on the same source cannot clear it.

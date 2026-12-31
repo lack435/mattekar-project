@@ -250,6 +250,10 @@ written.
     surfaces) and `M_RynthShape` (#8335) use it. Desktop only: the mobile renderer's
     separate translucency never draws this pass. A view whose tonemapper outputs HDR keeps upstream's pre-tonemap
     composite. `engine/AfterMotionBlurDisplayComposite.md` has the detail.
+  - `fix/after-motion-blur-occlusion-edges-10565` -- that composite antialiases the edges where
+    the scene occludes the pass (`r.Translucency.AfterMotionBlur.OcclusionResolve`, default 1;
+    `AfterMotionBlurOcclusionResolve.usf`). Without it they are internal-resolution steps that
+    move with the temporal jitter.
   - `feature/raytracing-static-mesh-min-lod` -- `r.RayTracing.Geometry.StaticMeshes.MinLOD`
     (default 0; the project sets 2 in `DefaultEngine.ini`): a static mesh's LODs finer than
     it never get ray tracing geometry, so the geometry manager neither builds nor budgets

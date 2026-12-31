@@ -5,6 +5,7 @@
 #include "AcPrefabLightSlots.h"
 #include "AcTownDecorationAssets.h"
 #include "AcTownDecorationLoadTestHelpers.h"
+#include "MaterialDomain.h"
 #include "Misc/ScopeExit.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"

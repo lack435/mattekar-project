@@ -7,9 +7,11 @@
 #include "AcAuthoredMeshCollision.h"
 #include "AcHoltburgPreviewLibrary.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/FileManager.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"

@@ -13,6 +13,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Styling/SlateBrush.h"
 
 // #5403: retail's Quest Journal page on Original View's retail UI host (re/wire/ui-journal.md): the Journal tab's
 // buttons and boxes, the Page List's sort, search, delete and open, and the file written as the Journal tab shows and

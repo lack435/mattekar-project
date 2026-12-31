@@ -21,9 +21,10 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ue_engine  # noqa: E402
 
-# lack435/UnrealEngine#57 fix/preprocessor-edit-distance-10527: an unknown directive in a custom material expression
-# reports an error instead of closing the editor (#10527).
-MINIMUM_ENGINE_COMMIT = "d7d154281b07dd074c29915b3abae242f28957ea"
+# lack435/UnrealEngine#58 fix/after-motion-blur-occlusion-edges-10565: the display-referred After Motion Blur
+# composite antialiases the edges where the scene occludes it, instead of internal-resolution steps that move with
+# the jitter (#10565).
+MINIMUM_ENGINE_COMMIT = "1798f10f5dc32368e29c2194c7c7243a5047627d"
 
 UPDATE_HINT = ("update it with `git -C engine pull --ff-only` on the fork's release branch, then "
                "rebuild the engine and editor (`py tools/setup_and_refresh.py`, or the unreal-mcp "

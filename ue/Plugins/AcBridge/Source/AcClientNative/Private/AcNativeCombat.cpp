@@ -130,6 +130,22 @@ const TCHAR* FAcNativeCombat::ApplyInput(const FAcNativeCombatInput& Input, cons
 			return nullptr;
 		}
 	}
+	case EAcNativeCombatInputKind::Mode:
+	{
+		const ECombatMode Target = static_cast<ECombatMode>(Input.CombatMode);
+		switch (RequestMode(Target, World, Motion, Now))
+		{
+		case EAcNativeStanceRequest::Pending:
+			return TEXT("Wait for your stance to change.");
+		case EAcNativeStanceRequest::InPortal:
+			return TEXT("You can't enter combat mode while in portal space");
+		case EAcNativeStanceRequest::Incompatible:
+			return Target == ECombatMode::Magic ? TEXT("Wield a wand, staff or orb before entering magic combat mode.") :
+				TEXT("You can't enter that combat mode with what you are wielding.");
+		default:
+			return nullptr;
+		}
+	}
 	case EAcNativeCombatInputKind::Power:
 		if (FMath::IsFinite(Input.Power) && Input.Power >= 0.0f && Input.Power <= 1.0f)
 		{

@@ -147,8 +147,6 @@ private:
 	bool FindRelative(int64 ObjectIid, FVector& OutRelative) const;
 	void BuildNearby(double Now, TConstArrayView<AcFindTarget::FNearbyObject> Objects);
 	void ResetNearby();
-	/** Drop the native list (disabled, out of world, another character): only a newer one is read again. */
-	void ForgetNativeObjects();
 	UAcUiWindowManager* GetWindowManager() const;
 	UAcChatDomain* FindChat() const;
 	/** Follow Chat's tab changes, so the Options tab offers the tabs as they are (Chat ticks after this domain). */
@@ -181,10 +179,6 @@ private:
 	int64 LoadedPlayerIid = 0;
 	FString StorePath;
 	double NextLookSeconds = 0.0;
-	/** The native session's nearby objects, in the character's frame as of their copy. */
-	TArray<AcFindTarget::FNearbyObject> NativeObjects;
-	uint32 NativeSerial = 0;
-	bool bNativeObjects = false;
 	AcFindTarget::FNearbyList Nearby;
 	TSet<FString> OpenGroups;
 	double NextNearbySeconds = 0.0;

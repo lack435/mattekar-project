@@ -26,6 +26,7 @@
 #include "Serialization/BulkData.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "TextureResource.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"

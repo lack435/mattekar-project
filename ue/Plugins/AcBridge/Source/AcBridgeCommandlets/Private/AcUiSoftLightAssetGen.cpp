@@ -1,6 +1,7 @@
 #include "AcUiSoftLightAssetGen.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionCustom.h"

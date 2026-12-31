@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "MattekarRenditionCatalog.h"
+#include "MaterialDomain.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/App.h"
 #include "RenderingThread.h"

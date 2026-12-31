@@ -16,6 +16,7 @@
 #include "Misc/AutomationTest.h"
 #include "ShaderCompiler.h"
 #include "TextureResource.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 

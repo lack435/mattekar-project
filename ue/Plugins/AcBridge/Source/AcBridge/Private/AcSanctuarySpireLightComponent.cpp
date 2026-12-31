@@ -233,7 +233,8 @@ void UAcSanctuarySpireLightComponent::RestorePresentation()
 	{
 		AcRemasterSourceMaterials::Visit(*Animated, [this, Animated](int32 Slot)
 		{
-			if (OriginalOverrides.IsValidIndex(Slot) && Animated->GetMaterial(Slot) == ShaftMaterial)
+			if (OriginalOverrides.IsValidIndex(Slot)
+				&& AcRemasterSourceMaterials::MatchesInstalledMaterial(Animated->GetMaterial(Slot), ShaftMaterial))
 			{
 				Animated->SetMaterial(Slot, OriginalOverrides[Slot]);
 			}

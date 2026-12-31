@@ -11,8 +11,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Util/AcMeshCollision.h"
 

@@ -5,6 +5,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Components/DecalComponent.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"

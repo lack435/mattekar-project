@@ -190,6 +190,11 @@ void UAcBridgeInput::SetCinematicInputBlocked(bool bBlocked)
 	bCinematicInputBlocked = bBlocked;
 	// Fly keys still held at the hand-back must be released before they walk the character.
 	if (!bBlocked) { BeginPhysicalReleaseGate(TEXT("the end of a cinematic"), CommittedBindings); }
+	// The retail client's exclusive view holds movement in a lane of its own.
+	if (bBlocked) { LegacyViewFlightKeys.Append(LegacyViewHeldMovementKeys); }
+	LegacyViewHeldMovementKeys.Reset();
+	LegacyViewMovementBitsByKey.Reset();
+	LegacyViewMovementButtonMask = 0u;
 	ReleaseHeldInput();
 	bUsePressed = bSelectPressed = bExaminePressed = false;
 }
@@ -384,7 +389,7 @@ void UAcBridgeInput::SetLegacyViewInputBlocked(bool bBlocked)
 }
 
 bool UAcBridgeInput::NotifyLegacyViewPhysicalKey(const FKey& Key, bool bDown,
-	const FModifierKeysState& Modifiers)
+	const FModifierKeysState& Modifiers, bool bRepeat)
 {
 	if (!bLegacyViewInputBlocked || !Key.IsValid())
 	{
@@ -396,6 +401,20 @@ bool UAcBridgeInput::NotifyLegacyViewPhysicalKey(const FKey& Key, bool bDown,
 		LegacyViewReleasedKeys.Remove(Key);
 		// #4014: retail's focus is in one of its text fields, which take every key as typing.
 		if (bLegacyViewClientTextMode) return false;
+		if (bCinematicInputBlocked)
+		{
+			// The free camera is flying: only the view key goes to the client.
+			const bool bViewKey = RuntimeBindings.ContainsByPredicate([this, &Key](const FRuntimeBinding& Runtime)
+			{
+				return Runtime.ActionId == AcLegacyViewPrivate::OriginalViewToggleAction && Runtime.Chord.Key == Key &&
+					RuntimeBindingModifiersMatch(Runtime, RuntimeBindings, CurrentModifierKeys);
+			});
+			if (!bViewKey) { LegacyViewFlightKeys.Add(Key); }
+			return !bViewKey;
+		}
+		// A key still down from the flight does nothing here until it is pressed again.
+		if (bRepeat && LegacyViewFlightKeys.Contains(Key)) { return true; }
+		LegacyViewFlightKeys.Remove(Key);
 		uint32 MovementBits = 0u;
 		for (int32 Index = 0; Index < RuntimeBindings.Num(); ++Index)
 		{
@@ -417,6 +436,7 @@ bool UAcBridgeInput::NotifyLegacyViewPhysicalKey(const FKey& Key, bool bDown,
 	}
 	const bool bWasMovement = LegacyViewMovementBitsByKey.Contains(Key);
 	LegacyViewReleasedKeys.Add(Key);
+	LegacyViewFlightKeys.Remove(Key);
 	if (bWasMovement)
 	{
 		LegacyViewHeldMovementKeys.Remove(Key);

@@ -65,6 +65,14 @@ struct FAcBiomeAuthoredMotion
 			// Bucket 41 stays separate from damiana/myrrh's bucket 46 (65 cm / 5 cm).
 			return {0.16f, 60.0f, 4.0f, false};
 		}
+		if (Species.StartsWith(TEXT("species/desert-cushion-")))
+		{
+			return {0.18f, 8.0f, 1.1f, false, 0.23f};
+		}
+		if (Species.StartsWith(TEXT("species/desert-succulent-")))
+		{
+			return {0.10f, 19.0f, 1.1f, false, 0.23f};
+		}
 		if (Species == TEXT("species/desert-spear-rosette"))
 		{
 			return {0.08f, 65.0f, 2.0f, false};

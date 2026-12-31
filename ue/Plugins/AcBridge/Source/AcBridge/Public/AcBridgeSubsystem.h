@@ -132,6 +132,8 @@ public:
 	uint32 GetLastPublishedObjectCount() const { return LastPublishedObjectCount; }
 	uint32 GetLastPublishedPlayerId() const { return LastPublishedPlayerId; }
 	bool WasLastFrameInWorld() const { return bLastFrameInWorld; }
+	/** Read-only view of the current tick's copied in-world frame, or null when out of world. */
+	const struct AcBridgeFrame* GetLastInWorldFrame() const;
 
 	/** Hibernate or restore 3D world presentation while keeping sim, network, UI and Decal/VTank alive (#8437). */
 	void SetWorldPresentationHibernated(bool bHibernated);

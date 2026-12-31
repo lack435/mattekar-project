@@ -154,6 +154,11 @@ bool UAcLobbyDomain::ReadNativeCombatSnapshot(uint32 PlayerId, FAcNativeCombatSn
 		Native->Session->CopyCombatSnapshot(PlayerId, Out);
 }
 
+bool UAcLobbyDomain::CopyNativeCasts(FAcNativeCastSnapshot& Out) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld && Native->Session->CopyCasts(Out);
+}
+
 uint32 UAcLobbyDomain::ReadNativePhysicalAttackBindingMode() const
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld

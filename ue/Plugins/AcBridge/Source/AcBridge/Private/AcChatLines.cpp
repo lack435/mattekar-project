@@ -280,10 +280,14 @@ void UAcChatWidget::PaintLogLines()
 	const bool bHighContrast = AcUiPresentation::IsHighContrast();
 	for (int32 Index = 0; Index < ShownLines.Num() && Index < LogLineBlocks.Num(); ++Index)
 	{
-		// The player's colour for the kind (Chat Settings) first, else the kind's theme token.
+		// The player's colour for the kind (Chat Settings) first, else the kind's theme token;
+		// mod local lines carry an explicit semantic colour token so they read apart from server/player lines.
 		const FAcChatLogLine& Style = ShownLines[Index];
-		const FLinearColor Color = OwnerDomain != nullptr ? OwnerDomain->GetLineColor(Style.ColorKind.Get(Style.Kind), Style.ChatType, bHighContrast)
-			: Theme->Get(AcChatColors::TokenFor(Style.ColorKind.Get(Style.Kind), Style.ChatType), bHighContrast);
+		const FLinearColor Color = Style.ColorToken.IsSet()
+			? Theme->Get(*Style.ColorToken, bHighContrast)
+			: (OwnerDomain != nullptr
+				? OwnerDomain->GetLineColor(Style.ColorKind.Get(Style.Kind), Style.ChatType, bHighContrast)
+				: Theme->Get(AcChatColors::TokenFor(Style.ColorKind.Get(Style.Kind), Style.ChatType), bHighContrast));
 		LogLineBlocks[Index]->SetColorAndOpacity(FSlateColor(Color));
 	}
 }

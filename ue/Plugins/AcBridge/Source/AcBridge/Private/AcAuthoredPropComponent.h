@@ -122,10 +122,12 @@ private:
 	friend class FAcRoadArrowSignTest;
 	friend class FAcHelpMarkerTest;
 	friend class FAcGreatStandardTest;
+	friend class FAcAuthoredUndeadSlabTest;
 	friend class FAcFishingPropsTest;
 	friend class FAcAuthoredPropVisibilityTest;
 	friend class FAcCookingForgeVisibilityTest;
 	friend class FAcCrucibleForgePresentationTest;
+	friend class FAcFixtureGlowEffectsOriginalTest;
 	friend class FAcFletchingForgePresentationTest;
 	friend class FAcAuthoredStoreSupportTest;
 	friend class FAcAuthoredFloorDecorationLiftTest;
@@ -289,7 +291,9 @@ private:
 	bool FollowLampAlone();
 	void Restore();
 	void SettleOnTable();
-	void UpdateHeat(bool bEnabled);
+	/** Set the authored model's own emissive glow scalar across HeatMaterials (#10587). */
+	void SetAuthoredGlow(FName Parameter, float Value);
+	void UpdateHeat(bool bEnabled, bool bEffects = true);
 	void UpdateSmithHeat(bool bEnabled);
 	void UpdateFlames(bool bEnabled);
 	void AddChandelierFlames(UStaticMeshComponent& Fuel);
@@ -333,7 +337,7 @@ private:
 	void UpdateHangingLantern(bool bEnabled);
 	/** Give the lamp's lights its housing's light profile, or (false) hand them back round. */
 	void ApplyLightProfile(bool bEnabled);
-	void UpdateFortFixture(bool bEnabled);
+	void UpdateFortFixture(bool bEnabled, bool bEffects);
 	void UpdateFlamePillar(bool bEnabled);
 	/** The cooking tripod's kettle, on its rope and sling, sways a little about the hang point. */
 	void UpdateHangingKettle(bool bEnabled);

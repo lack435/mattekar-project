@@ -128,7 +128,8 @@ enum class ERole
 	PileOfSticks, SteppingStoneMed, SteppingStoneSmall, DarkBasaltSlab,
 	// The great cloth standards that the server plants: two banners back to back on a tall pole (#9220).
 	BlightStandard, HandStandard, WebStandard, BloodStandard,
-	VioletStew, AmberStew
+	VioletStew, AmberStew,
+	UndeadSlab
 };
 
 /** A great cloth standard. It takes the light of the other crest banners (AcWallArtAmbient). */
@@ -719,6 +720,7 @@ inline constexpr FRoleEntry RoleEntries[] =
 	{0x02001A44, ERole::SteppingStoneMed}, {0x01004628, ERole::SteppingStoneMed},
 	{0x02001A43, ERole::SteppingStoneSmall},
 	{0x02001AC8, ERole::DarkBasaltSlab},
+	{0x0200037B, ERole::UndeadSlab}, {0x0200088B, ERole::UndeadSlab},
 	{0x020017F1, ERole::BlightStandard},
 	{0x020017F2, ERole::HandStandard},
 	{0x020017F3, ERole::WebStandard},

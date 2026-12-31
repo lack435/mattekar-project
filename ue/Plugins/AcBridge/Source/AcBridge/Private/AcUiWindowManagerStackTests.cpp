@@ -31,6 +31,7 @@
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
 #include "Slate/WidgetRenderer.h"
+#include "UObject/Package.h"
 
 #include "AcHudLayoutTestViewport.h"
 

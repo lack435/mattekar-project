@@ -822,6 +822,7 @@ def build_specs():
         'temperate-marae-broadleaf': 'west',
         'temperate-green-birch': 'east',
         'temperate-autumn-birch': 'east',
+        'temperate-forked-weeping-tree': 'v1',
     }
     for setup, (asset, bundle_slug) in (aliases | primary).items():
         mesh = f'/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}'
@@ -835,6 +836,7 @@ def build_specs():
                                    'temperate-violet-mound', 'temperate-gold-mound',
                                    'temperate-low-bush', 'temperate-green-birch',
                                    'temperate-autumn-birch', 'temperate-small-twin-broadleaf',
+                                   'temperate-forked-weeping-tree',
                                    'snow-laden-tiered-fir') else 1)
         extra = _tree_specs(SOURCE.with_name('TemperateCorner'), asset, mesh, setup,
                             f'mattekar-{asset}-v{revision}', revision, bundle_slug)

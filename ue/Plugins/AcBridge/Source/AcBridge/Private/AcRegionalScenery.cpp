@@ -23,6 +23,7 @@
 #include "AcPrimitiveDataSlots.h"
 #include "AcVegetationWindDomain.h"
 #include "AcWaterDomain.h"
+#include "UObject/Package.h"
 #include "Util/AcAutumnGround.h"
 #include "Util/AcMeshPipelines.h"
 #include "Util/AcPlacePipelines.h"

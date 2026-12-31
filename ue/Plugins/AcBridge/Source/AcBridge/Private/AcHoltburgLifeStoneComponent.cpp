@@ -180,7 +180,10 @@ void UAcHoltburgLifeStoneComponent::Restore()
     {
         for (int32 Index = 0; Index < SourceMaterials.Num(); ++Index)
         {
-            if (Source->GetMaterial(Index) == HiddenMaterial) { Source->SetMaterial(Index, SourceMaterials[Index]); }
+            if (AcRemasterSourceMaterials::MatchesInstalledMaterial(Source->GetMaterial(Index), HiddenMaterial) && SourceMaterials[Index])
+            {
+                Source->SetMaterial(Index, SourceMaterials[Index]);
+            }
         }
     }
     SetVisible(false);
@@ -200,26 +203,28 @@ void UAcHoltburgLifeStoneComponent::UpdatePresentation(bool bEffects, float Dist
     CrystalMaterial->SetScalarParameterValue(TEXT("InteriorDetail"),
         1.f - AcLifeStone::Smooth(2000.f, 3000.f, DistanceCm));
     // Hysteresis prevents camera jitter swapping the expensive interior repeatedly.
-    bFar = !bEffects || DistanceCm > (bFar ? 3000.f : 3500.f);
+    bFar = DistanceCm > (bFar ? 3000.f : 3500.f);
     Parts[0]->SetMaterial(0, bFar ? FarMaterial.Get() : CrystalMaterial.Get());
     // A surface-weather refresh can wrap these slots and copy their uniforms.
     // Retain the live owner MIDs (the supports carry their own bound weather)
-    // so heart tracking and Effects do not freeze in that copied snapshot.
+    // so heart tracking and glow do not freeze in that copied snapshot.
     Parts[1]->SetMaterial(0, SupportMaterial);
     Parts[2]->SetMaterial(0, SupportMaterial);
     Parts[3]->SetMaterial(0, EnergyMaterial);
-    // EffectsEnabled scales only the emission, so it also carries the night glow gain (#2970).
+    // EffectsEnabled scales only the emission, so it carries the night glow gain (#2970).
+    // Crystal and support glow belong to World Art (#10578); Effects gates only the added extras.
     const float GlowGain = UAcLightingController::GetGlowGain();
-    for (UMaterialInstanceDynamic* Material : {CrystalMaterial.Get(), FarMaterial.Get(), SupportMaterial.Get(), EnergyMaterial.Get()})
+    for (UMaterialInstanceDynamic* Material : {CrystalMaterial.Get(), FarMaterial.Get(), SupportMaterial.Get()})
     {
-        Material->SetScalarParameterValue(TEXT("EffectsEnabled"), bEffects ? GlowGain : 0.f);
+        Material->SetScalarParameterValue(TEXT("EffectsEnabled"), GlowGain);
         Material->SetScalarParameterValue(TEXT("HeartPhase"), Motion.HeartPhase);
     }
     CrystalMaterial->SetScalarParameterValue(TEXT("VioletSurge"), bEffects ? Motion.Surge : 0.f);
     const float Arcs = bEffects ? AcLifeStone::ArcFade(DistanceCm) : 0.f;
     EnergyMaterial->SetScalarParameterValue(TEXT("EffectsEnabled"), Arcs * GlowGain);
+    EnergyMaterial->SetScalarParameterValue(TEXT("HeartPhase"), Motion.HeartPhase);
     Parts[3]->SetVisibility(Arcs > 0.f);
-    const float Light = bEffects ? AcLifeStone::LightFade(DistanceCm) : 0.f;
+    const float Light = AcLifeStone::LightFade(DistanceCm);
     Glow->SetVisibility(Light > 0.f);
     GroundGlow->SetVisibility(Light > 0.f);
     if (Light > 0.f)
@@ -242,11 +247,11 @@ void UAcHoltburgLifeStoneComponent::HideSource()
     AcRemasterSourceMaterials::Visit(*Source, [this](int32 Index)
     {
         UMaterialInterface* Bound = Source->GetMaterial(Index);
-        if (Bound == HiddenMaterial) { return; }
+        if (AcRemasterSourceMaterials::MatchesInstalledMaterial(Bound, HiddenMaterial)) { return; }
         // Do not restore a frozen dissolve MID when switching World Art back.
         UMaterialInterface* Stable = UAcEffectsDomain::ResolveStableMaterial(this, Bound);
         if (!Stable && Bound) { return; }
-        if (Stable != HiddenMaterial) { SourceMaterials[Index] = Stable; }
+        if (!AcRemasterSourceMaterials::MatchesInstalledMaterial(Stable, HiddenMaterial)) { SourceMaterials[Index] = Stable; }
         Source->SetMaterial(Index, HiddenMaterial);
     });
 }

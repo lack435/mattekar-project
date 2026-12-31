@@ -116,14 +116,30 @@ bool FAcStoneBrazierTest::RunTest(const FString&)
 		Street->DestroyComponent();
 		Service->UpdateSpawnedLights();
 
+		auto CheckBrazierGlow = [&](float Expected, const TCHAR* Label)
+		{
+			for (UMaterialInstanceDynamic* Material : Prop->HeatMaterials)
+			{
+				float Heat = -1.f;
+				TestTrue(Label, Material->GetScalarParameterValue(FName(TEXT("FixtureLit")), Heat) && Heat == Expected);
+			}
+		};
 		Light->SetIntensity(0); Prop->UpdateStoneBrazier(true, true);
 		TestFalse(TEXT("unlit source puts the fire out"), Prop->Fires[0]->IsLit());
 		TestFalse(TEXT("unlit source hides its embers"), Prop->Parts[2]->IsVisible());
+		CheckBrazierGlow(0.f, TEXT("unlit source leaves coals cold"));
 		TestTrue(TEXT("unlit fuel remains visible"), Prop->Parts[1]->IsVisible());
 		Light->SetIntensity(93); Prop->UpdateStoneBrazier(true, false);
 		TestFalse(TEXT("Effects Classic puts the kit's fire out"), Prop->Fires[0]->IsLit());
+		TestTrue(TEXT("Effects Classic keeps lit brazier embers visible (#10587)"), Prop->Parts[2]->IsVisible());
+		CheckBrazierGlow(1.f, TEXT("Effects Classic keeps lit brazier coals glowing (#10587)"));
+		Light->SetIntensity(0); Prop->UpdateStoneBrazier(true, false);
+		TestFalse(TEXT("unlit brazier stays dark under Effects Classic"), Prop->Parts[2]->IsVisible());
+		CheckBrazierGlow(0.f, TEXT("unlit brazier coals stay cold under Effects Classic"));
+		Light->SetIntensity(93);
 
 		Prop->Restore();
+		CheckBrazierGlow(0.f, TEXT("Classic restores brazier coals to cold"));
 		TestTrue(TEXT("Classic restores exact light position"), Light->GetRelativeLocation().Equals(FVector(3, 4, 231)));
 		TestEqual(TEXT("Classic leaves native collision"), Source->GetCollisionEnabled(), ECollisionEnabled::QueryOnly);
 		TestTrue(TEXT("Classic restores source drawing"), Source->IsVisible() && !Source->bHiddenInGame);
@@ -172,6 +188,13 @@ bool FAcStoneBrazierTest::RunTest(const FString&)
 		TestTrue(TEXT("green fire keeps its native light colour"), Light->GetLightColor().Equals(Green, .01f));
 		Prop->UpdateStoneBrazier(true, false);
 		TestFalse(TEXT("Effects Classic extinguishes magical kit fire"), Prop->Fires[0]->IsLit());
+		TestFalse(TEXT("Effects Classic keeps magical brazier orange embers hidden"), Prop->Parts[2]->IsVisible());
+		for (UMaterialInstanceDynamic* Material : Prop->HeatMaterials)
+		{
+			float Heat = -1.f;
+			TestTrue(TEXT("Effects Classic leaves magical orange fuel cold"),
+				Material->GetScalarParameterValue(FName(TEXT("FixtureLit")), Heat) && Heat == 0.f);
+		}
 		Prop->Restore();
 		TestTrue(TEXT("Classic restores the magical light's native position"), Light->GetRelativeLocation().Equals(FVector(3, 4, 231)));
 		Service->UpdateSpawnedLights();

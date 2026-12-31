@@ -5,6 +5,7 @@
 #include "AcHoltburgPreviewLibrary.h"
 
 #include "Engine/StaticMesh.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/MetaData.h"

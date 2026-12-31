@@ -1,5 +1,6 @@
 #include "AcRenditionChunkLabel.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/PrimaryAssetLabel.h"
 #include "HAL/FileManager.h"

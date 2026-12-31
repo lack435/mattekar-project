@@ -44,6 +44,9 @@
 #include "AcWorldPick.h"
 #include "AcMarkerMirror.h"
 #include "AcUiModel.h"
+#include "AcUiChat.h"
+#include "AcUiNearby.h"
+#include "AcUiPlayer.h"
 #include "AcFrameRateDomain.h"
 #include "AcUiWindowManager.h"
 #include "AcEditHudDomain.h"
@@ -399,13 +402,11 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Domains.Add(NewObject<UAcTitleDomain>(this));
 	// ADR 0038: authoritative property state also precedes the character-sheet consumer.
 	Domains.Add(NewObject<UAcHousingDomain>(this));
-	// ADR 0018 P0: client-authored character snapshot and immutable model.
-	// It follows the general UI model and precedes every presentation consumer.
+	// ADR 0018 P0: client-authored character snapshot and immutable model, after the UI model and before every consumer.
 	Domains.Add(NewObject<UAcCharacterDomain>(this));
 	// Phase 7 vitals UMG panel: presentation-only lifecycle, registered after the model it binds to.
 	Domains.Add(NewObject<UAcVitalsDomain>(this));
-	// Retail jump charge: presentation-only and driven by the effective held input plus the mirrored
-	// player motion style. It follows Input and world-frame acquisition and owns no gameplay state.
+	// Retail jump charge: presentation-only, driven by the held input and the player's motion style, so it follows both.
 	Domains.Add(NewObject<UAcJumpBarDomain>(this));
 	// ADR 0017 P0: the inventory model follows the general UI model and precedes the action bar, for the item shortcuts.
 	Domains.Add(NewObject<UAcInventoryDomain>(this));
@@ -437,23 +438,21 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Domains.Add(NewObject<UAcRemoteArrowDomain>(this));
 	// Phase 7 target/selection HUD (ADR 0013 P1): after the UI model it binds to; owns only the widget's lifecycle.
 	Domains.Add(NewObject<UAcTargetHudDomain>(this));
-	// #8701: the examine preview draws into the target HUD's Details, so it ticks after the domain that creates
-	// that widget (and after the object mirror whose actors it captures).
+	// #8701: examine preview draws into Target HUD Details; follows Target HUD and Object Mirror.
 	Domains.Add(NewObject<UAcExaminePreviewDomain>(this));
-	// #2341: floating damage and miss numbers read the UI model's combat records, its selection and radar,
-	// the camera (first person) and the object mirror's actors, all above; drawn over the selection markers.
+	// #2341: floating combat text reads UI model, camera and object mirror; drawn over selection markers.
 	Domains.Add(NewObject<UAcFloatingCombatTextDomain>(this));
-	// #8743 Find Target watches the radar's contacts (the UI model) and hands the radar domain its marks and range for
-	// the next frame; its alert lines go to Chat, registered next, which shows them this frame.
+	// #10580: shared nearby-objects gather and mod API (UAcUiModel::GetNearby), before Find Target and UI mods.
+	Domains.Add(NewObject<UAcUiNearby>(this));
+	// #8743: Find Target shares UAcUiNearby's gather and hands marks to Radar; alerts go to Chat next.
 	Domains.Add(NewObject<UAcFindTargetDomain>(this));
 	// Phase 7 Chat owns the ordinary-chat and typed-combat transcripts in one tabbed-window system.
 	Domains.Add(NewObject<UAcChatDomain>(this));
-	// #5387: Original View's retail UI host places the retail windows the Vitals, Inventory, Radar and Chat domains
-	// above handed it this frame, at their retail boxes (a window handed to it later places at once).
+	// #10581: mod slash commands, local mod chat lines and recent system messages (UAcUiModel::GetChat), after Chat and before UI mods.
+	Domains.Add(NewObject<UAcUiChat>(this));
+	// #5387: Original View's retail UI host places the retail windows above at their retail boxes.
 	Domains.Add(NewObject<UAcRetailUiDomain>(this));
-	// Phase 7 UI mod loader (ADR 0013 P2): instantiates user-content extension widgets that bind
-	// to the same versioned UAcUiModel API as the first-party panels. Registered after them so
-	// mods layer above the shipped HUD.
+	// Phase 7 UI mod loader (ADR 0013 P2): user-content panels over UAcUiModel, layered above the shipped HUD.
 	Domains.Add(NewObject<UAcUiModDomain>(this));
 	// ADR 0039: native connection/loss/latency state precedes its System-menu consumer.
 	Domains.Add(NewObject<UAcLinkStatusDomain>(this));
@@ -499,9 +498,10 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// #5403: retail's floating combat panel (spell and combat bars) and power bar on the host, from the action bar,
 	// selection and character the domains above hold this frame.
 	Domains.Add(NewObject<UAcRetailCombatPanelDomain>(this));
-	// ADR 0035: the Magic model consumes the client-authored learned set and
-	// ordinary effects after the shared UI/settings foundations.
+	// ADR 0035: the Magic model consumes the client-authored learned set and ordinary effects after the UI/settings foundations.
 	Domains.Add(NewObject<UAcMagicDomain>(this));
+	// #10576: the mod API's view of the player, from the UI, Character, Inventory and Magic models above.
+	Domains.Add(NewObject<UAcUiPlayer>(this));
 	// #5403: retail's spellbook page on the host, from the Magic model above and the action bar.
 	Domains.Add(NewObject<UAcRetailSpellbookDomain>(this));
 	Domains.Add(NewObject<UAcRetailEffectsDomain>(this));

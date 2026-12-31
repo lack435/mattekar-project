@@ -5,6 +5,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"

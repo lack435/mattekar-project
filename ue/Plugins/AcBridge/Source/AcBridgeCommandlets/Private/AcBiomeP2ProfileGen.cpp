@@ -5,6 +5,8 @@
 #include "AcBiomeBarkMaterial.h"
 #include "AcBiomeStoneMaterial.h"
 #include "AcHoltburgHillBindings.h"
+#include "MattekarDesertGround.h"
+#include "Materials/MaterialInterface.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/StaticMesh.h"
@@ -320,6 +322,33 @@ namespace AcBiomeP2AssetGenPrivate
 		return true;
 	}
 
+	bool AddDesertGroundBindings(UAcBiomeProfileAsset& Profile)
+	{
+		bool bComplete = true;
+		MattekarDesertGround::ForEachShape([&](const FString& Slug, const FString& MeshPath, const FString& Surface)
+		{
+			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *MeshPath);
+			UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, *Surface);
+			if (!Mesh || !Material || Mesh->GetMaterial(0) != Material)
+			{
+				bComplete = false;
+				return;
+			}
+			const FString Key = TEXT("species/") + Slug;
+			Profile.MicroSpeciesKeys.AddUnique(Key);
+			Profile.AuthoredSpeciesBindings.RemoveAll([&Key](const FAcBiomeAuthoredSpeciesAssetBinding& Existing)
+			{
+				return Existing.SpeciesKey == Key;
+			});
+			FAcBiomeAuthoredSpeciesAssetBinding& Binding = Profile.AuthoredSpeciesBindings.AddDefaulted_GetRef();
+			Binding.SpeciesKey = Key;
+			Binding.Mesh = Mesh;
+			Binding.Material = Material;
+			Binding.bMeso = false;
+		});
+		return bComplete;
+	}
+
 	bool AddVolcanicReliefBindings(UAcBiomeProfileAsset& Profile)
 	{
 		UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr,
@@ -495,6 +524,7 @@ namespace AcBiomeP2AssetGenPrivate
 			!AddDesertCornerBindings(*Profile, Material) ||
 			!AddDesertBroadStrokesBindings(*Profile, Material) ||
 			!AddDesertUnderstoryBindings(*Profile, Material) ||
+			!AddDesertGroundBindings(*Profile) ||
 			!AddSnowCornerBindings(*Profile, Material) ||
 			!AddVolcanicReliefBindings(*Profile)) { return nullptr; }
 		Profile->LodPolicy = TEXT("p2-shipping");

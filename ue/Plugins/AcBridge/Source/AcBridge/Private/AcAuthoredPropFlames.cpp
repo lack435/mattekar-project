@@ -25,12 +25,28 @@
 #include "Materials/MaterialInterface.h"
 #include "Util/AcMeshGeometry.h"
 
-void UAcAuthoredPropComponent::UpdateFortFixture(bool bEnabled)
+void UAcAuthoredPropComponent::SetAuthoredGlow(FName Parameter, float Value)
+{
+	for (UMaterialInstanceDynamic* Material : HeatMaterials)
+	{
+		if (Material) { Material->SetScalarParameterValue(Parameter, Value); }
+	}
+}
+
+void UAcAuthoredPropComponent::UpdateFortFixture(bool bEnabled, bool bEffects)
 {
 	if (!AcAuthoredProp::IsFortFixture(AcAuthoredProp::Role(Identity))) { return; }
+	if (!bEnabled)
+	{
+		ReplaceRetailFlames(false);
+		if (Parts.Num() == 4) { Parts[3]->SetVisibility(false); }
+		SetAuthoredGlow(TEXT("HeatEnabled"), 0.f);
+		return;
+	}
 	// The native fixture owns indoor eligibility and lighting; its light's intensity carries the
-	// exterior night schedule (#3010), so a lamp dark by day hides its flame. Only replace its
-	// visible flame when both presentation families request it.
+	// exterior night schedule (#3010), so a lamp dark by day hides its flame and coals. The
+	// remastered coal glow belongs to World Art (#10587); Effects gates only the authored flame
+	// and retail flame suppression so Effects Original never draws double flames.
 	bool bLit = false;
 	TInlineComponentArray<UPointLightComponent*> SourceLights(GetOwner());
 	for (const UPointLightComponent* Light : SourceLights)
@@ -41,13 +57,9 @@ void UAcAuthoredPropComponent::UpdateFortFixture(bool bEnabled)
 	// that flame, drawn only as native rows, gives way to the kit's as a placed one's program does (#4615).
 	const UAcEffectsDomain* NativeFlames = FindNativeFlames();
 	if (NativeFlames) { bLit |= NativeFlames->DrawsNativeRows(MirrorObjectId); }
-	ReplaceRetailFlames(bEnabled && NativeFlames && Parts.Num() == 4);
-	const bool bFlameVisible = bEnabled && bLit;
-	if (Parts.Num() == 4) { Parts[3]->SetVisibility(bFlameVisible); }
-	for (UMaterialInstanceDynamic* Material : HeatMaterials)
-	{
-		if (Material) { Material->SetScalarParameterValue(TEXT("HeatEnabled"), bFlameVisible ? 1.f : 0.f); }
-	}
+	ReplaceRetailFlames(bEffects && NativeFlames && Parts.Num() == 4);
+	if (Parts.Num() == 4) { Parts[3]->SetVisibility(bEffects && bLit); }
+	SetAuthoredGlow(TEXT("HeatEnabled"), bLit ? 1.f : 0.f);
 }
 
 void UAcAuthoredPropComponent::UpdateLamp(bool bOnlyGlow)
@@ -201,7 +213,7 @@ void UAcAuthoredPropComponent::UpdateFlames(bool bEnabled)
 	FlamePrimitives.RemoveAll([](const TWeakObjectPtr<UAcParticlePrimitive>& Particle) { return !Particle.IsValid(); });
 }
 
-void UAcAuthoredPropComponent::UpdateHeat(bool bEnabled)
+void UAcAuthoredPropComponent::UpdateHeat(bool bEnabled, bool bEffects)
 {
 	if (AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::GharundimSmithFurnace ||
 		AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::ShoForge)
@@ -214,10 +226,7 @@ void UAcAuthoredPropComponent::UpdateHeat(bool bEnabled)
 	const bool bAlchemy = AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::AlchemyForge;
 	const bool bSwamp = AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::SwampFireplace;
 	if (!bForge && !AcAuthoredProp::IsHearth(AcAuthoredProp::Role(Identity))) { return; }
-	for (UMaterialInstanceDynamic* Material : HeatMaterials)
-	{
-		if (Material) { Material->SetScalarParameterValue(TEXT("HeatEnabled"), bEnabled ? (bSwamp ? .20f : 1.f) : 0.f); }
-	}
+	SetAuthoredGlow(TEXT("HeatEnabled"), bEnabled ? (bSwamp ? .20f : 1.f) : 0.f);
 	const auto* Controller = GetWorld()->GetFirstPlayerController();
 	const auto* Camera = Controller ? Controller->PlayerCameraManager.Get() : nullptr;
 	bEnabled &= Camera != nullptr && !GetOwner()->IsHidden();
@@ -250,7 +259,7 @@ void UAcAuthoredPropComponent::UpdateHeat(bool bEnabled)
 	}
 	if (HearthFire)
 	{
-		const bool bShown = !Nearby.IsEmpty() && (bOwnProgram ? bOwnFireLit : !IsFireplaceBurning());
+		const bool bShown = bEffects && !Nearby.IsEmpty() && (bOwnProgram ? bOwnFireLit : !IsFireplaceBurning());
 		HearthFire->SetVisibility(bShown);
 		if (AcAuthoredProp::BurnsOwnHearthFire(Identity)) { ReplaceRetailFlames(bShown); }
 	}

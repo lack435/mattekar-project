@@ -11,6 +11,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "StaticMeshResources.h"
+#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGharundimTerraceTest,
 	"Mattekar.Rendering.GharundimTerrace.SavedBundleAndPresentation",

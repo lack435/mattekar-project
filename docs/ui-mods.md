@@ -680,6 +680,176 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
   is no native fallback for an extension widget. `ac.UiMods 0` disables the
   loader entirely.
 
+## The player's own character (v17)
+
+`UAcUiModel::GetPlayer()` (`UiModelVersion` 17, #10576) returns `UAcUiPlayer`
+([AcUiPlayer.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiPlayer.h), types in
+[AcUiPlayerTypes.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiPlayerTypes.h)), under
+**Mattekar > UI > Player** in the Blueprint palette. It is what a mod that keeps the character
+buffed, or acts for the player in other ways, reads and asks for. It has its own structs, so
+the game's internal models are not part of the contract; like `UAcUiModel` it only grows.
+Automating play with it is the player's own choice: nothing limits or flags a mod for it.
+
+- **Not loaded is not none.** Each getter returns a bool: false while its data is not loaded
+  (at login, between worlds, out of the world), true with an empty list when there is nothing.
+  A mod must not read a false answer as "no buffs". The getters are callable nodes rather
+  than pure ones, so a loop over a list does not fetch it again for each step.
+- **Getters:**
+  - `GetActiveEffects(Effects)`: each enchantment on the player (`FAcUiEffect`): its spell,
+    name, `Category` and `Power`, helpful or harmful, and for a timed one `DurationSeconds`
+    and `RemainingSeconds`, the time left as of this call (never below 0). A spell cast
+    again over a weaker or stronger one leaves both as entries (layers); in one `Category`
+    the highest `Power` is the one in force. `bSustained` marks a worn item's spell
+    (`SourceIid` is the item), which lasts as long as the item is worn.
+  - `GetKnownSpells(Spells)` and `FindSpell(SpellId, Spell)`: the learned spells
+    (`FAcUiSpell`: level 1 to 8, school, category, power, base mana, duration,
+    `bSelfTargeted`, `bHelpful`). `FindSpell` also finds a spell the player has not learned
+    (`bKnown` false) and answers false for an id the client does not know.
+  - `GetAttributes`, `GetMaximumVitals` (the most health, stamina and mana; what the player
+    has now is still `GetVitals`) and `GetSkills` (`FAcUiSkill` with its `Training`): each
+    with the base value and the value with enchantments and vitae.
+  - `GetItems(Items)` and `FindItem(Iid, Item)`: every owned item, in any pack or worn
+    (`FAcUiItem`: kind, name, item type mask (`0x8000` a wand, staff or orb), the pack that
+    holds it, whether and where it is worn, where it can be worn, stack and uses).
+  - `GetActivity(Activity)`: the combat mode, the mode a change is on its way to, whether a
+    cast is under way (`bCasting`, `CastingSpellId`) and whether an item action is pending.
+    It is read live: right after a `CastSpell` that answered true, `bCasting` is already
+    true. `bCastingKnown` false means this client cannot tell casts (the retail backend):
+    then `bCasting` stays false and `OnCastEnded` never comes.
+- **Events** (no parameters, read the getter): `OnEffectsChanged` (an effect came, went or
+  was renewed; time running down is no change, so a countdown never broadcasts),
+  `OnKnownSpellsChanged`, `OnStatsChanged`, `OnItemsChanged`, `OnActivityChanged`. Each also
+  comes when its data loads and when the player leaves the world. `OnCastEnded(Result)` comes
+  once for each cast that ended (any player or mod cast, and any plugin cast that was sent to
+  the server; a plugin's pre-send refusals are not reported): `Outcome` is `Succeeded`,
+  `Fizzled`, `Refused` (no mana, no target, too busy, the wrong mode, called off) or `Unknown`
+  (the server never said; a sent cast left unanswered for 15 seconds ends so), and `Message`
+  gives a refusal in the player's words, for display only.
+- **Actions** answer true when the request went, by the same gated path as the game's own
+  windows; the server still decides, so read the getters or events for the outcome. All are
+  refused out of the world.
+  - `EquipItem(Iid)`: wear or wield an owned item where it belongs; refused for one already
+    worn, and while another item action is pending.
+  - `UnequipItem(Iid)`: put a worn item back in the pack.
+  - `UseItem(Iid)`: use an owned item (a potion, a mana stone). An item used on something (a
+    healing kit) asks the player for its target, as using it from the pack does; refused
+    while such a question is open.
+  - `RequestCombatMode(Mode)`: enter `Peace`, `Melee`, `Missile` or `Magic`; asking for the
+    current mode changes nothing. Magic needs a wielded caster, and without one the player is
+    told so. It answers false on the retail backend.
+  - Casting stays `UAcUiModel::CastSpell(SpellId)`.
+- **Not covered yet:** the result of an item action, using an item on a chosen target, an
+  item's burden, value or icon, level and experience, item cooldowns, cast results and mode
+  requests on the retail backend.
+
+## Nearby world objects (v18)
+
+`UAcUiModel::GetNearby()` (`UiModelVersion` 18, #10580) returns `UAcUiNearby`
+([AcUiNearby.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiNearby.h), types in
+[AcUiNearbyTypes.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiNearbyTypes.h)), under
+**Mattekar > UI > Nearby** in the Blueprint palette. It exposes the named objects the session
+knows around the character -- up to 240 m and the 512 nearest named objects on the native
+client, or the radar's contacts on retail (where kind, class id, item type and stack size are
+not known). It is what the session knows, never the whole world. Like `UAcUiModel`, its types
+are its own and only grow.
+
+- **Not loaded is not none.** `IsLoaded()`, `GetObjects(OutObjects)` (nearest first) and
+  `FindObject(Iid, OutObject)` each answer `false` while the list is not loaded (before the
+  first gather, during a portal transition, or outside the world), and `true` with an empty list
+  when loaded and nothing is nearby. `GetObjects` and `FindObject` are callable nodes rather
+  than pure ones so loops do not re-fetch the list on every step.
+- **Each `FAcUiNearbyObject`** carries `Iid`, `Name`, `Kind` (`EAcUiNearbyKind`: `Other`,
+  `Player`, `Corpse`, `Portal`, `Lifestone`, `Vendor`, `Monster`, `Npc`, `Door`, `Sign`,
+  `Container` for placed chests/vaults apart from corpses, and `Item` for loose ground items
+  that can be picked up; a fellow is `Player` with `bFellow` true), `Wcid` (class id; 0 when
+  unknown), `ItemType` (0 when unknown), `StackSize` (1 for non-stackable or unknown),
+  `bAttackable`, `bPet`, `bFellow`, `Distance` (AC meters, as of the call), and `Relative`
+  (`+X` right, `+Y` ahead, `+Z` up in AC meters, same frame and unit as
+  `FAcUiRadarContact::Relative`).
+- **Events:** `OnObjectAppeared`, `OnObjectLeft`, `OnObjectChanged` (name, kind, stack size or
+  flags changed on the same live object), and `OnLoadedChanged`. Movement alone never
+  broadcasts; read `Distance` and `Relative` when needed. A reused object id with a different
+  instance or class id leaves and appears again rather than updating in place. The list clears
+  on leaving the world and across portals so nothing from the old place remains.
+- **Demand-gated shared gather:** the gather runs only while Find Target or a mod asks (a bound
+  event or a recent getter call) and stops when panels unbind or are removed; it never opens
+  Find Target or changes its options.
+
+## Chat commands, local lines and system messages (v19)
+
+`UAcUiModel::GetChat()` (`UiModelVersion` 19, #10581) returns `UAcUiChat`
+([AcUiChat.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiChat.h), types in
+[AcUiChatTypes.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiChatTypes.h)), under
+**Mattekar > UI > Chat** in the Blueprint palette. It lets a Blueprint-only mod register its own
+slash commands, print local-only output into the player's chat, and read recent game system
+messages. Like `UAcUiModel`, its types are its own and only grow.
+
+- **Slash-only mod commands (`/` vs `@`):**
+  - `RegisterCommand(Owner, Word, HelpText, Handler, OutStatus)` registers a lowercase ASCII
+    command word (`1..32` characters, starting with a letter, body `[a-z0-9_-]`; an optional
+    leading `/` is stripped, while `@` is refused as `InvalidWord`). `Owner` defaults to `Self`
+    in Blueprint. `HelpText` is a one-line display description (clamped to 160 characters).
+  - **Slash only:** when the player types `/word rest of line`, Mattekar invokes only that
+    command's `Handler` with `FAcUiChatCommandInvocation` (`Word`, `Arguments`, `RawLine`), and
+    the line is **not** sent to the server. `/help <word>` (for a registered mod word that is
+    not a built-in help topic) shows the mod's help line locally.
+  - **`@` always bypasses mods:** a line starting with `@` (`@word ...`, `@help ...`) never
+    dispatches to any mod and always continues to plugins and the server. This guarantees the
+    player always has a way round any clash with a loaded Decal/RynthCore plugin or a custom
+    server's own command.
+  - **Order with built-in commands, Decal and RynthCore:** typed chat lines are checked in order:
+    (1) Mattekar's local chat commands (`/feedback`, `/bug`, `/rui`, `/clear`, `/title`,
+    `/lockui`), (2) Original View layout commands (`@saveui`, `@loadui`, ...), (3) registered
+    mod slash commands (leading `/` only), and (4) `SendChatWithRecipient` (Decal plugins,
+    RynthCore plugins, native/retail client, server). Because mod slash commands run before
+    Decal and RynthCore offers, a mod's `/word` behaves identically whether or not Decal or
+    RynthCore plugins are loaded (authors should still avoid well-known plugin prefixes such as
+    `vt`, `ub`, `mt`, `ib`). Lines sent by a mod via `UAcUiModel::SendChat` bypass typed entry
+    dispatch and never trigger mod commands, preventing mod-to-mod loops.
+  - **Clash policy (refusal, never silence):** registration returns `false`, sets
+    `EAcUiChatCommandStatus`, and logs a `LogAcUi` warning when:
+    - not in the world (`NotInWorld`), invalid `Owner` (`InvalidOwner`), unbound `Handler`
+      (`InvalidHandler`), or malformed word (`InvalidWord`);
+    - `Word` is a built-in Mattekar local command, retail/native client command, or stock ACE
+      server command (`ReservedCommand`);
+    - another live mod already owns `Word` (`AlreadyRegistered`, first come, first served).
+      Re-registering the same word by the same live `Owner` updates its `HelpText` and `Handler`
+      in place (`Registered`).
+  - **Automatic cleanup:** `UnregisterCommand(Owner, Word)` (owner-checked so another mod cannot
+    unregister your command) and `UnregisterAllCommands(Owner)` remove commands explicitly.
+    `UAcHudPanel::NativeDestruct` also unregisters all commands for that panel immediately when
+    the panel is removed, hidden via `ac.UiMods 0`, or destroyed; leaving the world clears all
+    commands and fires `OnCommandsChanged`. Once gone, typing `/word` falls through to the server
+    and reports as an unknown command in the usual way.
+  - **Where typed commands work:** Remastered Chat, Original View's native-hosted main Chat, and
+    Original View's four floating chat windows all route through `SubmitChatEntry` and support
+    mod commands. Exception: on the retail backend (`ac.NativeBackend 0`) in Original View, raw
+    keyboard input goes directly to `acclient.exe`'s own chat box and bypasses Mattekar's chat
+    entry.
+  - `GetRegisteredCommands(OutCommands)` returns `false` while out of the world, and `true` with
+    the sorted list of `FAcUiChatCommandInfo` (`Word`, `HelpText`, `ModName`) while in the world.
+- **Mod-attributed local chat lines:**
+  - `WriteLocalLine(Owner, Text, Tone)` (`EAcUiChatLineTone`: `Normal`, `Positive`, `Warning`,
+    `Error`) shows a local-only line in Remastered Chat and Original View's main chat window. It
+    never reaches the server or other players, parses no links, sets no speaker, and does not
+    fire `OnChatMessage` or `OnSystemMessage`.
+  - **Visual distinction:** Mattekar authoritatively prefixes every line with `[Mod: <ModName>] `
+    derived from `Owner` (plugin name, panel id, or class name -- never caller-supplied) and
+    draws it in the theme's semantic tone token (`color.info`, `color.positive`, `color.warning`,
+    `color.negative`), so a mod cannot pass off a line as a tell, player speech, or server text.
+  - **Display-text limits and anti-flood:** line breaks and control characters are flattened to
+    spaces so a mod cannot forge a second unprefixed line; lines longer than 300 characters are
+    shortened to 300 characters ending in `...`; empty text returns `false`. Rate-limited per mod
+    (burst of 50 lines, refilling at 2 lines/second) and across all mods (burst of 100 lines,
+    matching Chat's 100-line view, refilling at 5 lines/second). When throttled, `WriteLocalLine`
+    returns `false` and prints one warning notice in chat saying output is paused briefly.
+- **Recent system messages and refusal flag:**
+  - `GetRecentSystemMessages(OutMessages)` returns `false` while not in the world (not loaded),
+    and `true` with up to the 100 most recent `FAcUiSystemMessage` entries in arrival order
+    (oldest first, cleared on logoff). Display text only.
+  - `FAcUiSystemMessage::bRefusal` is Blueprint-readable as of v19 on both `OnSystemMessage` and
+    `GetRecentSystemMessages` (true on native-backend refusals of the player's own actions).
+
 ## Theme colours
 
 Mods read the UI theme so their panels match the first-party ones, including the
@@ -1005,9 +1175,16 @@ one would ship AcBridge headers/binaries against an installed-engine build):
    v14: a hit's `Vital`, `Stamina` or `Mana` for a magic drain, else `Health`), read the getters (`GetSelection`,
    `GetLastAppraisal`, `GetRecentCombatHits`, `GetRecentChatMessages`,
    `GetRadar`, `GetActionBar`; v15: its `Endowment`, a wielded caster's built-in spell and the tabs whose
-   selection it is), and
+   selection it is; v16: an appraisal's `Examine` lines; v17: `GetPlayer` for the player's effects,
+   spells, stats, items and casts, see [The player's own character](#the-players-own-character-v17);
+   v18: `GetNearby` for nearby world objects with kind, class id, distance and appear/leave/change
+   events, see [Nearby world objects](#nearby-world-objects-v18); v19: `GetChat` for mod slash
+   commands, mod-attributed local chat lines and recent system messages, plus
+   `FAcUiSystemMessage::bRefusal`, see
+   [Chat commands, local lines and system messages](#chat-commands-local-lines-and-system-messages-v19)), and
    drive actions only through the gated wrappers (`Select` / `Examine` /
-   `ExamineSelected` / `SendChat`).
+   `ExamineSelected` / `SendChat` / `CastSpell`, and v17's `EquipItem` / `UnequipItem` /
+   `UseItem` / `RequestCombatMode` on the player).
 4. Declare what it contributes in `ue/Mods/<Name>/Config/Default<Name>.ini` (ADR 0050
    section 3); an installed mod registers itself from it, so a player edits no ini:
 

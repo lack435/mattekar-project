@@ -105,6 +105,14 @@ int32 UAcBiomeP2AssetGenCommandlet::Main(const FString& Params)
 		UE_LOG(LogAcBiomeP2AssetGen, Display, TEXT("MATTEKAR_SNOW_CORNER %s"), bSaved ? TEXT("PASS") : TEXT("FAIL"));
 		return bSaved ? 0 : 1;
 	}
+	if (FParse::Param(*Params, TEXT("DesertGroundOnly")))
+	{
+		UAcBiomeProfileAsset* Profile = LoadObject<UAcBiomeProfileAsset>(nullptr,
+			*(FString(AssetRoot) + TEXT("/DA_TemperateRemastered.DA_TemperateRemastered")));
+		if (!Profile || !AddDesertGroundBindings(*Profile)) { return 1; }
+		Profile->PostEditChange();
+		return SaveAsset(*Profile->GetPackage(), *Profile) ? 0 : 1;
+	}
 	if (FParse::Param(*Params, TEXT("DesertUnderstoryOnly")))
 	{
 		UMaterial* Foliage = LoadObject<UMaterial>(nullptr,

@@ -163,7 +163,13 @@ class TableTests(unittest.TestCase):
         with mock.patch.object(dressing, "SEED_LAYOUT", swapped):
             rerolled = [r for r in records(build_block(DESERT))[0] if r[0] == fine]
         self.assertNotEqual(pure, rerolled)
-        self.assertEqual(len(pure), len(rerolled))  # admission bytes did not move
+        # Compare admission before the site pass, which retires a variant-dependent
+        # subset of story sites. Remaining fine positions still share admission.
+        with mock.patch.object(dressing.desert_ground, "ground_rows",
+                               side_effect=lambda *args: (args[-1], 0)):
+            admitted = [r[2:4] for r in records(build_block(DESERT))[0] if r[0] == fine]
+            with mock.patch.object(dressing, "SEED_LAYOUT", swapped):
+                self.assertEqual(admitted, [r[2:4] for r in records(build_block(DESERT))[0] if r[0] == fine])
 
 
 class BlockBakeTests(unittest.TestCase):
@@ -220,7 +226,7 @@ class BlockBakeTests(unittest.TestCase):
         share = len(rows) / dressing.LATTICE_SIDE ** 2
         self.assertTrue(0.30 < share < 0.45)  # 96/256 = 0.375 on flat, fully supported ground
         desert_species = {dressing.SPECIES_INDEX[key] for key in (
-            "species/desert-pebble", "species/desert-shrub", "species/desert-story-scatter",
+            "species/desert-pebble", "species/desert-shrub",
             "species/dry-tuft", "species/sandstone-shard")}
         self.assertTrue({r[1] for r in rows} <= desert_species)
         self.assertGreaterEqual(len({r[1] for r in rows}), 4)
@@ -479,8 +485,15 @@ class DesertStreamTests(unittest.TestCase):
         discs = [(row[2], row[3], radius(row)) for row in streams]
         for x, y, r in discs:
             self.assertTrue(r <= x < dressing.BLOCK_CM - r and r <= y < dressing.BLOCK_CM - r)
-        # A fine row keeps the clearance radius around itself; streams keep their own radii.
-        clearance = [(row[2], row[3], dressing.CLEARANCE_RADIUS_CM) for row in fine]
+        # Check every original fine site, even where the recipe left bare sand.
+        # A plant group shares one reserve. Its off-centre shoots have to fit it.
+        with mock.patch.object(dressing.desert_ground, "ground_rows",
+                               side_effect=lambda *args: (args[-1], 0)):
+            _, anchors, _ = self.stream_rows(fresh=True)
+        clearance = [(row[2], row[3], dressing.CLEARANCE_RADIUS_CM) for row in anchors]
+        for _, species, x, y, *_ in fine:
+            if species in dressing.desert_ground._PLANTS:
+                self.assertTrue(any(math.hypot(x-u, y-v) + 70 <= r for u, v, r in clearance))
         self.assertEqual(touching_pairs(discs, clearance), [])
         self.assertEqual(touching_pairs(discs), [])
 
@@ -967,7 +980,8 @@ class VolcanicStreamTests(unittest.TestCase):
         self.assertEqual([s.key for s in dressing.SPECIES[50:57]],
                          [*dressing.MEADOW_TUFT_SPECIES, *dressing.MEADOW_ACCENT_SPECIES])
         # The composition kits, forest species, and hillside outcrop kit follow.
-        self.assertEqual((len(dressing.SPECIES), len(dressing.KITS)), (71, 22))
+        self.assertEqual(dressing.KITS[22].key, "kit/desert-ground")
+        self.assertEqual(dressing.SPECIES[71].key, "species/desert-fallen-limb-00")
         self.assertEqual(dressing.KITS[21].key, "kit/temperate-hillside-outcrop")
         self.assertEqual([s.key for s in dressing.SPECIES[66:71]], list(dressing.temperate_outcrop.SPECIES))
         self.assertEqual(dressing.KIT_VOLCANIC_WALL.recipe_revision, wall.REVISION)

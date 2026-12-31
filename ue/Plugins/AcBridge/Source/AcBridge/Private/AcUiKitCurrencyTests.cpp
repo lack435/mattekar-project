@@ -6,6 +6,7 @@
 #include "Kit/AcUiKitMetrics.h"
 
 #include "Engine/Texture2D.h"
+#include "Layout/Children.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"

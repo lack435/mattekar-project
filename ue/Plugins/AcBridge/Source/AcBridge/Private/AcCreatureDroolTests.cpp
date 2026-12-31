@@ -6,6 +6,7 @@
 #include "AcCreaturePilotMaterial.h"
 #include "AcCreaturePilotPayload.h"
 #include "AcRuntimeSkeletalMesh.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"

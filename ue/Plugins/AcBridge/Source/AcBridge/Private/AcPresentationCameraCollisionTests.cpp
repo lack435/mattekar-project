@@ -14,6 +14,7 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -193,6 +194,57 @@ bool FAcThinDressingCameraTest::RunTest(const FString& Parameters)
 	AcUtil::EnableCameraCollision(Cell);
 	TestEqual(TEXT("A wall still blocks"), Cell->GetCollisionResponseToChannel(ECC_Camera), ECR_Block);
 	TestFalse(TEXT("No stale opt-out"), Cell->ComponentHasTag(AcUtil::NoCameraCollisionTag));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPassablePlacementCameraTest,
+	"Mattekar.Rendering.Presentation.PassablePlacementCamera",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPassablePlacementCameraTest::RunTest(const FString& Parameters)
+{
+	UStaticMesh* Mesh = CreatePresentationCameraWall();
+	if (!TestNotNull(TEXT("Test surface"), Mesh)) { return false; }
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	if (!TestNotNull(TEXT("Preview world"), World)) { return false; }
+	AActor* Actor = World->SpawnActor<AActor>();
+	UInstancedStaticMeshComponent* Plant = NewObject<UInstancedStaticMeshComponent>(Actor);
+	Actor->SetRootComponent(Plant);
+	Plant->SetStaticMesh(Mesh);
+	Plant->ComponentTags.Add(AcUtil::PassablePlacementTag);
+	AcUtil::EnableCameraCollision(Plant);
+	Plant->RegisterComponent();
+	for (int32 Layer = 0; Layer < 20; ++Layer)
+	{
+		Plant->AddInstance(FTransform(FVector(390 - 10 * Layer, 0, 0)));
+		// Separate placements outnumber the ray's 16 rejected-face retries.
+		UStaticMeshComponent* Shrub = NewObject<UStaticMeshComponent>(Actor);
+		Shrub->SetStaticMesh(Mesh);
+		Shrub->SetWorldLocation(FVector(190 - 8 * Layer, 0, 0));
+		Shrub->ComponentTags.Add(AcUtil::PassablePlacementTag);
+		AcUtil::EnableCameraCollision(Shrub);
+		Shrub->RegisterComponent();
+	}
+	UAcCameraDomain* Camera = NewObject<UAcCameraDomain>();
+	const FVector Pivot(400, 0, 0);
+	const FVector Desired(-200, 0, 0);
+	FVector Rest = Desired;
+	TestTrue(TEXT("The plant still answers shared sight queries"),
+		PresentationCameraFirstBlocker(*World, Pivot, Desired) == Plant);
+	TestFalse(TEXT("No ray hit or initial overlap pulls in the camera"),
+		Camera->ResolveCollision(World, Pivot, Desired, nullptr, Rest, 25.0f, 15.0f, 0.0f));
+	TestEqual(TEXT("Full arm"), Rest, Desired);
+
+	AActor* Solid = World->SpawnActor<AActor>();
+	UStaticMeshComponent* Wall = NewObject<UStaticMeshComponent>(Solid);
+	Solid->SetRootComponent(Wall);
+	Wall->SetStaticMesh(Mesh);
+	AcUtil::EnableCameraCollision(Wall);
+	Wall->RegisterComponent();
+	TestTrue(TEXT("A wall behind a batch and 20 individual plants stops the ray without a sweep"),
+		Camera->ResolveCollision(World, Pivot, Desired, nullptr, Rest, 0.0f, 15.0f, 0.0f));
+	TestEqual(TEXT("Ray reaches the wall"), Rest.X, 15.0, 1.0);
+	World->DestroyWorld(false);
 	return !HasAnyErrors();
 }
 

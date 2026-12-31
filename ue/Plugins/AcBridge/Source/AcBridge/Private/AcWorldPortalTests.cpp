@@ -11,6 +11,7 @@
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -47,7 +48,10 @@ bool FAcWorldPortalLifecycleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Missing shader keeps native portal visible"), Component->ApplyMaterial());
 	TestTrue(TEXT("Missing shader does not replace native material"), Source->GetMaterial(0) == Native);
 	Component->PortalMaterial = UMaterialInstanceDynamic::Create(Master, Component);
-	Component->HiddenMaterial = NewObject<UMaterial>();
+	UMaterial* HiddenMaster = NewObject<UMaterial>(Actor);
+	UMaterialInstanceConstant* HiddenInstance = NewObject<UMaterialInstanceConstant>(Actor);
+	HiddenInstance->Parent = HiddenMaster;
+	Component->HiddenMaterial = HiddenInstance;
 	TestTrue(TEXT("Native hue is available"), Component->ApplyMaterial());
 	for (int32 Slot = 0; Slot < 4; ++Slot)
 	{
@@ -73,6 +77,32 @@ bool FAcWorldPortalLifecycleTest::RunTest(const FString& Parameters)
 	Component->ApplyMaterial();
 	Component->Surface = NewObject<UStaticMeshComponent>(Actor);
 	Component->Surface->RegisterComponent();
+	Component->Surface->SetVisibility(true);
+	// Weather can wrap HiddenMaterial in a MID; IsPresenting, re-entrant ApplyMaterial and Restore must
+	// still recognise the wrapped hidden material without clobbering saved originals or stealing another
+	// owner's material or a same-base sibling MID (#10588).
+	UMaterialInstanceDynamic* WrappedHidden = UMaterialInstanceDynamic::Create(Component->HiddenMaterial, Actor);
+	UMaterialInstanceDynamic* SiblingMID = UMaterialInstanceDynamic::Create(HiddenMaster, Actor);
+	UMaterial* OtherOwner = NewObject<UMaterial>(Actor);
+	Source->SetMaterial(0, WrappedHidden);
+	TestTrue(TEXT("MID-wrapped hidden material still counts as presenting"), Component->IsPresenting());
+	TestTrue(TEXT("Re-entrant ApplyMaterial preserves saved original when hidden slot is MID-wrapped"),
+		Component->ApplyMaterial());
+	Source->SetMaterial(0, WrappedHidden);
+	Source->SetMaterial(3, SiblingMID);
+	TestFalse(TEXT("Sibling MID sharing the same base material does not count as presenting"),
+		Component->IsPresenting());
+	Source->SetMaterial(2, OtherOwner);
+	Component->Restore();
+	TestTrue(TEXT("Restore replaces MID-wrapped hidden material with the saved original"),
+		Source->GetMaterial(0) == Override);
+	TestTrue(TEXT("Restore does not overwrite another owner's material"), Source->GetMaterial(2) == OtherOwner);
+	TestTrue(TEXT("Restore does not overwrite a sibling MID sharing the same base material"),
+		Source->GetMaterial(3) == SiblingMID);
+	Source->SetMaterial(2, Native);
+	Source->SetMaterial(3, Native);
+	Component->ApplyMaterial();
+	Component->Surface->SetVisibility(true);
 	// The native light comes from the setup-light service, its only intensity writer.
 	UAcAssetLibrary* Assets = NewObject<UAcAssetLibrary>();
 	FAcLight NativeDef{};

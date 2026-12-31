@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcOriginalViewVisibility.h"
+#include "Math/Quat.h"
 #include "Templates/UniquePtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

@@ -194,10 +194,11 @@ checkerboard reconstruction) and `r.VolumetricCloud.DistanceToSampleMaxCount=10`
 `UAcWeatherDomain` feeds its smoothed cloud wind velocity into `r.VolumetricCloud.WindVelocityX/Y`
 so DLSS, TSR, and FSR receive true sky-pixel cloud motion vectors with no zero-velocity pulsing.
 
-Cloud travel integrates Weather's smoothed prevailing XY wind: 200 m/s at full strength (heavy
-storm), on a quadratic curve (24.5 m/s at strength 0.35), compensating world-origin rebases cleanly
-and driving a subtle wind-scaled boiling/shear phase (`DetailPhase`, paused at
-`ForceWindStrength 0`). Cloud motion does not sample the faster local foliage/rain gusts. Distant
+Cloud travel integrates Weather's smoothed prevailing XY wind on one smooth curve: still at 0,
+`ac.weather.CalmCloudSpeed` (73.5 m/s) at the 0.35 breeze and 200 m/s at full strength (heavy
+storm). It compensates world-origin rebases cleanly. The wind squared drives a subtle boiling/shear
+phase (`DetailPhase`), which settles as the wind eases to zero (`ForceWindStrength 0` eases it over
+about three seconds). Cloud motion does not sample the faster local foliage/rain gusts. Distant
 horizon clouds trace out to ~165 km with progressive 3D shape mip pre-filtering (`14-82 km`) so
 storm and rain decks sweep naturally down to distant ridges instead of leaving a clear horizon gap.
 
@@ -377,6 +378,7 @@ both forces back to the clock.
 | `ac.weather.SkyTypeAmount` | Sky character: `0..1` how far the cloud type departs from the stock look; faded out by rain (`1` default; `0` = stock clouds) |
 | `ac.weather.ForceSkyCharacter` | Test only: `-1` game clock, else `0..1` cloud type (`0` low broken cumulus, `1` high thin sheet) |
 | `ac.weather.ForceSkyDrift` | Test only: `-2` game clock, else `-1..1` coverage drift (scaled by `SkyDriftAmplitude`) |
+| `ac.weather.CalmCloudSpeed` | Speed of the clouds and their shadows in calm weather, in m/s (`73.5`; 24.5 to 115). A full storm keeps 200 m/s, with one smooth curve between |
 | `ac.weather.CloudPerSampleTransmittance` | `1` (default) evaluates atmospheric light transmittance per cloud sample for richer dawn/dusk gradients |
 | `ac.weather.FogDensityScale` | Weather fog density multiplier |
 | `ac.weather.RainFogDensity`, `OvercastFogDensity` | Weather fog density floors at full rain intensity / full cloud cover (`0` off) |

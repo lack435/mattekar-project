@@ -140,10 +140,30 @@ namespace AcWeatherMath
 	static_assert(SnowStormAtmosphere(0.75f) == 0.5f, "heavy snow builds the overcast gradually");
 	static_assert(SnowStormAtmosphere(1.0f) == 1.0f, "full snowfall reaches the blizzard atmosphere");
 
-	constexpr float CloudTravelScale(float Strength)
+	// The dry breeze's wind strength (ResolveWindStrengths), where the calm cloud speed is set.
+	inline constexpr float CalmCloudStrength = 0.35f;
+	// The accepted heavy storm cloud speed, at strength 1.
+	inline constexpr float StormCloudSpeedCmPerSec = 20000.0f;
+	// Between these CloudTravelScale is never negative and the speed never falls as the wind rises.
+	inline constexpr float MinCalmCloudSpeedMPerSec = 24.5f;
+	inline constexpr float MaxCalmCloudSpeedMPerSec = 115.0f;
+
+	// Cloud speed in cm/s per unit of wind strength, to multiply by the wind vector: speed is
+	// Linear * S + (Storm - Linear) * S^2, the one curve through still at 0, the calm speed at the
+	// dry breeze and the storm speed at 1. A calm speed of 24.5 m/s is the pure square.
+	constexpr float CloudTravelScale(float Strength, float CalmSpeedMPerSec)
 	{
-		// Multiplied by the wind vector: final speed follows strength squared (200 m/s heavy storm pace).
-		return 20000.0f * Clamp01(Strength);
+		const float Calm = 100.0f * (CalmSpeedMPerSec < MinCalmCloudSpeedMPerSec ? MinCalmCloudSpeedMPerSec
+			: (CalmSpeedMPerSec > MaxCalmCloudSpeedMPerSec ? MaxCalmCloudSpeedMPerSec : CalmSpeedMPerSec));
+		const float Linear = (Calm / CalmCloudStrength - StormCloudSpeedCmPerSec * CalmCloudStrength) /
+			(1.0f - CalmCloudStrength);
+		return Linear + (StormCloudSpeedCmPerSec - Linear) * Clamp01(Strength);
+	}
+
+	// How fast the clouds' own billows change, per second: the wind squared, whatever speed they travel at.
+	constexpr float CloudDetailRate(float Strength)
+	{
+		return 0.008f * Clamp01(Strength) * Clamp01(Strength);
 	}
 
 	constexpr float CloudStormBreakup(float RainIntensity, bool bStorm)
@@ -151,9 +171,6 @@ namespace AcWeatherMath
 		return bStorm ? 0.45f * Clamp01(RainIntensity) : 0.0f;
 	}
 
-	static_assert(CloudTravelScale(0.0f) == 0.0f, "calm clouds stop");
-	static_assert(CloudTravelScale(1.0f) == 20000.0f, "accepted heavy storm speed");
-	static_assert(CloudTravelScale(0.5f) * 0.5f == 5000.0f, "lighter wind slows cloud travel");
 	static_assert(CloudStormBreakup(1.0f, false) == 0.0f, "ordinary rain retains authored coverage");
 	static_assert(CloudStormBreakup(1.0f, true) == 0.45f, "storm retains accepted openings");
 

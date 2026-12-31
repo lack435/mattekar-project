@@ -2,12 +2,13 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "AcBridgeInput.h"
+#include "AcBridgeInputTestAccess.h"
 #include "ac_bridge_protocol.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCameraDomain.h"
 #include "AcDepthOfField.h"
 #include "AcHudLayoutTestViewport.h"
+#include "AcLobbyDomain.h"
 #include "AcObjectMirror.h"
 #include "AcPresentationFrame.h"
 #include "Camera/CameraActor.h"
@@ -17,6 +18,7 @@
 #include "MattekarPlayerSettings.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace
 {
@@ -114,6 +116,33 @@ bool FAcFreeCameraPictureTest::RunTest(const FString&)
 	TestTrue(TEXT("a flight from Original View keeps its lens"), Lens.bOverrideAspectRatioAxisConstraint);
 	Cinematic->ToggleFreeCamera(Error);
 
+	// #10564: a view switch in flight keeps the place, the direction and the lens, both ways, as often as wanted. Original
+	// View's own pose is warm before every switch; the flight's pose must win on the entry frame and on the exit frame.
+	for (const bool bFromOriginalView : { false, true })
+	{
+		Camera->UpdateCamera(FollowLocation, FollowRotation, false, 90.0f, EAcDepthOfFieldShot::Off, 0.0f, bFromOriginalView);
+		Cinematic->ToggleFreeCamera(Error);
+		for (int32 Switch = 0; Switch < 6; ++Switch)
+		{
+			const FVector Place = FollowLocation + FVector(100.0 * Switch, 50.0, 10.0);
+			const FRotator Direction(-5.0 * Switch, 40.0 + 20.0 * Switch, 0.0);
+			Cinematic->FreePoseAbsolute.Location = Place + FVector(Fixture.World->OriginLocation);
+			Cinematic->FreePoseAbsolute.Rotation = Direction;
+			Camera->OriginalViewEntryPose = UAcCameraDomain::FAppliedPose{FVector(1.0, 2.0, 3.0), FRotator(-60.0, 0.0, 0.0),
+				false, 70.0f, EAcDepthOfFieldShot::Off, 0.0f, true};
+			Camera->NativeViewerMode = EAcCameraView::Follow;
+			Cinematic->TickFreeCamera(Context, 0.016f);
+			Camera->TickDomain(Context, 0.016f);
+			TestFalse(TEXT("the entry has no pose of its own in flight"), Camera->ApplyOriginalViewEntryPose());
+			Camera->RefreshForPresentation(Context);
+			TestTrue(TEXT("the switch keeps the place"), Actor->GetActorLocation().Equals(Place, 0.01));
+			TestTrue(TEXT("and the direction"), Actor->GetActorRotation().Equals(Direction, 0.01));
+			TestEqual(TEXT("and the field of view"), Lens.FieldOfView, 90.0f);
+			TestEqual(TEXT("and what it holds"), static_cast<bool>(Lens.bOverrideAspectRatioAxisConstraint), bFromOriginalView);
+		}
+		Cinematic->ToggleFreeCamera(Error);
+	}
+
 	// A portal landing zooms and drops the view; taking off in the middle of one keeps the picture and not the landing.
 	AcCameraArrival::FImpulse Landing;
 	Landing.DropCm = 30.0f;
@@ -191,6 +220,60 @@ bool FAcFreeCameraPictureTest::RunTest(const FString&)
 	Cinematic->bHaveViewPose = false;
 	Cinematic->bInWorld = false;
 	Controller->Destroy();
+	return true;
+}
+
+// #10564: the free camera stands gameplay input aside, but the Original View key still switches the view.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFreeCameraViewKeyTest, "Mattekar.Camera.Cinematic.FreeCameraViewKey",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFreeCameraViewKeyTest::RunTest(const FString&)
+{
+	using Access = FAcBridgeInputTestAccess;
+	static const FName Toggle(TEXT("original_view.toggle"));
+	FHudLayoutTestViewport Fixture(UGameViewportClient::StaticClass(), EWorldType::Game);
+	UAcBridgeSubsystem* Bridge = Fixture.World->GetSubsystem<UAcBridgeSubsystem>();
+	UAcLobbyDomain* Lobby = Bridge ? Bridge->GetDomain<UAcLobbyDomain>() : nullptr;
+	APlayerController* Controller = Fixture.World->SpawnActor<APlayerController>();
+	if (!TestNotNull(TEXT("the lobby"), Lobby) || !TestNotNull(TEXT("the player"), Controller))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Controller->Destroy(); };
+	if (Fixture.World->GetFirstPlayerController() != Controller)
+	{
+		Fixture.World->AddController(Controller);
+	}
+	Controller->InitInputSystem();
+	TStrongObjectPtr<UAcBridgeInput> Input(NewObject<UAcBridgeInput>());
+	Input->SetWorld(Fixture.World);
+	Access::SetNativeLobby(*Input, *Lobby);
+	Access::SetBoundPlayerController(*Input, Controller);
+	Access::SetBoundForKeyMatching(*Input, true);
+#if WITH_EDITOR
+	Input->SetDiagnosticPlatformFocusOverride(true);
+#endif
+	const int32 ToggleBinding = Access::AddBinding(*Input, Toggle, EKeys::G);
+	const int32 ForwardBinding = Access::AddBinding(*Input, TEXT("move.forward"), EKeys::W);
+
+	Input->SetCinematicInputBlocked(true);
+	for (int32 Switch = 0; Switch < 2; ++Switch)
+	{
+		Access::Press(*Input, ForwardBinding);
+		Access::Press(*Input, ToggleBinding);
+		Input->Tick();
+		TestFalse(TEXT("flying forward does not walk the character"), Access::IsBindingActive(*Input, ForwardBinding));
+		TestEqual(TEXT("no movement is held"), Access::HeldButtons(*Input), 0u);
+		TestTrue(TEXT("the view key reaches the view"), Input->ConsumeActionPressed(Toggle));
+		Access::Release(*Input, ToggleBinding);
+		TestFalse(TEXT("and is not left held"), Access::IsBindingActive(*Input, ToggleBinding));
+	}
+	Input->SetReviewInputBlocked(true);
+	Access::Press(*Input, ToggleBinding);
+	TestFalse(TEXT("another owner of the keyboard still keeps the key"), Input->HasActionPressed(Toggle));
+	Input->SetReviewInputBlocked(false);
+	Input->SetCinematicInputBlocked(false);
+	TestFalse(TEXT("nothing holds input back after the flight"), Input->IsGameplayInputSuppressed());
 	return true;
 }
 

@@ -1160,4 +1160,205 @@ bool FAcAuthoredToppledBookcaseTest::RunTest(const FString& Parameters)
 	World->DestroyWorld(false);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFixtureGlowEffectsOriginalTest,
+	"Mattekar.Rendering.AuthoredProps.FixtureGlowEffectsOriginal",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFixtureGlowEffectsOriginalTest::RunTest(const FString& Parameters)
+{
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("Basic cube mesh"), Cube)) { return false; }
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	if (!TestNotNull(TEXT("Preview world"), World)) { return false; }
+
+	auto SpawnProp = [&](uint32 Identity) -> UAcAuthoredPropComponent*
+	{
+		AActor* Actor = World->SpawnActor<AActor>();
+		UStaticMeshComponent* Source = NewObject<UStaticMeshComponent>(Actor);
+		Actor->SetRootComponent(Source);
+		Source->SetStaticMesh(Cube);
+		Source->RegisterComponent();
+		UAcAuthoredPropComponent::Attach(*Source, Identity);
+		UAcAuthoredPropComponent* Prop = Actor->FindComponentByClass<UAcAuthoredPropComponent>();
+		if (Prop)
+		{
+			Prop->PrepareAssets();
+			FlushAsyncLoading();
+		}
+		return Prop;
+	};
+
+	auto ReadHeat = [&](const UAcAuthoredPropComponent& Prop) -> float
+	{
+		if (Prop.HeatMaterials.IsEmpty() || !Prop.HeatMaterials[0]) { return -1.f; }
+		float Value = -1.f;
+		Prop.HeatMaterials[0]->GetScalarParameterValue(FMaterialParameterInfo(TEXT("HeatEnabled")), Value);
+		return Value;
+	};
+
+	// Gharu'ndim Smith Furnace: coal glow stays lit with Effects Original, clears in Classic (#10587).
+	if (UAcAuthoredPropComponent* Furnace = SpawnProp(0x0200033C))
+	{
+		Furnace->Present(0.f, true, true);
+		TestEqual(TEXT("Furnace glows with Effects Remastered"), ReadHeat(*Furnace), 1.f);
+		TestFalse(TEXT("Furnace hides source in World Art Remastered"), Furnace->Source->IsVisible());
+		Furnace->Present(0.f, true, false);
+		TestEqual(TEXT("Furnace keeps glowing with Effects Original (#10587)"), ReadHeat(*Furnace), 1.f);
+		Furnace->Present(0.f, false, false);
+		TestEqual(TEXT("Furnace clears glow in World Art Classic"), ReadHeat(*Furnace), 0.f);
+		TestTrue(TEXT("Furnace restores source in World Art Classic"), Furnace->Source->IsVisible());
+		Furnace->DestroyComponent();
+	}
+
+	// Sho Forge: per-primitive coal glow stays lit with Effects Original, clears in Classic (#10587).
+	if (UAcAuthoredPropComponent* ShoForge = SpawnProp(0x010009CD))
+	{
+		auto ReadPrimHeat = [&]() -> float
+		{
+			if (ShoForge->Parts.IsEmpty()) { return -1.f; }
+			const TArray<float>& Data = ShoForge->Parts[0]->GetCustomPrimitiveData().Data;
+			return Data.IsValidIndex(AcPrimitiveDataSlots::HeatEnabled) ? Data[AcPrimitiveDataSlots::HeatEnabled] : -1.f;
+		};
+		ShoForge->Present(0.f, true, true);
+		TestEqual(TEXT("Sho forge glows with Effects Remastered"), ReadPrimHeat(), 1.f);
+		ShoForge->Present(0.f, true, false);
+		TestEqual(TEXT("Sho forge keeps glowing with Effects Original (#10587)"), ReadPrimHeat(), 1.f);
+		ShoForge->Present(0.f, false, false);
+		TestEqual(TEXT("Sho forge clears glow in World Art Classic"), ReadPrimHeat(), 0.f);
+		TestTrue(TEXT("Sho forge restores source in World Art Classic"), ShoForge->Source->IsVisible());
+		ShoForge->DestroyComponent();
+	}
+
+	// Swamp Fireplace hearth: embers keep glowing with Effects Original while added HearthFire hides (#10587).
+	if (UAcAuthoredPropComponent* Hearth = SpawnProp(0x02000344))
+	{
+		Hearth->Present(0.f, true, true);
+		TestTrue(TEXT("Swamp hearth embers glow with Effects Remastered"), FMath::IsNearlyEqual(ReadHeat(*Hearth), 0.2f, 0.01f));
+		Hearth->Present(0.f, true, false);
+		TestTrue(TEXT("Swamp hearth embers keep glowing with Effects Original (#10587)"), FMath::IsNearlyEqual(ReadHeat(*Hearth), 0.2f, 0.01f));
+		if (Hearth->HearthFire)
+		{
+			TestFalse(TEXT("Swamp hearth hides added HearthFire under Effects Original (no double flames)"),
+				Hearth->HearthFire->IsVisible());
+		}
+		Hearth->Present(0.f, false, false);
+		TestEqual(TEXT("Swamp hearth clears glow in World Art Classic"), ReadHeat(*Hearth), 0.f);
+		TestTrue(TEXT("Swamp hearth restores source in World Art Classic"), Hearth->Source->IsVisible());
+		Hearth->DestroyComponent();
+	}
+
+	World->DestroyWorld(false);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAuthoredUndeadSlabTest,
+	"Mattekar.Rendering.AuthoredProps.UndeadSlab",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAuthoredUndeadSlabTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("0x0200037B routes to UndeadSlab"),
+		AcAuthoredProp::Role(0x0200037Bu), AcAuthoredProp::ERole::UndeadSlab);
+	TestEqual(TEXT("0x0200088B exact duplicate routes to UndeadSlab"),
+		AcAuthoredProp::Role(0x0200088Bu), AcAuthoredProp::ERole::UndeadSlab);
+
+	const FString AssetPath = AcAuthoredPropCatalog::PropAsset(AcAuthoredProp::ERole::UndeadSlab, TEXT("undead_slab"));
+	UStaticMesh* BakedMesh = LoadObject<UStaticMesh>(nullptr, *AssetPath);
+	if (!TestNotNull(TEXT("Saved undead slab static mesh loads"), BakedMesh)) { return false; }
+
+	const AcAuthoredPropCatalog::FCreaturePayloadMaterialSpec Spec =
+		AcAuthoredPropCatalog::CreaturePayloadMaterial(AcAuthoredProp::ERole::UndeadSlab);
+	TestTrue(TEXT("Undead slab binds undead creature payload"), Spec.Directory && FCString::Strcmp(Spec.Directory, TEXT("undead")) == 0);
+	TestTrue(TEXT("Undead slab enables dead-eye darkening"), Spec.bDarkenEyes);
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	// Plain static placement (dungeon floor / outdoor landblock object).
+	AActor* FloorActor = World->SpawnActor<AActor>();
+	UStaticMeshComponent* FloorSource = NewObject<UStaticMeshComponent>(FloorActor);
+	FloorActor->SetRootComponent(FloorSource);
+	FloorSource->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	FloorSource->RegisterComponent();
+	UAcAuthoredPropComponent::Attach(*FloorSource, 0x0200037Bu);
+	UAcAuthoredPropComponent* FloorOverlay = FloorActor->FindComponentByClass<UAcAuthoredPropComponent>();
+	if (!TestNotNull(TEXT("Floor overlay attaches"), FloorOverlay)) { return false; }
+	FloorOverlay->PrepareAssets();
+	FlushAsyncLoading();
+	if (!TestTrue(TEXT("Floor overlay loads parts"), FloorOverlay->PrepareAssets() && FloorOverlay->LoadParts())) { return false; }
+	if (!TestEqual(TEXT("Floor overlay owns one static part"), FloorOverlay->Parts.Num(), 1)) { return false; }
+	TestFalse(TEXT("Floor part is a plain static mesh"), FloorOverlay->Parts[0]->IsA<UInstancedStaticMeshComponent>());
+	TestTrue(TEXT("Floor part uses Prop ambient lighting channels (0 and 2)"),
+		FloorOverlay->Parts[0]->LightingChannels.bChannel0 && !FloorOverlay->Parts[0]->LightingChannels.bChannel1 &&
+		FloorOverlay->Parts[0]->LightingChannels.bChannel2);
+	UMaterialInstanceDynamic* SharedMid = Cast<UMaterialInstanceDynamic>(FloorOverlay->Parts[0]->GetMaterial(0));
+	if (TestNotNull(TEXT("Floor part wears shared creature MID"), SharedMid))
+	{
+		float DeadEye = 0.f;
+		TestTrue(TEXT("Shared MID sets DeadEyeDarken"), SharedMid->GetScalarParameterValue(TEXT("DeadEyeDarken"), DeadEye));
+		TestEqual(TEXT("DeadEyeDarken is active"), DeadEye, 1.0f);
+		UMaterial* BaseMaster = SharedMid->GetBaseMaterial();
+		if (TestNotNull(TEXT("Shared MID resolves M_CreaturePilotPbr"), BaseMaster))
+		{
+			TestEqual(TEXT("Master is M_CreaturePilotPbr"), BaseMaster->GetName(), FString(TEXT("M_CreaturePilotPbr")));
+			TestFalse(TEXT("M_CreaturePilotPbr keeps instanced static mesh flag off"),
+				BaseMaster->bUsedWithInstancedStaticMeshes != 0);
+		}
+	}
+
+	// Instanced source expands to plain static mesh components per instance so M_CreaturePilotPbr needs no ISM permutations.
+	AActor* InstActor = World->SpawnActor<AActor>();
+	UInstancedStaticMeshComponent* InstSource = NewObject<UInstancedStaticMeshComponent>(InstActor);
+	InstActor->SetRootComponent(InstSource);
+	InstSource->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	InstSource->RegisterComponent();
+	InstSource->AddInstance(FTransform(FVector(0.0, 0.0, 0.0)));
+	InstSource->AddInstance(FTransform(FVector(300.0, 0.0, 0.0)));
+	UAcAuthoredPropComponent::Attach(*InstSource, 0x0200037Bu);
+	UAcAuthoredPropComponent* InstOverlay = InstActor->FindComponentByClass<UAcAuthoredPropComponent>();
+	if (TestNotNull(TEXT("Instanced overlay attaches"), InstOverlay))
+	{
+		InstOverlay->PrepareAssets();
+		FlushAsyncLoading();
+		if (TestTrue(TEXT("Instanced overlay loads"), InstOverlay->PrepareAssets() && InstOverlay->LoadParts()) &&
+			TestEqual(TEXT("Instanced overlay expands 2 instances to 2 plain static meshes"), InstOverlay->Parts.Num(), 2))
+		{
+			TestFalse(TEXT("Expanded copy 0 is plain UStaticMeshComponent"),
+				InstOverlay->Parts[0]->IsA<UInstancedStaticMeshComponent>());
+			TestFalse(TEXT("Expanded copy 1 is plain UStaticMeshComponent"),
+				InstOverlay->Parts[1]->IsA<UInstancedStaticMeshComponent>());
+			TestEqual(TEXT("Both copies reuse the exact same per-world creature MID"),
+				InstOverlay->Parts[0]->GetMaterial(0), InstOverlay->Parts[1]->GetMaterial(0));
+			TestEqual(TEXT("Instanced and plain placements share the same MID"),
+				InstOverlay->Parts[0]->GetMaterial(0), FloorOverlay->Parts[0]->GetMaterial(0));
+
+			// Each expanded instanced copy settles independently onto its own support height (slab vs flat floor).
+			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+			auto AddSupport = [&](double CenterX, double TopZ)
+			{
+				AActor* SupportActor = World->SpawnActor<AActor>();
+				UStaticMeshComponent* SupportMesh = NewObject<UStaticMeshComponent>(SupportActor);
+				SupportActor->SetRootComponent(SupportMesh);
+				SupportMesh->SetStaticMesh(Cube);
+				SupportMesh->SetWorldScale3D(FVector(2.0, 2.0, 0.2));
+				SupportMesh->SetWorldLocation(FVector(CenterX, 0.0, TopZ - 10.0));
+				SupportMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+				SupportMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
+				SupportMesh->RegisterComponent();
+			};
+			AddSupport(0.0, -3.4);
+			AddSupport(300.0, -0.5);
+			InstOverlay->SettleOnTable();
+			TestTrue(TEXT("Instanced undead overlay settles both copies"), InstOverlay->bSupportSettled);
+			TestNearlyEqual(TEXT("Instanced copy 0 settles onto -3.4 cm slab"),
+				InstOverlay->Parts[0]->GetRelativeLocation().Z, -3.35, 0.15);
+			TestNearlyEqual(TEXT("Instanced copy 1 settles onto -0.5 cm floor"),
+				InstOverlay->Parts[1]->GetRelativeLocation().Z, -0.45, 0.15);
+		}
+	}
+
+	return true;
+}
 #endif

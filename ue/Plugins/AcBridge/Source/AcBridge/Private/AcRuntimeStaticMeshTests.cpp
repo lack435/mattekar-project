@@ -4,6 +4,7 @@
 #include "AcHoltburgDetailMesh.h"
 #include "Async/Async.h"
 #include "Engine/StaticMesh.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "PhysicsEngine/BodySetup.h"

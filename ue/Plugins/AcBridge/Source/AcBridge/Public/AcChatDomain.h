@@ -11,6 +11,7 @@
 #include "AcDomain.h"
 #include "AcOriginalViewTextRun.h"
 #include "AcRetailUserPreferences.h"
+#include "AcUiChatTypes.h"
 #include "AcUiModel.h"
 #include "Kit/AcUiTabGroupDrag.h"
 #include "Templates/SubclassOf.h"
@@ -25,6 +26,7 @@ class UAcBridgeSubsystem;
 class UAcChatSettingsWidget;
 class UAcChatWidget;
 class UAcNotificationsDomain;
+class UAcUiChat;
 class UAcUiWindowManager;
 class FAcChatTabGroupOwner;
 struct AcRetailChatSnapshot;
@@ -110,6 +112,9 @@ public:
 	void SetCoordinateClickForTests(TFunction<bool(double, double)> Handler, class UMattekarMapSubsystem* Map);
 	/** Tests: who is nearby, in place of the object mirror (empty: the mirror again). */
 	void SetNearbyForTesting(TFunction<bool(uint32)> InIsNearby) { NearbyForTesting = MoveTemp(InIsNearby); }
+	/** Tests: mod chat command dispatcher when running without a live UAcBridgeSubsystem. */
+	void SetModChatForTesting(UAcUiChat* InModChat) { TestModChat = InModChat; }
+	UAcUiChat* GetModChatForTesting() const { return TestModChat; }
 	/**
 	 * ADR 0046 P3: every line Chat can show, fed by the model's chat, system and combat events in
 	 * arrival order and cleared on bridge loss. The chat windows are views of it.
@@ -121,6 +126,8 @@ public:
 	void BindUiModel(UAcUiModel* Model);
 	/** Log Notifications' own lines as screen lines (Initialize binds the bridge's; tests a bare one). */
 	void BindNotifications(UAcNotificationsDomain* Notifications);
+	/** #10581: append a mod-attributed local line to Chat and Original View main chat (never sent to the server). */
+	void AddModLocalLine(const FString& Line, EAcUiChatLineTone Tone);
 
 	/**
 	 * A key-down no other preprocessor claimed (the start-key watcher, review C9-3), pressed while the game viewport
@@ -582,6 +589,7 @@ private:
 	TFunction<bool(const FAcChatLink&)> LinkClickForTests;
 	TFunction<bool(double, double)> CoordinateClickForTests;
 	UPROPERTY(Transient) TObjectPtr<UMattekarMapSubsystem> TestMap = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiChat> TestModChat = nullptr;
 	/** The /log file and the name it was opened by (as the player typed it, with retail's ".txt"). */
 	FAcChatLogFile LogFile;
 	FString LogFileName;

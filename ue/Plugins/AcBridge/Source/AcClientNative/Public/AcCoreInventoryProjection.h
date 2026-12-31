@@ -1,5 +1,7 @@
 #pragma once
 
+#include "HAL/Platform.h"
+
 namespace AcCore { class FShadowState; }
 namespace AcCore { struct FPublicWeenieDesc; }
 namespace AcCore { struct FBurden; }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Async/MappedFileHandle.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"

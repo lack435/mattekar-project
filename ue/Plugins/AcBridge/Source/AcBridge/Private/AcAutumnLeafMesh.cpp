@@ -153,6 +153,7 @@ namespace AcAutumnLeafMesh
 			{TEXT("temperate-autumn-birch"), {0.12f, 0.45f}},
 			{TEXT("temperate-autumn-birch-east"), {0.12f, 0.45f}},
 			{TEXT("temperate-forked-weeping-tree"), {-0.18f, 0.12f}},
+			{TEXT("temperate-forked-weeping-tree-v1"), {-0.18f, 0.12f}},
 			{TEXT("yaraq-apple-tree"), {-0.04f, 0.08f}},
 			{TEXT("temperate-swamp-large-green-tree"), Wetland},
 			{TEXT("temperate-swamp-large-green-tree-v1"), Wetland},

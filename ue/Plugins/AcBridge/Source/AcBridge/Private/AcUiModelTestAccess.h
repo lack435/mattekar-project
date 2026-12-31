@@ -11,6 +11,7 @@
 #include "AcCharacterSheet.h"
 #include "AcCharacterModel.h"
 #include "AcBridgeInputWriter.h"
+#include "AcChat.h"
 #include "AcCraftingDomain.h"
 #include "AcCraftingModel.h"
 #include "AcBridgeReaderTypes.h"
@@ -37,7 +38,11 @@
 #include "AcSocialWidget.h"
 #include "AcTitleDomain.h"
 #include "AcTitleModel.h"
+#include "AcUiChat.h"
 #include "AcUiModel.h"
+#include "AcUiNearby.h"
+#include "AcUiPlayer.h"
+#include "AcNativeSessionTypes.h"
 #include "MattekarMapSubsystem.h"
 
 #include "Misc/Paths.h"
@@ -125,6 +130,45 @@ struct FAcUiModelTestAccess
 	{
 		Model.ReplaceSnapshot(0x50000001u, static_cast<uint64>(Model.GetGeneration() + 1), MoveTemp(Spells),
 			MoveTemp(Effects), 0.0);
+	}
+
+	/** As SetMagic, with the effects' countdowns taken AgeSeconds ago, or the effects not loaded yet. */
+	static void SetMagicAged(UAcMagicModel& Model, TArray<FAcMagicSpellValue> Spells, TArray<FAcMagicEffectValue> Effects,
+		double AgeSeconds, bool bEffectsAvailable = true)
+	{
+		Model.ReplaceSnapshot(0x50000001u, static_cast<uint64>(Model.GetGeneration() + 1), MoveTemp(Spells),
+			MoveTemp(Effects), AgeSeconds, bEffectsAvailable);
+	}
+
+	/** The countdowns' basis moves AgeSeconds before now, with no broadcast, as the Magic domain's ageing does. */
+	static void RebaseMagicCountdowns(UAcMagicModel& Model, double AgeSeconds) { Model.RebaseEffectCountdowns(AgeSeconds); }
+
+	/** #10576: the mod API's player over these models, as Initialize binds it; with no bridge it has no activity. */
+	static UAcUiPlayer* MakeUiPlayer(UAcMagicModel* Magic, UAcCharacterModel* Character, UAcUiInventoryModel* Inventory)
+	{
+		UAcUiPlayer* Player = NewObject<UAcUiPlayer>(GetTransientPackage());
+		Player->Bind(Magic, Character, Inventory);
+		return Player;
+	}
+
+	/** A frame in the world (the models' part of TickDomain) or out of it. */
+	static void TickUiPlayer(UAcUiPlayer& Player, bool bInWorld)
+	{
+		if (bInWorld)
+		{
+			Player.Refresh();
+		}
+		else
+		{
+			Player.Clear();
+		}
+	}
+
+	/** A frame's activity and the client's casts (null when it tells none), as TickDomain hands them on. */
+	static void ApplyUiPlayerActivity(UAcUiPlayer& Player, const FAcUiPlayerActivity& Activity,
+		const FAcNativeCastSnapshot* Casts)
+	{
+		Player.ApplyActivity(Activity, Casts);
 	}
 
 	/** Apply a decoded bridge snapshot through the domain, as its tick does (ClientNowSeconds: the frame's clock). */
@@ -1085,6 +1129,116 @@ struct FAcUiModelTestAccess
 			Model.SetPlayerPositionUnavailable(bEnclosed ? EMattekarMapPlayerPositionState::EnclosedInterior
 				: EMattekarMapPlayerPositionState::Unavailable);
 		}
+	}
+
+	/** #10580: drive UAcUiNearby directly in automation tests without a live session. */
+	static void IngestNativeNearby(UAcUiNearby& Nearby, TConstArrayView<FAcNativeNearbyObject> Objects,
+		float HeadingDegrees = 0.0f)
+	{
+		Nearby.IngestNativeObjects(Objects, HeadingDegrees);
+	}
+
+	static void ClearNearby(UAcUiNearby& Nearby, bool bBroadcast = true)
+	{
+		Nearby.Clear(bBroadcast);
+	}
+
+	static bool IsNearbyModWanted(UAcUiNearby& Nearby, double Now)
+	{
+		return Nearby.IsModWanted(Now);
+	}
+
+	static bool HasNearbyLiveBoundListener(UAcUiNearby& Nearby)
+	{
+		return Nearby.HasLiveBoundListener();
+	}
+
+	static void SetNearbyPollLease(UAcUiNearby& Nearby, double UntilSeconds)
+	{
+		Nearby.ModPollLeaseUntilSeconds = UntilSeconds;
+	}
+
+	static double GetNearbyConsumerGatherDue(const UAcUiNearby& Nearby)
+	{
+		return Nearby.ConsumerGatherDueSeconds;
+	}
+
+	static void BindNearbySubsystem(UAcUiNearby& Nearby, UAcBridgeSubsystem* Subsystem)
+	{
+		Nearby.Subsystem = Subsystem;
+	}
+
+	static bool ObserveNearbyWorldEdge(UAcUiNearby& Nearby, uint32 BridgeEpoch, int64 PlayerIid, bool bHaveTeleport,
+		bool bTeleportActive, uint32 TeleportSeq, uint32 NativeTeleportSeq)
+	{
+		return Nearby.ObserveWorldEdge(BridgeEpoch, PlayerIid, bHaveTeleport, bTeleportActive, TeleportSeq,
+			NativeTeleportSeq);
+	}
+
+	static void SeedNearbyFrameCache(UAcUiNearby& Nearby, uint64 FrameIndex, uint32 PlayerCellId, uint32 ObjectId,
+		uint32 SlotIndex)
+	{
+		Nearby.CachedFrameIndex = FrameIndex;
+		Nearby.CachedPlayerCellId = PlayerCellId;
+		Nearby.FrameIndexByIid.Reset();
+		Nearby.FrameIndexByIid.Add(ObjectId, SlotIndex);
+	}
+
+	static bool IsNearbyFrameCacheValid(const UAcUiNearby& Nearby)
+	{
+		return Nearby.CachedFrameIndex != MAX_uint64 || Nearby.CachedPlayerCellId != 0 ||
+			!Nearby.FrameIndexByIid.IsEmpty();
+	}
+
+	static bool ResolveNearbyPoseInFrame(const AcBridgeFrame& Frame, uint32 ObjectId,
+		const TMap<uint32, uint32>& IndexByIid, uint32 PlayerCellId, const FVector3f& PlayerOrigin,
+		const FQuat4f& PlayerRotation, bool bHasInstance, uint16 Instance,
+		const TMap<uint32, uint16>* ObjectInstances, FVector& OutRelative, float& OutDistance)
+	{
+		return UAcUiNearby::ResolvePoseInFrame(Frame, ObjectId, IndexByIid, PlayerCellId, PlayerOrigin, PlayerRotation,
+			bHasInstance, Instance, ObjectInstances, OutRelative, OutDistance);
+	}
+
+	/** #10581: drive UAcUiChat directly in automation tests without a live session. */
+	static UAcUiChat* MakeUiChat(UAcUiModel* Model, UAcChatDomain* ChatDomain, bool bInWorld = true)
+	{
+		UAcUiChat* Chat = NewObject<UAcUiChat>(GetTransientPackage());
+		Chat->Bind(Model, ChatDomain);
+		Chat->bLoaded = bInWorld;
+		return Chat;
+	}
+
+	static void SetUiChatLoaded(UAcUiChat& Chat, bool bLoaded)
+	{
+		if (bLoaded)
+		{
+			Chat.bLoaded = true;
+		}
+		else
+		{
+			Chat.Clear(true);
+		}
+	}
+
+	static void SetUiChatClock(UAcUiChat& Chat, TFunction<double()> Clock)
+	{
+		Chat.ClockForTesting = MoveTemp(Clock);
+		Chat.GlobalLastRefillSeconds = Chat.NowSeconds();
+	}
+
+	static void SimulateUiChatBridgeLost(UAcUiChat& Chat)
+	{
+		Chat.OnBridgeLost();
+	}
+
+	static bool SubmitChatWidgetDraft(UAcChatWidget& Widget, UEditableTextBox& Entry, const FString& Draft)
+	{
+		return Widget.SubmitChatEntry(Entry, FText::FromString(Draft));
+	}
+
+	static UEditableTextBox* GetChatWidgetEntry(const UAcChatWidget& Widget)
+	{
+		return Widget.ChatEntry;
 	}
 };
 

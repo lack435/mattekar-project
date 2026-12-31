@@ -35,6 +35,14 @@ window with a theme. This page covers installing and managing them. To make one,
 
 Updates to Mattekar keep your mods: they live outside the folders an update replaces.
 
+## Mod chat commands
+
+A mod can add its own slash commands (such as `/mymod`) and write local messages prefixed with
+`[Mod: <ModName>]` that only you see. Built-in game and server commands cannot be overridden by
+a mod. If a mod's `/word` ever clashes with a Decal/RynthCore plugin or a custom server command,
+type `@word` instead: lines starting with `@` always skip UI mods and go straight to plugins
+and the server. Type `/help <word>` to see a mod command's description.
+
 ## Check that a mod loaded
 
 Run Mattekar Setup and choose **Your mods**. Each installed mod shows what happened the

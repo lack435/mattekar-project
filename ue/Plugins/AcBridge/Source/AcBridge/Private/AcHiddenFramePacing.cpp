@@ -1,5 +1,7 @@
 #include "AcHiddenFramePacing.h"
 
+#include "Misc/Build.h"
+
 #if !UE_BUILD_SHIPPING
 #include "AcBridgeLog.h"
 #include "HAL/IConsoleManager.h"

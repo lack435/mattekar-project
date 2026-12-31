@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTownNetworkScrollsTest,
 	"Mattekar.Rendering.TownNetworkScrolls",

@@ -937,6 +937,12 @@ void FAcChatLog::AddLocalCommand(FString Line, const FString& TabId)
 	Lines.Last().OnlyTab = TabId;
 }
 
+void FAcChatLog::AddModLine(FString Line, FName ColorToken, int32 RetailTextType)
+{
+	Add(EAcChatKind::System, MoveTemp(Line), RetailTextType);
+	Lines.Last().ColorToken = ColorToken;
+}
+
 void FAcChatLog::AddTabNotice(FString Line, const FString& TabId)
 {
 	Add(EAcChatKind::System, MoveTemp(Line), 0);

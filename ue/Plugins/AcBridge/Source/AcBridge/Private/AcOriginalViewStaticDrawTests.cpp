@@ -13,6 +13,7 @@
 #include "AcRuntimeMaterialBinding.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"

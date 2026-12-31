@@ -20,6 +20,7 @@
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
+#include "UObject/UObjectIterator.h"
 #include "MattekarPlayerSettings.h"
 
 #include "HAL/FileManager.h"

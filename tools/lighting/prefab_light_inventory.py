@@ -48,6 +48,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from ue.Tools.manifest_io import write_json_atomic  # noqa: E402
+from tools.biome.placement_records import scaled_placement_records  # noqa: E402
 from tools.lighting import building_cells  # noqa: E402
 from tools.lighting import interior_light_moods  # noqa: E402
 from tools.lighting import prefab_light_slots  # noqa: E402
@@ -100,15 +101,8 @@ class Copy:
 
 def placement_records(path: Path):
     """Yield (landblock, placement id, model, position, rotation) from an ACPL v2 export."""
-    data = path.read_bytes()
-    magic, version, count = struct.unpack_from("<4sII", data)
-    if magic != b"ACPL" or version != 2:
-        raise ValueError(f"{path.name}: not an ACPL v2 placement export")
-    for i in range(count):
-        word, size, offset = struct.unpack_from("<HIQ", data, 12 + 14 * i)
-        for j in range(size):
-            record = struct.unpack_from("<II8f", data, offset + 40 * j)
-            yield word, record[0], record[1], record[2:5], record[5:9]
+    for word, placement, model, position, rotation, _ in scaled_placement_records(path):
+        yield word, placement, model, position, rotation
 
 
 def read_placements(path: Path):

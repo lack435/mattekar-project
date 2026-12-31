@@ -15,6 +15,7 @@
 #include "Misc/AutomationTest.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
+#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMossDungeonTest,
 	"Mattekar.Rendering.MossGarden.GenerationFinishAndReuse",

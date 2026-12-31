@@ -10,6 +10,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "ReferenceSkeleton.h"
 
@@ -36,7 +38,10 @@ bool FAcRemasterSourceMaterialSlotsTest::RunTest(const FString& Parameters)
 {
 	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
 	UMaterial* Original = NewObject<UMaterial>(World);
-	UMaterial* Replacement = NewObject<UMaterial>(World);
+	UMaterial* ReplacementMaster = NewObject<UMaterial>(World);
+	UMaterialInstanceConstant* Replacement = NewObject<UMaterialInstanceConstant>(World);
+	Replacement->Parent = ReplacementMaster;
+	UMaterialInstanceDynamic* SiblingMID = UMaterialInstanceDynamic::Create(ReplacementMaster, World);
 	UMaterial* OtherOwner = NewObject<UMaterial>(World);
 	AActor* LifeActor = World->SpawnActor<AActor>();
 	USkeletalMeshComponent* LifeSource = NewObject<USkeletalMeshComponent>(LifeActor);
@@ -60,12 +65,21 @@ bool FAcRemasterSourceMaterialSlotsTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(TEXT("Every Life Stone slot is hidden"), LifeSource->GetMaterial(Slot) == Replacement);
 		}
+		// Weather can wrap HiddenMaterial in a MID; a subsequent HideSource must not overwrite SourceMaterials
+		// with that hidden MID, and Restore must still put back Original (#10578). A sibling MID sharing the
+		// same base material belongs to another owner and must not be overwritten (#10588).
+		UMaterialInstanceDynamic* WrappedHidden = UMaterialInstanceDynamic::Create(Replacement, World);
+		LifeSource->SetMaterial(0, WrappedHidden);
+		Life->HideSource();
 		LifeSource->SetMaterial(2, OtherOwner);
+		LifeSource->SetMaterial(3, SiblingMID);
 		Life->Restore();
 		for (int32 Slot = 0; Slot < 4; ++Slot)
 		{
-			TestTrue(TEXT("Life Stone restores all slots without overwriting another owner"),
-				LifeSource->GetMaterial(Slot) == (Slot == 2 ? OtherOwner : Original));
+			UMaterialInterface* Expected = Slot == 2 ? static_cast<UMaterialInterface*>(OtherOwner)
+				: (Slot == 3 ? static_cast<UMaterialInterface*>(SiblingMID) : static_cast<UMaterialInterface*>(Original));
+			TestTrue(TEXT("Life Stone restores wrapped slots without overwriting another owner or sibling MID"),
+				LifeSource->GetMaterial(Slot) == Expected);
 		}
 	}
 
@@ -92,12 +106,19 @@ bool FAcRemasterSourceMaterialSlotsTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(TEXT("Every shaft slot receives the remaster"), Beam->GetMaterial(Slot) == Replacement);
 		}
+		// Weather can wrap ShaftMaterial in a MID; RestorePresentation must still restore the original (#10588),
+		// while leaving another owner's material or a same-base sibling MID intact.
+		UMaterialInstanceDynamic* WrappedShaft = UMaterialInstanceDynamic::Create(Replacement, World);
+		Beam->SetMaterial(0, WrappedShaft);
 		Beam->SetMaterial(6, OtherOwner);
+		Beam->SetMaterial(7, SiblingMID);
 		Spire->RestorePresentation();
 		for (int32 Slot = 0; Slot < 8; ++Slot)
 		{
-			TestTrue(TEXT("Spire restores inherited and explicit materials without stealing another owner"),
-				Beam->GetMaterial(Slot) == ((Slot == 1 || Slot == 6) ? OtherOwner : Original));
+			UMaterialInterface* Expected = (Slot == 1 || Slot == 6) ? static_cast<UMaterialInterface*>(OtherOwner)
+				: (Slot == 7 ? static_cast<UMaterialInterface*>(SiblingMID) : static_cast<UMaterialInterface*>(Original));
+			TestTrue(TEXT("Spire restores inherited and explicit materials without stealing another owner or sibling MID"),
+				Beam->GetMaterial(Slot) == Expected);
 		}
 	}
 

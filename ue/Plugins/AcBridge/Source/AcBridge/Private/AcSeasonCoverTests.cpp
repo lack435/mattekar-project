@@ -5,6 +5,7 @@
 #include "AcSeasonCover.ush"
 #include "Util/AcSeasonTerrainCover.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"

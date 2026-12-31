@@ -2,6 +2,7 @@
 
 #include "AcNiagaraGeneratorShared.h"
 
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"

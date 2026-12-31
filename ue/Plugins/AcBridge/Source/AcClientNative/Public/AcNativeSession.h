@@ -64,6 +64,8 @@ public:
 	bool CopyInventory(uint32& InOutRevision, AcInventorySnapshot& Out) const;
 	bool CopyCombatBar(uint32& InOutRevision, uint32& OutMode, AcCombatBar& Out, FAcNativeSpellFavorites& OutFavorites) const;
 	bool CopyCombatSnapshot(uint32 PlayerId, FAcNativeCombatSnapshot& Out) const;
+	/** The character's casts under way, and how the latest ones ended. */
+	bool CopyCasts(FAcNativeCastSnapshot& Out) const;
 	bool CopyComponents(TArray<FAcNativeComponentDefinition>& Out) const;
 	bool CopyPlayerState(uint32& InOutRevision, FAcNativePlayerState& Out) const;
 	EAcNativeGameplayResult RequestPlayerState(const FAcNativePlayerStateCommand& Command);
@@ -274,3 +276,6 @@ private:
  * it exists yet; empty without an install or user folder.
  */
 ACCLIENTNATIVE_API FString AcFindNativeDatOverlayDirectory(const FString& Host, uint16 Port, const FString& OverlaySourceKey);
+
+/** True when Verb (without leading '/' or '@') is a built-in retail or native client chat command. */
+ACCLIENTNATIVE_API bool AcIsNativeBuiltInCommandVerb(FStringView Verb);

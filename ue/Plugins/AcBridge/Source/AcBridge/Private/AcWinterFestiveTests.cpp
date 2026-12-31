@@ -6,6 +6,7 @@
 #include "AcHoltburgDetailMesh.h"
 #include "AcPrimitiveDataSlots.h"
 #include "AcWinterFestiveDomain.h"
+#include "UObject/Package.h"
 #include "Util/AcConsoleVariableOverride.h"
 #include "Util/AcWinterWindows.h"
 #include "Components/PointLightComponent.h"

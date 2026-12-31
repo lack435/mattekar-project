@@ -12,6 +12,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"

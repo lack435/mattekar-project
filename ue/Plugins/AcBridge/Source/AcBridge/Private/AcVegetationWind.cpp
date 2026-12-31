@@ -485,7 +485,7 @@ bool FAcVegetationWindTest::RunTest(const FString&)
 	// #8917: tall TemperateCorner crowns whose names say nothing of trees sway as far as any tree.
 	for (const TCHAR* Name : {TEXT("temperate-twin-trunk-broadleaf"), TEXT("temperate-small-twin-broadleaf"),
 		TEXT("temperate-marae-broadleaf"), TEXT("temperate-autumn-birch"), TEXT("temperate-swamp-large-green-tree"),
-		TEXT("forked-water-tree"), TEXT("temperate-forked-weeping-tree")})
+		TEXT("forked-water-tree"), TEXT("temperate-forked-weeping-tree"), TEXT("temperate-forked-weeping-tree-v1")})
 	{
 		TestTrue(FString::Printf(TEXT("%s uses the canopy wind budget"), Name), Classify(Corner(Name)) == EClass::Tree);
 	}

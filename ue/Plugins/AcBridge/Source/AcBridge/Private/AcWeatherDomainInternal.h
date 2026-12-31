@@ -60,4 +60,5 @@ namespace AcWeatherDomainInternal
 	extern TAutoConsoleVariable<int32> CVarPrecipitation;
 	extern TAutoConsoleVariable<int32> CVarForceState;
 	extern TAutoConsoleVariable<float> CVarTransitionSeconds;
+	extern TAutoConsoleVariable<float> CVarCalmCloudSpeed;
 }

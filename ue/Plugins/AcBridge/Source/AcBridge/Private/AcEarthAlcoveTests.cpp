@@ -14,6 +14,7 @@
 #include "Misc/ScopeExit.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
+#include "UObject/Package.h"
 
 UStaticMesh* MakeEarthAlcoveTestFixture(UMaterialInterface* Material, bool bOpenBack, bool bInternalFace)
 {

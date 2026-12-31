@@ -224,6 +224,8 @@ struct FAcChatLogLine
 	EAcChatKind Kind = EAcChatKind::Speech;
 	/** The kind whose colour the line takes when it is not Kind's (a Decal plugin's line: its color's type). */
 	TOptional<EAcChatKind> ColorKind;
+	/** Explicit theme colour token overriding Kind/ColorKind (mod local lines: color.info/positive/warning/negative). */
+	TOptional<FName> ColorToken;
 	/** Retail's chat type of the line (a chat or system line), or -1 (a combat record, a Mattekar line). */
 	int32 ChatType = -1;
 	FString Line;
@@ -312,6 +314,8 @@ public:
 	bool AddCombat(const FAcUiCombatHit& Hit);
 	void Add(EAcChatKind Kind, FString Line, int32 ChatType = -1);
 	void AddLocalCommand(FString Line, const FString& TabId);
+	/** #10581: a mod-attributed local line, plain display text (no speaker, no links) with its semantic tone colour. */
+	void AddModLine(FString Line, FName ColorToken, int32 RetailTextType);
 	/** #8790: a local line (chat.system) only TabId's tab shows, whatever its filters say. */
 	void AddTabNotice(FString Line, const FString& TabId);
 	/** Stamp the line just added. Retail excludes centre-screen text. */

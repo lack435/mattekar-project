@@ -26,6 +26,8 @@ void FAcNativeSessionWorker::ObserveTeleportStampLocked(uint16 TeleportStamp)
 	{
 		// World entry is its own edge and reads from the start; tracking begins once in the world.
 		TeleportParticleStamp.Reset();
+		NearbySnapshot.Reset();
+		bNearbyValid = false;
 		return;
 	}
 	if (TeleportParticleStamp == TeleportStamp)
@@ -34,6 +36,9 @@ void FAcNativeSessionWorker::ObserveTeleportStampLocked(uint16 TeleportStamp)
 	}
 	if (TeleportParticleStamp.IsSet())
 	{
+		// Drop any pre-portal nearby snapshot so a caller that clears on portal never reads old-place objects (#10580).
+		NearbySnapshot.Reset();
+		bNearbyValid = false;
 		// Only this teleport's own PlayerTeleport marks its boundary; a rejected or repeated one does not. GDLE's
 		// carries the stamp the player still had, not the arrival's (#9637).
 		TeleportParticleSequence = TeleportParticleMark && (TeleportParticleMark->Stamp == TeleportStamp ||

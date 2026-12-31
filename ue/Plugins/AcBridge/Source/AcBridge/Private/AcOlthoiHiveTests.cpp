@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "Algo/Reverse.h"
 #include "Math/Box.h"
+#include "UObject/Package.h"
 
 static FAcEnvCellPatch HiveTestPatch(const TArray<FVector>& Points)
 {

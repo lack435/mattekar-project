@@ -193,6 +193,19 @@ def material(kind):
     return mat
 
 
+def install_fronds(litter):
+    """Use the live litter surface for whole and torn white-bark palm fronds."""
+    record = json.loads((SOURCE / "fronds.provenance.json").read_bytes())
+    names = [f"SM_DesertDryFrond_{i:02d}" for i in range(6)]
+    if record["payloads"].keys() != {f"{name}_LOD{k}.json" for name in names for k in range(4)}:
+        raise ValueError("Incomplete dry palm fronds")
+    for name, digest in record["payloads"].items():
+        if hashlib.sha256((SOURCE / name).read_bytes()).hexdigest() != digest:
+            raise ValueError(name)
+    for name in names:
+        install_mesh(ROOT, SOURCE, name, litter, (540, 1480, 2250))
+
+
 def build():
     require_no_play_session("Import desert herbs and litter")
     record = json.loads((SOURCE / "herbs.provenance.json").read_bytes())
@@ -209,6 +222,7 @@ def build():
         if hashlib.sha256((SOURCE / name).read_bytes()).hexdigest() != digest:
             raise ValueError(name)
     surfaces = {kind: material(kind) for kind in (*MOTION, "Litter")}
+    install_fronds(surfaces["Litter"])
     for name, (kind, distances) in rows.items():
         install_mesh(
             "/Game/Mattekar/Rendition/Biome/P2",

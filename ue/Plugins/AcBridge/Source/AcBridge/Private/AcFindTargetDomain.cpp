@@ -8,11 +8,10 @@
 #include "AcFindTargetWidget.h"
 #include "AcFrameContext.h"
 #include "AcInventoryDomain.h"
-#include "AcLobbyDomain.h"
 #include "AcLocalSettingsScope.h"
-#include "AcNativeSession.h"
 #include "AcRadarDomain.h"
 #include "AcUiModel.h"
+#include "AcUiNearby.h"
 #include "AcUiWindowManager.h"
 #include "MattekarPlayerSettings.h"
 #include "Util/AcAtomicFile.h"
@@ -28,8 +27,6 @@ static const FName GAcFindTargetPanelId(TEXT("FindTarget"));
 static const FName GAcFindTargetAction(TEXT("ui.find_target"));
 /** Meters a map coordinate unit spans (0.1 per 24 m cell). */
 static constexpr double GAcMetersPerCoordinate = 240.0;
-/** The native nearby list is asked for this long before a look or a build is due, so it is fresh by then. */
-static constexpr double GAcNearbyLeadSeconds = 0.1;
 
 void UAcFindTargetDomain::Initialize(UAcBridgeSubsystem& Owner)
 {
@@ -114,7 +111,6 @@ void UAcFindTargetDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		{
 			CloseWindow();
 			StopWatching();
-			ForgetNativeObjects();
 		}
 		bWasEnabled = bEnabled && Ctx.bInWorld;
 		return;
@@ -136,55 +132,23 @@ void UAcFindTargetDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		ResetNearby();
 	}
 	const bool bNearbyWanted = bWindowOpen && bNearbyInFront;
-	// The native session lists every named object near the character; ask a moment before it is needed.
-	UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
-	if (FAcNativeSession* Session = Lobby ? Lobby->FindNativeInWorldSession() : nullptr)
+	// Share one native gather with UAcUiNearby (#10580), requesting it only while the watch or Nearby tab wants it.
+	UAcUiNearby* NearbyDomain = Subsystem ? Subsystem->GetDomain<UAcUiNearby>() : nullptr;
+	if (NearbyDomain && (Options.bWatch || bNearbyWanted))
 	{
-		if (Now + GAcNearbyLeadSeconds >= NextLookSeconds ||
-			(bNearbyWanted && Now + GAcNearbyLeadSeconds >= NextNearbySeconds))
-		{
-			Session->RequestNearby();
-		}
-		TArray<FAcNativeNearbyObject> Copied;
-		if (Session->CopyNearby(NativeSerial, Copied))
-		{
-			// In the character's frame, as the radar's contacts are: X right, Y ahead.
-			const double Heading = FMath::DegreesToRadians(static_cast<double>(Radar.HeadingDegrees));
-			const double Cos = FMath::Cos(Heading);
-			const double Sin = FMath::Sin(Heading);
-			NativeObjects.Reset(Copied.Num());
-			for (const FAcNativeNearbyObject& Source : Copied)
-			{
-				AcFindTarget::FNearbyObject& Object = NativeObjects.AddDefaulted_GetRef();
-				Object.ObjectIid = Source.ObjectId;
-				Object.Name = Source.Name;
-				Object.Relative = FVector(Source.East * Cos - Source.North * Sin, Source.East * Sin + Source.North * Cos,
-					Source.Up);
-				Object.DistanceMeters = Source.Distance;
-				Object.ItemType = Source.ItemType;
-				Object.DescriptionFlags = Source.DescriptionFlags;
-				Object.IconId = Source.IconId;
-				Object.UnderlayIconId = Source.UnderlayIconId;
-				Object.OverlayIconId = Source.OverlayIconId;
-				Object.bFellow = Source.bFellow;
-				Object.bAttackable = Source.bAttackable;
-				Object.bPet = Source.PetOwnerId != 0;
-			}
-			bNativeObjects = true;
-		}
-	}
-	else
-	{
-		ForgetNativeObjects();
+		const double Due = bNearbyWanted ? (Options.bWatch ? FMath::Min(NextLookSeconds, NextNearbySeconds)
+			: NextNearbySeconds) : NextLookSeconds;
+		NearbyDomain->RequestConsumerGather(Due);
 	}
 	if (Now >= NextLookSeconds)
 	{
 		NextLookSeconds = Now + AcFindTarget::LookIntervalSeconds;
 		TArray<AcFindTarget::FCandidate> Candidates;
-		if (bNativeObjects)
+		if (NearbyDomain && NearbyDomain->HasSharedNativeObjects())
 		{
-			Candidates.Reserve(NativeObjects.Num());
-			for (const AcFindTarget::FNearbyObject& Object : NativeObjects)
+			const TConstArrayView<AcFindTarget::FNearbyObject> SharedNative = NearbyDomain->GetSharedNativeObjects();
+			Candidates.Reserve(SharedNative.Num());
+			for (const AcFindTarget::FNearbyObject& Object : SharedNative)
 			{
 				Candidates.Add({Object.ObjectIid, Object.Name, Object.Relative});
 			}
@@ -218,9 +182,12 @@ void UAcFindTargetDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 
 void UAcFindTargetDomain::GatherNearby(const FAcUiRadarState& Radar, TArray<AcFindTarget::FNearbyObject>& Out) const
 {
-	if (bNativeObjects)
+	if (const UAcUiNearby* NearbyDomain = Subsystem ? Subsystem->GetDomain<UAcUiNearby>() : nullptr;
+		NearbyDomain && NearbyDomain->HasSharedNativeObjects())
 	{
-		Out = NativeObjects;
+		const TConstArrayView<AcFindTarget::FNearbyObject> SharedNative = NearbyDomain->GetSharedNativeObjects();
+		Out.Reset(SharedNative.Num());
+		Out.Append(SharedNative.GetData(), SharedNative.Num());
 		return;
 	}
 	// Retail: the radar's contacts, by name only (their kinds are not known here).
@@ -294,7 +261,6 @@ void UAcFindTargetDomain::OnBridgeLost()
 {
 	CloseWindow();
 	StopWatching();
-	ForgetNativeObjects();
 	bWasEnabled = false;
 }
 
@@ -556,12 +522,18 @@ bool UAcFindTargetDomain::FindRelative(const int64 ObjectIid, FVector& OutRelati
 			}
 		}
 	}
-	// Not on the radar (a door, a sign, past its range): where the native list last saw it.
-	if (const AcFindTarget::FNearbyObject* Object = NativeObjects.FindByPredicate(
-		[ObjectIid](const AcFindTarget::FNearbyObject& Candidate) { return Candidate.ObjectIid == ObjectIid; }))
+	// Not on the radar (a door, a sign, past its range): where the shared native list last saw it.
+	if (const UAcUiNearby* NearbyDomain = Subsystem ? Subsystem->GetDomain<UAcUiNearby>() : nullptr;
+		NearbyDomain && NearbyDomain->HasSharedNativeObjects())
 	{
-		OutRelative = Object->Relative;
-		return true;
+		for (const AcFindTarget::FNearbyObject& Candidate : NearbyDomain->GetSharedNativeObjects())
+		{
+			if (Candidate.ObjectIid == ObjectIid)
+			{
+				OutRelative = Candidate.Relative;
+				return true;
+			}
+		}
 	}
 	if (const AcFindTarget::FNearbyObject* Object = Nearby.Find(ObjectIid))
 	{
@@ -604,17 +576,8 @@ void UAcFindTargetDomain::UseStoreForTesting(const int64 PlayerIid, const FStrin
 	LoadStore(PlayerIid, Path);
 }
 
-void UAcFindTargetDomain::ForgetNativeObjects()
-{
-	// Until the next list comes, the watch reads the radar: an earlier world's or character's objects are never
-	// looked at again (they would be announced as new).
-	NativeObjects.Reset();
-	bNativeObjects = false;
-}
-
 void UAcFindTargetDomain::LoadStore(const int64 PlayerIid, const FString& Path)
 {
-	ForgetNativeObjects();
 	LoadedPlayerIid = PlayerIid;
 	WatchList.Reset();
 	Options = AcFindTarget::FOptions();

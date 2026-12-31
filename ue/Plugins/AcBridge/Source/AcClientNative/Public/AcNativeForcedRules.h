@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcCore/AcClientRuleProfile.h"
+#include "HAL/Platform.h"
 
 /**
  * The server rules a developer forces on every session (ac.Native.ForceClassicGdl), so what a rare server leaves out can

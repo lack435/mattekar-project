@@ -6,6 +6,8 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcAudioDomain.h"
+#include "AcUiChat.h"
+#include "AcUiNearby.h"
 #include "AcUiPanelRegistry.h"
 #include "AcUiSkin.h"
 #include "AcUiWindowManager.h"
@@ -352,6 +354,17 @@ void UAcHudPanel::NativeDestruct()
 	ReleaseLayoutCursorLease();
 	OnNativeVisibilityChanged.RemoveAll(this);
 	AcTextStyle::OnPresentationRefresh().RemoveAll(this);
+	if (UAcUiModel* Model = GetUiModel())
+	{
+		if (UAcUiNearby* Nearby = Model->GetNearby())
+		{
+			Nearby->UnbindObject(this);
+		}
+		if (UAcUiChat* ModChat = Model->GetChat())
+		{
+			ModChat->UnregisterAllCommands(this);
+		}
+	}
 	AcUiTextWrap::ReleaseSettleSeeds(LayoutSettleSeeds, true);
 	if (WindowFrame != nullptr)
 	{

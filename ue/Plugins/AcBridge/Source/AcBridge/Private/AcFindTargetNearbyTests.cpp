@@ -52,11 +52,11 @@ bool FAcFindTargetNearbyKindsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a corpse before a creature"),
 		ClassifyNearby(MakeNearby(3, TEXT("Corpse of Drudge"), 5.0, 0x10, 0x2000)) == ENearbyKind::Corpse);
 	TestTrue(TEXT("a portal by item type"),
-		ClassifyNearby(MakeNearby(4, TEXT("Portal"), 5.0, 0x10000000)) == ENearbyKind::Portal);
+		ClassifyNearby(MakeNearby(4, TEXT("Portal"), 5.0, 0x10000)) == ENearbyKind::Portal);
 	TestTrue(TEXT("a portal by its flag"),
 		ClassifyNearby(MakeNearby(5, TEXT("Gateway"), 5.0, 0, 0x40000)) == ENearbyKind::Portal);
-	TestTrue(TEXT("a lifestone"), ClassifyNearby(MakeNearby(6, TEXT("Life Stone"), 5.0, 0, 0x4000)) ==
-		ENearbyKind::Lifestone);
+	TestTrue(TEXT("a lifestone by item type and flag"),
+		ClassifyNearby(MakeNearby(6, TEXT("Life Stone"), 5.0, 0x10000000, 0x4000)) == ENearbyKind::Lifestone);
 	TestTrue(TEXT("a vendor before an NPC"),
 		ClassifyNearby(MakeNearby(7, TEXT("Grocer"), 5.0, 0x10, 0x200)) == ENearbyKind::Vendor);
 	TestTrue(TEXT("an attackable creature is a monster"),
@@ -84,8 +84,8 @@ bool FAcFindTargetNearbyGroupsTest::RunTest(const FString& Parameters)
 		MakeNearby(10, TEXT("Drudge Skulker"), 12.0, 0x10, 0x10, true),
 		MakeNearby(11, TEXT("drudge skulker"), 8.0, 0x10, 0x10, true),
 		MakeNearby(12, TEXT("Mite"), 20.0, 0x10, 0x10, true),
-		MakeNearby(20, TEXT("Portal to Holtburg"), 30.0, 0x10000000),
-		MakeNearby(21, TEXT("Portal to Arwic"), 40.0, 0x10000000),
+		MakeNearby(20, TEXT("Portal to Holtburg"), 30.0, 0x10000),
+		MakeNearby(21, TEXT("Portal to Arwic"), 40.0, 0x10000),
 		MakeNearby(30, TEXT("Bob"), 6.0, 0x10, 0x8),
 		Fellow,
 		MakeNearby(40, TEXT("Door"), 50.0, 0x80, 0x1000),

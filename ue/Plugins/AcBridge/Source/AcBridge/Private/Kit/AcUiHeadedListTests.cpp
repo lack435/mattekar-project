@@ -18,6 +18,7 @@
 #include "Input/HittestGrid.h"
 #include "Layout/ArrangedChildren.h"
 #include "Layout/Geometry.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Rendering/DrawElements.h"

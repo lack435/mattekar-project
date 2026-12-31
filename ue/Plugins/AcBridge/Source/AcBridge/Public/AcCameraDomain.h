@@ -109,6 +109,7 @@ private:
 	friend class FAcCameraEntryPoseTest;
 	friend class FAcFreeCameraPictureTest;
 	friend class FAcWallClothCameraTest;
+	friend class FAcPassablePlacementCameraTest;
 
 	struct FAppliedPose
 	{

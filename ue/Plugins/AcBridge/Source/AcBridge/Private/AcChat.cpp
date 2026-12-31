@@ -10,6 +10,7 @@
 #include "AcSettingsDomain.h"
 #include "AcShellGamepad.h"
 #include "AcTextStyle.h"
+#include "AcUiChat.h"
 #include "AcUiWindowManager.h"
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiCheckBox.h"
@@ -775,9 +776,10 @@ bool UAcChatWidget::SubmitChatEntry(UEditableTextBox& Entry, const FText& Text)
 	// Floating entries use local speech for plain drafts independently of the main talk focus (re/wire/ui-chat.md).
 	uint32 RecipientId = 0;
 	const FString Command = bMainEntry ? MakeChatSubmission(Draft, RecipientId) : Draft;
-	const bool bLayoutCommand = RetailHostedOn && RetailHostedOn->HandleLayoutCommand(Draft);
-	const bool bSubmitted = HandleLocalChatCommand(Entry, Draft) || bLayoutCommand ||
-		(BoundModel && BoundModel->SendChatWithRecipient(Command, RecipientId));
+	const bool bSubmitted = HandleLocalChatCommand(Entry, Draft)
+		|| (RetailHostedOn && RetailHostedOn->HandleLayoutCommand(Draft))
+		|| HandleModChatCommand(Draft)
+		|| (BoundModel && BoundModel->SendChatWithRecipient(Command, RecipientId));
 	if (bSubmitted)
 	{
 		if (bMainEntry && OwnerDomain)
@@ -801,6 +803,16 @@ bool UAcChatWidget::SubmitChatEntry(UEditableTextBox& Entry, const FText& Text)
 		RestoreChatEntryFocusToGameplay();
 	}
 	return bSubmitted;
+}
+
+bool UAcChatWidget::HandleModChatCommand(const FString& Draft) const
+{
+	UAcUiChat* ModChat = BoundModel ? BoundModel->GetChat() : nullptr;
+	if (!ModChat && OwnerDomain)
+	{
+		ModChat = OwnerDomain->GetModChatForTesting();
+	}
+	return ModChat != nullptr && ModChat->TryDispatchTypedCommand(Draft);
 }
 
 bool UAcChatWidget::IsStayInChatModeOn() const

@@ -226,4 +226,28 @@ bool FAcCloudWindStrengthTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCloudTravelSpeedTest, "AcBridge.Weather.CloudTravelSpeed",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCloudTravelSpeedTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	// Past either end of the range too: the console takes any number.
+	for (float Calm : {0.0f, 24.5f, 49.0f, 73.5f, 98.0f, 500.0f})
+	{
+		const auto Speed = [Calm](float Strength) { return Strength * AcWeatherMath::CloudTravelScale(Strength, Calm); };
+		const float Expected = 100.0f * FMath::Clamp(Calm, AcWeatherMath::MinCalmCloudSpeedMPerSec,
+			AcWeatherMath::MaxCalmCloudSpeedMPerSec);
+		TestEqual(TEXT("No wind stops the clouds"), Speed(0.0f), 0.0f);
+		TestEqual(TEXT("The dry breeze moves them at the calm speed"),
+			Speed(AcWeatherMath::CalmCloudStrength), Expected, 1.0f);
+		TestEqual(TEXT("A full storm keeps its speed"), Speed(1.0f), AcWeatherMath::StormCloudSpeedCmPerSec, 1.0f);
+		for (int32 Step = 1; Step <= 100; ++Step)
+		{
+			TestTrue(TEXT("More wind never slows the clouds"), Speed(Step * 0.01f) > Speed((Step - 1) * 0.01f));
+		}
+	}
+	return true;
+}
 #endif

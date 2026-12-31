@@ -24,6 +24,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 
 // ADR 0062 / #7911: the seasons foundation -- the test-channel switch, the season resolver, the winter cover
 // table and the persisted Winter setting.

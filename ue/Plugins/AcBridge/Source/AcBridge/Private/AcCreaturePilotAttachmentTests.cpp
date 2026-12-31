@@ -7,6 +7,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/Package.h"
 
 namespace AcCreaturePilotAttachmentTestPrivate
 {

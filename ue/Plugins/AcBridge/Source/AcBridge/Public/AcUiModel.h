@@ -8,6 +8,9 @@
 #include "AcUiModel.generated.h"
 
 class UAcBridgeSubsystem;
+class UAcUiChat;
+class UAcUiNearby;
+class UAcUiPlayer;
 struct FAcSelectionState;
 struct FAcUiEvent;
 
@@ -396,8 +399,8 @@ struct FAcUiSystemMessage
 	 * session; it is shown as a line of its chat type all the same.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|UI") bool bLocal = false;
-	/** #10364: why the player's own item action did not go through; centre-screen too while Chat does not show it. */
-	bool bRefusal = false;
+	/** #10364, v19 (#10581): why the player's own item action did not go through; centre-screen too while Chat does not show it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|UI") bool bRefusal = false;
 	/** #10470: a gift of the player's own did not go through; the Inventory's footer says why while it is open. */
 	bool bGiftRefusal = false;
 	/** Decal's chat target. Zero uses the Original View text-type filters. */
@@ -679,8 +682,10 @@ public:
 	 *  own system lines (OnSystemMessage); v13 a system line's speaker (FAcUiSystemMessage::Speaker*);
 	 *  v14 a combat hit's drained vital (FAcUiCombatHit::Vital) and the native OnVitalChange; v15 the spell
 	 *  bar's endowment, a wielded caster's spell (FAcUiActionBarState::Endowment); v16 the examine panel's words
-	 *  on an appraisal (FAcUiAppraisal::Examine). */
-	static constexpr int32 UiModelVersion = 16;
+	 *  on an appraisal (FAcUiAppraisal::Examine); v17 the player's effects, spells, stats, items and casts (GetPlayer);
+	 *  v18 nearby world objects (GetNearby); v19 mod slash commands, local chat lines and recent system messages
+	 *  (GetChat, FAcUiSystemMessage::bRefusal). */
+	static constexpr int32 UiModelVersion = 19;
 
 	//~ UAcDomain
 	virtual void Initialize(UAcBridgeSubsystem& Owner) override;
@@ -691,6 +696,18 @@ public:
 	/** The versioned mod-API surface version (see UiModelVersion). */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|UI")
 	int32 GetUiModelVersion() const { return UiModelVersion; }
+
+	/** The player's own effects, spells, stats, items and casts (v17). Null only when the game is shutting down. */
+	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Player")
+	UAcUiPlayer* GetPlayer() const;
+
+	/** The named objects around the character that the session knows (v18). Null only when the game is shutting down. */
+	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Nearby")
+	UAcUiNearby* GetNearby() const;
+
+	/** Mod slash commands, local mod chat lines and recent system messages (v19). Null only when the game is shutting down. */
+	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Chat")
+	UAcUiChat* GetChat() const;
 
 	/** The current target selection (last consumed snapshot). Present nothing when !bValid. */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|UI")

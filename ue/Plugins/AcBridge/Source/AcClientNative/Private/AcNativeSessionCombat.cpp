@@ -81,7 +81,12 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestSpellCast(uint32 SpellId,
 	{
 		return EAcNativeGameplayResult::Unavailable;
 	}
-	return GameplayCommands.Enqueue(FAcNativeCastCommand{SpellId, TargetId});
+	const EAcNativeGameplayResult Result = GameplayCommands.Enqueue(FAcNativeCastCommand{SpellId, TargetId});
+	if (Result == EAcNativeGameplayResult::Queued)
+	{
+		NextCast.GetLog().NoteQueued(SpellId, FPlatformTime::Seconds());
+	}
+	return Result;
 }
 
 bool FAcNativeSessionWorker::FindHelpfulSpellAim(uint32 SpellId, uint32& OutTarget, TArray<uint32>& OutChoices) const
@@ -130,6 +135,7 @@ void FAcNativeSessionWorker::DispatchSpellCast(const FAcNativeCastCommand& Cast,
 			// One cast waits for the stance; a second one is the player casting faster than the stance comes up.
 			UE_LOG(LogAcNativeSession, Log, TEXT("Spell cast spell=%u refused: spell=%u already waits for the stance"),
 				Cast.SpellId, HeldSpellCast->SpellId);
+			NextCast.GetLog().NoteRefused(Cast.SpellId, TEXT("You're too busy!"));
 			PostGameplayNotice(TEXT("You're too busy!"));
 			return;
 		}
@@ -140,6 +146,7 @@ void FAcNativeSessionWorker::DispatchSpellCast(const FAcNativeCastCommand& Cast,
 	}
 	if (SendSpellCast(Cast.SpellId, Selection) == AcDecal::EResult::Busy)
 	{
+		NextCast.GetLog().NoteRefused(Cast.SpellId, TEXT("You're too busy!"));
 		PostGameplayNotice(TEXT("You're too busy!"));
 	}
 }
@@ -160,6 +167,7 @@ void FAcNativeSessionWorker::PumpHeldSpellCast(double Now)
 		// A portal ends the moment the cast was meant for.
 		UE_LOG(LogAcNativeSession, Log, TEXT("Held spell cast spell=%u dropped: the player entered portal space"),
 			HeldSpellCast->SpellId);
+		NextCast.GetLog().NoteRefused(HeldSpellCast->SpellId, TEXT("You entered portal space."));
 		HeldSpellCast.Reset();
 		return;
 	}
@@ -207,6 +215,13 @@ AcDecal::EResult FAcNativeSessionWorker::SendSpellCast(uint32 SpellId, uint32 Se
 	{
 		*OutTarget = 0;
 	}
+	const auto NoteRefused = [this, SpellId, Plugin](const FString& Reason)
+	{
+		if (Plugin == EAcNativePlugin::None)
+		{
+			NextCast.GetLog().NoteRefused(SpellId, Reason);
+		}
+	};
 	// The player's cast always; a plugin's when it starts a run of the same refusal (#9333).
 	const auto StartsRun = [&](const TCHAR* Reason, bool bBusy)
 	{
@@ -216,6 +231,7 @@ AcDecal::EResult FAcNativeSessionWorker::SendSpellCast(uint32 SpellId, uint32 Se
 	if (!bSpellDatReady)
 	{
 		const TCHAR* Reason = TEXT("The installed spell tables are unavailable.");
+		NoteRefused(Reason);
 		if (StartsRun(Reason, false))
 		{
 			PostGameplayNotice(Reason);
@@ -233,6 +249,7 @@ AcDecal::EResult FAcNativeSessionWorker::SendSpellCast(uint32 SpellId, uint32 Se
 		AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Target->second.Description.Weenie));
 	if (const FString Refusal = AcNativeCastRefusal(Cast.Outcome, TargetName); !Refusal.IsEmpty())
 	{
+		NoteRefused(Refusal);
 		if (StartsRun(*Refusal, false))
 		{
 			UE_LOG(LogAcNativeSession, Log, TEXT("Spell cast refused spell=%u selection=0x%08X outcome=%u"), SpellId, Selection,
@@ -282,11 +299,13 @@ AcDecal::EResult FAcNativeSessionWorker::SendSpellCast(uint32 SpellId, uint32 Se
 			Cast.Outcome == AcCore::ESpellCastOutcome::SendTargeted ? Cast.TargetId : 0u, Sequence);
 		CastAwaitingDone = SpellId;
 		NextCast.NoteSent(FPlatformTime::Seconds());
+		NextCast.GetLog().NoteSent(SpellId, FPlatformTime::Seconds());
 		// As in retail, the server decides whether the mode allows it (#9043).
 		bCastIgnoredOutsideMagic = AcCore::GetPlayerCombatMode(WorldState) != AcCore::ECombatMode::Magic;
 		return AcDecal::EResult::Succeeded;
 	}
 	UE_LOG(LogAcNativeSession, Warning, TEXT("Spell cast spell=%u was not sent"), SpellId);
+	NoteRefused(TEXT("The spell could not be sent."));
 	if (SpellDeadline)
 	{
 		FinishSpellCast();
@@ -474,7 +493,11 @@ void FAcNativeSessionWorker::ObserveCombatAutoTargetLocked(const AcCore::FInboun
 		LastDefendedAttackTime.Reset();
 		bCombatAutoTargetPending = false;
 		// The dead cast nothing: a cast still waiting for its stance goes with the stance.
-		HeldSpellCast.Reset();
+		if (HeldSpellCast)
+		{
+			NextCast.GetLog().NoteRefused(HeldSpellCast->SpellId, TEXT("You died."));
+			HeldSpellCast.Reset();
+		}
 		NextCast.Drop(TEXT("the player died"));
 	}
 	else if (Event->Type == EMagicCombatEventType::KillerNotification)

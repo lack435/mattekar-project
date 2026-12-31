@@ -10,6 +10,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "ImageCore.h"
 #include "Misc/DefaultValueHelper.h"
+#include "RHITypes.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateBrush.h"
 #include "UObject/StrongObjectPtr.h"

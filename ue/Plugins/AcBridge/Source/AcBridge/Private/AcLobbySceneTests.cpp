@@ -10,6 +10,7 @@
 #include "AcLobbyDomain.h"
 #include "AcLobbyNativeStatus.h"
 #include "AcLobbyStage.h"
+#include "AcNativeSessionTypes.h"
 #include "AcPreWorldScreenTestFixture.h"
 #include "AcShellGamepad.h"
 #include "AcShellGamepadTestLayer.h"

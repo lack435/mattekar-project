@@ -36,6 +36,7 @@ void AcBuildNativeNearby(const AcCore::FShadowState& State, const AcBridgeFrame&
 	{
 		const AcObject* Object = nullptr;
 		const AcCore::FPublicWeenieDesc* Description = nullptr;
+		uint16 Instance = 0;
 		FVector3f Offset{FVector3f::ZeroVector};
 		float Distance = 0.0f;
 	};
@@ -72,7 +73,7 @@ void AcBuildNativeNearby(const AcCore::FShadowState& State, const AcBridgeFrame&
 		const float Distance = Offset.Size();
 		if (FMath::IsFinite(Distance) && Distance <= GAcNativeNearbyRangeMeters)
 		{
-			Candidates.push_back({&Object, &Description, Offset, Distance});
+			Candidates.push_back({&Object, &Description, Found->second.Description.Physics.Timestamps[8], Offset, Distance});
 		}
 	}
 	std::sort(Candidates.begin(), Candidates.end(), [](const FCandidate& A, const FCandidate& B)
@@ -84,6 +85,7 @@ void AcBuildNativeNearby(const AcCore::FShadowState& State, const AcBridgeFrame&
 		Candidates.resize(GAcNativeNearbyMaxObjects);
 	}
 	const AcCore::FShadowFellowship& Fellowship = State.GetFellowship();
+	const auto& Items = State.GetItems();
 	Out.Reserve(static_cast<int32>(Candidates.size()));
 	for (const FCandidate& Candidate : Candidates)
 	{
@@ -101,7 +103,14 @@ void AcBuildNativeNearby(const AcCore::FShadowState& State, const AcBridgeFrame&
 		Entry.UnderlayIconId = Candidate.Description->IconUnderlayId;
 		Entry.OverlayIconId = Candidate.Description->IconOverlayId;
 		Entry.PetOwnerId = Candidate.Description->PetOwnerId;
+		Entry.Wcid = Candidate.Description->WeenieClassId;
+		const auto FoundItem = Items.find(Entry.ObjectId);
+		Entry.StackSize = FoundItem != Items.end()
+			? FoundItem->second.StackSize.value_or(Candidate.Description->StackSize)
+			: Candidate.Description->StackSize;
+		Entry.Instance = Candidate.Instance;
 		Entry.bFellow = Fellowship.HasMember(Entry.ObjectId);
 		Entry.bAttackable = AcCore::ResolveCombatTarget(State, Entry.ObjectId) == Entry.ObjectId;
+		Entry.bHook = Candidate.Description->HookType != 0 && Candidate.Description->HookItemTypes != 0;
 	}
 }

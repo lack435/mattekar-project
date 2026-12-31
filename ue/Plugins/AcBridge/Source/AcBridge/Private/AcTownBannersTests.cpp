@@ -11,6 +11,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcTownBannersTest,
 	"Mattekar.Rendering.TownBanners.PaintingOnBannerSlot",

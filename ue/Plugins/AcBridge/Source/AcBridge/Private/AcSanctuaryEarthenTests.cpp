@@ -13,6 +13,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSanctuaryEarthenTest,
 	"Mattekar.Cragstone.SanctuaryEarthenRooms",

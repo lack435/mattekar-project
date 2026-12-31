@@ -75,11 +75,13 @@ SWAMP_BVH_SEATED_TREES = (
     'split-fan-water-tree', 'high-fan-water-tree', 'red-bole-fork-tree')
 
 TALL_FORK_TREES = ('split-fan-water-tree', 'high-fan-water-tree', 'red-bole-fork-tree')
+AUTHORED_WEEPING_TREES = ('temperate-forked-weeping-tree', 'temperate-forked-weeping-tree-v1')
 
 
 def build(name):
     from painted_broadleaf import FORMS, verify_bark_channels
     painted = name in FORMS or name in FORMS.values()
+    weeping = name in AUTHORED_WEEPING_TREES
     oak = name in ('temperate-wind-broadleaf', 'temperate-wind-broadleaf-west')
     if oak:
         family = 'TemperateBroadleaf'
@@ -93,13 +95,13 @@ def build(name):
     # For authored chains the interim shell supplies material bindings and collision.
     # The first authored winter mesh replaces it with the complete bare geometry.
     level = 0
-    if oak or painted:
+    if oak or painted or weeping:
         level = 2
     elif name in seasonal.UV_LEAF_BROADLEAF and name != 'temperate-forked-weeping-tree':
         level = 1
     # Authored chains retain their own taper. Swamp and water trees need
     # only slight thickening to keep the fine twigs visible at distance.
-    if oak or painted:
+    if oak or painted or weeping:
         # Do not offset the thin two-sided twig tips away from their parent.
         radius_cm = 0.0
     elif name in SWAMP_BVH_SEATED_TREES:
@@ -108,13 +110,13 @@ def build(name):
         radius_cm = 2.5 if '-twin-' in name else 0.85
     # Orchard twigs are seated in the shader. Authored and BVH-seated
     # trees already preserve attachment, including across bark charts.
-    seated = oak or painted or name == 'yaraq-apple-tree' or name in SWAMP_BVH_SEATED_TREES
+    seated = oak or painted or weeping or name == 'yaraq-apple-tree' or name in SWAMP_BVH_SEATED_TREES
     attachment_cm = 0.0 if seated else 8.0
     bare = unreal.AcHoltburgPreviewLibrary.build_bare_tree(
-        source, level, painted or name in seasonal.UV_LEAF_BROADLEAF, name in WETLAND_TREES, radius_cm, attachment_cm)
+        source, level, painted or weeping or name in seasonal.UV_LEAF_BROADLEAF, name in WETLAND_TREES, radius_cm, attachment_cm)
     if not bare:
         raise RuntimeError('No wood for ' + name)
-    if oak or painted:
+    if oak or painted or weeping:
         # Preserve the parent stems when thinning the crown from the tips in.
         from temperate_conifer_authored_lods import install
         install(bare, winter=name)
@@ -136,7 +138,7 @@ def main():
         raise RuntimeError('Stop PIE before rebuilding trees')
     from painted_broadleaf import FORMS
     names = tuple(FORMS.values()) + seasonal.VERTEX_LEAF_BROADLEAF + seasonal.UV_LEAF_BROADLEAF + WETLAND_TREES + (
-        'temperate-wind-broadleaf-west',)
+        'temperate-wind-broadleaf-west', 'temperate-forked-weeping-tree-v1')
     for name in sys.argv[1:] or names:
         if name not in names:
             raise ValueError('Unknown tree ' + name)

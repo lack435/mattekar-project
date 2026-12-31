@@ -14,6 +14,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcDungeonAmbientChannels.h"
 #include "AcCameraBodyTestHelpers.h"
+#include "AcLightingController.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLifeStoneMotionTest, "Mattekar.Rendering.LifeStone.Motion",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -115,18 +116,42 @@ bool FAcLifeStoneLifecycleTest::RunTest(const FString& Parameters)
 			Owner->UpdatePresentation(false, 1000.f);
 			TestTrue(TEXT("Effects off retains the smaller crystal fit"),
 				Owner->Parts[0]->GetRelativeScale3D().Equals(FVector(.75f)));
-			TestTrue(TEXT("Support retains its live Effects parameter"), Owner->Parts[1]->GetMaterial(0) == Owner->SupportMaterial);
+			TestTrue(TEXT("Effects off keeps close crystal material up close"),
+				Owner->Parts[0]->GetMaterial(0) == Owner->CrystalMaterial);
+			TestTrue(TEXT("Support retains its live emission material"), Owner->Parts[1]->GetMaterial(0) == Owner->SupportMaterial);
 			TestTrue(TEXT("Arc retains its moving endpoint parameter"), Owner->Parts[3]->GetMaterial(0) == Owner->EnergyMaterial);
-			TestEqual(TEXT("Effects off removes support emission"), Owner->SupportMaterial->K2_GetScalarParameterValue(TEXT("EffectsEnabled")), 0.f);
-			TestFalse(TEXT("Effects off removes both lights"), Owner->Glow->IsVisible() || Owner->GroundGlow->IsVisible());
+			const float ExpectedGlowGain = UAcLightingController::GetGlowGain();
+			TestTrue(TEXT("Night glow gain stays positive in test"), ExpectedGlowGain > 0.f);
+			TestEqual(TEXT("Effects off keeps crystal emission"),
+				Owner->CrystalMaterial->K2_GetScalarParameterValue(TEXT("EffectsEnabled")), ExpectedGlowGain);
+			TestEqual(TEXT("Effects off keeps far crystal emission"),
+				Owner->FarMaterial->K2_GetScalarParameterValue(TEXT("EffectsEnabled")), ExpectedGlowGain);
+			TestEqual(TEXT("Effects off keeps support emission"),
+				Owner->SupportMaterial->K2_GetScalarParameterValue(TEXT("EffectsEnabled")), ExpectedGlowGain);
+			TestTrue(TEXT("Effects off keeps both lights on up close"),
+				Owner->Glow->IsVisible() && Owner->GroundGlow->IsVisible());
+			TestFalse(TEXT("Effects off hides added energy arcs"), Owner->Parts[3]->IsVisible());
+			TestEqual(TEXT("Effects off removes arc emission"),
+				Owner->EnergyMaterial->K2_GetScalarParameterValue(TEXT("EffectsEnabled")), 0.f);
+			TestEqual(TEXT("Effects off removes violet surges"),
+				Owner->CrystalMaterial->K2_GetScalarParameterValue(TEXT("VioletSurge")), 0.f);
+			const FTransform BaseBone = Source->GetSocketTransform(TEXT("Part03"));
+			TestTrue(TEXT("Effects off removes crystal levitation offset"),
+				Owner->Parts[0]->GetComponentLocation().Equals(BaseBone.GetLocation(), 0.01));
+			TestTrue(TEXT("Effects off removes crystal wobble"),
+				Owner->Parts[0]->GetComponentQuat().Equals(BaseBone.GetRotation(), 0.001f));
 			UMaterial* Original = NewObject<UMaterial>();
 			Owner->SourceMaterials = {Original, Original};
-			Source->SetMaterial(0, Owner->HiddenMaterial);
+			// Weather can wrap M_HiddenSupports in a MID; Restore must still unwrap back to Original (#10578).
+			UMaterialInstanceDynamic* WrappedHidden = UMaterialInstanceDynamic::Create(Owner->HiddenMaterial, World);
+			Source->SetMaterial(0, WrappedHidden);
 			Source->SetMaterial(1, Owner->HiddenMaterial);
 			Owner->bApplied = true;
 			Owner->SetVisible(true);
 			Owner->Restore();
-			TestTrue(TEXT("World Art restore returns source material"), Source->GetMaterial(0) == Original);
+			TestTrue(TEXT("World Art restore returns source material even when hidden slot was MID-wrapped"),
+				Source->GetMaterial(0) == Original);
+			TestTrue(TEXT("World Art restore returns second source material"), Source->GetMaterial(1) == Original);
 			TestFalse(TEXT("Restore hides replacement"), Owner->Parts[0]->IsVisible());
 			UStaticMeshComponent* Part = Owner->Parts[0];
 			UAcHoltburgLifeStoneComponent::AttachIfSupported(*Actor, 0x020002EF);

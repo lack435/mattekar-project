@@ -29,6 +29,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "AcHudLayoutTestViewport.h"

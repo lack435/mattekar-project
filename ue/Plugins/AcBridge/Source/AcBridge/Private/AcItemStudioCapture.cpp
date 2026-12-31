@@ -17,6 +17,7 @@
 #include "MaterialShared.h"
 #include "RenderingThread.h"
 #include "TextureResource.h"
+#include "UObject/Package.h"
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Engine/Engine.h"
 #include "Materials/Material.h"

@@ -7,13 +7,17 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Actor.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 void UAcAuthoredPropComponent::UpdateStandingLantern(bool bEnabled, bool bEffects)
 {
 	if (!bEnabled)
 	{
+		if (AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::StandingLantern)
+		{
+			if (Parts.Num() == 3) { Parts[2]->SetVisibility(false); }
+			SetAuthoredGlow(TEXT("FixtureLit"), 0.f);
+		}
 		for (const auto& Entry : StandingLights)
 		{
 			if (UPointLightComponent* Light = Entry.Key.Get())
@@ -53,11 +57,10 @@ void UAcAuthoredPropComponent::UpdateStandingLantern(bool bEnabled, bool bEffect
 		if (Light->LightFunctionMaterial != LightFilter) { Light->SetLightFunctionMaterial(LightFilter); }
 		bLit |= Light->IsVisible() && !Light->bHiddenInGame && Light->Intensity > 0.f;
 	}
+	// Authored glass glow belongs to the remastered model (#10587); Effects gates only the
+	// authored flame and retail flame suppression so Effects Original never draws double flames.
 	if (Parts.Num() == 3) { Parts[2]->SetVisibility(bEffects && bLit); }
-	for (UMaterialInstanceDynamic* Material : HeatMaterials)
-	{
-		if (Material) { Material->SetScalarParameterValue(TEXT("FixtureLit"), bEffects && bLit ? 1.f : 0.f); }
-	}
+	SetAuthoredGlow(TEXT("FixtureLit"), bLit ? 1.f : 0.f);
 	if (bEffects && Hidden)
 	{
 		TInlineComponentArray<UAcParticlePrimitive*> Particles(GetOwner());

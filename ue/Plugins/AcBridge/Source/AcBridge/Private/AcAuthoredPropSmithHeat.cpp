@@ -13,8 +13,8 @@
 
 void UAcAuthoredPropComponent::UpdateSmithHeat(bool bEnabled)
 {
-	// One local coal light per nearby furnace, following both presentation families
-	// and source visibility. Hidden/unloaded sources cannot leave lights or heat behind.
+	// One local coal light per nearby furnace, following World Art and source
+	// visibility (#10587). Hidden/unloaded sources cannot leave lights or heat behind.
 	bEnabled &= !GetOwner()->IsHidden();
 	const bool bSho = AcAuthoredProp::Role(Identity) == AcAuthoredProp::ERole::ShoForge;
 	if (bSho)
@@ -24,10 +24,7 @@ void UAcAuthoredPropComponent::UpdateSmithHeat(bool bEnabled)
 			Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::HeatEnabled, bEnabled ? 1.f : 0.f);
 		}
 	}
-	for (UMaterialInstanceDynamic* Material : HeatMaterials)
-	{
-		if (Material) { Material->SetScalarParameterValue(TEXT("HeatEnabled"), bEnabled ? 1.f : 0.f); }
-	}
+	SetAuthoredGlow(TEXT("HeatEnabled"), bEnabled ? 1.f : 0.f);
 	const APlayerController* Controller = GetWorld()->GetFirstPlayerController();
 	const APlayerCameraManager* Camera = Controller ? Controller->PlayerCameraManager.Get() : nullptr;
 	TArray<FTransform, TInlineAllocator<8>> Nearby;

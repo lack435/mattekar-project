@@ -105,7 +105,7 @@ namespace
 		TEXT("ac.weather.SkyDriftAmplitude"),
 		TEXT("ac.weather.SkyTypeAmount"),
 		TEXT("ac.weather.ForceSkyCharacter"),
-		TEXT("ac.weather.ForceSkyDrift"),
+		TEXT("ac.weather.ForceSkyDrift"), TEXT("ac.weather.CalmCloudSpeed"),
 		TEXT("ac.weather.CloudPerSampleTransmittance"), TEXT("ac.weather.CloudFastPath"),
 		TEXT("ac.weather.FogDensityScale"),
 		TEXT("ac.weather.NightFogDensity"),
@@ -761,14 +761,14 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	if (CloudMID && Subsystem && Subsystem->GetWorld())
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsClouds);
-		// 200 m/s storm pace at realistic 2.2-2.7 km cloud altitudes, with a quadratic falloff for
-		// lighter wind. Integrating displacement avoids the time * current-velocity jump during heading changes.
+		// Integrating displacement avoids the time * current-velocity jump during heading changes.
 		const float WindStrength = CloudWind.Size();
-		const float TravelScale = AcWeatherMath::CloudTravelScale(WindStrength);
+		const float TravelScale = AcWeatherMath::CloudTravelScale(WindStrength,
+			AcWeatherDomainInternal::CVarCalmCloudSpeed.GetValueOnGameThread());
 		const FVector2D CloudWindVelCmPerSec = CloudWind * TravelScale;
 		CloudTravelCm += FVector(CloudWindVelCmPerSec.X, CloudWindVelCmPerSec.Y, 0.0) * FMath::Max(Dt, 0.0f);
 		// Subtle wind-scaled boiling/shear phase; pauses when ForceWindStrength=0 for static captures.
-		CloudDetailPhase += TravelScale * WindStrength * FMath::Max(Dt, 0.0f) / 2500000.0f;
+		CloudDetailPhase += AcWeatherMath::CloudDetailRate(WindStrength) * FMath::Max(Dt, 0.0f);
 		const FVector OriginDelta = FVector(Subsystem->GetWorld()->OriginLocation) - FVector(CloudInitialWorldOrigin);
 		const FVector Placement = (CloudTravelCm - OriginDelta) / CloudLayoutScaleCm;
 		CloudFieldState.MacroTravelUV = FVector2D(Placement.X, Placement.Y);

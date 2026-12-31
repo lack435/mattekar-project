@@ -9,6 +9,7 @@
 #include "Kit/AcUiRichTooltip.h"
 
 #include "Debugging/SlateDebugging.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Input/HittestGrid.h"
 #include "Kit/AcUiItemSlot.h"
@@ -16,6 +17,7 @@
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
 #include "Slate/WidgetRenderer.h"
+#include "UObject/Package.h"
 
 #include "AcVendorWidgetTestFixture.h"
 

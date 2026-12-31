@@ -5,6 +5,7 @@
 #include "MattekarMeshRepresentation.h"
 
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 
 int32 UAcMeshRepPrecomputeCommandlet::Main(const FString& Params)
 {

@@ -3,6 +3,7 @@
 #include "AcStarSkyAssetGenInternal.h"
 #include "AcWorldMaterialWeather.h"
 
+#include "MaterialDomain.h"
 #include "Materials/MaterialExpressionCameraPositionWS.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionCloudLayer.h"

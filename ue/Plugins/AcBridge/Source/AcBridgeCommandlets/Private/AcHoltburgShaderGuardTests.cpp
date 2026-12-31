@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcHoltburgPreviewLibrary.h"
+#include "MaterialDomain.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
@@ -18,6 +19,7 @@
 #include "ShaderPlatformQualitySettings.h"
 #include "Templates/UnrealTemplate.h"
 #include "UnrealEngine.h"
+#include "UObject/Package.h"
 
 // #9019: the guard checked only the active quality, so a master broken at another one was published.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShaderGuardQualityTest, "Mattekar.Materials.ShaderGuardChecksEveryQuality",

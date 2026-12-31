@@ -25,7 +25,8 @@ ROOT_PROFILES = {
     # so steep hillsides never expose a bevelled cut.
     'snow-laden-blue-fir': _FIR,
     'snow-laden-green-fir': _FIR,
-    'temperate-forked-weeping-tree': (315.0, 484.1),
+    # temperate-forked-weeping-tree and its -v1 variant author their own continuous-skin
+    # diving root skirt to -4.84 m below grade so hillsides never show an undercut or bevelled cut.
     'temperate-swamp-large-green-tree': (372.9, 391.8),
     'temperate-swamp-large-green-tree-v1': (372.9, 391.8),
     'temperate-short-green-wetland': (372.9, 391.8),

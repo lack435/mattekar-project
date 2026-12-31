@@ -101,6 +101,12 @@ Console (through `AcBridgeToolset.ExecConsole` during PIE; a refusal fails the c
   from first person it stays hidden until the camera has left the head. Two things follow the camera
   instead of the character: the rain or snow around it, and whether the view counts as indoors for
   exposure.
+  **The Original View key (`G` or F7) works in flight** (#10564): the camera keeps its place, direction and field of
+  view in both directions, as often as wanted, so a building or creature can be compared by switching back and forth.
+  The lens is that of the view the flight began in. Indoors, Original View draws from the room the camera is in.
+  The two pictures lie on top of each other while Original View's 3D window fills the viewport, as it does by default;
+  a window the player has made smaller shows the same view, scaled to that window. F8 off hands over to the player
+  camera of the view then shown.
 - `ac.Cine.CleanFeed 1` hides the HUD panels (`AHUD::bShowHUD`, which `AcHudVisibility` honours),
   nameplates (`ac.Nameplates 0`), the selection markers and off-screen arrow
   (`ac.SelectionIndicator 0`), damage numbers (`ac.FloatingCombatText 0`) and the cursor (a hidden

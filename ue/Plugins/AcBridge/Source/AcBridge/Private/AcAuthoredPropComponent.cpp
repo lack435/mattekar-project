@@ -137,10 +137,10 @@ void UAcAuthoredPropComponent::Attach(UMeshComponent& Mesh, uint32 ModelId, bool
 		{
 			Component->bSourceNoDraw = bNoDraw;
 			Component->bSourceVisible = !bNoDraw;
-			if (bNoDraw) { Component->Restore(); Component->UpdateHeat(false); Component->UpdateFlames(false); }
+			if (bNoDraw) { Component->Restore(); Component->UpdateHeat(false, false); Component->UpdateFlames(false); }
 		}
 		// Held/pending poses must restore in the mirror call, without waiting for the static-prop tick.
-		if (bStoppedResting) { Component->Restore(); Component->UpdateHeat(false); Component->UpdateFlames(false); }
+		if (bStoppedResting) { Component->Restore(); Component->UpdateHeat(false, false); Component->UpdateFlames(false); }
 		return;
 	}
 	if (Role == AcAuthoredProp::ERole::None)
@@ -585,6 +585,7 @@ void UAcAuthoredPropComponent::Restore()
 	ApplyLightProfile(false);
 	UpdateStandingLantern(false, false);
 	UpdateStoneBrazier(false, false);
+	UpdateFortFixture(false, false);
 	UpdatePropFire(false);
 	// A chandelier's or fort fixture's server flames come back too (UpdateFlames, UpdateFortFixture).
 	ReplaceRetailFlames(false);
@@ -862,6 +863,120 @@ FTransform UAcAuthoredPropComponent::PartMount() const
 	return Mount;
 }
 
+static void ConfigureAuthoredPartLighting(
+	UStaticMeshComponent& Part,
+	const UMeshComponent& Source,
+	AActor& Owner,
+	uint32 Identity,
+	AcAuthoredProp::ERole Role,
+	const FString& PartName,
+	int32 Index,
+	const UMaterialInterface* FrameFinish)
+{
+	if (AcAuthoredProp::IsFortFixture(Role))
+	{
+		Part.ComponentTags.Add(TEXT("MattekarLampGlow"));
+		Part.SetCastShadow(Role == AcAuthoredProp::ERole::FortBrazier && PartName == TEXT("iron"));
+		if (PartName != TEXT("flame")) { Part.SetCollisionResponseToChannel(ECC_Camera, ECR_Block); }
+	}
+	if (Role == AcAuthoredProp::ERole::StandingLantern)
+	{
+		Part.SetCastShadow(PartName == TEXT("iron"));
+		Part.ComponentTags.Add(TEXT("MattekarLampGlow"));
+	}
+	if (Role == AcAuthoredProp::ERole::StoneBrazier)
+	{
+		Part.SetCastShadow(PartName == TEXT("stone") || PartName == TEXT("fuel"));
+	}
+	if (Role == AcAuthoredProp::ERole::OlthoiAcidBasin)
+	{
+		Part.SetCastShadow(Index < 2 || Index >= 5);
+		if (PartName == TEXT("roots"))
+		{
+			Part.SetAffectDistanceFieldLighting(false);
+			Part.SetAffectDynamicIndirectLighting(false);
+		}
+	}
+	if (Role == AcAuthoredProp::ERole::OlthoiAcidGeyser)
+	{
+		Part.SetCastShadow(PartName != TEXT("liquid"));
+	}
+	if (AcAuthoredProp::IsFittedFlowstone(Role))
+	{
+		Part.SetCastShadow(PartName.EndsWith(TEXT("_calcite")));
+	}
+	if (Role == AcAuthoredProp::ERole::OlthoiHiveEgg)
+	{
+		ConfigureEggPart(Part, Source, PartName);
+	}
+	// The dripstone's glow sits deep in a bore beside the native light: no shadow and no
+	// distance field, or the light it stands in front of would be cut off by it.
+	// Glowing coals light themselves and sit inside their baskets: no shadow of their own. A part borrowing another's
+	// finish carries a '__' suffix (the square coal pit's 'coal_pedestal_embers__pit'): its stem decides, as the
+	// importer's material lookup does.
+	FString Stem = PartName;
+	PartName.Split(TEXT("__"), &Stem, nullptr);
+	if (Stem.EndsWith(TEXT("_embers")))
+	{
+		Part.SetCastShadow(false);
+	}
+	// The coal brazier's light burns among its bowls (AcFire::CoalBrazierLightCm): its own iron must not
+	// shadow the hall beneath it (#3668).
+	if (Role == AcAuthoredProp::ERole::CoalBrazier || Role == AcAuthoredProp::ERole::TallBrazier ||
+		AcAuthoredProp::IsGlowingMushroom(Identity))
+	{
+		Part.SetCastShadow(false);
+	}
+	if (AcAuthoredProp::IsOlthoiRoomFixture(Role) && PartName.EndsWith(TEXT("_glow")))
+	{
+		Part.SetCastShadow(false);
+		Part.SetAffectDistanceFieldLighting(false);
+	}
+	// The hidden native prop is the camera body (CameraProxyTag); its replacement opts out.
+	if (Part.GetCollisionResponseToChannel(ECC_Camera) != ECR_Block) { AcUtil::OptOutOfCameraCollision(Part); }
+	Part.SetGenerateOverlapEvents(false);
+	Part.SetCanEverAffectNavigation(false);
+	Part.SetVisibility(false);
+	// The retained fixture light sits inside this housing. Its cage must not
+	// shadow the lamp itself; surrounding geometry still receives source shadows.
+	if (Role == AcAuthoredProp::ERole::WallLantern || Role == AcAuthoredProp::ERole::GharundimHangingLantern ||
+		Role == AcAuthoredProp::ERole::GharundimLamp || Role == AcAuthoredProp::ERole::ShoLantern ||
+		Role == AcAuthoredProp::ERole::ShoLanternVariant || Role == AcAuthoredProp::ERole::BareCupSconce)
+	{
+		Part.SetCastShadow(false);
+		Part.ComponentTags.Add(TEXT("MattekarLampGlow"));
+		if (PartName != TEXT("flame"))
+		{
+			Part.ComponentTags.Add(TEXT("MattekarLampHousing"));
+		}
+	}
+	if (AcAuthoredProp::IsThinLightHousing(Role))
+	{
+		// Both flags: a distance field with no cards would turn every Lumen hit on it into a gap.
+		Part.SetAffectDistanceFieldLighting(false);
+		Part.SetAffectDynamicIndirectLighting(false);
+	}
+	Part.ComponentTags.Add(TEXT("MattekarAuthoredProp"));
+	if (FrameFinish || Role == AcAuthoredProp::ERole::FloorGrating)
+	{
+		AcDungeonAmbientChannels::SelectArchitecture(Part);
+	}
+	else if (Role == AcAuthoredProp::ERole::BracedTimberStairs)
+	{
+		// These steps carry the walking surface through rooms lit by the native shell ambient.
+		const FLightingChannels Channels = Source.LightingChannels;
+		Part.SetLightingChannels(Channels.bChannel0, Channels.bChannel1, Channels.bChannel2);
+	}
+	else if (AcAuthoredProp::IsGreatStandard(Role))
+	{
+		AcWallArtAmbient::Select(Part, Identity, UAcSetupLightService::IsOutdoorPlacement(Owner));
+	}
+	else
+	{
+		AcDungeonAmbientChannels::SelectProp(Part);
+	}
+}
+
 bool UAcAuthoredPropComponent::LoadParts()
 {
 	const auto Role = AcAuthoredProp::Role(Identity);
@@ -874,6 +989,11 @@ bool UAcAuthoredPropComponent::LoadParts()
 			UE_LOG(LogAcWorldStream, Warning, TEXT("Missing authored prop material %s; retaining source visuals"), *OverridePath);
 			return false;
 		}
+	}
+	else if (AcAuthoredPropCatalog::CreaturePayloadMaterial(Role).Directory)
+	{
+		RoleMaterial = AcAuthoredPropCatalog::ResolveCreaturePropMaterial(GetWorld(), Role);
+		if (!RoleMaterial) { return false; }
 	}
 	UMaterialInterface* SignMaterial = nullptr;
 	if (Role == AcAuthoredProp::ERole::RoadArrowSign)
@@ -990,183 +1110,99 @@ bool UAcAuthoredPropComponent::LoadParts()
 		}
 	}
 	LoadLanternIronwork();
+	// Creature-backed props reuse M_CreaturePilotPbr without bUsedWithInstancedStaticMeshes (+22 shader
+	// permutations avoided), so an instanced source expands to plain static mesh components per instance.
+	const bool bPlainPerInstance = Instances && AcAuthoredPropCatalog::CreaturePayloadMaterial(Role).Directory != nullptr;
+	const bool bUseInstanced = Instances && !bPlainPerInstance;
 	TArray<UStaticMeshComponent*> Weathered;
 	for (int32 Index = 0; Index < Meshes.Num(); ++Index)
 	{
-		UStaticMeshComponent* Part = Instances
-			? NewObject<UInstancedStaticMeshComponent>(GetOwner())
-			: NewObject<UStaticMeshComponent>(GetOwner());
-		GetOwner()->AddInstanceComponent(Part);
-		Part->SetupAttachment(Source, bAttachPart00 ? Part00Socket : PartSocket(*Source, Names[Index]));
-		Part->SetMobility(EComponentMobility::Movable);
-		Part->SetStaticMesh(Meshes[Index]);
-		for (const TPair<FName, UMaterialInterface*>& Slot : ChestSlots)
+		const int32 CopyCount = bPlainPerInstance ? Instances->GetInstanceCount() : 1;
+		for (int32 Copy = 0; Copy < CopyCount; ++Copy)
 		{
-			Part->SetMaterialByName(Slot.Key, Slot.Value);
-		}
-		if (AcChestFinish::HasStainedSlots(ChestFinish))
-		{
-			Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ChestLid, Role == AcAuthoredProp::ERole::ChestLid ? 1.f : 0.f);
-		}
-		if (bHasPaletteTint)
-		{
-			Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::PaletteCosDelta, PaletteCosDelta);
-			Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::PaletteSinFactor, PaletteSinFactor);
-		}
-		if (FrameFinish) { Part->SetMaterial(0, FrameFinish); }
-		if (RoleMaterial) { Part->SetMaterial(0, RoleMaterial); }
-		if (SignMaterial) { Part->SetMaterial(0, SignMaterial); }
-		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Part->SetCollisionResponseToAllChannels(ECR_Ignore);
-		if (AcAuthoredProp::IsSupportSurface(Role))
-		{
-			AcUtil::PrepareCameraBody(*Part);
-		}
-		if (!Instances)
-		{
-			Part->SetRelativeTransform(AcAuthoredPropCatalog::OrientPart(Role, Names[Index], PartRelativeMount));
-			Part->AddWorldOffset(FVector(0.0, 0.0, FloorLiftCm));
-		}
-		if (AcAuthoredProp::IsFortFixture(Role))
-		{
-			Part->ComponentTags.Add(TEXT("MattekarLampGlow"));
-			Part->SetCastShadow(Role == AcAuthoredProp::ERole::FortBrazier && Names[Index] == TEXT("iron"));
-			if (Names[Index] != TEXT("flame")) { Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Block); }
-		}
-		if (Role == AcAuthoredProp::ERole::StandingLantern)
-		{
-			Part->SetCastShadow(Names[Index] == TEXT("iron"));
-			Part->ComponentTags.Add(TEXT("MattekarLampGlow"));
-		}
-		if (Role == AcAuthoredProp::ERole::StoneBrazier)
-		{
-			Part->SetCastShadow(Names[Index] == TEXT("stone") || Names[Index] == TEXT("fuel"));
-		}
-		if (Role == AcAuthoredProp::ERole::OlthoiAcidBasin)
-		{
-			Part->SetCastShadow(Index < 2 || Index >= 5);
-			if (Names[Index] == TEXT("roots"))
+			UStaticMeshComponent* Part = bUseInstanced
+				? NewObject<UInstancedStaticMeshComponent>(GetOwner())
+				: NewObject<UStaticMeshComponent>(GetOwner());
+			GetOwner()->AddInstanceComponent(Part);
+			Part->SetupAttachment(Source, bAttachPart00 ? Part00Socket : PartSocket(*Source, Names[Index]));
+			Part->SetMobility(EComponentMobility::Movable);
+			Part->SetStaticMesh(Meshes[Index]);
+			for (const TPair<FName, UMaterialInterface*>& Slot : ChestSlots)
 			{
-				Part->SetAffectDistanceFieldLighting(false);
-				Part->SetAffectDynamicIndirectLighting(false);
+				Part->SetMaterialByName(Slot.Key, Slot.Value);
 			}
-		}
-		if (Role == AcAuthoredProp::ERole::OlthoiAcidGeyser)
-		{
-			Part->SetCastShadow(Names[Index] != TEXT("liquid"));
-		}
-		if (AcAuthoredProp::IsFittedFlowstone(Role))
-		{
-			Part->SetCastShadow(Names[Index].EndsWith(TEXT("_calcite")));
-		}
-		if (Role == AcAuthoredProp::ERole::OlthoiHiveEgg)
-		{
-			ConfigureEggPart(*Part, *Source, Names[Index]);
-		}
-		// The dripstone's glow sits deep in a bore beside the native light: no shadow and no
-		// distance field, or the light it stands in front of would be cut off by it.
-		// Glowing coals light themselves and sit inside their baskets: no shadow of their own. A part borrowing another's
-		// finish carries a '__' suffix (the square coal pit's 'coal_pedestal_embers__pit'): its stem decides, as the
-		// importer's material lookup does.
-		FString Stem = Names[Index];
-		Names[Index].Split(TEXT("__"), &Stem, nullptr);
-		if (Stem.EndsWith(TEXT("_embers")))
-		{
-			Part->SetCastShadow(false);
-		}
-		// The coal brazier's light burns among its bowls (AcFire::CoalBrazierLightCm): its own iron must not
-		// shadow the hall beneath it (#3668).
-		if (Role == AcAuthoredProp::ERole::CoalBrazier || Role == AcAuthoredProp::ERole::TallBrazier ||
-			AcAuthoredProp::IsGlowingMushroom(Identity))
-		{
-			Part->SetCastShadow(false);
-		}
-		if (AcAuthoredProp::IsOlthoiRoomFixture(Role) && Names[Index].EndsWith(TEXT("_glow")))
-		{
-			Part->SetCastShadow(false);
-			Part->SetAffectDistanceFieldLighting(false);
-		}
-		// The hidden native prop is the camera body (CameraProxyTag); its replacement opts out.
-		if (Part->GetCollisionResponseToChannel(ECC_Camera) != ECR_Block) { AcUtil::OptOutOfCameraCollision(*Part); }
-		Part->SetGenerateOverlapEvents(false);
-		Part->SetCanEverAffectNavigation(false);
-		Part->SetVisibility(false);
-		// The retained fixture light sits inside this housing. Its cage must not
-		// shadow the lamp itself; surrounding geometry still receives source shadows.
-		if (Role == AcAuthoredProp::ERole::WallLantern || Role == AcAuthoredProp::ERole::GharundimHangingLantern ||
-			Role == AcAuthoredProp::ERole::GharundimLamp || Role == AcAuthoredProp::ERole::ShoLantern ||
-			Role == AcAuthoredProp::ERole::ShoLanternVariant || Role == AcAuthoredProp::ERole::BareCupSconce)
-		{
-			Part->SetCastShadow(false);
-			Part->ComponentTags.Add(TEXT("MattekarLampGlow"));
-			if (Names[Index] != TEXT("flame"))
+			if (AcChestFinish::HasStainedSlots(ChestFinish))
 			{
-				Part->ComponentTags.Add(TEXT("MattekarLampHousing"));
+				Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::ChestLid, Role == AcAuthoredProp::ERole::ChestLid ? 1.f : 0.f);
 			}
-		}
-		if (AcAuthoredProp::IsThinLightHousing(Role))
-		{
-			// Both flags: a distance field with no cards would turn every Lumen hit on it into a gap.
-			Part->SetAffectDistanceFieldLighting(false);
-			Part->SetAffectDynamicIndirectLighting(false);
-		}
-		Part->ComponentTags.Add(TEXT("MattekarAuthoredProp"));
-		if (FrameFinish || Role == AcAuthoredProp::ERole::FloorGrating)
-		{
-			AcDungeonAmbientChannels::SelectArchitecture(*Part);
-		}
-		else if (Role == AcAuthoredProp::ERole::BracedTimberStairs)
-		{
-			// These steps carry the walking surface through rooms lit by the native shell ambient.
-			const FLightingChannels Channels = Source->LightingChannels;
-			Part->SetLightingChannels(Channels.bChannel0, Channels.bChannel1, Channels.bChannel2);
-		}
-		else if (AcAuthoredProp::IsGreatStandard(Role))
-		{
-			AcWallArtAmbient::Select(*Part, Identity, UAcSetupLightService::IsOutdoorPlacement(*GetOwner()));
-		}
-		else
-		{
-			AcDungeonAmbientChannels::SelectProp(*Part);
-		}
-		Part->RegisterComponent();
-		if (Instances)
-		{
-			auto* Replacement = CastChecked<UInstancedStaticMeshComponent>(Part);
-			for (int32 I = 0; I < Instances->GetInstanceCount(); ++I)
+			if (bHasPaletteTint)
+			{
+				Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::PaletteCosDelta, PaletteCosDelta);
+				Part->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::PaletteSinFactor, PaletteSinFactor);
+			}
+			if (FrameFinish) { Part->SetMaterial(0, FrameFinish); }
+			if (RoleMaterial) { Part->SetMaterial(0, RoleMaterial); }
+			if (SignMaterial) { Part->SetMaterial(0, SignMaterial); }
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->SetCollisionResponseToAllChannels(ECR_Ignore);
+			if (AcAuthoredProp::IsSupportSurface(Role))
+			{
+				AcUtil::PrepareCameraBody(*Part);
+			}
+			if (bPlainPerInstance)
 			{
 				FTransform Transform;
-				Instances->GetInstanceTransform(I, Transform, false);
+				Instances->GetInstanceTransform(Copy, Transform, false);
 				const FTransform InstanceMount = IsTurnedByPlace(Role)
 					? PlaceTurn(Source->GetComponentTransform().TransformPosition(Transform.GetLocation()), *GetWorld()) * Mount
 					: Mount;
-				Replacement->AddInstance(AcAuthoredPropCatalog::OrientPart(Role, Names[Index], InstanceMount) * Transform);
+				Part->SetRelativeTransform(AcAuthoredPropCatalog::OrientPart(Role, Names[Index], InstanceMount) * Transform);
 			}
+			else if (!Instances)
+			{
+				Part->SetRelativeTransform(AcAuthoredPropCatalog::OrientPart(Role, Names[Index], PartRelativeMount));
+				Part->AddWorldOffset(FVector(0.0, 0.0, FloorLiftCm));
+			}
+			ConfigureAuthoredPartLighting(*Part, *Source, *GetOwner(), Identity, Role, Names[Index], Index, FrameFinish);
+			Part->RegisterComponent();
+			if (bUseInstanced)
+			{
+				auto* Replacement = CastChecked<UInstancedStaticMeshComponent>(Part);
+				for (int32 I = 0; I < Instances->GetInstanceCount(); ++I)
+				{
+					FTransform Transform;
+					Instances->GetInstanceTransform(I, Transform, false);
+					const FTransform InstanceMount = IsTurnedByPlace(Role)
+						? PlaceTurn(Source->GetComponentTransform().TransformPosition(Transform.GetLocation()), *GetWorld()) * Mount
+						: Mount;
+					Replacement->AddInstance(AcAuthoredPropCatalog::OrientPart(Role, Names[Index], InstanceMount) * Transform);
+				}
+			}
+			if (((AcAuthoredProp::IsHearth(Role) || Role == AcAuthoredProp::ERole::FortBrazier) &&
+				(Names[Index] == TEXT("char") || Names[Index] == TEXT("ember"))) ||
+				(AcAuthoredProp::HasForgeHeat(Role) &&
+				(Names[Index] == TEXT("coal") || Names[Index] == TEXT("liquid"))))
+			{
+				HeatMaterials.Add(Part->CreateAndSetMaterialInstanceDynamic(0));
+			}
+			else if ((Role == AcAuthoredProp::ERole::StandingLantern && Names[Index] == TEXT("glass")) ||
+				(Role == AcAuthoredProp::ERole::StoneBrazier && Names[Index] != TEXT("stone")))
+			{ HeatMaterials.Add(Part->CreateAndSetMaterialInstanceDynamic(0)); }
+			else if (Role == AcAuthoredProp::ERole::GharundimSmithFurnace)
+			{
+				const int32 CoalSlot = Part->GetMaterialIndex(TEXT("GH_furnace_coal"));
+				if (CoalSlot != INDEX_NONE) { HeatMaterials.Add(Part->CreateAndSetMaterialInstanceDynamic(CoalSlot)); }
+			}
+			else if (Role == AcAuthoredProp::ERole::ShoForge || Role == AcAuthoredProp::ERole::ShoLantern ||
+				Role == AcAuthoredProp::ERole::ShoLanternVariant)
+			{
+				// Per-primitive heat/light gates survive weather and quality wrappers
+				// without allocating a glazing/coal material per fixture.
+				Weathered.Add(Part);
+			}
+			else { Weathered.Add(Part); }
+			Parts.Add(Part);
 		}
-		if (((AcAuthoredProp::IsHearth(Role) || Role == AcAuthoredProp::ERole::FortBrazier) &&
-			(Names[Index] == TEXT("char") || Names[Index] == TEXT("ember"))) ||
-			(AcAuthoredProp::HasForgeHeat(Role) &&
-			(Names[Index] == TEXT("coal") || Names[Index] == TEXT("liquid"))))
-		{
-			HeatMaterials.Add(Part->CreateAndSetMaterialInstanceDynamic(0));
-		}
-		else if ((Role == AcAuthoredProp::ERole::StandingLantern && Names[Index] == TEXT("glass")) ||
-			(Role == AcAuthoredProp::ERole::StoneBrazier && Names[Index] != TEXT("stone")))
-		{ HeatMaterials.Add(Part->CreateAndSetMaterialInstanceDynamic(0)); }
-		else if (Role == AcAuthoredProp::ERole::GharundimSmithFurnace)
-		{
-			const int32 CoalSlot = Part->GetMaterialIndex(TEXT("GH_furnace_coal"));
-			if (CoalSlot != INDEX_NONE) { HeatMaterials.Add(Part->CreateAndSetMaterialInstanceDynamic(CoalSlot)); }
-		}
-		else if (Role == AcAuthoredProp::ERole::ShoForge || Role == AcAuthoredProp::ERole::ShoLantern ||
-			Role == AcAuthoredProp::ERole::ShoLanternVariant)
-		{
-			// Per-primitive heat/light gates survive weather and quality wrappers
-			// without allocating a glazing/coal material per fixture.
-			Weathered.Add(Part);
-		}
-		else { Weathered.Add(Part); }
-		Parts.Add(Part);
 	}
 	if (Role == AcAuthoredProp::ERole::OlthoiAcidBasin)
 	{
@@ -1290,7 +1326,7 @@ void UAcAuthoredPropComponent::Present(float DeltaSeconds, bool bArt, bool bEffe
 		}
 	}
 	bArt &= !Parts.IsEmpty();
-	if (!bArt) { Restore(); UpdateHeat(false); UpdateFlames(false); return; }
+	if (!bArt) { Restore(); UpdateHeat(false, false); UpdateFlames(false); return; }
 	if (Identity == 0x02000BA5 && !MarkerMotion && Parts.Num() == 2)
 	{
 		MarkerMotion = UAcSettlementMarkerMotionComponent::Attach(*Source, *Parts[1],
@@ -1413,22 +1449,23 @@ void UAcAuthoredPropComponent::Present(float DeltaSeconds, bool bArt, bool bEffe
 		SupportCountdown -= DeltaSeconds;
 		if (SupportCountdown <= 0.f) { SettleOnTable(); RetryShoLantern(); SupportCountdown = .5f; }
 	}
-	UpdateHeat(bEffects && bSourceVisible && !bSourceHidden);
+	const bool bVisible = bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden();
+	UpdateHeat(bVisible, bEffects && bVisible);
 	// This is a counted room light, like prefab torches, independent of Effects styling.
-	UpdateHangingLantern(bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
-	UpdateStandingLantern(true, bEffects && bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
-	UpdateStoneBrazier(true, bEffects && bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
-	UpdatePropFire(bEffects && bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
+	UpdateHangingLantern(bVisible);
+	UpdateStandingLantern(bVisible, bEffects && bVisible);
+	UpdateStoneBrazier(bVisible, bEffects && bVisible);
+	UpdatePropFire(bEffects && bVisible);
 	UpdateLamp();
 	ApplyLightProfile(true);
-	UpdateLampHaze(bEffects && bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
+	UpdateLampHaze(bEffects && bVisible);
 	UpdateShoLantern();
-	UpdateFortFixture(bEffects && bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
-	UpdateFlames(bEffects && bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
-	UpdateFlowerFrost(bEffects && bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
-	UpdateFlamePillar(bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
-	UpdateHangingKettle(bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden());
-	UpdateChandelierSway(bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden(), bEffects);
+	UpdateFortFixture(bVisible, bEffects && bVisible);
+	UpdateFlames(bEffects && bVisible);
+	UpdateFlowerFrost(bEffects && bVisible);
+	UpdateFlamePillar(bVisible);
+	UpdateHangingKettle(bVisible);
+	UpdateChandelierSway(bVisible, bEffects);
 	if (AcidMotion)
 	{
 		AcidMotion->Update(bSourceVisible && !bSourceHidden && !GetOwner()->IsHidden(), bEffects, DeltaSeconds);

@@ -2421,6 +2421,39 @@ return Grad * 0.48;
     print('CREATURE_STONE_CHIP_READY ' + material.get_path_name())
 
 
+# Optional dead-corpse eye-socket darkening (for static creature corpses that share M_CreaturePilotPbr and the
+# living creature's textures verbatim without shipping a second texture set). Off (DeadEyeDarken 0) everywhere else.
+DEAD_EYE_BASE = """[branch] if (Darken <= 0.001) return Base;
+float2 d1 = (Uv - Rect1.xy) / max(Rect1.zw, 1e-4);
+float2 d2 = (Uv - Rect2.xy) / max(Rect2.zw, 1e-4);
+float m = max(1.0 - smoothstep(0.45, 1.0, dot(d1, d1)), 1.0 - smoothstep(0.45, 1.0, dot(d2, d2)));
+return lerp(Base, float3(0.012, 0.010, 0.008), m * saturate(Darken));"""
+
+DEAD_EYE_ROUGH = """[branch] if (Darken <= 0.001) return Rough;
+float2 d1 = (Uv - Rect1.xy) / max(Rect1.zw, 1e-4);
+float2 d2 = (Uv - Rect2.xy) / max(Rect2.zw, 1e-4);
+float m = max(1.0 - smoothstep(0.45, 1.0, dot(d1, d1)), 1.0 - smoothstep(0.45, 1.0, dot(d2, d2)));
+return lerp(Rough, 0.96, m * saturate(Darken));"""
+
+
+def dead_eye_sockets(material, base, roughness, coordinates):
+    """Darken painted glowing eyes into hollow matte sockets when DeadEyeDarken > 0; zero cost when 0."""
+    darken = scalar(material, 'DeadEyeDarken', 0.0, 260, 2800)
+    rect1 = node(material, unreal.MaterialExpressionVectorParameter, 260, 2880)
+    rect1.set_editor_property('parameter_name', 'DeadEyeRect1')
+    rect1.set_editor_property('default_value', unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
+    rect2 = node(material, unreal.MaterialExpressionVectorParameter, 260, 2980)
+    rect2.set_editor_property('parameter_name', 'DeadEyeRect2')
+    rect2.set_editor_property('default_value', unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
+    eye_base = custom(material, 'DeadEyeBase', DEAD_EYE_BASE, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                      {'Base': base, 'Uv': coordinates, 'Darken': darken, 'Rect1': (rect1, 'RGBA'),
+                       'Rect2': (rect2, 'RGBA')}, 520, 2840)
+    eye_rough = custom(material, 'DeadEyeRough', DEAD_EYE_ROUGH, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                       {'Rough': roughness, 'Uv': coordinates, 'Darken': darken, 'Rect1': (rect1, 'RGBA'),
+                        'Rect2': (rect2, 'RGBA')}, 520, 2960)
+    return eye_base, eye_rough
+
+
 def build():
     tools = unreal.AssetToolsHelpers.get_asset_tools()
     edit = unreal.MaterialEditingLibrary
@@ -2446,6 +2479,7 @@ def build():
                                       coordinates)
         final_base, final_normal, final_roughness, final_specular = predator_surface(
             material, tinted, mail_normal, mail_roughness, coordinates, pre_pos)
+        final_base, final_roughness = dead_eye_sockets(material, final_base, final_roughness, coordinates)
         reflecting = metal_reflection(material, final_base, mail_metallic, final_roughness, final_normal)
         if not edit.connect_material_property(reflecting, '', unreal.MaterialProperty.MP_BASE_COLOR):
             raise RuntimeError('Failed base colour connection')

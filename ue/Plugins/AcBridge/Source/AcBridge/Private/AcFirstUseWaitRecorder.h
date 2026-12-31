@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Misc/Build.h"
+
 #if !UE_BUILD_SHIPPING
 #include "Containers/Array.h"
 #include "Containers/Map.h"

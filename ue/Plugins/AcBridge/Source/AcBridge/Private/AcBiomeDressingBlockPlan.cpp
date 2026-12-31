@@ -373,7 +373,16 @@ bool UAcBiomeDressingDomain::SelectBlockPlacements(const FBlockPlanInput& Input,
 		}
 		else if (Placement.Layer == EAcBiomeDressingLayer::Micro)
 		{
-			if (Placement.SpeciesKey == TEXT("species/short-grass"))
+			// Keep scattered plant groups and the parts of each fallen palm
+			// together on High. Low and Medium still use the normal Micro pool.
+			if (BiomeDressingQuality == EAcBiomeDressingQuality::High &&
+				(Placement.SpeciesKey.StartsWith(TEXT("species/desert-cushion-")) ||
+				 Placement.SpeciesKey.StartsWith(TEXT("species/desert-succulent-")) ||
+				 Placement.SpeciesKey.StartsWith(TEXT("species/desert-dry-frond-"))))
+			{
+				OutIncluded.Add(&Placement);
+			}
+			else if (Placement.SpeciesKey == TEXT("species/short-grass"))
 			{
 				OptionalTemperateCoverage.Add(&Placement);
 			}

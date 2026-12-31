@@ -251,3 +251,9 @@ FString UAcBridgeSubsystem::GetOpenedSectionName() const
 {
 	return Reader != nullptr ? Reader->OpenedName() : FString();
 }
+
+const AcBridgeFrame* UAcBridgeSubsystem::GetLastInWorldFrame() const
+{
+	return bLastFrameInWorld && FrameBuffer.Num() >= static_cast<int32>(sizeof(AcBridgeFrame))
+		? reinterpret_cast<const AcBridgeFrame*>(FrameBuffer.GetData()) : nullptr;
+}

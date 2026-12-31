@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcDungeonArchTest,
 	"Mattekar.Rendering.DungeonArch.ProfileFinishAndRestoration",

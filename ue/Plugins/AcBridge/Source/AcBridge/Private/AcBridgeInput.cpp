@@ -978,9 +978,9 @@ void UAcBridgeInput::Tick()
 	{
 		GamepadLockOn.Pause();
 		GamepadMovement.Reset();
-		// The retail keyboard cleared holds when it opened. Preserve its queued
-		// view and Options close actions until their domains can consume them.
-		if (IsGameplayInputSuppressedOutsideRetailKeyboard())
+		// The retail keyboard and the free camera cleared holds when they began. Preserve the queued
+		// view switch and Options close actions until their domains can consume them.
+		if (IsViewSwitchSuppressed())
 		{
 			ReleaseHeldInput();
 		}

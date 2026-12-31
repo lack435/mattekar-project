@@ -637,6 +637,19 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 			GiftRefusalCode = Reason->ErrorCode;
 		}
 	}
+	if (PendingInventory.Type == AcCore::EInventoryActionType::None && !bUseDoneUncertain)
+	{
+		if (const auto* Said = std::get_if<AcCore::FCommunicationEvent>(&Message.Payload);
+			Said && Said->Type == AcCore::ECommunicationEventType::WeenieError &&
+			(!Said->Envelope || Said->Envelope->ObjectId == PlayerId))
+		{
+			if (const auto* Reason = std::get_if<AcCore::FCommunicationError>(&Said->Payload);
+				Reason && AcIsSpellCastWeenieError(Reason->ErrorCode))
+			{
+				NextCast.GetLog().NoteServerError(Reason->ErrorCode);
+			}
+		}
+	}
 	if (ObserveTargetedUseRefusal(Message, FPlatformTime::Seconds()))
 	{
 		return;
@@ -652,6 +665,11 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 	{
 		RynthUseDeadline = 0.0; // Rynth got this one too.
 		const bool bEndsCast = PendingInventory.Type == AcCore::EInventoryActionType::None && (CastAwaitingDone || SpellDeadline);
+		if (PendingInventory.Type == AcCore::EInventoryActionType::None && !bUseDoneUncertain)
+		{
+			const uint32* Code = std::get_if<uint32>(&Event->Payload);
+			NextCast.GetLog().NoteDone(Code ? *Code : 0u, CastAwaitingDone && bCastIgnoredOutsideMagic && Code && !*Code);
+		}
 		// UseDone is uncorrelated: with an item action also waiting, this one may be the item's.
 		if (CastAwaitingDone && PendingInventory.Type == AcCore::EInventoryActionType::None && !bUseDoneUncertain)
 		{
@@ -661,7 +679,7 @@ void FAcNativeSessionWorker::ObserveInventory(const AcCore::FInboundMessage& Mes
 			NextCast.NoteDone(Code ? *Code : 0u);
 			if (bCastIgnoredOutsideMagic && Code && !*Code)
 			{
-				PostGameplayNotice(TEXT("Enter magic combat mode before casting a spell."));
+				PostGameplayNotice(AcCastOutsideMagicNotice);
 			}
 			bCastIgnoredOutsideMagic = false;
 		}

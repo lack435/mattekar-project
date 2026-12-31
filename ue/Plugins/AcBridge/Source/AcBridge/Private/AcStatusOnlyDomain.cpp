@@ -433,7 +433,9 @@ FAcStatusOnlyPanelSnapshot UAcStatusOnlyDomain::BuildPanelSnapshot(const FAcFram
 				continue;
 			}
 			const EAcChatKind ColorKind = ChatLine.ColorKind.Get(ChatLine.Kind);
-			const FName Token = AcChatColors::TokenFor(ColorKind, ChatLine.ChatType);
+			const FName Token = ChatLine.ColorToken.IsSet()
+				? *ChatLine.ColorToken
+				: AcChatColors::TokenFor(ColorKind, ChatLine.ChatType);
 			const FLinearColor* ResolvedColor = Theme.Find(Token, bHighContrast);
 			FAcStatusOnlyChatEntry Entry;
 			Entry.Text = Trimmed;

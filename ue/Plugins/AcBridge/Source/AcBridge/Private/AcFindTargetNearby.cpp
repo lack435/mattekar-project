@@ -10,7 +10,8 @@ static constexpr uint32 GNearbyCorpseFlag = 0x2000;
 static constexpr uint32 GNearbyLifestoneFlag = 0x4000;
 static constexpr uint32 GNearbyPortalFlag = 0x40000;
 static constexpr uint32 GNearbyCreatureItemType = 0x10;
-static constexpr uint32 GNearbyPortalItemType = 0x10000000;
+static constexpr uint32 GNearbyPortalItemType = 0x10000;
+static constexpr uint32 GNearbyLifestoneItemType = 0x10000000;
 static constexpr uint32 GNearbySignIcons[] = {0x060012D3, 0x06002356};
 
 AcFindTarget::ENearbyKind AcFindTarget::ClassifyNearby(const FNearbyObject& Object)
@@ -31,7 +32,7 @@ AcFindTarget::ENearbyKind AcFindTarget::ClassifyNearby(const FNearbyObject& Obje
 	{
 		return ENearbyKind::Portal;
 	}
-	if (Object.DescriptionFlags & GNearbyLifestoneFlag)
+	if ((Object.ItemType & GNearbyLifestoneItemType) || (Object.DescriptionFlags & GNearbyLifestoneFlag))
 	{
 		return ENearbyKind::Lifestone;
 	}

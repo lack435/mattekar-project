@@ -38,11 +38,93 @@ void UAcAuthoredPropComponent::SettleOnTable()
 	bSupportSettled = false;
 	using namespace AcAuthoredProp;
 	const ERole Value = Role(Identity);
-	if (Cast<UInstancedStaticMeshComponent>(Source)) { return; }
 	// A dropped one the mirror already draws on the surface under it (#10202).
 	if (GetOwner()->ActorHasTag(AcGroundItemSettle::LoweredItemTag)) { return; }
 	// Offsets add to the parts' mount; measurements use the kit's own (setup) frame.
 	const FTransform Mount = PartMount();
+	// A prone corpse's baked mesh rests on Z=0 so it does not sink into flat dungeon floors (placed 0.5 cm up),
+	// and settles down onto slabs (CultistAltar top, ~3.4 cm down) or floors along its spine. Handles both
+	// single-component sources and instanced sources expanded into plain per-instance static mesh parts.
+	if (Value == ERole::UndeadSlab)
+	{
+		const auto* Instances = Cast<UInstancedStaticMeshComponent>(Source);
+		if (Parts.IsEmpty()) { return; }
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(AuthoredPropSupport), true);
+		Query.AddIgnoredComponent(Source.Get());
+		bool bAllSettled = true;
+		for (int32 Copy = 0; Copy < Parts.Num(); ++Copy)
+		{
+			UStaticMeshComponent* Part = Parts[Copy];
+			if (!IsValid(Part) || !Part->GetStaticMesh()) { bAllSettled = false; continue; }
+			FTransform BaseRel = Mount;
+			if (Instances)
+			{
+				if (Copy >= Instances->GetInstanceCount()) { bAllSettled = false; continue; }
+				FTransform InstTransform;
+				Instances->GetInstanceTransform(Copy, InstTransform, false);
+				BaseRel = Mount * InstTransform;
+			}
+			const double MeshMinZ = AcUtil::Lod0GeometryBox(*Part->GetStaticMesh()).Min.Z;
+			const FTransform WorldXform = BaseRel * Source->GetComponentTransform();
+			const double OriginBottomZ = WorldXform.TransformPosition(FVector(0., 0., MeshMinZ)).Z;
+			bool bFound = false;
+			double HighestZ = -TNumericLimits<double>::Max();
+			const double SampleYs[3] = {-40., 0., 40.};
+			for (double LocalY : SampleYs)
+			{
+				const FVector Base = WorldXform.TransformPosition(FVector(0., LocalY, MeshMinZ));
+				TArray<FHitResult> Hits;
+				if (!GetWorld()->LineTraceMultiByChannel(Hits, Base + FVector(0, 0, 5.), Base - FVector(0, 0, 10.),
+					ECC_Camera, Query)) { continue; }
+				for (const FHitResult& Hit : Hits)
+				{
+					const UPrimitiveComponent* Comp = Hit.GetComponent();
+					if (!Comp || Hit.bStartPenetrating) { continue; }
+					double SurfaceZ = Hit.ImpactPoint.Z;
+					if (!Comp->IsVisible())
+					{
+						const UAcAuthoredPropComponent* Support = nullptr;
+						TInlineComponentArray<UAcAuthoredPropComponent*> Overlays(Comp->GetOwner());
+						for (const UAcAuthoredPropComponent* Overlay : Overlays)
+						{
+							if (Overlay->Source == Comp && IsSupportSurface(Role(Overlay->Identity))) { Support = Overlay; break; }
+						}
+						if (!Support) { continue; }
+						double DrawnTop = -TNumericLimits<double>::Max();
+						for (const UStaticMeshComponent* SupportPart : Support->Parts)
+						{
+							if (IsValid(SupportPart) && SupportPart->IsVisible() && AcUtil::DrawnGeometryBox(*SupportPart).IsInsideXY(Base))
+							{
+								DrawnTop = FMath::Max(DrawnTop, AcUtil::DrawnGeometryBox(*SupportPart).Max.Z);
+							}
+						}
+						if (DrawnTop <= Base.Z - 10. || DrawnTop > Base.Z + 4.) { continue; }
+						SurfaceZ = DrawnTop;
+					}
+					else if (Hit.ImpactNormal.Z < 0.85) { continue; }
+					HighestZ = FMath::Max(HighestZ, SurfaceZ);
+					bFound = true;
+					break;
+				}
+			}
+			double CopyOffset = 0.;
+			if (bFound)
+			{
+				const double Gap = HighestZ + 0.05 - OriginBottomZ;
+				if (Gap >= -10. && Gap <= 4.)
+				{
+					CopyOffset = Gap;
+				}
+				else { bAllSettled = false; }
+			}
+			else { bAllSettled = false; }
+			const FVector LocalOffset = Source->GetComponentTransform().InverseTransformVector(FVector(0., 0., CopyOffset));
+			Part->SetRelativeLocation(BaseRel.GetLocation() + LocalOffset);
+		}
+		bSupportSettled = bAllSettled;
+		return;
+	}
+	if (Cast<UInstancedStaticMeshComponent>(Source)) { return; }
 	// The smith's upstairs alcove (room 0x034F0005, in Holtburg and Glenden Wood) stands its basin about a metre
 	// over a small table and up to half a metre beside it, past the table's edge (#7845). It centres over that
 	// table with sub-millimetre foot clearance, wherever the alcove stands; other basins keep their placement.

@@ -24,6 +24,7 @@
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
 #include "SkeletalRenderPublic.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRetainedPartHistoryTest,

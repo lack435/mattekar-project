@@ -5,6 +5,7 @@
 #include "AcSetupLightService.h"
 #include "AcTorchLight.h"
 #include "Components/PointLightComponent.h"
+#include "Engine/Scene.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ScopeExit.h"

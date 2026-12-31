@@ -66,6 +66,12 @@ static constexpr float GAcCameraPitchOverrideOff = -1000.0f;
 static constexpr float GAcCameraArmOverrideOff = -1.0f;
 static constexpr float GAcCameraYawOverrideOff = -1000.0f;
 
+static bool IsPassablePlacement(const FHitResult& Hit)
+{
+	const UPrimitiveComponent* Component = Hit.GetComponent();
+	return Component && Component->ComponentHasTag(AcUtil::PassablePlacementTag);
+}
+
 namespace
 {
 	// -5.6 is the Lumen remaster day anchor (ADR 0041; matched by UAcBridgeSettings, which owns
@@ -114,10 +120,10 @@ namespace
 	constexpr float MaxEyeHeightCm = 310.0f;
 	constexpr float CollisionSkinCm = 15.0f;
 
-	// A real wall for the camera: see AcUtil::IsOpaqueCameraBlocker (EnvCell portal faces are not).
+	// Picking and gamepad sight share the trace channel but keep their own occlusion rules.
 	bool IsCameraOccluder(const FHitResult& Hit)
 	{
-		return AcUtil::IsOpaqueCameraBlocker(Hit);
+		return !IsPassablePlacement(Hit) && AcUtil::IsOpaqueCameraBlocker(Hit);
 	}
 
 	// ac.CameraCollisionDebug names the mesh asset a hit lands on: component names alone are generated.
@@ -350,7 +356,8 @@ bool UAcCameraDomain::ResolveCollision(UWorld* World, const FVector& Pivot, cons
 	}
 	float BlockedDistance = FVector::Distance(Pivot, Desired);
 	bool bBlocked = false;
-	for (int32 Attempt = 0; Attempt < 16; ++Attempt)
+	int32 RejectedFaces = 0;
+	while (RejectedFaces < 16)
 	{
 		FHitResult Hit;
 		if (!World->LineTraceSingleByChannel(Hit, TraceStart, Desired, ECC_Camera, Params))
@@ -370,6 +377,14 @@ bool UAcCameraDomain::ResolveCollision(UWorld* World, const FVector& Pivot, cons
 			bBlocked = true;
 			break;
 		}
+		// Skipping a whole placement or batch makes progress without advancing
+		// the ray. Reserve the face limit for surfaces we have to step past.
+		if (IsPassablePlacement(Hit) && !Params.GetIgnoredComponents().Contains(Hit.GetComponent()->GetUniqueID()))
+		{
+			Params.AddIgnoredComponent(Hit.GetComponent());
+			continue;
+		}
+		++RejectedFaces;
 		TraceStart = Hit.Location + Direction;
 		if (FVector::DotProduct(Desired - TraceStart, Direction) <= 0.0f)
 		{

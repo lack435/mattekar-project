@@ -295,6 +295,8 @@ public:
 	 *  bridge fires ToggleCombatMode once. The cursor-cert harness's non-frida stance stimulus
 	 *  (ADR 0024 C1d-A); driven from the ac.Combat.Toggle console command. */
 	bool RequestCombatToggle(int32 Frames);
+	/** #10576: ask for one stance (retail's combat-mode value) rather than the other one. The native session's only. */
+	bool RequestCombatMode(uint32 Mode);
 
 	/** Publish a desired melee/missile slider value; the next client snapshot is authority. */
 	bool RequestAttackPower(float Power);
@@ -409,7 +411,7 @@ public:
 	void SetEjectedInputBlocked(bool bBlocked);
 	/** Track physical key transitions consumed by Original View's exclusive preprocessor. */
 	bool NotifyLegacyViewPhysicalKey(const FKey& Key, bool bDown,
-		const FModifierKeysState& Modifiers);
+		const FModifierKeysState& Modifiers, bool bRepeat = false);
 	/**
 	 * #4014: whether retail's keyboard focus is in one of its own text fields (chat entry, a book
 	 * page; CInputManager text mode). While it is, Original View claims no movement keys, so every
@@ -646,8 +648,13 @@ private:
 	 */
 	bool IsGameplayInputSuppressedOutsideRetailKeyboard() const
 	{
-		return bModalInputBlocked || bReviewInputBlocked || bCinematicInputBlocked || bLegacyViewInputBlocked ||
-			bEjectedInputBlocked || bApplicationInactive || bTextEntryInputBlocked;
+		return bCinematicInputBlocked || IsViewSwitchSuppressed();
+	}
+	/** What also holds back the Original View key. The free camera does not: it keeps its place across a switch (#10564). */
+	bool IsViewSwitchSuppressed() const
+	{
+		return bModalInputBlocked || bReviewInputBlocked || bLegacyViewInputBlocked || bEjectedInputBlocked ||
+			bApplicationInactive || bTextEntryInputBlocked;
 	}
 	/** Whether Key was down at a transition and has not been released since; its presses wait for that release. */
 	bool IsKeyAwaitingRelease(const FKey& Key) const
@@ -906,6 +913,8 @@ private:
 	TSet<FKey> LegacyViewReleasedKeys;
 	TSet<FKey> LegacyViewHeldMovementKeys;
 	TSet<FKey> LegacyViewRestoredMovementKeys;
+	/** Keys pressed for the free camera and not yet seen released: their repeats never reach the client. */
+	TSet<FKey> LegacyViewFlightKeys;
 	TMap<FKey, uint32> LegacyViewMovementBitsByKey;
 	uint32 LegacyViewMovementButtonMask = 0u;
 	FModifierKeysState CurrentModifierKeys;

@@ -989,6 +989,7 @@ def bare_broadleaf(material, asset, leaf, orchard=False, palette=None, birch=Fal
     random = helper(unreal.MaterialExpressionPerInstanceRandom, 2600, 2020)
 
     woodland = asset == 'temperate-woodland-broadleaf-tree'
+    weeping = asset == 'temperate-forked-weeping-tree'
 
     def fill(code):
         timber = 'Surface' if birch else 'Surface*float3(0.67,0.59,0.53)'
@@ -1050,6 +1051,39 @@ Surface=AcSpringPalette(Surface,Growth,Local,LEAF,TRANSMISSION,Variant,Variation
             # Use the same anchored 18 cm field as the larger trees. Open
             # gaps on exposed runs and retain thicker caps in fork pockets.
             code = code.replace('Snow*Load', 'Snow*Load*smoothstep(.26,.54,Noise+.32*Mask.b)')
+        if weeping and transmission == '0.0':
+            # Keep winter snow strictly on upper faces with a soft, multi-scale broken edge
+            # in the fork crotch and along upper limbs (no hard white oval, no 18 cm dotted dabs).
+            code = code.replace(LIMB_SNOW, '''\
+float3 CellC=floor(Local/44.0);
+float3 BlendC=frac(Local/44.0);
+BlendC=BlendC*BlendC*(3.0-2.0*BlendC);
+float NoiseC=0.0;
+for (int Corner=0; Corner<8; Corner++)
+{
+    float3 Offset=float3(Corner&1,(Corner>>1)&1,(Corner>>2)&1);
+    float3 Weight=lerp(1.0-BlendC,BlendC,Offset);
+    NoiseC+=Weight.x*Weight.y*Weight.z*frac(sin(dot(CellC+Offset,float3(12.9898,78.233,37.719)))*43758.5453);
+}
+float3 CellF=floor(Local/7.5);
+float3 BlendF=frac(Local/7.5);
+BlendF=BlendF*BlendF*(3.0-2.0*BlendF);
+float NoiseF=0.0;
+for (int Corner2=0; Corner2<8; Corner2++)
+{
+    float3 Offset=float3(Corner2&1,(Corner2>>1)&1,(Corner2>>2)&1);
+    float3 Weight=lerp(1.0-BlendF,BlendF,Offset);
+    NoiseF+=Weight.x*Weight.y*Weight.z*frac(sin(dot(CellF+Offset,float3(39.346,11.135,83.155)))*43758.5453);
+}
+float BarkLuma=dot(Surface,float3(0.299,0.587,0.114));
+float BarkRidge=smoothstep(0.05,0.22,BarkLuma);
+float Breakup=NoiseC*0.48+NoiseF*0.38+BarkRidge*0.14;
+float UpOnly=smoothstep(0.58,0.96,N.z+(Breakup-0.5)*0.56)*smoothstep(0.45,0.75,N.z);
+float SoftPatch=smoothstep(0.32,0.82,Breakup+0.12*saturate((N.z-0.72)*2.4));
+float TrunkRidgeMask=1.0-(1.0-smoothstep(0.76,0.90,N.z))*(1.0-smoothstep(355.0,400.0,Local.z));
+float Snow=UpOnly*SoftPatch*smoothstep(295.0,350.0,Local.z)*TrunkRidgeMask;
+float Load=lerp(0.14,0.68,smoothstep(0.10,0.88,Snow*0.70+NoiseF*0.30));
+''')
         node_pigment = pigment + autumn_code
         if transmission == '1.0' and not orchard:
             dry_base = _dry_base_for_transmission(material, source)

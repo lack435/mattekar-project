@@ -17,6 +17,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 
 static const FIntPoint TestDesktop(3840, 2160);
 /** What the Status Only tile left in a settings file (#9822). */

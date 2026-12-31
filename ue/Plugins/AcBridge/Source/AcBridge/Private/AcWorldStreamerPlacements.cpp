@@ -817,7 +817,8 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		++Advanced;
 		// No cube fallback: a building/prop whose mesh hasn't been imported is left out rather
 		// than dropping a placeholder cube into the town (matches terrain's no-placeholder policy).
-		if (IsBuildingPlacement(P))
+		const bool bBuilding = IsBuildingPlacement(P);
+		if (bBuilding)
 		{
 			MarkBuildingShell(LandblockWord, P);
 		}
@@ -925,6 +926,10 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		Mesh->bCastShadowAsTwoSided = true;
 		if (!bOutdoor) { Mesh->SetReceivesDecals(false); }
 		AcWorldStreamerPrivate::ConfigureStaticModel(*Mesh, P.ModelId);
+		if (bOutdoor && !bBuilding && !AcSeasonCollisionGuard::ModelCollides(Subsystem, P.ModelId))
+		{
+			Mesh->ComponentTags.AddUnique(AcUtil::PassablePlacementTag);
+		}
 		if (bDatPlacement)
 		{
 			AcUtil::EnableCameraCollision(Mesh);
@@ -1331,6 +1336,11 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 			Hism = AcWorldStreamerPrivate::CreateSceneryInstancedComponent(
 				*Actor, *Root, *MeshAsset, Batch.ModelId, Batch.Placements.Num(), StableGroupKey);
 			Batch.bPlain = IsDatMesh(Batch.ModelId, *MeshAsset);
+			const bool bSolid = AcSeasonCollisionGuard::ModelCollides(Subsystem, Batch.ModelId);
+			if (!bSolid)
+			{
+				Hism->ComponentTags.AddUnique(AcUtil::PassablePlacementTag);
+			}
 			if (!Batch.bPlain) // what follows was fitted to the prepared mesh
 			{
 				ApplyVolcanicPillarMaterial(Hism, LandblockWord, PresentationModelId);
@@ -1344,7 +1354,8 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 				ApplyVolcanicDeadTreeMaterial(Hism, LandblockWord, PresentationModelId);
 				AcSeasonVegetation::BindAutumnCrown(*Hism, *this, LandblockWord, PresentationModelId, bOasisBatch);
 				// A season retires a whole placement (fern dieback, lily retire) only without retail collision (#8621).
-				const bool bMayVanish = AcSeasonCollisionGuard::BindVanishPermission(*Hism, Subsystem, Batch.ModelId);
+				const bool bMayVanish = AcSeasonCollisionGuard::MayVanish(bSolid);
+				AcSeasonCollisionGuard::BindVanishPermission(*Hism, bMayVanish);
 				if (AcSeasonVegetation::IsGroundFlower(PresentationModelId) && bMayVanish)
 				{
 					Hism->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::GroundFlower, 1.0f);
