@@ -1,6 +1,8 @@
 #pragma once
 
+#include "AcQuietWorkPace.h"
 #include "Containers/Array.h"
+#include "Containers/StaticArray.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformProcess.h"
@@ -65,10 +67,26 @@ public:
 	bool IsWorkerRunning();
 	/** Any worker of this install, the one an earlier game started included. */
 	bool IsAnyWorkerRunning();
-	/** Ask any worker of this install to end now; it goes on where it was the next time. */
-	void StopWorker();
+	/** The same beside play: from another thread, unless a worker runs or another game of this install wants none now. */
+	void StartWorkerBesidePlay();
+	/** Some folder is neither ready nor failed. */
+	bool HasWork() const;
 
-	/** How the event that ends a worker is named for an install (BackgroundEnvironment.RootEventSuffix). */
+	/** What this game tells every worker of this install, until it says otherwise, closes or crashes. */
+	enum class ESays : uint8
+	{
+		/** At the server list: work at full speed, unless someone plays another game. */
+		Nothing,
+		/** A login waits for a folder: at full speed, whoever plays. */
+		LoginWaits,
+		/** Someone plays: work so that they do not notice. */
+		Playing,
+		/** Someone plays and needs the whole PC now: stand still. */
+		PlayingHold,
+	};
+	void Say(ESays What);
+
+	/** How the names that a worker listens to end for an install for an install (BackgroundEnvironment.RootEventSuffix). */
 	static FString FindEventSuffix(const FString& InstallRoot);
 
 private:
@@ -77,8 +95,18 @@ private:
 		FString Directory;
 		FAcFolderStatus Status;
 	};
+	enum class ESign : uint8
+	{
+		LoginWaits,
+		Hold,
+		Playing,
+		Count,
+	};
 	const FEntry* FindEntry(const FString& Directory) const;
 	FString FindWantedFile() const;
+	FString MakeWorkerArguments() const;
+	FString FindSignName(ESign Sign) const;
+	void Show(ESign Sign, bool bShown);
 
 	FString InstallRoot;
 	FString StatusFile;
@@ -86,6 +114,9 @@ private:
 	TArray<FEntry> Entries;
 	FString StatusText;
 	FProcHandle Worker;
+	/** Named objects of Windows, open while this game means them: they go with it, however it ends. */
+	TStaticArray<void*, static_cast<uint32>(ESign::Count)> Signs{InPlace, nullptr};
+	ESays Said = ESays::Nothing;
 	bool bOn = false;
 	/** Its file is lost, cannot be read or is damaged: nobody knows which folders wait, so none is ready. */
 	bool bUnknown = false;
@@ -122,8 +153,11 @@ struct FAcLobbyFolders
 	double NextStartSeconds = 0.0;
 	/** Workers started for no login since the lobby came up or Setup last showed a sign. */
 	int32 UnaskedStarts = 0;
-	/** The lobby is up, with no login going on: Setup may work. */
+	/** The lobby is up, with no login going on, or one waits for a folder: Setup may work at full speed. */
 	bool bMayWork = false;
+	/** From the login on. */
+	FAcQuietWorkPace Pace;
+	bool bWorkerSeen = false;
 	/** The development preview or a test set the states by hand. */
 	bool bPosed = false;
 

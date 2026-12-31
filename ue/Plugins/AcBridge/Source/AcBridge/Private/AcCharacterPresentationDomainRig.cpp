@@ -500,6 +500,11 @@ bool UAcCharacterPresentationDomain::ApplyAuthoritativeRuntimeRig(
 	{
 		bPartsChanged = true;
 	}
+	// A skirt a leg has let go of falls and settles after the body itself holds still.
+	if (UAcRetainedPartAnimInstance* Instance = Cast<UAcRetainedPartAnimInstance>(Component->GetAnimInstance()))
+	{
+		bPartsChanged |= Instance->IsSwinging();
+	}
 	if (State.AuthoritativePositionedFrame.IsSet() &&
 		State.AuthoritativePositionedFrame.GetValue() == PositionedFrame && !bPartsChanged)
 	{

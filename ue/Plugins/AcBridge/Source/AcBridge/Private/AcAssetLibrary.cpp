@@ -905,9 +905,10 @@ void UAcAssetLibrary::EndStreamedSetupMeshResidencyFrame(bool bRetainPrevious)
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
-void UAcAssetLibrary::SetSetupMeshProofResidency(uint32 SetupId, bool bResident)
+void UAcAssetLibrary::SetSetupMeshProofResidency(
+	uint32 SetupId, bool bResident, TOptional<uint32> PlacementVariant)
 {
-	if (SetupMeshResolver) { SetupMeshResolver->SetSetupMeshProofResidency(SetupId, bResident); }
+	if (SetupMeshResolver) { SetupMeshResolver->SetSetupMeshProofResidency(SetupId, bResident, PlacementVariant); }
 }
 #endif
 

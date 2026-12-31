@@ -2,8 +2,7 @@
 from pathlib import Path
 import sys
 
-assets = ('temperate-woodland-shrub', 'temperate-open-shrub', 'temperate-round-shrub',
-          'temperate-low-bush', 'temperate-violet-bush', 'temperate-gold-bush',
+assets = ('temperate-low-bush', 'temperate-violet-bush', 'temperate-gold-bush',
           'temperate-sparse-grass', 'temperate-world-fern', 'temperate-shrub-stones')
 importer = Path(__file__).with_name('import_temperate_wind_tree.py')
 sys.path.insert(0, str(importer.parent))

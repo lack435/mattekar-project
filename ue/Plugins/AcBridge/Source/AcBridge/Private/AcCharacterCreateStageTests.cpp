@@ -2,15 +2,19 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcAppearanceEditor.h"
 #include "AcCharacterCreateChoiceButton.h"
 #include "AcPreWorldScreenTestFixture.h"
 #include "AcTooltipWidget.h"
 #include "AcUiSlateTestHost.h"
 #include "Kit/AcUiButton.h"
+#include "Kit/AcUiRichTooltip.h"
 #include "Kit/AcUiStepper.h"
 #include "Kit/AcUiTabStrip.h"
 #include "Util/AcConsoleVariableOverride.h"
 
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/EditableTextBox.h"
 #include "Containers/Ticker.h"
 #include "Components/TextBlock.h"
@@ -25,6 +29,7 @@
 #include "Slate/WidgetRenderer.h"
 #include "Widgets/Text/STextBlock.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
 
 // #9476: the creator over its scene. The lists, the segmented gender and Back / Next drive the same draft and pages as
 // the steppers and tabs do; the face and the clothing are two panels with their own swatches; the arrows move the
@@ -362,6 +367,133 @@ bool FAcCharacterCreateStepKeyTest::RunTest(const FString&)
 	TestTrue(TEXT("a skill is trained"), Domain->StepCreation(EAcPreWorldCreationField::Skill, 0, 1));
 	TestEqual(TEXT("which its credits show"), Points->GetText().ToString(), FString(TEXT("6")));
 	TestEqual(TEXT("and the credits on the screen follow"), Painted(), FString(TEXT("6")));
+	return true;
+}
+
+// #10473: each attribute in the creator says what the Character window says of it, under the pointer and by keyboard.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterCreateAttributeHelpTest, "Mattekar.UI.PreWorld.CreateAttributeHelp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcCharacterCreateAttributeHelpTest::RunTest(const FString&)
+{
+	using namespace AcPreWorldScreenTests;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddWarning(TEXT("No Slate application: the creator's help is skipped"));
+		return true;
+	}
+	FAcConsoleVariableOverride Switch;
+	ON_SCOPE_EXIT { Switch.Restore(); };
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	ExpectNoPlayerFocus(*this);
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = CreateWidget<UAcPreWorldScreen>(Viewport.World, UAcPreWorldScreen::StaticClass());
+	if (!TestNotNull(TEXT("the screen"), Screen))
+	{
+		return false;
+	}
+	FAcPreWorldScreenTestAccess::Initialize(*Screen);
+	FAcUiSlateTestHost Host(Screen->TakeWidget(), FVector2D(1920.0, 1080.0));
+	ON_SCOPE_EXIT { static_cast<UWidget*>(Screen)->ReleaseSlateResources(true); };
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	// By the catalog's ids, where Quickness is 3 and Coordination 4; Self has no text.
+	TMap<uint32, FAcCharacterCatalogEntry> Definitions;
+	const TCHAR* const Descriptions[] = {TEXT("strong"), TEXT("hardy"), TEXT("quick"), TEXT("nimble"), TEXT("sharp")};
+	for (uint32 Id = 1u; Id <= 5u; ++Id)
+	{
+		Definitions.Add(Id).Description = Descriptions[Id - 1u];
+	}
+	FAcUiModelTestAccess::SetPreWorldAttributeDefinitions(*Domain, MoveTemp(Definitions));
+	Screen->SetPreWorldDomain(Domain);
+	OpenCreation(*Domain->GetModel());
+	FAcPreWorldScreenTestAccess::Tick(*Screen);
+	Click(*Screen, PageButtons[1]);
+	Host.Prepass();
+
+	const auto ReadHelp = [Screen](int32 Attribute)
+	{
+		const FAcUiRichTooltipContent Content = UAcTooltipWidget::GetRichContent(
+			Find<UWidget>(*Screen, *FString::Printf(TEXT("CreationAttribute%dRow"), Attribute)));
+		return Content.ToText().ToString();
+	};
+	const TCHAR* const Expected[] = {TEXT("strong"), TEXT("hardy"), TEXT("nimble"), TEXT("quick"), TEXT("sharp")};
+	const TCHAR* const Names[] = {TEXT("Strength"), TEXT("Endurance"), TEXT("Coordination"), TEXT("Quickness"), TEXT("Focus")};
+	for (int32 Attribute = 0; Attribute < 5; ++Attribute)
+	{
+		const FString Help = ReadHelp(Attribute);
+		TestTrue(FString::Printf(TEXT("%s has its own text (%s)"), Names[Attribute], *Help),
+			Help.Contains(Names[Attribute]) && Help.Contains(Expected[Attribute]));
+	}
+	TestEqual(TEXT("one without text has no tooltip"), ReadHelp(5), FString());
+
+	const UAcAppearanceEditor* const Editor = FAcPreWorldScreenTestAccess::GetAppearanceEditor(*Screen);
+	UWidget* const Arrow = Find<UWidget>(*Screen, TEXT("CreationAttribute1/Decrease"));
+	if (!TestNotNull(TEXT("the rows"), Editor) || !TestNotNull(TEXT("an attribute's arrow"), Arrow))
+	{
+		return false;
+	}
+	TestNull(TEXT("nothing focused: no help"), Editor->FindFocusedHelp());
+	FSlateApplication::Get().SetKeyboardFocus(Arrow->GetCachedWidget(), EFocusCause::Navigation);
+	TestEqual(TEXT("the keyboard on it: its row's help"), Editor->FindFocusedHelp(),
+		Find<UWidget>(*Screen, TEXT("CreationAttribute1Row")));
+
+	// The screen's own tick hands that row to the shared tooltip, which shows its text beside the row.
+	UAcTooltipWidget* Tooltip = nullptr;
+	for (TObjectIterator<UAcTooltipWidget> It; It; ++It)
+	{
+		if (It->GetWorld() == Viewport.World && !It->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			Tooltip = *It;
+		}
+	}
+	const UWidget* const Panel = Tooltip && Tooltip->WidgetTree ? Tooltip->WidgetTree->FindWidget(TEXT("TooltipPanel")) : nullptr;
+	const UCanvasPanelSlot* const PanelSlot = Panel ? Cast<UCanvasPanelSlot>(Panel->Slot) : nullptr;
+	if (TestNotNull(TEXT("the shared tooltip"), PanelSlot))
+	{
+		const FVector2D ScreenSize(1920.0, 1080.0);
+		Host.Paint(ScreenSize);
+		UAcTooltipWidget::SetPointerOverride(FVector2D(2.0, 2.0), false);
+		ON_SCOPE_EXIT { UAcTooltipWidget::SetPointerOverride(TOptional<FVector2D>(), false); };
+		const TSharedRef<SWidget> Layer = Tooltip->TakeWidget();
+		const FGeometry LayerGeometry = FGeometry::MakeRoot(ScreenSize, FSlateLayoutTransform());
+		const auto TickBoth = [&]()
+		{
+			FAcPreWorldScreenTestAccess::Tick(*Screen);
+			Layer->Tick(LayerGeometry, 0.0, 1.0f);
+		};
+		TickBoth();
+		TestEqual(TEXT("the focused row's help shows"), Panel->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		const FGeometry& Row = Find<UWidget>(*Screen, TEXT("CreationAttribute1Row"))->GetCachedGeometry();
+		const FVector2D RowMin(Row.GetAbsolutePosition());
+		const FVector2D RowMax = RowMin + FVector2D(Row.GetAbsoluteSize());
+		TestTrue(TEXT("the row has its place"), RowMax.X > RowMin.X && RowMax.Y > RowMin.Y);
+		TestEqual(TEXT("it stands beside the row"), PanelSlot->GetPosition(),
+			UAcTooltipWidget::FindPlaceBeside(FBox2D(RowMin, RowMax), Panel->GetDesiredSize(), ScreenSize));
+		FSlateApplication::Get().ClearKeyboardFocus();
+		TickBoth();
+		TestEqual(TEXT("and goes with the focus"), Panel->GetVisibility(), ESlateVisibility::Collapsed);
+	}
+	FSlateApplication::Get().ClearKeyboardFocus();
+	FSlateApplication::Get().SetKeyboardFocus(Arrow->GetCachedWidget(), EFocusCause::Mouse);
+	TestNull(TEXT("a click on it: the pointer's own"), Editor->FindFocusedHelp());
+	UWidget* const Unhelped = Find<UWidget>(*Screen, TEXT("CreationAttribute5/Decrease"));
+	if (TestNotNull(TEXT("the last attribute's arrow"), Unhelped))
+	{
+		FSlateApplication::Get().SetKeyboardFocus(Unhelped->GetCachedWidget(), EFocusCause::Navigation);
+		TestNull(TEXT("one without text: none"), Editor->FindFocusedHelp());
+	}
+
+	// Beside the row: right of it, else left, else under it, and always on the screen.
+	const FVector2D Size(300.0, 100.0);
+	const FVector2D Room(1280.0, 720.0);
+	const auto Place = [&](double MinX, double MinY, double MaxX, double MaxY)
+	{
+		return UAcTooltipWidget::FindPlaceBeside(FBox2D(FVector2D(MinX, MinY), FVector2D(MaxX, MaxY)), Size, Room);
+	};
+	TestEqual(TEXT("right of a row on the left"), Place(20.0, 200.0, 380.0, 240.0), FVector2D(390.0, 200.0));
+	TestEqual(TEXT("left of a row on the right"), Place(900.0, 200.0, 1260.0, 240.0), FVector2D(590.0, 200.0));
+	TestEqual(TEXT("on the screen at its foot"), Place(20.0, 700.0, 380.0, 720.0), FVector2D(390.0, 620.0));
+	TestEqual(TEXT("under a row as wide as the screen"), Place(10.0, 200.0, 1270.0, 240.0), FVector2D(10.0, 250.0));
 	return true;
 }
 

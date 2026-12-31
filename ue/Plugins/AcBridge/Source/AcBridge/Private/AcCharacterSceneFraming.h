@@ -34,8 +34,8 @@ struct FAcCharacterSceneFrame
 /** How a character stands in the picture behind character select and create (#9987). */
 namespace AcCharacterSceneFraming
 {
-	/** How near the camera stands: the whole figure down to its feet; cut around the knees with the place standing tall
-	 *  behind it, as a scene opens; its face. */
+	/** How near the camera stands: the whole figure down to its feet, as the server list and character select open;
+	 *  cut around the knees with the place standing tall behind it, as the creator opens; its face. */
 	inline constexpr float FullFigure = 0.0f;
 	inline constexpr float Usual = 0.4f;
 	/** Far enough for all of a drawn bow, which stands higher than the head, or an aimed crossbow, which reaches far to

@@ -1,0 +1,61 @@
+// The varied surroundings a worn garment's metal reflects (#10236), drawn by the PBR masters
+// (ue/Tools/build_creature_pilot_material.py). The ambient light, outdoors and in rooms, is retail's flat one, so metal
+// in the shade mirrors one colour. This scales the metal's reflectance by a pattern of a bright horizon and three soft
+// breaks in a darker sky. Only a material that asks for it (WornReflect) changes; the world and its light do not.
+
+#ifndef AC_METAL_REFLECTION_INCLUDED
+#define AC_METAL_REFLECTION_INCLUDED
+
+// The sky towards a unit direction (Z up), as a multiple of its average. Below the horizon metal reflects the
+// traced ground, which is as plain as the sky light on it, so a weaker copy of the pattern breaks that up too.
+float3 AcReflectedSky(float3 Direction, float Roughness)
+{
+	const float Up = abs(Direction.z);
+	const float Azimuth = atan2(Direction.y, Direction.x + (abs(Direction.x) < 1e-5 ? 1e-5 : 0));
+	const float Horizon = 0.9 * (exp(-(Up / 0.22) * (Up / 0.22)) - 0.5899 + 0.8123 * Up);
+	const float Breaks = cos(3 * Azimuth + 0.7) + 0.75 * cos(6 * Azimuth + 1.4) + 0.4 * cos(9 * Azimuth + 2.1)
+		+ 0.35 * cos(5 * Azimuth + 2.1 + 3 * Up);
+	const float Reach = smoothstep(0, 1, saturate((0.75 - Up) / 0.35)); // none overhead
+	const float Sky = lerp(0.6, 1, smoothstep(-0.35, 0, Direction.z));
+	// A rough reflection averages the pattern away: fitted to a GGX lobe.
+	const float Kept = exp(-5.8 * Roughness * Roughness);
+	// The wearer's own body shades the ground it stands on, which the traced ground does not know: without this a sunlit
+	// floor lights every plate that leans down brighter than the ones that face the sky.
+	// What light that shade has comes from the sky, so it is bluer than the lit ground: a yellow floor would otherwise turn
+	// steel to brass, blue to green and purple to pink.
+	const float3 Ground = lerp(float3(0.42, 0.5, 0.95), 1, smoothstep(-0.6, 0.02, Direction.z));
+	return Ground * (1 + 0.737 * Sky * Kept * (Horizon + Reach * Breaks));
+}
+
+// A strong dye lies over the steel like clear lacquer, whose own shine is white: metal alone would throw the sun back in the
+// dye's colour, and purple reads as foil. So where the surface mirrors the sun its colour runs toward neutral, the more so
+// the stronger the dye. Greys have no colour to lose, and gold is a metal whose shine is its own. Outdoors by day only.
+float3 AcLacquerShine(float3 Base, float Roughness, float3 Direction, float Shape)
+{
+	const float3 Sun = View.AtmosphereLightDirection[0].xyz;
+	const float High = max(Base.r, max(Base.g, Base.b));
+	const float Low = min(Base.r, min(Base.g, Base.b));
+	const float Dye = saturate((High - Low) / max(High, 1e-3) * 1.4 - 0.4) * saturate(High * 6);
+	const float Gold = saturate(2 * (min(Base.r, Base.g) - Base.b) / max(High, 1e-3));
+	const float Alpha = max(Roughness * Roughness, 0.05);
+	const float Lobe = pow(saturate(dot(Direction, Sun)), 0.3 / (Alpha * Alpha));
+	const float Outdoors = smoothstep(0.5, 0.95, Shape) * saturate(Sun.z * 5);
+	const float Coat = Dye * (1 - Gold) * Outdoors * (0.90 * Lobe + 0.10 * saturate(Direction.z));
+	return lerp(Base, lerp(dot(Base, float3(0.2126, 0.7152, 0.0722)), High, 0.7), Coat);
+}
+
+// Shape is the wearer's custom primitive data (UAcWorldStreamer::ReapplyMirroredOccupantLighting): less indoors, 0 in
+// Original View and while ac.WornReflection is 0.
+float3 AcMetalReflection(float3 Base, float Metallic, float Roughness, float3 Normal, float3 CameraVector, float Reflect, float Shape)
+{
+	const float Strength = saturate(Reflect) * saturate(Shape) * saturate(Metallic);
+	[branch] if (Strength <= 0)
+	{
+		return Base;
+	}
+	const float3 Direction = reflect(-normalize(CameraVector), normalize(Normal));
+	const float3 Shone = lerp(Base, AcLacquerShine(Base, saturate(Roughness), Direction, Shape), Strength);
+	return saturate(Shone * lerp(1, AcReflectedSky(Direction, saturate(Roughness)), Strength));
+}
+
+#endif

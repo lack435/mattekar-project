@@ -357,8 +357,16 @@ static void RunActionBarPreviewCommand(const TArray<FString>& Args, UWorld* Worl
 			Preview.bBand ? 1 : 0);
 		return;
 	}
+	if (Op == TEXT("empty"))
+	{
+		// #10473: no spell on any tab, as a new character's bar.
+		Domain->PreviewEmptyForTooling(true);
+		UE_LOG(LogAcUi, Display, TEXT("ac.ActionBar.Preview empty"));
+		return;
+	}
 	if (Op == TEXT("clear"))
 	{
+		Domain->PreviewEmptyForTooling(false);
 		Bar->ClearGridPreview();
 		Bar->ClearCombatMeterPreview();
 		UE_LOG(LogAcUi, Display, TEXT("ac.ActionBar.Preview clear shape=%s"), *Bar->GetGridShape().ToString());
@@ -370,7 +378,8 @@ static void RunActionBarPreviewCommand(const TArray<FString>& Args, UWorld* Worl
 static FAutoConsoleCommandWithWorldAndArgs GActionBarPreviewCommand(
 	TEXT("ac.ActionBar.Preview"),
 	TEXT("ac.ActionBar.Preview shape <columns> <rows> [horizontal|vertical] | combat <desired> [charge=<0..1>] [band] ")
-	TEXT("[release] [reckless] | clear -- show the spell bar at a shape and scroll, or the attack bar's meter in a pose, ")
+	TEXT("[release] [reckless] | empty | clear -- show the spell bar at a shape and scroll, the attack bar's meter in a ")
+	TEXT("pose, or the spell bar with no spell on it, ")
 	TEXT("for this session, never recorded or sent; clear puts them back."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunActionBarPreviewCommand));
 

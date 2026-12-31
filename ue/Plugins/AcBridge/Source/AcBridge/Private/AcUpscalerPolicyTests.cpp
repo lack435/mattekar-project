@@ -471,11 +471,15 @@ bool FAcUpscalerPolicyApplyTest::RunTest(const FString&)
 			}
 			// Portal space suspends the generator without touching the choice: a settings apply
 			// during the suspension keeps it off, and resuming brings back the level last applied.
-			SetFrameGenerationSuspended(true);
+			using enum EFrameGenerationHolder;
+			SetFrameGenerationSuspended(PortalSpace, true);
 			TestEqual(TEXT("suspended DLSS-FG is off"), Dlssg->GetInt(), 0);
 			Apply(Request, DlssFg);
 			TestEqual(TEXT("an apply while suspended keeps DLSS-FG off"), Dlssg->GetInt(), 0);
-			SetFrameGenerationSuspended(false);
+			SetFrameGenerationSuspended(CharacterScene, true);
+			SetFrameGenerationSuspended(PortalSpace, false);
+			TestEqual(TEXT("one holder is enough to keep DLSS-FG off"), Dlssg->GetInt(), 0);
+			SetFrameGenerationSuspended(CharacterScene, false);
 			TestEqual(TEXT("resumed DLSS-FG is on"), Dlssg->GetInt(), 1);
 			if (Frames != nullptr)
 			{

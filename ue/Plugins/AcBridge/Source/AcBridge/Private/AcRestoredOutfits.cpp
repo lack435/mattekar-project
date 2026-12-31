@@ -4,6 +4,7 @@
 #include "AcRuntimeTexture.h"
 
 #include "AcBridgeLog.h"
+#include "AcCharacterLod.h"
 #include "AcCreaturePilotSeams.h"
 #include "AcDomainProfile.h"
 #include "AcGarmentSeams.h"
@@ -27,8 +28,6 @@
 #include "Misc/Paths.h"
 #include "Util/AcManifest.h"
 
-// Screen size (UE's bounds-sphere measure) below which an outfit with a garment draws the garments' coarser levels.
-static constexpr float AcWornGarmentCoarseScreenSize = 0.3f;
 // Colour groups a garment's recolour unifies its authored colours into (cloth, trim, belt, lining, ...).
 static constexpr int32 AcWornColorClusterCount = 6;
 // Built outfits kept before rigs that went away are pruned and the oldest are dropped.
@@ -132,10 +131,10 @@ static void AcRegroupOutfitParts(FAcRuntimeSkeletalMeshData& Mesh, int32 FirstSl
 	}
 }
 
-// The outfit (and its coarse level) drawn in one flat colour per part: the garment master (it draws on skeletal meshes)
+// The outfit (and its coarser levels) drawn in one flat colour per part: the garment master (it draws on skeletal meshes)
 // with a one-texel base colour each, appended to SlotMaterials and rooted in OutRooted (a UPROPERTY) until the outfit
 // mesh holds them.
-static void AcPaintOutfitParts(UObject& Outer, FAcRuntimeSkeletalMeshData& Mesh, FAcRuntimeSkeletalMeshData* Coarse,
+static void AcPaintOutfitParts(UObject& Outer, FAcRuntimeSkeletalMeshData& Mesh, TArrayView<FAcRuntimeSkeletalMeshData> Coarser,
 	TArray<UMaterialInterface*>& SlotMaterials, TArray<TObjectPtr<UObject>>& OutRooted)
 {
 	UMaterialInterface* Flat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Mattekar/RuntimeContent/M_CreaturePilotPbr.M_CreaturePilotPbr"));
@@ -163,9 +162,9 @@ static void AcPaintOutfitParts(UObject& Outer, FAcRuntimeSkeletalMeshData& Mesh,
 		SlotMaterials.Add(Painted);
 	}
 	AcRegroupOutfitParts(Mesh, FirstSlot);
-	if (Coarse)
+	for (FAcRuntimeSkeletalMeshData& Level : Coarser)
 	{
-		AcRegroupOutfitParts(*Coarse, FirstSlot);
+		AcRegroupOutfitParts(Level, FirstSlot);
 	}
 }
 #endif
@@ -748,7 +747,7 @@ EAcRestoredOutfitResult UAcRestoredOutfits::FindOrBuild(uint32 SetupId, const FA
 #if !UE_BUILD_SHIPPING
 		if (Job->Error.IsEmpty())
 		{
-			AcPaintOutfitParts(*this, Job->Mesh, Job->bCoarse ? &Job->Coarse : nullptr, SlotMaterials, DebugPartObjects);
+			AcPaintOutfitParts(*this, Job->Mesh, Job->Coarser, SlotMaterials, DebugPartObjects);
 		}
 #endif
 		CutJoints(*Job);
@@ -818,8 +817,13 @@ void UAcRestoredOutfits::SetGarmentInputs(FOutfitJob& Job, TConstArrayView<FAcWo
 	Job.PartScales = PartScales;
 	Job.bWiden = AcWornWidenEnabled();
 	Job.bPlace = AcWornPlaceEnabled();
-	// A garment's coarser level draws far away, over the same body parts; one without draws its detail level there.
-	Job.bCoarse = Garments.ContainsByPredicate([](const FAcWornGarmentDraw& Garment) { return Garment.Coarse; });
+	// The garments' coarser levels draw far away, over the same body parts; one with fewer draws its last there.
+	int32 Coarser = 0;
+	for (const FAcWornGarmentDraw& Garment : Garments)
+	{
+		Coarser = FMath::Max(Coarser, Garment.Coarser.Num());
+	}
+	Job.Coarser.SetNum(Coarser);
 	// The parts' binds in the fit's space (under the rig root) and the retail meshes a garment covers, which it widens
 	// to (#4892).
 	Job.RootBind = RigPose[0];
@@ -848,9 +852,14 @@ void UAcRestoredOutfits::FitGarments(FOutfitJob& Job)
 	{
 		return;
 	}
-	if (Job.bCoarse)
+	TArray<TArray<FAcWornHingeBone>> HingeOfBone;
+	for (const FAcWornGarmentDraw& Garment : Job.Garments)
 	{
-		Job.Coarse = Job.Mesh;
+		HingeOfBone.Add(AcWornGarments::PlaceHinges(Garment, Job.Mesh, Job.Hinges));
+	}
+	for (FAcRuntimeSkeletalMeshData& Level : Job.Coarser)
+	{
+		Level = Job.Mesh;
 	}
 	TArray<const FAcRuntimeStaticMeshData*> RetailParts;
 	for (const TOptional<FAcRuntimeStaticMeshData>& Retail : Job.RetailParts)
@@ -861,8 +870,8 @@ void UAcRestoredOutfits::FitGarments(FOutfitJob& Job)
 	{
 		const FAcWornGarmentDraw& Garment = Job.Garments[Index];
 		const int32 Slot = Job.FirstGarmentSlot + Index;
-		// This body's widths against the body the garment was made on. Measured on the detail level and used for both, so
-		// the two levels keep one silhouette.
+		// This body's widths against the body the garment was made on. Measured on the detail level and used for all, so
+		// the levels keep one silhouette.
 		const TArray<FAcWornPartWidths>& Widths = Job.Widths.Add_GetRef(
 			AcWornGarments::MeasureRetailWidths(Garment.Covered, Job.PartBinds, Job.PartScales, RetailParts));
 		// The arm remap needs no reference: a garment without widths.json still takes it.
@@ -873,11 +882,18 @@ void UAcRestoredOutfits::FitGarments(FOutfitJob& Job)
 				Job.PartBinds, Widths, Reference, Job.bWiden, Job.bPlace)
 			: TArray<FAcWornPartWidening>());
 		FString Error;
-		if (!AcWornGarments::Bake(*Garment.Authored, *Garment.AuthoredRest, *Garment.Fitted, *Garment.BoneParts,
-				Garment.Covered, Widening, Job.RootBind, Slot, Job.Mesh, Error) ||
-			(Job.bCoarse && !AcWornGarments::Bake(Garment.Coarse ? *Garment.Coarse : *Garment.Authored,
-				*Garment.AuthoredRest, *Garment.Fitted, *Garment.BoneParts, Garment.Covered, Widening, Job.RootBind, Slot,
-				Job.Coarse, Error)))
+		const auto BakeLevel = [&](const FAcRuntimeSkeletalMeshData& Authored, FAcRuntimeSkeletalMeshData& Outfit)
+		{
+			return AcWornGarments::Bake(Authored, *Garment.AuthoredRest, *Garment.Fitted, *Garment.BoneParts, Garment.Covered,
+				Widening, Job.RootBind, Slot, Outfit, Error, HingeOfBone[Index]);
+		};
+		bool bBaked = BakeLevel(*Garment.Authored, Job.Mesh);
+		for (int32 Level = 0; bBaked && Level < Job.Coarser.Num(); ++Level)
+		{
+			bBaked = BakeLevel(Garment.Coarser.IsEmpty() ? *Garment.Authored
+				: *Garment.Coarser[FMath::Min(Level, Garment.Coarser.Num() - 1)], Job.Coarser[Level]);
+		}
+		if (!bBaked)
 		{
 			Job.Error = FString::Printf(TEXT("garment %s: %s"), *Garment.Directory, *Error);
 			return;
@@ -903,25 +919,34 @@ void UAcRestoredOutfits::CutJoints(FOutfitJob& Job)
 	{
 		GroupOfBone.Add(Bone);
 	}
+	for (const FAcGarmentHinge& Hinge : Job.Hinges)
+	{
+		GroupOfBone[Hinge.Bone] = Hinge.PelvisBone;   // a plate stays with the piece of the part it rides
+	}
 	FAcCreaturePilotSplit Split;
-	if (AcCreaturePilotSeams::Split(Job.Mesh, Job.bCoarse ? TConstArrayView<FAcRuntimeSkeletalMeshData>(&Job.Coarse, 1)
-			: TConstArrayView<FAcRuntimeSkeletalMeshData>(), GroupOfBone, Split, Job.SplitError, false))
+	if (AcCreaturePilotSeams::Split(Job.Mesh, Job.Coarser, GroupOfBone, Split, Job.SplitError, false))
 	{
 		Job.SplitError.Reset();
-		Job.Seams = FAcGarmentSeams::Build(Job.Mesh, Split);
+		Job.Seams = FAcGarmentSeams::Build(Job.Mesh, Split, Job.Hinges);
 		if (Job.Seams)
 		{
 			Job.Uncut = MoveTemp(Job.Mesh);
 			Job.Mesh = MoveTemp(Split.Render);
-			if (Job.bCoarse)
-			{
-				Job.Coarse = MoveTemp(Split.Coarser[0]);
-			}
+			Job.Coarser = MoveTemp(Split.Coarser);
 		}
 	}
-	else if (Job.SplitError.IsEmpty())
+	else
 	{
-		Job.SplitError = TEXT("its joints could not be cut");
+		if (Job.SplitError.IsEmpty())
+		{
+			Job.SplitError = TEXT("its joints could not be cut");
+		}
+		// Uncut, its plates still need posing.
+		Job.Seams = FAcGarmentSeams::Build(Job.Mesh, FAcCreaturePilotSplit(), Job.Hinges);
+		if (Job.Seams)
+		{
+			Job.Uncut = Job.Mesh;
+		}
 	}
 	Job.BoundsBasis = FAcRuntimeSkeletalMesh::MakeBoundsBasis(Job.Mesh);
 }
@@ -932,10 +957,8 @@ void UAcRestoredOutfits::FillBuffers(FOutfitJob& Job)
 	{
 		return;
 	}
-	const FAcRuntimeSkeletalMeshLod CoarseLod{&Job.Coarse, AcWornGarmentCoarseScreenSize};
 	FString Error;
-	Job.Prepared = FAcRuntimeSkeletalMesh::Prepare(Job.Mesh, Job.bCoarse
-		? TConstArrayView<FAcRuntimeSkeletalMeshLod>(&CoarseLod, 1) : TConstArrayView<FAcRuntimeSkeletalMeshLod>(), Error, Job.bKeepGeometry);
+	Job.Prepared = AcCharacterLod::PrepareMesh(Job.Mesh, Job.Coarser, FAcCharacterLodRule(), Error, Job.bKeepGeometry);
 	if (!Job.Prepared)
 	{
 		Job.Error = Error.IsEmpty() ? FString(TEXT("its buffers could not be filled")) : Error;

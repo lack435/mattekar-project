@@ -377,6 +377,14 @@ namespace AcItemReplacement
 		int32 Size, FRegionMap& OutMap, const TMap<uint32, uint32>* SurfaceMap = nullptr,
 		const FRegionColors* Colors = nullptr);
 
+	/** Build the region map from a payload's optional palette.json and regions-skin-cloth-metal.png (ADR 0045
+	 *  creature/worn format), matching each masked region's texels strictly inside its declared palette ranges.
+	 *  Returns false without logging when palette.json is absent; logs once and returns false on malformed or
+	 *  wrong-size files so callers fall back to BuildRegionMap. Unlisted or zero-reach regions keep NoIndex. */
+	bool LoadAuthoredRegionMap(const FString& Directory, int32 Lod,
+		TConstArrayView<const FAcRuntimePaletteIndexMap*> SectionMaps, int32 Size, const FRegionColors& Colors,
+		FRegionMap& OutMap);
+
 	/**
 	 * Surface swaps (#3254). A weenie's clothing base can move an item's own retail textures between its surfaces
 	 * (the Buadren drums deal their three totem textures out differently per drum), which no palette reproduces.

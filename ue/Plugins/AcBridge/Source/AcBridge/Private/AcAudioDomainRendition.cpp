@@ -645,7 +645,7 @@ UAcRuntimeSoundWave* UAcAudioDomain::ResolveRuntimeWaveArchive(
 	// does not fit the remaining budget, then re-resolve so the plan reason becomes the retreat.
 	FString Error;
 	uint64 StoredBytes = 0;
-	if (!RuntimeSoundArchive->GetStoredBytes(EAcRuntimeContentKind::Sound, Did, 0, StoredBytes, Error))
+	if (!RuntimeSoundArchive->GetPayloadBytes(EAcRuntimeContentKind::Sound, Did, 0, StoredBytes, Error))
 	{
 		RecordFailedRuntimeWaveRoute(static_cast<int32>(Did), OutResolution.RepresentationRouteId,
 			static_cast<uint8>(EMattekarRepresentationFallbackReason::RuntimeArchiveUnavailable));

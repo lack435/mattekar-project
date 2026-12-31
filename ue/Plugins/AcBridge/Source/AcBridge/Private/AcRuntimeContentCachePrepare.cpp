@@ -52,7 +52,7 @@ namespace AcRuntimeContentCachePrivate
 			uint64 ExistingCharge, TArray<uint8>& OutPayload, FPreparedBoundMesh& Out)
 		{
 			uint64 StoredBytes = 0;
-			if (!Archive->GetStoredBytes(Kind, SourceId, Variant, StoredBytes, Out.Error))
+			if (!Archive->GetPayloadBytes(Kind, SourceId, Variant, StoredBytes, Out.Error))
 			{
 				return false;
 			}

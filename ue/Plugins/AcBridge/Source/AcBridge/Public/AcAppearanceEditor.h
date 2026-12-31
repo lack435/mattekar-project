@@ -50,6 +50,8 @@ struct FAcPreWorldCreationChoiceRow
 	int32 NumericMaximum = 0;
 	int32 SliderMinimum = 0;
 	int32 SliderMaximum = 0;
+	/** What the row's tooltip says under its label (an attribute's description, #10473), for the pointer and for focus; empty for none. */
+	FString Help;
 };
 
 /**
@@ -145,6 +147,8 @@ public:
 	void ShowNumber(EAcPreWorldCreationField Field, int32 Index, int32 Value);
 	/** Pass on where the player's drag left a slider. The host calls it once a frame: a mouse moves many times in one (#10297). */
 	void ApplyHeldSlider();
+	/** The shown row with a tooltip whose control the keyboard or the pad came to (never by a click); null when none. */
+	UWidget* FindFocusedHelp() const;
 	/** The shown steppers, top to bottom. */
 	TArray<UAcUiStepper*> GetShownSteppers() const;
 	/** The shown swatches, top to bottom, where they are how the keyboard chooses (SetCompact); else none. */
@@ -180,6 +184,8 @@ private:
 	class UPanelWidget* FindOrAddPicker(EAcPreWorldCreationField Field);
 	/** Paint each shown picker. */
 	void PaintPickers(const TMap<int32, FAcPreWorldAppearancePicker>& Pickers);
+	/** Give Row's widget its tooltip, or take it away. */
+	void ShowHelp(const FAcPreWorldCreationChoiceRow& Row);
 	void HandleStep(UAcUiStepper& Stepper, int32 Direction);
 	/** A number row's value moved (an arrow, held or not, or a typed value): pass on by how much. */
 	void HandleNumberChanged(UAcUiStepper& Stepper, int32 Value);
@@ -206,6 +212,8 @@ private:
 	/** Longest shown choice label / value text recorded on the last ShowRows for dynamic sizing at large text scales. */
 	FString WidestChoiceLabel;
 	FString WidestChoiceValue;
+	/** The rows with a tooltip now, and what it says (FAcPreWorldCreationChoiceRow::Help), by row key. */
+	TMap<int32, FString> RowHelp;
 	/** Each compact row whole, by row key. */
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<UAcPadRow>> PadRows;
 	/** A number row's slider, by row key. */

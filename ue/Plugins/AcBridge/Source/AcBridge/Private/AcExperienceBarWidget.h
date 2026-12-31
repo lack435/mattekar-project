@@ -75,6 +75,7 @@ public:
 	void GetElementOptions(TArray<FAcHudElementOption>& OutOptions) const override;
 
 protected:
+	virtual bool PaintsFromCache() const override { return true; }
 	TSharedRef<SWidget> RebuildWidget() override;
 	void NativeConstruct() override;
 	void NativeDestruct() override;

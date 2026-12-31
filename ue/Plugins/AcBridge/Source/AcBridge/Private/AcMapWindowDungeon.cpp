@@ -136,7 +136,9 @@ void UAcMapWindow::SyncDungeonView()
 		DungeonTabTitle = Title;
 		UAcUiTabStrip* Tabs = WindowChrome->GetTabStrip();
 		Tabs->SetLabels(bAvailable ? TArray<FText>{ LOCTEXT("DerethTab", "Dereth"), Title } : TArray<FText>());
-		ShowDungeonView(bAvailable && (bEntered || bShowingDungeon));
+		// A window opened to show a place on Dereth (#10473) stays there.
+		const bool bShowsPlace = Owner && Owner->GetPlaceMark().IsSet();
+		ShowDungeonView(bAvailable && ((bEntered && !bShowsPlace) || bShowingDungeon));
 		return;
 	}
 	if (bShowingDungeon)

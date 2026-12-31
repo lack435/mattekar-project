@@ -17,6 +17,7 @@ from tools.rendition import cookless_missing_exports_v1 as missing_exports
 from tools.rendition import dat_overlay_v1
 from tools.rendition import dat_source_v1 as dat_source
 from tools.rendition import production_pack_v1 as production
+from tools.rendition import shared_archives_v1 as shared_archives
 from tools.rendition import strict_json
 
 # Under the checkout: the export caches tools/dev_custom_world.py fills.
@@ -62,7 +63,8 @@ def _slot_mismatch(slot_root: Path, base_id: str) -> str | None:
         return str(error)
     if record.value["built_against_base_content_id"] != base_id:
         return "it was built against another Base"
-    if {entry.relative_name for entry in record.loose} != {
+    if {entry.relative_name for entry in record.loose
+            if not entry.relative_name.startswith(f"AcAssets/{shared_archives.SHARED_DIRECTORY}/")} != {
             f"AcAssets/{name}" for name in production.RUNTIME_LOOSE_FILES}:
         return "the runtime loose contract changed"
     return None

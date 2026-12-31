@@ -96,20 +96,21 @@ void UAcLightingController::UpdateSunRays()
 	{
 		return;
 	}
-	// The atmosphere sun draws the visible disc, so the rays come from where the eye sees the sun.
-	// Its direction is the night-lifted sky light after dusk; the day fade below removes the rays
-	// well before that matters. Indoors (a dungeon shows no sky) the pass is skipped.
+	// The rays come from where the eye sees the sun's disc, and at dusk they fade with it.
+	// Indoors (a dungeon shows no sky) the pass is skipped.
 	// A zero ray length gathers nothing, so it switches the pass off like a zero strength.
 	const float Day = FMath::Clamp(1.0f - GetNightBlend(), 0.0f, 1.0f);
 	const float Length = FMath::Clamp(CVarSunRayLength.GetValueOnGameThread(), 0.0f, 1.0f);
 	const float Strength = LightingIndoors == 1 || Length <= 0.0f ? 0.0f
-		: FMath::Max(0.0f, CVarSunRays.GetValueOnGameThread()) * Day * Day;
+		: FMath::Max(0.0f, CVarSunRays.GetValueOnGameThread()) * Day * Day *
+			FMath::Min(1.0f, SkyBodyLights.Primary.Level) * // a light at a new place fades in (#10458)
+			VisibleSunDisc;
 	SetSunRaysEnabled(Strength > 0.0f);
 	if (Strength <= 0.0f)
 	{
 		return;
 	}
-	const FVector ToSun = -AtmosphereSun->GetActorForwardVector();
+	const FVector ToSun = SkyBodyLights.bDiscApart ? SkyBodyLights.DiscDir : -AtmosphereSun->GetActorForwardVector();
 	SunRaysMaterial->SetVectorParameterValue(TEXT("SunDirection"), FLinearColor(ToSun.X, ToSun.Y, ToSun.Z, 0.0f));
 	if (const ULightComponent* Light = AtmosphereSun->GetLightComponent())
 	{

@@ -20,6 +20,9 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMattekarStartup, Log, All);
 
+// Whether ApplyStreamlineStartupPolicy turned Streamline's initialization off.
+static bool GStreamlineDisabledByPolicy = false;
+
 static void ApplyStreamlineStartupPolicy()
 {
 	// The Default-phase game module runs after adapter selection and before the
@@ -33,8 +36,28 @@ static void ApplyStreamlineStartupPolicy()
 		IConsoleManager::Get().FindConsoleVariable(TEXT("r.Streamline.InitializePlugin")))
 	{
 		Initialize->Set(0, ECVF_SetByCode);
+		GStreamlineDisabledByPolicy = true;
 		UE_LOG(LogMattekarStartup, Log,
 			TEXT("Disabling Streamline PostEngineInit initialization for RHI vendor 0x%04x."), GRHIVendorId);
+	}
+}
+
+// StreamlineRHI starts before the policy above and creates its RHI object, but its ShutdownModule
+// frees that object only while the switch is on. Left off, the object lives until the C++ static
+// destructors, where it logs after the log is gone: every normal close ended as a crash (#10453).
+// Modules shut down last loaded first, so the PostEngineInit modules that never started have
+// already seen the switch off, and StreamlineRHI comes after this one.
+static void RestoreStreamlineForShutdown()
+{
+	if (!GStreamlineDisabledByPolicy)
+	{
+		return;
+	}
+	GStreamlineDisabledByPolicy = false;
+	if (IConsoleVariable* const Initialize =
+		IConsoleManager::Get().FindConsoleVariable(TEXT("r.Streamline.InitializePlugin")))
+	{
+		Initialize->Set(1, ECVF_SetByCode);
 	}
 }
 
@@ -271,6 +294,11 @@ public:
 	{
 		ApplyCrashReportPolicy();
 		ApplyStreamlineStartupPolicy();
+	}
+
+	void ShutdownModule() override
+	{
+		RestoreStreamlineForShutdown();
 	}
 };
 

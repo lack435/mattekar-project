@@ -2,6 +2,7 @@
 // public header and implemented across several translation units; this one owns only the item pass.
 
 #include "AcCharacterPresentationDomain.h"
+#include "AcCharacterPresentationUtilities.h"
 #include "AcCharacterTextureRemaps.h"
 
 #include "AcBridgeLog.h"
@@ -215,16 +216,8 @@ void UAcCharacterPresentationDomain::ApplyStaticItemRecolors(const AcBridgeFrame
 		uint32 PalHash = 0;
 		const int32 PaletteIndex = ShiftIdx
 			? AcUniformItemPalette(Frame, *ShiftIdx, CustomizationIndex.PalHashes, PalHash) : INDEX_NONE;
-		uint32 Signature = HashCombine(GetTypeHash(Mesh), HashCombine(PalHash, static_cast<uint32>(PaletteIndex)));
-		Signature = HashCombine(Signature, Object.weenie_class_id);
-		if (OverrideIdx != nullptr)
-		{
-			for (const int32 Index : *OverrideIdx)
-			{
-				const AcTextureOverride& Override = Frame.overrides[Index];
-				Signature = HashCombine(Signature, HashCombine(Override.old_tex, Override.new_tex));
-			}
-		}
+		const uint32 Signature = AcCharacterPresentationPrivate::ItemRecolorSignature(
+			Mesh, Object.weenie_class_id, PaletteIndex != INDEX_NONE, PalHash, OverrideIdx, Frame);
 		if (Existing != nullptr && Existing->Component.Get() == Component && Existing->Signature == Signature &&
 			(!Existing->bIncomplete || Existing->ResidentRevision == ResidentRevision) && !Existing->bRecolorPending &&
 			(Existing->bItemMaterial == !AcLiveItemMaterials(Existing->ItemMaterials).IsEmpty()))

@@ -137,13 +137,21 @@ bool FAcBiomeAuthoredMotionTest::RunTest(const FString&)
 	}
 	TestEqual(TEXT("fern uses delayed frond response"), Fern.Archetype, 1.0f);
 	for (const TCHAR* Species : {TEXT("species/herb-damiana"), TEXT("species/herb-myrrh"),
-		TEXT("species/desert-wind-grass"), TEXT("species/desert-spreading-grass"),
+		TEXT("species/desert-shrub"), TEXT("species/desert-dead-scrub"), TEXT("species/desert-spreading-grass"),
 		TEXT("species/desert-seedhead-grass"), TEXT("species/herb-wormwood")})
 	{
 		const FAcBiomeAuthoredMotion Motion = FAcBiomeAuthoredMotion::ForSpecies(Species);
 		TestTrue(TEXT("desert plants opt into bounded rooted motion"),
 			Motion.Strength > 0.0f && Motion.MaximumOffsetCm <= 6.0f);
 		TestFalse(TEXT("desert palette stays out of the temperate grass branch"), Motion.bShortGrass);
+		CheckCacheClass(Motion);
+	}
+	for (const TCHAR* Species : {TEXT("species/desert-wind-grass"), TEXT("species/dry-tuft")})
+	{
+		const FAcBiomeAuthoredMotion Motion = FAcBiomeAuthoredMotion::ForSpecies(Species);
+		TestTrue(TEXT("desert blades move within their clearance"),
+			Motion.Strength > 0.0f && Motion.MaximumOffsetCm > 0.0f && Motion.MaximumOffsetCm <= 9.0f);
+		TestFalse(TEXT("desert blades keep their straw palette"), Motion.bShortGrass);
 		CheckCacheClass(Motion);
 	}
 	CheckCacheClass(Fern);
@@ -181,7 +189,7 @@ bool FAcBiomeAuthoredMotionTest::RunTest(const FString&)
 		TEXT("species/desert-ironstone-chips"), TEXT("species/forest-moss-rock"), TEXT("species/forest-fallen-twigs"),
 		TEXT("species/forest-mushrooms"), TEXT("species/unknown"), TEXT("species/fern-clump"),
 		TEXT("species/desert-mineral-fragments"), TEXT("species/desert-palm-frond-litter"),
-		TEXT("species/desert-weathered-slab"), TEXT("species/desert-quartz-cluster"), TEXT("species/desert-dead-scrub")})
+		TEXT("species/desert-weathered-slab"), TEXT("species/desert-quartz-cluster")})
 	{
 		TestEqual(TEXT("rigid/unrequested species remain static"),
 			FAcBiomeAuthoredMotion::ForSpecies(Species).Strength, 0.0f);

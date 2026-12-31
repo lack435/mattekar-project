@@ -411,6 +411,22 @@ static UStaticMesh* CreatePreviewMesh(
           !AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/OlthoiLightOrgan/")) &&
             !AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/OlthoiMembraneDoor/")) &&
             !AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/OlthoiCeiling/")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertWindGrass")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertDryTuftClump")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertDryShrubCluster")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertDeadScrub")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertIronstoneChips")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertMineralFragments")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertWeatheredSlab")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertQuartzCluster")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertWildflowers")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertSpearRosette")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_HerbMyrrh")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertCurledLeafLitter")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertPalmFrondLitter")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertPavement/SM_DesertPavement_")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertWindfall/SM_Desert")) &&
+			!AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertPans/SM_Desert")) &&
            !AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertSandstone/")) &&
            !AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/LichenPillars/")) &&
            !AssetPath.StartsWith(TEXT("/Game/Mattekar/Rendition/WorldArt/FringedBulbs/")) &&
@@ -554,6 +570,10 @@ UStaticMesh* UAcHoltburgPreviewLibrary::BuildAppleBlossom(const TArray<FAcPrevie
 		Model.BuildSettings.bRecomputeNormals = false;
 		Model.BuildSettings.bUseFullPrecisionUVs = true;
 		Model.BuildSettings.bGenerateLightmapUVs = false;
+		Model.ReductionSettings.PercentTriangles = 1.0f;
+		Model.ReductionSettings.PercentVertices = 1.0f;
+		Model.ReductionSettings.MaxDeviation = 0.0f;
+		Model.ReductionSettings.BaseLODModel = Index;
 		Model.ScreenSize.Default = Levels[Index].ScreenSize;
 	}
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
@@ -563,6 +583,17 @@ UStaticMesh* UAcHoltburgPreviewLibrary::BuildAppleBlossom(const TArray<FAcPrevie
 	if (!Mesh->BuildFromMeshDescriptions(Descriptions, Params))
 	{
 		return nullptr;
+	}
+	for (int32 Index = 0; Index < Levels.Num(); ++Index)
+	{
+		const int32 ExpectedTriangles = Levels[Index].Triangles.Num() / 3;
+		const int32 BuiltTriangles = Mesh->GetNumTriangles(Index);
+		if (BuiltTriangles != ExpectedTriangles)
+		{
+			return RefusePreviewMesh(FString::Printf(
+				TEXT("Apple blossom LOD%d built %d triangles instead of authored %d"),
+				Index, BuiltTriangles, ExpectedTriangles));
+		}
 	}
 	auto AddSocket = [Mesh](FName Name, const FVector& Centre, const FString& Tag)
 	{

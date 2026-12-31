@@ -423,15 +423,44 @@ bool FMattekarBiomeProviderPlanTest::RunTest(const FString&)
 		FString(TEXT("/Game/Mattekar/Rendition/WorldArt/ForestFernClump/forest-fern-clump-v2/StaticMeshes/forest-fern-clump-v2.forest-fern-clump-v2")));
 	TestEqual(TEXT("Remastered Meso material is the forest fern's"), Resolution.MesoMaterialPath,
 		FString(TEXT("/Game/Mattekar/Rendition/WorldArt/ForestTallFern/M_ForestTallFern.M_ForestTallFern")));
-	// Every species drawn with a fern clump wears the fern surface; the desert tuft keeps the foliage one.
 	for (const TCHAR* Key : {TEXT("species/fern-clump"), TEXT("species/fern-clump-b"),
-		TEXT("species/holtburg-hill-fern"), TEXT("species/reed-clump"), TEXT("species/dry-tuft")})
+		TEXT("species/holtburg-hill-fern"), TEXT("species/reed-clump")})
 	{
 		const FMattekarBiomeSpeciesResolution* Fern = Resolution.Species.FindByPredicate(
 			[Key](const FMattekarBiomeSpeciesResolution& Species) { return Species.SpeciesKey == Key; });
-		const bool bDesert = FCString::Strcmp(Key, TEXT("species/dry-tuft")) == 0;
 		TestTrue(FString::Printf(TEXT("%s resolves its surface"), Key), Fern && Fern->MaterialPath.EndsWith(
-			bDesert ? TEXT("M_BiomeFoliage.M_BiomeFoliage") : TEXT("M_ForestTallFern.M_ForestTallFern")));
+			TEXT("M_ForestTallFern.M_ForestTallFern")));
+	}
+	for (const FString& Key : {FString(TEXT("species/dry-tuft")), FString(TEXT("species/desert-wind-grass")),
+		FString(TEXT("species/desert-shrub")), FString(TEXT("species/desert-dead-scrub"))})
+	{
+		const FMattekarBiomeSpeciesResolution* Plant = Resolution.Species.FindByPredicate(
+			[&Key](const FMattekarBiomeSpeciesResolution& Species) { return Species.SpeciesKey == Key; });
+		const bool bBlades = Key == TEXT("species/dry-tuft") || Key == TEXT("species/desert-wind-grass");
+		TestTrue(Key + TEXT(" keeps its plant surface"), Plant && Plant->MaterialPath.EndsWith(
+			bBlades ? TEXT("M_DesertBlades.M_DesertBlades") : TEXT("M_DesertTwigs.M_DesertTwigs")));
+		TestTrue(Key + TEXT(" supplies two distinct alternate shapes"), Plant && Plant->AlternateMeshPaths.Num() == 2 &&
+			Plant->AlternateMeshPaths[0] != Plant->AlternateMeshPaths[1] && !Plant->AlternateMeshPaths.Contains(Plant->MeshPath));
+	}
+	const TPair<FString, FString> DesertGroups[] = {
+		{TEXT("species/desert-wildflowers"), TEXT("M_DesertWildflowers")},
+		{TEXT("species/desert-spear-rosette"), TEXT("M_DesertSpearRosette")},
+		{TEXT("species/herb-myrrh"), TEXT("M_DesertMyrrh")},
+		{TEXT("species/desert-curled-leaf-litter"), TEXT("M_DesertLitter")},
+		{TEXT("species/desert-palm-frond-litter"), TEXT("M_DesertLitter")},
+		{TEXT("species/desert-ironstone-chips"), TEXT("M_DesertFragments")},
+		{TEXT("species/desert-mineral-fragments"), TEXT("M_DesertFragments")},
+		{TEXT("species/desert-weathered-slab"), TEXT("M_DesertBeds")},
+		{TEXT("species/desert-quartz-cluster"), TEXT("M_DesertQuartz")},
+	};
+	for (const TPair<FString, FString>& Group : DesertGroups)
+	{
+		const FMattekarBiomeSpeciesResolution* Row = Resolution.Species.FindByPredicate(
+			[&Group](const FMattekarBiomeSpeciesResolution& Species) { return Species.SpeciesKey == Group.Key; });
+		TestTrue(Group.Key + TEXT(" resolves its imported surface"), Row &&
+			Row->MaterialPath.EndsWith(Group.Value + TEXT(".") + Group.Value));
+		TestTrue(Group.Key + TEXT(" supplies two alternate shapes"), Row && Row->AlternateMeshPaths.Num() == 2 &&
+			Row->AlternateMeshPaths[0] != Row->AlternateMeshPaths[1] && !Row->AlternateMeshPaths.Contains(Row->MeshPath));
 	}
 	TestTrue(TEXT("authored species project"), !Resolution.Species.IsEmpty());
 	const TPair<const TCHAR*, const TCHAR*> OutcropMembers[] = {

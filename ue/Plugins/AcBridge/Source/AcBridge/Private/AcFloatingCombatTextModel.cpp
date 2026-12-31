@@ -360,6 +360,7 @@ void FAcFloatingCombatTextModel::Advance(float Seconds, float NumberTimeScale)
 	}
 	ClockSeconds += Seconds;
 	AcFloatingCombatText::ExpireRecentTargets(RecentTargets, ClockSeconds);
+	AcFloatingCombatText::ExpireRecentTargets(RecentSelections, ClockSeconds);
 	const float NumberSeconds = Seconds * FMath::Max(0.0f, NumberTimeScale);
 	for (FAcFloatingCombatTextEntry& Entry : Entries)
 	{
@@ -375,7 +376,7 @@ void FAcFloatingCombatTextModel::Clear()
 {
 	Entries.Reset();
 	RecentTargets.Reset();
-	LastSelection = AcFloatingCombatText::FRecentTarget();
+	RecentSelections.Reset();
 	ClockSeconds = 0.0;
 	bJitterRight = true;
 }
@@ -419,18 +420,26 @@ void FAcFloatingCombatTextModel::NoteSelection(const FString& Name, int64 Iid, c
 	{
 		return;
 	}
-	LastSelection.Name = Name;
-	LastSelection.Iid = Iid;
-	LastSelection.Seconds = ClockSeconds;
-	LastSelection.WorldHead = WorldHead;
-	LastSelection.bHasWorldHead = true;
+	AcFloatingCombatText::NoteRecentTarget(RecentSelections, Name, Iid, ClockSeconds);
+	RecentSelections[0].WorldHead = WorldHead;
+	RecentSelections[0].bHasWorldHead = true;
+}
+
+const AcFloatingCombatText::FRecentTarget* FAcFloatingCombatTextModel::FindKnownTarget(int64 Iid) const
+{
+	if (const AcFloatingCombatText::FRecentTarget* Hit = FindRecentTarget(Iid))
+	{
+		return Hit;
+	}
+	return RecentSelections.FindByPredicate([Iid](const AcFloatingCombatText::FRecentTarget& Target)
+	{
+		return Target.Iid == Iid;
+	});
 }
 
 const AcFloatingCombatText::FRecentTarget* FAcFloatingCombatTextModel::GetLastSelection() const
 {
-	const bool bFresh = LastSelection.Iid != 0 &&
-		ClockSeconds - LastSelection.Seconds <= AcFloatingCombatText::RecentTargetSeconds;
-	return bFresh ? &LastSelection : nullptr;
+	return RecentSelections.IsEmpty() ? nullptr : &RecentSelections[0];
 }
 
 void FAcFloatingCombatTextModel::SpawnAtWorld(int64 AnchorIid, const FVector& WorldPoint,

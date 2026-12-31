@@ -281,6 +281,8 @@ public:
 	 * from the recent targets so re-noting it each frame never outranks the creature you hit.
 	 */
 	void NoteSelection(const FString& Name, int64 Iid, const FVector& WorldHead);
+	/** A creature you hit or had selected lately, or null: where a skull stands when the creature's object has gone. */
+	const AcFloatingCombatText::FRecentTarget* FindKnownTarget(int64 Iid) const;
 	/** #2409: the last selection noted within RecentTargetSeconds, or null. */
 	const AcFloatingCombatText::FRecentTarget* GetLastSelection() const;
 
@@ -296,8 +298,8 @@ private:
 	TArray<FAcFloatingCombatTextEntry> Entries;
 	/** #2409: newest first. */
 	TArray<AcFloatingCombatText::FRecentTarget> RecentTargets;
-	/** #2409: the last selection noted (Iid 0: none). */
-	AcFloatingCombatText::FRecentTarget LastSelection;
+	/** The selections noted, newest first: Early Auto Target moves on before the killer's line lands (#10461). */
+	TArray<AcFloatingCombatText::FRecentTarget> RecentSelections;
 	/** Seconds advanced since the last Clear (the recent targets' clock). */
 	double ClockSeconds = 0.0;
 	/** Flips per spawn so neighbouring numbers lean opposite ways. */

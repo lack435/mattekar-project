@@ -2,6 +2,27 @@
 
 #include "AcRuntimeContentArchive.h"
 #include "AcRuntimeStaticMesh.h"
+#include "Misc/ScopeLock.h"
+#include "ac_bridge_protocol.h"
+
+TConstArrayView<uint32> FAcPaletteIndices::Counts() const&
+{
+	if (!Shared || Shared->Indices.IsEmpty()) { return {}; }
+	FScopeLock Lock(&Shared->CountsLock);
+	if (Shared->Counts.IsEmpty())
+	{
+		TArray<uint32> Counts;
+		for (const uint16 Index : Shared->Indices)
+		{
+			const int32 Entry = FMath::Min<int32>(Index, AC_PALETTE_MAX_COLORS - 1);
+			if (Entry >= Counts.Num()) { Counts.SetNumZeroed(Entry + 1); }
+			++Counts[Entry];
+		}
+		Counts.Shrink();
+		Shared->Counts = MoveTemp(Counts);
+	}
+	return Shared->Counts;
+}
 
 FAcTextureBorderClamp FAcRuntimeSkeletalMaterialSlot::FindSharedBorderClamp(
 	TConstArrayView<FAcRuntimeSkeletalMaterialSlot> Slots, uint32 SurfaceId, int32 Part)
@@ -246,7 +267,7 @@ namespace
 		uint64& OutStored)
 	{
 		OutStored = 0;
-		if (!Archive.GetStoredBytes(Kind, Id, Variant, OutStored, OutError))
+		if (!Archive.GetPayloadBytes(Kind, Id, Variant, OutStored, OutError))
 		{
 			return EAcSkeletalAssembleResult::Error;
 		}

@@ -34,14 +34,17 @@ bool FMattekarHardwareBenchmarkTierTest::RunTest(const FString&)
 	// tiers at a higher fraction -- never recommends more than DLSS/FSR for the same GPU.
 	for (const bool bVendor : {true, false})
 	{
-		TestEqual(TEXT("slowest hardware is Low"), RecommendTier(1.0f, bVendor), 0);
-		TestEqual(TEXT("fastest hardware is Epic"), RecommendTier(10000.0f, bVendor), 3);
+		for (const bool bAmd : {true, false})
+		{
+			TestEqual(TEXT("slowest hardware is Low"), RecommendTier(1.0f, bVendor, bAmd), 0);
+			TestEqual(TEXT("fastest hardware is Epic"), RecommendTier(10000.0f, bVendor, bAmd), 3);
+		}
 	}
 	int32 PreviousVendor = 0;
 	for (float Index = 1.0f; Index <= 2000.0f; Index *= 1.1f)
 	{
-		const int32 Vendor = RecommendTier(Index, true);
-		const int32 Tsr = RecommendTier(Index, false);
+		const int32 Vendor = RecommendTier(Index, true, false);
+		const int32 Tsr = RecommendTier(Index, false, false);
 		TestTrue(*FString::Printf(TEXT("tier never drops (index %.1f)"), Index), Vendor >= PreviousVendor);
 		TestTrue(*FString::Printf(TEXT("TSR never above DLSS/FSR (index %.1f)"), Index), Tsr <= Vendor);
 		PreviousVendor = Vendor;
@@ -57,10 +60,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FMattekarHardwareBenchmarkCalibrationTest::RunTest(const FString&)
 {
 	using namespace MattekarHardwareBenchmark;
-	// The whole rule (resolution multiplier and the committed rows) over the machines the rows
-	// were fitted to (DefaultScalability.ini [Mattekar.Benchmark]). The desktops land on the
-	// highest tier they held at 60 fps in the forest; the RTX 5050 Laptop at 3440x1440 is the
-	// Medium target (#1678, #1834). Power state is not an input: a laptop scores like a desktop.
+	// The whole rule (resolution multiplier and the committed rows) at the steady indices of the machines
+	// the rows were fitted to (DefaultScalability.ini [Mattekar.Benchmark], #10513). Power state is not an
+	// input: a laptop scores like a desktop (#1678).
 	struct FCalibrationCase
 	{
 		const TCHAR* Name = nullptr;
@@ -68,30 +70,89 @@ bool FMattekarHardwareBenchmarkCalibrationTest::RunTest(const FString&)
 		FIntPoint Output = FIntPoint::ZeroValue;
 		bool bVendorUpscaler = false;
 		int32 Tier = 0;
+		bool bAmd = false;
 	};
 	const FIntPoint Ultrawide(3440, 1440);
 	const FCalibrationCase Cases[] = {
-		{TEXT("RTX 4090 at 4K, DLSS: High"), 1050.0f, FIntPoint(3840, 2160), true, 2},
-		{TEXT("RTX 4090 at 4K, DLSS, lowest index run: High"), 940.0f, FIntPoint(3840, 2160), true, 2},
-		{TEXT("RTX 5070 Ti at 3440x1440, DLSS/FSR: High"), 726.0f, Ultrawide, true, 2},
-		{TEXT("RTX 3080 Ti at 3440x1440, DLSS/FSR: High"), 650.0f, Ultrawide, true, 2},
-		{TEXT("RTX 3080 Ti at 3440x1440, TSR: Medium"), 650.0f, Ultrawide, false, 1},
-		// The Medium target, at the index measured in the dev build and the #1678 packaged log.
-		{TEXT("RTX 5050 Laptop at 3440x1440, DLSS, dev index: Medium"), 291.1f, Ultrawide, true, 1},
-		{TEXT("RTX 5050 Laptop at 3440x1440, DLSS, packaged index: Medium"), 328.3f, Ultrawide, true, 1},
-		// Below 1080p the index is not boosted: High (58 fps measured), not Epic.
-		{TEXT("RTX 5050 Laptop at 1440x900, DLSS: High"), 292.4f, FIntPoint(1440, 900), true, 2},
-		// At 3440x1440 Medium starts at an index of ~265.2 (111 / 0.4186).
-		{TEXT("GPU just under Medium at 3440x1440"), 265.0f, Ultrawide, true, 0},
-		{TEXT("GPU just over Medium at 3440x1440"), 270.0f, Ultrawide, true, 1},
+		{TEXT("RTX 4090 at 4K, DLSS: Ultra"), 1828.8f, FIntPoint(3840, 2160), true, 3},
+		{TEXT("RTX 5070 Ti at 3440x1440, DLSS/FSR: Ultra"), 984.4f, Ultrawide, true, 3},
+		{TEXT("RTX 5070 Ti at 4K, DLSS/FSR: Medium"), 990.0f, FIntPoint(3840, 2160), true, 1},
+		{TEXT("RTX 3080 Ti at 3440x1440, DLSS/FSR: High"), 864.0f, Ultrawide, true, 2},
+		{TEXT("RTX 3080 Ti at 3440x1440, TSR: Medium"), 864.0f, Ultrawide, false, 1},
+		// An AMD card has its own Ultra line; without it this one would be offered Ultra at 52 fps.
+		{TEXT("RX 9070 XT at 3440x1440, FSR: High"), 1120.0f, Ultrawide, true, 2, true},
+		{TEXT("RX 9070 XT at 4K, FSR: Medium"), 1120.0f, FIntPoint(3840, 2160), true, 1, true},
+		{TEXT("RX 9070 XT at 2560x1440, FSR: Ultra"), 1120.0f, FIntPoint(2560, 1440), true, 3, true},
+		// The Medium target (#1678, #1834).
+		{TEXT("RTX 5050 Laptop at 3440x1440, DLSS: Medium"), 335.3f, Ultrawide, true, 1},
+		// Below 1080p the index is not boosted: High, not Ultra.
+		{TEXT("RTX 5050 Laptop at 1440x900, DLSS: High"), 335.3f, FIntPoint(1440, 900), true, 2},
+		{TEXT("GPU well under Medium at 3440x1440"), 250.0f, Ultrawide, true, 0},
 	};
 	for (const FCalibrationCase& Case : Cases)
 	{
 		TestEqual(Case.Name, RecommendTier(
-			ScaleGpuIndex(Case.RawGpuPerfIndex, Case.Output), Case.bVendorUpscaler), Case.Tier);
+			ScaleGpuIndex(Case.RawGpuPerfIndex, Case.Output), Case.bVendorUpscaler, Case.bAmd), Case.Tier);
 	}
-	TestTrue(TEXT("the laptop's dev index scales to ~122 at 3440x1440"),
-		FMath::IsNearlyEqual(ScaleGpuIndex(291.1f, Ultrawide), 121.9f, 0.1f));
+	return true;
+}
+
+// #10513: rounds as an RTX 3080 Ti gave them, from idle: each step of its clock looks steady.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMattekarHardwareBenchmarkSteadyIndexTest,
+	"Mattekar.Settings.HardwareBenchmark.SteadyIndex",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMattekarHardwareBenchmarkSteadyIndexTest::RunTest(const FString&)
+{
+	struct FStep
+	{
+		double Seconds = 0.0;
+		float Index = 0.0f;
+	};
+	// Each step in 10 ms rounds, the last until the check settles; Odd replaces every OddEvery-th round.
+	const auto Measure = [](const TArray<FStep>& Steps, int32 OddEvery = 0, float Odd = 0.0f, double RoundSeconds = 0.01)
+	{
+		MattekarHardwareBenchmark::FSteadyIndex Steady;
+		double StepEnd = 0.0;
+		int32 Round = 0;
+		for (int32 Step = 0; Step < Steps.Num(); ++Step)
+		{
+			StepEnd += Steps[Step].Seconds;
+			while (!Steady.IsSettled() && (Step == Steps.Num() - 1 || Steady.GetBusySeconds() < StepEnd))
+			{
+				++Round;
+				Steady.Add(RoundSeconds, OddEvery > 0 && Round % OddEvery == 0 ? Odd : Steps[Step].Index);
+			}
+		}
+		return Steady;
+	};
+	const MattekarHardwareBenchmark::FSteadyIndex Warm = Measure({{0.0, 845.0f}});
+	TestEqual(TEXT("a steady card"), Warm.GetIndex(), 845.0f);
+	TestTrue(TEXT("is done after little more than the hold"), Warm.GetBusySeconds() < 1.4);
+	const MattekarHardwareBenchmark::FSteadyIndex Cold = Measure({{0.14, 126.0f}, {0.19, 200.0f}, {0.22, 712.0f}, {0.0, 845.0f}});
+	TestEqual(TEXT("a card that speeds up in steps is read at its last"), Cold.GetIndex(), 845.0f);
+	TestTrue(TEXT("soon after it"), Cold.GetBusySeconds() < 1.9);
+	TestEqual(TEXT("one slow round in ten changes nothing"), Measure({{0.0, 845.0f}}, 10, 90.0f).GetIndex(), 845.0f);
+	TestEqual(TEXT("nor does one that reads far too fast"), Measure({{0.0, 845.0f}}, 10, 9000.0f).GetIndex(), 845.0f);
+	TestEqual(TEXT("a card another program slows for a while"), Measure({{0.4, 845.0f}, {0.0, 400.0f}}).GetIndex(), 845.0f);
+	TestEqual(TEXT("or at first"), Measure({{0.4, 400.0f}, {0.0, 845.0f}}).GetIndex(), 845.0f);
+	TestEqual(TEXT("a burst, as an RX 9070 XT has them, is not its speed"),
+		Measure({{0.6, 1120.0f}, {0.12, 1264.0f}, {0.0, 1120.0f}}).GetIndex(), 1120.0f);
+	TestEqual(TEXT("nor is the half speed it waits at before it climbs"),
+		Measure({{0.77, 625.0f}, {0.1, 700.0f}, {0.1, 850.0f}, {0.1, 1000.0f}, {0.0, 1120.0f}}).GetIndex(), 1120.0f);
+	const MattekarHardwareBenchmark::FSteadyIndex Slow = Measure({{0.0, 12.0f}}, 0, 0.0f, 0.2);
+	TestEqual(TEXT("a very slow card is read as well"), Slow.GetIndex(), 12.0f);
+	TestTrue(TEXT("in a few long rounds"), Slow.GetBusySeconds() < 2.3);
+
+	MattekarHardwareBenchmark::FSteadyIndex Climbing;
+	float Index = 100.0f;
+	while (!Climbing.IsSettled())
+	{
+		Climbing.Add(0.01, Index *= 1.01f);
+	}
+	TestTrue(TEXT("a card that never settles is given up after three seconds"), Climbing.GetBusySeconds() < 3.02);
+	TestTrue(TEXT("with its best, which trails so steep a climb by half the median's time"), Climbing.GetIndex() > Index * 0.85f);
 	return true;
 }
 
@@ -116,16 +177,24 @@ bool FMattekarHardwareBenchmarkThresholdRowTest::RunTest(const FString&)
 
 	// Mirror check: the fallback rows must match the committed ini, so a missing row is not
 	// a behaviour change.
-	for (const bool bVendor : {true, false})
+	struct FFallbackRow
+	{
+		const TCHAR* Key = nullptr;
+		TArray<float> Values;
+	};
+	const FFallbackRow Rows[] = {
+		{TEXT("VendorGpuThresholds"), DefaultVendorThresholds()},
+		{TEXT("AmdGpuThresholds"), DefaultAmdThresholds()},
+		{TEXT("TsrGpuThresholds"), DefaultTsrThresholds()}};
+	for (const FFallbackRow& Fallback : Rows)
 	{
 		FString Row;
 		TArray<float> Committed;
-		const TCHAR* Key = bVendor ? TEXT("VendorGpuThresholds") : TEXT("TsrGpuThresholds");
+		const TCHAR* Key = Fallback.Key;
 		TestTrue(*FString::Printf(TEXT("%s is committed"), Key),
 			GConfig->GetString(TEXT("Mattekar.Benchmark"), Key, Row, GScalabilityIni) &&
 			ParseThresholds(Row, Committed));
-		TestEqual(*FString::Printf(TEXT("%s matches its fallback"), Key), Committed,
-			bVendor ? DefaultVendorThresholds() : DefaultTsrThresholds());
+		TestEqual(*FString::Printf(TEXT("%s matches its fallback"), Key), Committed, Fallback.Values);
 	}
 	return true;
 }

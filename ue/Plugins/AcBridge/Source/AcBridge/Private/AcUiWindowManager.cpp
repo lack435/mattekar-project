@@ -177,6 +177,10 @@ FAcUiPanelZ UAcUiWindowManager::ResolvePanelZ(FName Id, EAcUiPresentSource Sourc
 			// ADR 0046 P5: the Edit HUD toolbar exists only while editing, over the edited HUD.
 			return FAcUiPanelZ{AcUiZBands::EditHudToolbar, AcUiZBands::EditHudToolbar};
 		}
+		if (Id == TEXT("Notifications"))
+		{
+			return FAcUiPanelZ{AcUiZBands::GameMessages, AcUiZBands::GameMessages};
+		}
 		if (Descriptor->DefaultZone == EAcUiZone::Notifications)
 		{
 			// Above every window in both layout modes (ADR 0046 s1).

@@ -76,7 +76,12 @@ static bool ReadRegion(const FJsonObject& Object, FAcCreaturePilotTintRegion& Ou
 	OutRegion.Reach = static_cast<float>(Reach);
 	if (Object.Values.Num() == 1 && Reach == 0) { return true; }
 	const TArray<TSharedPtr<FJsonValue>>* Ranges = nullptr;
-	if (Object.Values.Num() != 4 || !ReadColor(Object,TEXT("reference"),OutRegion.Reference) ||
+	double Curve = 0;
+	const bool bCurve = Object.HasField(TEXT("curve"));
+	if (bCurve && (!Object.TryGetNumberField(TEXT("curve"),Curve) || !FMath::IsFinite(Curve) || Curve <= 0 || Curve > 1))
+	{ OutError = TEXT("a palette.json region's curve is in (0, 1]"); return false; }
+	OutRegion.Curve = static_cast<float>(Curve);
+	if (Object.Values.Num() != (bCurve ? 5 : 4) || !ReadColor(Object,TEXT("reference"),OutRegion.Reference) ||
 		!ReadColor(Object,TEXT("authored"),OutRegion.Authored) || !Object.TryGetArrayField(TEXT("ranges"),Ranges) || Ranges->IsEmpty())
 	{ OutError = TEXT("a reaching palette.json region needs linear reference and authored colours in (0, 1] and palette ranges"); return false; }
 	return ReadRanges(*Ranges,OutRegion.Ranges,OutError);
@@ -156,6 +161,7 @@ FString AcWriteCreaturePilotPalette(const FAcCreaturePilotPalette& Palette)
 			Region->SetArrayField(TEXT("reference"),Color(Source.Reference));
 			Region->SetArrayField(TEXT("authored"),Color(Source.Authored));
 			Region->SetArrayField(TEXT("ranges"),WriteRanges(Source.Ranges));
+			if (Source.Curve > 0) { Region->SetNumberField(TEXT("curve"),Source.Curve); }
 		}
 		return Region;
 	};
@@ -211,12 +217,13 @@ void AcAccumulatePaletteTexels(const FAcRuntimePaletteIndexMap& Map, TConstArray
 
 void AcCountPaletteIndices(const FAcRuntimePaletteIndexMap& Map, bool bClipmap, TArray<uint32>& InOutCounts)
 {
-	for (const uint16 Index : Map.Indices)
+	const TConstArrayView<uint32> Counts = Map.Indices.Counts();
+	const int32 First = bClipmap ? 8 : 0;
+	if (Counts.Num() <= First) { return; }
+	if (InOutCounts.Num() < Counts.Num()) { InOutCounts.SetNumZeroed(Counts.Num()); }
+	for (int32 Index = First; Index < Counts.Num(); ++Index)
 	{
-		if (bClipmap && Index < 8) { continue; }
-		const int32 Clamped = FMath::Min<int32>(Index,AC_PALETTE_MAX_COLORS - 1);
-		if (Clamped >= InOutCounts.Num()) { InOutCounts.SetNumZeroed(Clamped + 1); }
-		++InOutCounts[Clamped];
+		InOutCounts[Index] += Counts[Index];
 	}
 }
 
@@ -281,8 +288,18 @@ TArray<int32> AcShiftedSlotPalettes(int32 SlotCount, const TMap<int32,TArray<int
 	return SlotPalettes;
 }
 
-FLinearColor AcCreatureRegionTint(const FLinearColor& Live, const FLinearColor& Reference, const FLinearColor& Authored)
+FLinearColor AcCreatureRegionTint(const FLinearColor& Live, const FLinearColor& Reference, const FLinearColor& Authored,
+	float Curve)
 {
+	if (Curve > 0)
+	{
+		auto Peak = [](const FLinearColor& Color) { return FMath::Max3(Color.R,Color.G,Color.B); };
+		const float LivePeak = FMath::Max(Peak(Live),1e-5f);
+		const float Share = FMath::Clamp(FMath::Pow(LivePeak / FMath::Max(Peak(Reference),1e-5f),Curve),0.05f,2.0f);
+		const float Scale = Peak(Authored) * Share / LivePeak;
+		auto Multiplier = [Scale](float Value, float Base) { return FMath::Max(Value * Scale / FMath::Max(Base,0.002f),0.0f); };
+		return FLinearColor(Multiplier(Live.R,Authored.R),Multiplier(Live.G,Authored.G),Multiplier(Live.B,Authored.B),1.0f);
+	}
 	auto Luma = [](const FLinearColor& Color) { return 0.2126f * Color.R + 0.7152f * Color.G + 0.0722f * Color.B; };
 	const float LiveLuma = FMath::Max(Luma(Live),1e-5f);
 	const float Brightness = FMath::Clamp(LiveLuma / FMath::Max(Luma(Reference),1e-5f),0.05f,2.0f);

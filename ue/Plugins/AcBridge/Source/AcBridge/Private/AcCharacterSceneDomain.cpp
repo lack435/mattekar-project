@@ -25,6 +25,7 @@
 #include "AcPreWorldModel.h"
 #include "AcRegionalScenery.h"
 #include "AcTeleportGate.h"
+#include "AcUpscalerPolicy.h"
 #include "AcWorldStreamer.h"
 #include "Algo/StableSort.h"
 #include "Camera/CameraActor.h"
@@ -40,6 +41,7 @@
 #include "MattekarPlayerSettings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "RHI.h"
 #include "Util/AcFrameMath.h"
 #include "ac_weather_presentation.h"
@@ -119,6 +121,7 @@ void UAcCharacterSceneDomain::Initialize(UAcBridgeSubsystem& Owner)
 void UAcCharacterSceneDomain::Deinitialize()
 {
 	Release();
+	AcUpscalerPolicy::SetFrameGenerationSuspended(AcUpscalerPolicy::EFrameGenerationHolder::CharacterScene, false);
 	bShown = false;
 	Figure = nullptr;
 	State.Reset();
@@ -130,6 +133,8 @@ void UAcCharacterSceneDomain::OnBridgeLost()
 {
 	// Every domain lets go of its world on this same call.
 	Release();
+	// Release leaves the picture that covers the way in.
+	AcUpscalerPolicy::SetFrameGenerationSuspended(AcUpscalerPolicy::EFrameGenerationHolder::CharacterScene, DrawsView());
 	if (State)
 	{
 		// None ticks until there is a session again.
@@ -770,6 +775,8 @@ const AcBridgeFrame* UAcCharacterSceneDomain::GetFrame() const
 const FAcFrameContextV2* UAcCharacterSceneDomain::BeginFrame(const FAcFrameContextV2& Session, bool& bOutReleased)
 {
 	bOutReleased = false;
+	// Before the world's first frame, and until the held picture has gone: portal space holds them off itself by then.
+	ON_SCOPE_EXIT { AcUpscalerPolicy::SetFrameGenerationSuspended(AcUpscalerPolicy::EFrameGenerationHolder::CharacterScene, DrawsView()); };
 	if (Session.bInWorld)
 	{
 		if (State && bDrawn && State->bLeaving)
@@ -1447,7 +1454,7 @@ void UAcCharacterSceneDomain::Release()
 	}
 	bDrawn = false;
 	State->Landmarks.Forget();
-	CloseUp = AcCharacterSceneFraming::Usual;
+	CloseUp = AcCharacterSceneFraming::FullFigure;
 	CameraShares = AcCharacterSceneFraming::FindShares(CloseUp);
 	CameraSharesRate = FVector3f::ZeroVector;
 	CameraArrival = CameraArrivalRate = CameraStep = CameraStepRate = 0.0f;

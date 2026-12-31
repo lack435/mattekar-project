@@ -237,14 +237,26 @@ namespace AcUpscalerPolicy
 	 */
 	FResolved Apply(const FRequest& Request, const FAvailability& Availability);
 
+	/** Who can hold the frame generators off. */
+	enum class EFrameGenerationHolder : uint8
+	{
+		PortalSpace = 1 << 0,
+		CharacterScene = 1 << 1,
+	};
+
 	/**
-	 * Hold every frame generator off without changing the player's choice, and give it back.
+	 * Hold every frame generator off without changing the player's choice, and give it back once no holder is left.
 	 * Portal space renders its covered world only a few times a second; a running generator
 	 * sees the frames between without depth or motion vectors and switches itself off and on
 	 * each time, re-creating its resources (#8607). Apply honours the suspension and records
-	 * the choice; resuming switches on what the last Apply chose.
+	 * the choice; resuming switches on what the last Apply chose. The character scene holds a
+	 * picture over the frame after a generator has taken its copy of it, so the frames it would
+	 * generate show what is under that picture (#10533).
 	 */
-	void SetFrameGenerationSuspended(bool bSuspended);
+	void SetFrameGenerationSuspended(EFrameGenerationHolder Holder, bool bHolds);
+#if WITH_DEV_AUTOMATION_TESTS
+	bool IsFrameGenerationSuspendedForTests();
+#endif
 
 	/** FSR frame generation is on, but the plugin reports that it generates no frames (#10107). */
 	bool IsFsrFrameGenerationNotRunning();

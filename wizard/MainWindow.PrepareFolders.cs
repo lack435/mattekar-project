@@ -10,7 +10,22 @@ namespace ACSetupWizard;
 // another Setup asks for it, and goes on where it was the next time it is started.
 public partial class MainWindow
 {
-    private static readonly TimeSpan WantedPollTime = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan PacePollTime = TimeSpan.FromMilliseconds(200);
+    private const int WantedPollTurns = 3;
+    private const int ConditionPollTurns = 25;
+
+    /// <summary>Held still this long, the worker ends and gives its memory back; the game starts it again later.</summary>
+    private static readonly TimeSpan LongestHold = TimeSpan.FromMinutes(5);
+
+    // The exporter takes up to 2.5 GB beside a game. It starts with room to spare and ends before the PC runs short.
+    private const ulong MemoryToStart = 4UL << 30;
+    private const ulong MemoryToGoOn = 3UL << 29;
+    private const long DriveSpaceToGoOn = 2L << 30;
+    private const int PatienceBesideGame = 20;
+
+    /// <summary>This process's job; null in a Setup with a window and in tests, which prepare nothing beside a game.</summary>
+    private QuietWork? _work;
+    private bool _isBesideGame;
 
     /// <summary>The free bytes of the install's drive; a test makes it full.</summary>
     internal Func<DriveInfo, long> FreeSpace { get; init; } = drive => drive.AvailableFreeSpace;
@@ -27,6 +42,7 @@ public partial class MainWindow
         try
         {
             _installRoot = PlayerLayout.RootForInstalledCommand(_fixedRoot);
+            _work = QuietWork.Join();
             await RunPrepareFoldersAsync(_installRoot);
         }
         catch (Exception exception)
@@ -103,6 +119,7 @@ public partial class MainWindow
         {
             if (WaitHandle.WaitAny([hardStop, prepareStop, stop.Token.WaitHandle]) < 2)
             {
+                _work?.End();
                 stop.Cancel();
             }
         });
@@ -135,6 +152,10 @@ public partial class MainWindow
     private async Task<bool> PrepareNextFolderAsync(string root, Action<string> note, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (await WaitForPaceAsync(root, note, ct) is not FolderPace pace)
+        {
+            return false;
+        }
         using FileStream? setupLock = PlayerLayout.TryLock(root);
         if (setupLock is null)
         {
@@ -155,6 +176,7 @@ public partial class MainWindow
             note($"{version} is installed now; its own Setup prepares its folders");
             return false;
         }
+        SetPace(isBesideGame: pace == FolderPace.Quiet);
         WaitingFolders.RepairStatus(root, version, folders);
         if (WaitingFolders.Next(root, version) is not WaitingFolder waiting)
         {
@@ -163,28 +185,34 @@ public partial class MainWindow
             return false;
         }
         bool isWanted = IsWanted(root, waiting.Path);
-        if (!isWanted && !WaitingFolders.WorksUnasked(root))
+        bool isUnasked = !isWanted || _isBesideGame;   // a request can outlive its login
+        if (isUnasked && !WaitingFolders.WorksUnasked(root))
         {
             note("background updates are off; a folder waits until a login needs it");
             return false;
         }
-        if (!isWanted && BackgroundEnvironment.IsNetworkMetered())
+        if (isUnasked && BackgroundEnvironment.IsNetworkMetered())
         {
             note("the network is metered; a folder waits until a login needs it");
             return false;   // its world set and maps may have to be downloaded
         }
-        if (!isWanted && BackgroundEnvironment.IsBatterySaverOn())
+        if (isUnasked && BackgroundEnvironment.IsBatterySaverOn())
         {
             note("battery saver is on; not preparing folders now");
             return false;
         }
+        if (_isBesideGame && WhyNotBesideGame(root, MemoryToStart) is string unfit)
+        {
+            note($"{unfit}; not preparing folders beside the game now");
+            return false;
+        }
 
         PlayerDatFolder folder = folders.First(saved => DatFolderSlots.SamePath(saved.Path, waiting.Path));
-        note($"preparing {folder.Name} for {version}{(isWanted ? " (the player waits for it)" : "")}");
+        note($"preparing {folder.Name} for {version}{(_isBesideGame ? " quietly, beside the game" : isWanted ? " (the player waits for it)" : "")}");
         // Written before anything else: from here the folder is not ready until every part of it is there.
         WaitingFolders.Record(root, version, waiting with { State = WaitingFolder.Preparing, Percent = 0, Step = null, Reason = null });
         using CancellationTokenSource pass = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Task wantedWatch = WatchWantedFolderAsync(root, waiting.Path, pass);
+        Task<(string Why, bool MayGoOn)?> watch = Task.Run(() => WatchPassAsync(root, waiting.Path, pass));
         string? problem = null;
         bool isShort = false;
         try
@@ -206,13 +234,14 @@ public partial class MainWindow
         }
         bool stopped = pass.IsCancellationRequested;
         pass.Cancel();
-        await wantedWatch;
+        (string Why, bool MayGoOn) end = await watch ?? ("it was stopped", true);
+        SetPace(isBesideGame: false);
         if (stopped)
         {
             WaitingFolders.Record(root, version, waiting with { State = WaitingFolder.Waiting, Percent = 0, Step = null });
             ct.ThrowIfCancellationRequested();
-            note($"{folder.Name} waits: the player wants another folder first");
-            return true;
+            note($"{folder.Name} waits: {end.Why}");
+            return end.MayGoOn;
         }
         if (problem is not null)
         {
@@ -250,7 +279,7 @@ public partial class MainWindow
         int workers = PassBudget(1, lowPriority: false, ParallelFolderBudget.HasNoSeekPenalty(cache)).ExportWorkersPerFolder;
         string? defaultId = PlayerDatFolders.Default(settings.DatFolders)?.Id;
         int code = await RunContentPassAsync(tools, cache, folder.Path, ct,
-            new(defaultId == folder.Id, null, earlierLocal, ExportWorkers: workers, ReuseHeldSlot: true));
+            new(defaultId == folder.Id, null, earlierLocal, ExportWorkers: workers, LowPriority: _isBesideGame, ReuseHeldSlot: true));
         ct.ThrowIfCancellationRequested();
         if (code != 0 || DatFolderSlots.PreparedBaseKey(tools, folder.Path) is null)
         {
@@ -283,7 +312,8 @@ public partial class MainWindow
             .Select((input, index) => new ContentPass($"server overlay {index + 1}", folder.Path, IsDefault: false, input.Overlay)).ToArray();
         if (servers.Length > 0)
         {
-            await PrepareServerOverlaysAsync(tools, cache, servers, earlierLocal, isRepair: false, new SetupStageTimer(), ct, lowPriority: false);
+            await PrepareServerOverlaysAsync(tools, cache, servers, earlierLocal, isRepair: false, new SetupStageTimer(), ct,
+                lowPriority: _isBesideGame);
             foreach (ContentPass server in servers.Where(server =>
                 DatFolderSlots.PreparedSlotKey(tools, folder.Path, server.Overlay) is not null))
             {
@@ -324,7 +354,7 @@ public partial class MainWindow
         }
         using HttpClient http = ChannelInstaller.CreateHttpClient();
         await StageMapAsync(tools, dat, game, previousGame: null, new Uri(settings.BaseUrl, UriKind.Absolute), manifest,
-            new ChannelInstaller(http), source, [], overlay: null, cache,
+            new ChannelInstaller(http) { Throttle = FolderThrottle() }, source, [], overlay: null, cache,
             MapSourceIdentityCache.CaptureInputs(dat, cache, includeLastServerOverlay: false), stages: null, ct,
             missingLandblocks, fingerprint);
     }
@@ -341,24 +371,112 @@ public partial class MainWindow
     private static bool IsWanted(string root, string folder) =>
         WaitingFolders.ReadWanted(root) is string wanted && DatFolderSlots.SamePath(wanted, folder);
 
-    /// <summary>End the running folder once the player waits for another one that is not ready.</summary>
-    private static async Task WatchWantedFolderAsync(string root, string running, CancellationTokenSource pass)
+    /// <summary>Work from here on at full speed, or as little as a game beside it can feel.</summary>
+    private void SetPace(bool isBesideGame)
     {
+        _isBesideGame = isBesideGame;
+        BoundedProcessRunner.Patience = isBesideGame ? PatienceBesideGame : 1;
+        // The exporter takes its thread count from this.
+        Environment.SetEnvironmentVariable("DOTNET_PROCESSOR_COUNT", isBesideGame
+            ? QuietWork.QuietThreads(Environment.ProcessorCount).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
+        _work?.Begin(isBesideGame);
+    }
+
+    private BandwidthThrottle? FolderThrottle() => _isBesideGame ? new() : null;
+
+    /// <summary>How to work now, once no game asks for quiet. Null when that takes too long.</summary>
+    private static async Task<FolderPace?> WaitForPaceAsync(string root, Action<string> note, CancellationToken ct)
+    {
+        Stopwatch held = Stopwatch.StartNew();
+        FolderPace pace;
+        while ((pace = QuietWork.ReadPace(root)) == FolderPace.Held)
+        {
+            if (held.Elapsed > LongestHold)
+            {
+                note("the running game needs the PC to itself; the rest waits for the next time");
+                return null;
+            }
+            await Task.Delay(PacePollTime, ct);
+        }
+        return pace;
+    }
+
+    /// <summary>Why nothing may run beside a game now, or null.</summary>
+    private string? WhyNotBesideGame(string root, ulong memoryNeeded)
+    {
+        ulong memory = ParallelFolderBudget.AvailableMemoryBytes();
+        return _work is null ? "Windows gives no control over the work"
+            : BackgroundEnvironment.IsOnBattery() ? "the PC runs on its battery"
+            : BackgroundEnvironment.IsBatterySaverOn() ? "battery saver is on"
+            : BackgroundEnvironment.IsNetworkMetered() ? "the network is metered"
+            : memory < memoryNeeded ? $"only {memory >> 20:N0} MB of memory are free"
+            : FreeSpace(new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!)) < DriveSpaceToGoOn ? "the drive is nearly full"
+            : null;
+    }
+
+    /// <summary>Keep the running folder at its pace, and end it once the player waits for another one that is not
+    /// ready, a game starts or ends playing, or the PC cannot spare the work. Returns why it ended it, and whether the
+    /// worker goes on with the next one.</summary>
+    private async Task<(string Why, bool MayGoOn)?> WatchPassAsync(string root, string running, CancellationTokenSource pass)
+    {
+        (string, bool) End(string why, bool mayGoOn)
+        {
+            _work?.End();
+            pass.Cancel();
+            return (why, mayGoOn);
+        }
+        Stopwatch held = new();
+        TimeSpan heldInAll = TimeSpan.Zero;
         try
         {
-            while (true)
+            for (int turn = 1; ; turn++)
             {
-                await Task.Delay(WantedPollTime, pass.Token);
-                if (WaitingFolders.ReadWanted(root) is string wanted && !DatFolderSlots.SamePath(wanted, running)
+                await Task.Delay(PacePollTime, pass.Token);
+                FolderPace pace = QuietWork.ReadPace(root);
+                if (_isBesideGame != (pace != FolderPace.Full))
+                {
+                    return End(_isBesideGame ? "the game no longer needs it quiet" : "a game is played now", true);
+                }
+                if (_isBesideGame)
+                {
+                    _work?.Keep(pace == FolderPace.Held);
+                    if (pace == FolderPace.Held)
+                    {
+                        held.Start();
+                    }
+                    else
+                    {
+                        heldInAll += held.Elapsed;
+                        held.Reset();
+                    }
+                    if (held.Elapsed > LongestHold)
+                    {
+                        return End("the running game needs the PC to itself", false);
+                    }
+                    if (turn % ConditionPollTurns == 0 && WhyNotBesideGame(root, MemoryToGoOn) is string unfit)
+                    {
+                        return End(unfit, false);
+                    }
+                }
+                if (turn % WantedPollTurns == 0 && WaitingFolders.ReadWanted(root) is string wanted
+                    && !DatFolderSlots.SamePath(wanted, running)
                     && WaitingFolders.List(root).Any(folder => DatFolderSlots.SamePath(folder.Path, wanted)))
                 {
-                    pass.Cancel();
-                    return;
+                    return End("the player wants another folder first", true);
                 }
             }
         }
         catch (OperationCanceledException)
         {
+            return null;
+        }
+        finally
+        {
+            if (_isBesideGame)
+            {
+                TimeSpan still = heldInAll + held.Elapsed;
+                Dispatcher.Invoke(() => Log($"[folders] held still for the game for {still.TotalSeconds:N0} s of it"));
+            }
         }
     }
 

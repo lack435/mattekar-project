@@ -2,6 +2,8 @@
 
 #include "MattekarContentBootstrapFiles.h"
 #include "MattekarContentBootstrapRecords.h"
+#include "Containers/StaticArray.h"
+#include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -135,6 +137,93 @@ bool HasEditorLocalSourceIndex(const FString& LocalRoot)
 	return HasIndexFile(LocalRoot / EditorLocalSourceIndexName);
 }
 
+#if PLATFORM_WINDOWS
+/** The first bytes of a runtime archive: enough for its version, its size and the digests that name its base. */
+static bool ReadArchiveHeader(const FString& SetRoot, const FString& Path, TStaticArray<uint8, 256>& OutHeader, uint64& OutBytes)
+{
+	HANDLE Handle = INVALID_HANDLE_VALUE;
+	FString Error;
+	if (!OpenContainedReadHandle(SetRoot, Path, Handle, Error))
+	{
+		return false;
+	}
+	LARGE_INTEGER Size{};
+	DWORD Read = 0;
+	const bool bRead = GetFileSizeEx(Handle, &Size) && ReadFile(Handle, OutHeader.GetData(), OutHeader.Num(), &Read, nullptr) &&
+		Read == static_cast<DWORD>(OutHeader.Num());
+	CloseHandle(Handle);
+	OutBytes = static_cast<uint64>(Size.QuadPart);
+	return bRead;
+}
+
+/** False when an archive in the slot's active set shares records (format 1.2, FAcRuntimeContentArchive) with a base that is
+ *  missing or damaged: such a slot counts as not prepared, so Setup prepares it again (#10448). Any other fault is the
+ *  bootstrap's to report. */
+static bool HasSharedArchives(const FString& SlotRoot)
+{
+	TArray<uint8> Data;
+	TSharedPtr<FJsonObject> Active;
+	FString Error;
+	FString SetPath;
+	if (!ReadContainedFile(SlotRoot, SlotRoot / TEXT("active.json"), MaxRecordBytes, Data, Error) ||
+		!ParseJson(Data, Active, Error) || !Active->TryGetStringField(TEXT("set_relative_path"), SetPath) ||
+		!IsPortableRelative(SetPath))
+	{
+		return true;
+	}
+	const FString SetRoot = SlotRoot / SetPath;
+	// A set never changes. Once its bases were found whole, whether they are still there is enough: the lobby asks often.
+	static TMap<FString, TArray<FString>> CheckedBases;
+	if (const TArray<FString>* const Bases = CheckedBases.Find(SetRoot))
+	{
+		for (const FString& Base : *Bases)
+		{
+			if (!HasIndexFile(Base))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	const FString Folder = SetRoot / TEXT("AcAssets");
+	TArray<FString> Names;
+	IFileManager::Get().FindFiles(Names, *(Folder / TEXT("*.accontent")), true, false);
+	TArray<FString> Bases;
+	for (const FString& Name : Names)
+	{
+		constexpr int32 MinorVersionOffset = 10;
+		constexpr int32 FileBytesOffset = 24;
+		constexpr int32 HeaderDigestOffset = 200;
+		constexpr int32 BaseIdOffset = 232;
+		constexpr int32 BaseIdBytes = 24;
+		TStaticArray<uint8, 256> Header{InPlace, 0};
+		TStaticArray<uint8, 256> BaseHeader{InPlace, 0};
+		uint64 Bytes = 0;
+		if (!ReadArchiveHeader(SetRoot, Folder / Name, Header, Bytes) || Header[MinorVersionOffset] != 2)
+		{
+			continue;
+		}
+		const FString Base = Folder / TEXT("shared") / BytesToHexLower(Header.GetData() + BaseIdOffset, 8) + TEXT(".accontent");
+		uint8 Digest[32]{};
+		uint64 RecordedBytes = 0;
+		if (!ReadArchiveHeader(SetRoot, Base, BaseHeader, Bytes) ||
+			!Sha256Bytes(TArrayView<const uint8>(BaseHeader.GetData(), HeaderDigestOffset), Digest) ||
+			FMemory::Memcmp(Digest, Header.GetData() + BaseIdOffset, BaseIdBytes) != 0)
+		{
+			return false;
+		}
+		FMemory::Memcpy(&RecordedBytes, BaseHeader.GetData() + FileBytesOffset, sizeof(RecordedBytes));
+		if (RecordedBytes != Bytes)
+		{
+			return false;
+		}
+		Bases.Add(Base);
+	}
+	CheckedBases.Add(SetRoot, MoveTemp(Bases));
+	return true;
+}
+#endif
+
 static bool ReadIndexedSourceKey(const FString& LocalRoot, const TCHAR* IndexName, bool bHasDefault,
 	const FString& DatDirectory, const FString& OverlayDirectory, FString& OutKey, FString& OutError,
 	const FIsEarlierSlotUsable& IsEarlierSlotUsable)
@@ -180,7 +269,8 @@ static bool ReadIndexedSourceKey(const FString& LocalRoot, const TCHAR* IndexNam
 		FString Key;
 		if (!Slot->TryGetStringField(TEXT("dat"), Path) || !IsSameLocalSourceDirectory(Path, DatDirectory) ||
 			!Slot->TryGetStringField(TEXT("key"), Key) || !IsLocalSourceKey(Key) ||
-			!AreLocalSourceStampsCurrent(Slot, TEXT("dat_files"), DatDirectory, LocalSourceDatFiles, false))
+			!AreLocalSourceStampsCurrent(Slot, TEXT("dat_files"), DatDirectory, LocalSourceDatFiles, false) ||
+			!HasSharedArchives(LocalRoot / Key))
 		{
 			continue;
 		}

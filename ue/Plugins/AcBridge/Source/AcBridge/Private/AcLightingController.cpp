@@ -449,7 +449,7 @@ void UAcLightingController::OnBridgeLost()
 	const FAcWeatherLightingOverlay ClearOverlay;
 	ApplyWeatherOverlay(ClearOverlay, false);
 	// TickDomain stops updating the scene grade while out of world, so re-apply the now-cleared
-	// (weather-free) baseline to the exposure volume once here. Otherwise an F8 spectator during a
+	// (weather-free) baseline to the exposure volume once here. Otherwise an ejected spectator during a
 	// disconnect/relogin stall would keep the last storm/lightning exposure until the world streams
 	// back in. Guards for a null volume (never spawned if we lost the bridge before first in-world).
 	UpdateSceneExposure();
@@ -616,11 +616,12 @@ void UAcLightingController::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	}
 	if ((Sky.flags & AC_SKY_DAY_FRACTION_VALID) != 0)
 	{
-		// Another place on the character screens, or a held time of day: the whole sky jumps, and the light
-		// on the ground stands with it at once instead of fading over (#10291).
+		// Another place on the character screens, or a held time of day: the whole sky jumps, and the lights
+		// stand with it at once instead of fading over (#10291).
 		if (LastSkyDayFraction >= 0.0f && AcLightingMath::HasClockJumped(LastSkyDayFraction, Sky.day_fraction))
 		{
 			GroundLight.bValid = false;
+			SkyBodyLights.bValid = false;
 		}
 		LastSkyDayFraction = Sky.day_fraction;
 	}
@@ -1124,46 +1125,28 @@ void UAcLightingController::UpdateAcSun(
 		// Moon mode rides the shared night blend above: the residual sun term fades out by it
 		// so MoonLux owns the night directional. MoonLux 0 keeps the plain sun term.
 		const float MoonBlend = MoonLux > 0.0f ? NightBlend : 0.0f;
-		// Sky and cloud moonlight direction (#1468). With the real moons driving it, the night
-		// sky light points at the dominant lit moon (UpdateAcMoons, earlier this tick) instead
-		// of the night-elevated sun azimuth, blended in by the same moon blend so dusk stays one
-		// continuous formula and day is untouched. A low moon is lifted to the minimum elevation
-		// (its azimuth kept). No moon above the horizon, or the feature off, keeps SkyToLight, so
-		// the validated pre-#1468 night is the fallback rather than a dark ground. The light on the
-		// ground follows the same bodies, but turns between them only while it is dark (#10291).
-		FVector ToSkyLight = SkyToLight;
+		// With the real moons driving it (#1468), the night is lit by the dominant lit moon (UpdateAcMoons, earlier
+		// this tick) instead of the night-elevated sun azimuth. A low moon is lifted to the minimum elevation (its
+		// azimuth kept). No moon above the horizon, or the feature off, keeps SkyToLight, so the validated
+		// pre-#1468 night is the fallback rather than a dark ground. No light travels between two bodies: the one on
+		// the ground turns while it is dark (#10291), the two in the sky fade over (#10458).
 		const float MinZ = FMath::Sin(FMath::DegreesToRadians(FMath::Clamp(
 			AcLightingMoon::CVarMoonLightMinElevationDeg.GetValueOnGameThread(), 0.0f, 89.0f)));
 		const bool bMoonDriven = MoonLux > 0.0f && AcLightingMoon::CVarMoonLightFromMoons.GetValueOnGameThread() != 0 &&
 			bAcMoonsVisible && LitMoons.Num() > 0 && !LitMoons[0].Dir.IsNearlyZero();
-		UpdateMoonLightSlots(SkyToLight, MoonBlend, bMoonDriven, MinZ, Dt);
 		const float GroundSunScale = SunScale * DirectScale;
 		// Without moonlight the ground keeps the client's plain sun direction, not the night-lifted one.
-		UpdateGroundLight(MoonLux > 0.0f || !bHasSunDirection ? SkyToLight : ToSunAc,
+		UpdateSkyBodyLights(MoonLux > 0.0f || !bHasSunDirection ? SkyToLight : ToSunAc,
 			FMath::Max(0.0f, AcLightingRig::CVarSunLux.GetValueOnGameThread()) * GroundSunScale, MoonLux, MoonBlend,
 			bMoonDriven, MinZ, Dt);
-		// The sky's moon direction: the smoothed slot, blended in by the moon blend. With no
-		// moon the slot IS SkyToLight, so this reduces to the pre-#1468 night; by day the blend
-		// is 0 and the exact client direction survives.
-		{
-			const FVector Blended = FMath::Lerp(SkyToLight, PrimaryMoonSlot.Dir, MoonBlend).GetSafeNormal();
-			ToSkyLight = Blended.IsNearlyZero() ? PrimaryMoonSlot.Dir : Blended;
-		}
-		// The sky/cloud lights ride the same elevation normalisation at night (#1476), blended in
-		// by the moon blend so day is untouched: the physical atmosphere brightens with the
-		// light's elevation too, so the night sky level drifted with the moons for the same
-		// reason the ground did. Live A/B at the 35.7 deg and 7 deg (lifted to 12) moons: the
-		// normalised sky holds its level as the moon sets instead of sagging, with no false-dusk
-		// glow, so ac.SkyNightFloor now means the validated sky at any moon height.
-		PrimarySkyScale = FMath::Lerp(1.0f, PrimaryMoonSlot.Scale, MoonBlend);
-		const bool bSecondMoonLit = SecondMoonSlot.Scale > KINDA_SMALL_NUMBER;
-		if (bSecondMoonLit)
+		SkyBodyLights.FollowSunDisc(bHasSunDirection ? &ToSunAc : nullptr);
+		PrimarySkyScale = SkyBodyLights.Primary.Level;
+		if (SkyBodyLights.Second.IsLit() || SkyBodyLights.bDiscApart)
 		{
 			EnsureSecondMoonAtmosphereLight();
 		}
 		ApplyGeometrySunLights(Direct, GroundSunScale, MoonLux, MoonBlend, bHasSunDirection, WeatherOverlay);
-		ApplyAtmosphereSunLight(ToSkyLight, bHasSunDirection ? &ToSunAc : nullptr, AmbSourceColor, SunColor, DayBlend,
-			bSecondMoonLit);
+		ApplyAtmosphereSunLights(bHasSunDirection ? &ToSunAc : nullptr, AmbSourceColor, SunColor, DayBlend);
 		UpdateCloudShadows(GroundLight.Body.Dir, MoonBlend, false);
 	}
 	else

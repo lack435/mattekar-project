@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcCharacterTextureRemaps.h"
+#include "AcNativePaletteStamps.h"
 #include "AcObjectMirror.h"
 #include "AcRestoredOutfits.h"
 #include "Engine/GameInstance.h"
@@ -53,6 +54,29 @@ bool FAcCustomizationIndexTest::RunTest(const FString&)
 	Frame->palettes[0].colors[1] = 0xFF112233;
 	TestFalse(TEXT("New palette colours move no row"), Rebuilt());
 	TestNotEqual(TEXT("They are still read"), Index.PalHashes[0], Hash);
+
+	{
+		// The native client numbers its palettes: the same number is the same palette, and any other is read.
+		const auto HashOf = [&Domain, &Frame, &Epoch, &Index](uint64 Stamp)
+		{
+			FAcNativePaletteStamps Stamps;
+			Stamps.Slots[0] = Stamp;
+			++Frame->header.frame_index;
+			Domain->RefreshFrameCustomizationIndex(*Frame, Epoch, &Stamps);
+			return Index.PalHashes[0];
+		};
+		const uint32 First = HashOf(5);
+		Frame->palettes[0].colors[1] = 0xFF445566;
+		TestEqual(TEXT("A palette already read is not read again"), HashOf(5), First);
+		const uint32 Second = HashOf(6);
+		TestNotEqual(TEXT("A new one is"), Second, First);
+		TestEqual(TEXT("Its colours are kept"), (*Domain->RetainedPalettes[0].Colors)[1], 0xFF445566u);
+		Frame->palettes[0].colors[1] = 0xFF778899;
+		const uint32 Third = HashOf(0);
+		TestNotEqual(TEXT("One without a number always is"), Third, Second);
+		Frame->palettes[0].colors[1] = 0xFF445566;
+		TestEqual(TEXT("And ends what the slot was known to hold"), HashOf(6), Second);
+	}
 
 	Frame->overrides[0].new_tex = 0x05000003;
 	TestTrue(TEXT("A new texture"), Rebuilt());

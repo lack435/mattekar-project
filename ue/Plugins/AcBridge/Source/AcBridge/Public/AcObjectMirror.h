@@ -12,6 +12,7 @@
 #include "AcAnimationCursorSampler.h"
 #include "AcRetainedPartSampler.h"
 #include "AcRestingFootprint.h"
+#include "AcCorpseBoneMeasure.h"
 #include "AcCorpseFootprint.h"
 THIRD_PARTY_INCLUDES_START
 #include "ac_bridge_protocol.h"
@@ -147,6 +148,8 @@ struct FAcActorMirrorState
 	double NextRestingSupportCheckSeconds = 0.0;
 	/** How far road stones already raise the object (LiftOntoRoadPaving). */
 	double RoadPavingLiftCm = 0.0;
+	/** Where a corpse's bones lie, kept while it lies still (#10483). */
+	FAcCorpseBoneMeasure CorpseBones;
 	/** What a loose item's last measurement was made for: it is measured again only when one of these changes. */
 	struct FGroundItemMeasure
 	{
@@ -569,6 +572,7 @@ private:
 	friend class FAcMirroredStaticWeatherTest;
 	friend class FAcActorSnowShelterTest;
 	friend class FAcTranslucentActorWeatherTest;
+	friend class FAcFreeCameraPictureTest;
 	friend class FAcWorldTeardownSkipsRedundantDestroyTest;
 	void BeginActorRetire(uint32 ObjectId, uint64 SourceFrameIndex);
 	// bOutMeshPending (anchor-first, ADR 0014 P2a/P2b amendments): set true when the actor was spawned as

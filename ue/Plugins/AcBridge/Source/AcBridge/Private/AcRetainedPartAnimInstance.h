@@ -13,6 +13,9 @@ class UAcRetainedPartAnimInstance : public UAnimSingleNodeInstance
 public:
 	/** Game thread only. Waits for an outstanding evaluation before changing proxy values. */
 	bool SetRetainedParts(int32 FirstPart, const TArray<FTransform>& LocalParts);
+	/** Whether an outfit's plates or mail were still moving in the last pose (#4486), so a held pose must be evaluated
+	 *  again. Game thread only; waits for an outstanding evaluation. */
+	bool IsSwinging();
 	/**
 	 * #7283 (b): blend the evaluated pose toward From (local bone transforms by mesh bone index, the pose before a clip
 	 * switch) by Weight; a Weight of 0 clears it. Game thread only.

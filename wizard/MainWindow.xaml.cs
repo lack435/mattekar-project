@@ -111,8 +111,6 @@ public partial class MainWindow : Window
             ShowDatFolders();
             Loaded += (_, _) => BeginLobbyPrepare();
         }
-        else if (opts.GameDataFolders)
-            ShowDatFolders();
         else
             Show(WelcomeStep);
         // Test is unlisted. A test setup or an explicit test selection can offer it.
@@ -1395,6 +1393,7 @@ public partial class MainWindow : Window
         DetailsBtn.Content = show ? "Hide details" : "Show details";
         if (show)
         {
+            LogBox.UpdateLayout();   // it has no size to scroll in until then
             LogBox.ScrollToEnd();
         }
     }

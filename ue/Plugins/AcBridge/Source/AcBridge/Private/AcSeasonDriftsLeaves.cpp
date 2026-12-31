@@ -179,6 +179,76 @@ void UAcWorldStreamer::VisitSeasonCrowns(uint32 Word, const FBox& Search, bool b
 	}
 }
 
+void UAcWorldStreamer::VisitOrchardBlossomHosts(uint32 Word,
+	TFunctionRef<void(const UStaticMeshComponent&, const FTransform&, int32)> Visit) const
+{
+	static const FName AppleTreeMeshName(TEXT("yaraq-apple-tree"));
+	const int32 BlockX = static_cast<int32>(Word >> 8);
+	const int32 BlockY = static_cast<int32>(Word & 0xFFu);
+	const bool bProtected = IsWinterClimateProtected(Word);
+	const auto PassesOasis = [this, Word, BlockX, BlockY, bProtected](const UWorld* World, const FVector& Location)
+	{
+		if (!bProtected)
+		{
+			return true;
+		}
+		const FVector Origin = World ? FVector(World->OriginLocation) : FVector::ZeroVector;
+		const FVector Absolute = Location + Origin;
+		const FVector Root(Absolute.X * 0.01 - BlockX * 192.0, -Absolute.Y * 0.01 - BlockY * 192.0, 0.0);
+		return IsOasisRoot(Word, Root);
+	};
+
+	if (const AActor* Scenery = State().SceneryActors.FindRef(Word).Get(); Scenery && !Scenery->IsHidden())
+	{
+		Scenery->ForEachComponent<UInstancedStaticMeshComponent>(false,
+			[&](const UInstancedStaticMeshComponent* Trees)
+			{
+				if (!Trees || !Trees->IsRegistered() || !Trees->IsVisible() || Trees->bHiddenInGame ||
+					!Trees->GetStaticMesh() || Trees->GetStaticMesh()->GetFName() != AppleTreeMeshName)
+				{
+					return;
+				}
+				const UWorld* World = Trees->GetWorld();
+				const int32 Count = Trees->GetInstanceCount();
+				for (int32 Index = 0; Index < Count; ++Index)
+				{
+					FTransform Transform = FTransform::Identity;
+					if (Trees->GetInstanceTransform(Index, Transform, true) &&
+						PassesOasis(World, Transform.GetLocation()))
+					{
+						Visit(*Trees, Transform, Index);
+					}
+				}
+			});
+	}
+
+	TArray<AActor*> Actors;
+	FindSceneActors(Word, 0x02000322, Actors);
+	for (const AActor* Actor : Actors)
+	{
+		if (!Actor || Actor->IsHidden())
+		{
+			continue;
+		}
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(Actor);
+		for (const UStaticMeshComponent* Host : Meshes)
+		{
+			if (!Host || !Host->ComponentHasTag(TEXT("AcSource_0x02000322")) || !Host->IsRegistered() ||
+				!Host->IsVisible() || Host->bHiddenInGame || !Host->GetStaticMesh() ||
+				Host->IsA<UInstancedStaticMeshComponent>() ||
+				Host->GetStaticMesh()->GetFName() != AppleTreeMeshName)
+			{
+				continue;
+			}
+			const FTransform Transform = Host->GetComponentTransform();
+			if (PassesOasis(Host->GetWorld(), Transform.GetLocation()))
+			{
+				Visit(*Host, Transform, INDEX_NONE);
+			}
+		}
+	}
+}
+
 // Compare heights at the root in absolute AC space. Neighbouring cells
 // must agree on the fall line even when they have different diagonals.
 static FVector2f LeafDownhill(const UAcWorldStreamer& Streamer, FVector2f Root)

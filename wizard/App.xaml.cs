@@ -39,13 +39,12 @@ namespace ACSetupWizard;
 ///                      root. Exits 0 removed, 1 some
 ///                      files could not be removed, 2 refused, 3 cancelled.
 ///   --quiet            with --uninstall: ask nothing, keep the player's settings
-///   --remove-settings  with --uninstall --quiet: remove Saved\ and MattekarHost.cfg too
+///   --remove-settings  with --uninstall --quiet: remove Saved\, MattekarHost.cfg and the saved passwords too
 ///   --move-to &lt;dir&gt;    with --auto: move the install to this folder (#10392), as the Move page does. The old copy
 ///                      stays until the moved one has been played.
 ///   --finish-move      what the front door runs once a moved install's game has closed normally: remove the copy it
 ///                      was moved from. No window. Exits 0 when nothing is left to do, else 1 (tried again next time).
 ///   --save-logs        save a support zip for this install, then show it in Explorer
-///   --game-data-folders  open the installed Setup to Game data folders (run by the front door)
 ///   --prepare-dat-folder &lt;dir&gt;  the lobby's Prepare now (#8020): open Game data folders and prepare that
 ///                      saved folder at once; exits 0 once it is prepared, 1 when the player closes Setup
 ///                      without it prepared (a failure or cancel), 2 when no saved folder has that path.
@@ -116,7 +115,6 @@ public partial class App : Application
                 case InstallMove.FinishOption: finishMove = true; break;
                 case "--quiet": opts.Quiet = true; break;
                 case "--remove-settings": opts.RemoveSettings = true; break;
-                case "--game-data-folders": opts.GameDataFolders = true; break;
                 case "--prepare-dat-folder" when i + 1 < e.Args.Length: opts.PrepareDatFolder = e.Args[++i]; break;
                 case "--prepare-folders": opts.BackgroundUpdate = opts.PrepareFolders = true; break;
                 case "--refresh-dat-stamps" when i + 1 < e.Args.Length: refreshDatStamps = e.Args[++i]; break;
@@ -141,7 +139,7 @@ public partial class App : Application
         if (finishMove)
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            Shutdown(InstallMove.RunFinish(PlayerLayout.RootForInstalledCommand(opts.Root)));
+            Shutdown(InstallMove.RunFinish(PlayerLayout.RootForInstalledCommand(opts.Root), InstallMove.FinishLockLimit));
             return;
         }
         if (opts.Uninstall)
@@ -233,7 +231,6 @@ public sealed class StartOptions
     public bool Uninstall;              // --uninstall: remove the install (Apps & Features runs it)
     public bool RunningElevated;        // run as administrator: the run log warns (#9053)
     public bool Quiet;                  // --quiet: an uninstall that asks nothing
-    public bool RemoveSettings;         // --remove-settings: a quiet uninstall also removes Saved\ and the cfg
-    public bool GameDataFolders;         // --game-data-folders: open the installed maintenance page
+    public bool RemoveSettings;         // --remove-settings: a quiet uninstall also removes Saved\, the cfg and the saved passwords
     public string? PrepareDatFolder;     // --prepare-dat-folder: the lobby's Prepare now for this saved folder
 }

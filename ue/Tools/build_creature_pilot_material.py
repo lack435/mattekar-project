@@ -20,6 +20,7 @@ importlib.reload(surface_weather_graph)
 
 ROOT = '/Game/Mattekar/RuntimeContent'
 RECOLOUR_INCLUDE = '/Plugin/AcBridge/Private/AcItemRecolor.ush'
+METAL_REFLECTION_INCLUDE = '/Plugin/AcBridge/Private/AcMetalReflection.ush'
 WEATHER_MPC = ROOT + '/MPC_AcWeather'
 WORLD_MPC = ROOT + '/MPC_AcWorld'
 
@@ -179,51 +180,34 @@ float3 Offset = float3(Direction * Strength * (.45 + .9 * Gust), 0)
 Offset *= min(1, 1.5 / max(length(Offset), .0001));
 return Offset * Mask;"""
 
-# Shared mail (#4485): interlocked rings drawn where a payload's mail.png (MailMask) is set, so armour concepts and models
-# keep mail as a plain panel. Rings sit on a staggered grid MailPitchCm apart in the mesh's own (pre-skinned)
-# centimetres, projected along each local axis and blended by the normal, so they keep one size across UV islands and
-# move with the mesh. Returns the local-space normal bend (xyz) and ring cover (w: 1 on a ring's crown, 0 in a gap),
-# faded to a flat mid cover where a ring is smaller than a pixel. The base colour (and its palette recolour) shows
+# Shared mail (#4485): linked rings drawn where a payload's mail.png (MailMask) is set, so armour concepts and models keep
+# mail as a plain panel. T_MailRings (mail_rings_texture) is a repeating patch of modelled four-in-one mail, MailPatchCm across: R and
+# G how far the wire leans right and down, B how much of it shows. A payload whose unwrap keeps one scale over its mail says so
+# (mail.json: MailUvCm, the unwrap's size in cm) and has the rings laid along it; any other has them projected along the mesh's own
+# (pre-skinned) axes. Either way they keep one size and move with the mesh, and the patch's mips are their own far average.
+# Returns the world-space lean (xyz) and how much of the wire shows (w). The base colour (and its palette recolour) shows
 # through; the rings only shade it.
-MAIL_RINGS = """float Pitch = max(Pitch_, 0.05);
-// Derivatives before the branch: how many rings one pixel spans.
-float Fade = saturate(1.5 - 6.0 * max(length(fwidth(Position)) / Pitch, 1e-4));
+MAIL_RINGS = """float2 Along = Uv * UvCm / max(Patch, 0.1);
+float3 At = Position / max(Patch, 0.1);
+float2 AlongX = ddx(Along), AlongY = ddy(Along);
+float3 AtX = ddx(At), AtY = ddy(At);
 [branch] if (Mask <= 0) return float4(0, 0, 0, 0);
-float3 W = pow(abs(Normal), 4);
-W /= max(W.x + W.y + W.z, 1e-4);
-float3 Bend = 0;
-float Cover = 0;
-for (int Axis = 0; Axis < 3; ++Axis)
+[branch] if (UvCm > 0)
 {
-    float2 P = (Axis == 0 ? Position.yz : (Axis == 1 ? Position.xz : Position.xy)) / Pitch;
-    float Best = 0;
-    float2 Slope = 0;
-    float Row0 = floor(P.y / 0.5);
-    for (int Row = -1; Row <= 1; ++Row)
-    {
-        float RowIndex = Row0 + Row;
-        float Shift = 0.5 * fmod(abs(RowIndex), 2.0);
-        float Column0 = floor(P.x - Shift);
-        for (int Column = -1; Column <= 2; ++Column)
-        {
-            float2 Centre = float2(Column0 + Column + Shift, RowIndex * 0.5);
-            float2 Offset = P - Centre;
-            float Distance = max(length(Offset), 1e-4);
-            float T = (Distance - 0.42) / 0.11;
-            float Height = sqrt(saturate(1 - T * T));
-            if (Height > Best)
-            {
-                Best = Height;
-                Slope = Offset / Distance * (-T / max(Height, 0.2));
-            }
-        }
-    }
-    float3 Bend3 = Axis == 0 ? float3(0, Slope.x, Slope.y) : (Axis == 1 ? float3(Slope.x, 0, Slope.y) : float3(Slope.x, Slope.y, 0));
-    Bend += W[Axis] * Bend3 * Fade;
-    Cover += W[Axis] * lerp(0.55, Best, Fade);
+    float3 Ring = Rings.SampleGrad(RingsSampler, Along, AlongX, AlongY).xyz;
+    Ring.xy = Ring.xy * 2 - 1;
+    return float4((Parameters.TangentToWorld[0] * Ring.x + Parameters.TangentToWorld[1] * Ring.y) * Mask, Ring.z);
 }
-return float4(Bend * Mask, Cover);"""
-
+float3 W = pow(abs(Normal), 20);
+W /= max(W.x + W.y + W.z, 1e-6);
+float3 A = Rings.SampleGrad(RingsSampler, float2(At.y, -At.z), float2(AtX.y, -AtX.z), float2(AtY.y, -AtY.z)).xyz;
+float3 B = Rings.SampleGrad(RingsSampler, float2(At.x, -At.z), float2(AtX.x, -AtX.z), float2(AtY.x, -AtY.z)).xyz;
+float3 C = Rings.SampleGrad(RingsSampler, At.xy, AtX.xy, AtY.xy).xyz;
+A.xy = A.xy * 2 - 1;
+B.xy = B.xy * 2 - 1;
+C.xy = C.xy * 2 - 1;
+float3 Lean = W.x * float3(0, A.x, -A.y) + W.y * float3(B.x, 0, -B.y) + W.z * float3(C.x, C.y, 0);
+return float4(TransformLocalVectorToWorld(Parameters, Lean) * Mask, dot(W, float3(A.z, B.z, C.z)));"""
 
 
 def data_texture(name, rgba):
@@ -254,6 +238,47 @@ def data_texture(name, rgba):
     texture.set_editor_property('srgb', False)
     texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
     unreal.EditorAssetLibrary.save_loaded_asset(texture)
+    return texture
+
+
+def import_linear_map(name, png):
+    """Import (or replace) a generated repeating linear map under ROOT from its PNG bytes, with mips."""
+    imports = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())) / 'GeneratedImport'
+    imports.mkdir(parents=True, exist_ok=True)
+    source = imports / (name + '.png')
+    source.write_bytes(png)
+    task = unreal.AssetImportTask()
+    task.set_editor_property('filename', str(source))
+    task.set_editor_property('destination_path', ROOT)
+    task.set_editor_property('destination_name', name)
+    # The plain texture factory: Interchange records this machine's absolute path in the asset.
+    task.set_editor_property('factory', unreal.TextureFactory())
+    task.set_editor_property('automated', True)
+    task.set_editor_property('replace_existing', True)
+    task.set_editor_property('save', False)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    texture = unreal.load_asset(ROOT + '/' + name)
+    if not texture or not task.get_editor_property('imported_object_paths'):
+        raise RuntimeError('Could not import ' + name)
+    texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
+    texture.set_editor_property('srgb', False)
+    texture.set_editor_property('address_x', unreal.TextureAddress.TA_WRAP)
+    texture.set_editor_property('address_y', unreal.TextureAddress.TA_WRAP)
+    texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
+    if not unreal.EditorAssetLibrary.save_loaded_asset(texture, only_if_is_dirty=False):
+        raise RuntimeError('Could not save ' + name)
+    return texture
+
+
+def mail_rings_texture():
+    """T_MailRings, the shared mail's patch of linked rings: the committed asset, or a new bake of the art-lab's
+    source/assets/mail-rings/bake.py when MATTEKAR_MAIL_RINGS names its PNG."""
+    bake = os.environ.get('MATTEKAR_MAIL_RINGS')
+    if bake:
+        return import_linear_map('T_MailRings', Path(bake).read_bytes())
+    texture = unreal.load_asset(ROOT + '/T_MailRings')
+    if texture is None:
+        raise RuntimeError('T_MailRings is missing: set MATTEKAR_MAIL_RINGS to its baked PNG')
     return texture
 
 
@@ -442,6 +467,23 @@ def occupant_ambient(material, colour, output=''):
     return glow
 
 
+def metal_reflection(material, base, metallic, roughness, normal):
+    """The varied surroundings a worn garment's metal reflects (AcMetalReflection.ush). WornReflect is 0, so off, on
+    every payload but a worn garment (AcWornGarments.cpp sets it); custom primitive data 30 (AcPrimitiveDataSlots::WornReflection) is 0
+    unless ac.WornReflection is on. The glow terms keep the unscaled base colour."""
+    shape = scalar(material, 'WornReflection', 0.0, 560, 2740)
+    shape.set_editor_property('use_custom_primitive_data', True)
+    shape.set_editor_property('primitive_data_index', 30)
+    return custom(material, 'MetalReflection',
+                  'return AcMetalReflection(Base, Metallic, Rough, Facing, CamVec, Reflect, Shape);',
+                  unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                  {'Base': base, 'Metallic': metallic, 'Rough': roughness, 'Facing': normal,
+                   'CamVec': node(material, unreal.MaterialExpressionCameraVectorWS, 560, 2620),
+                   'Reflect': scalar(material, 'WornReflect', 0.0, 560, 2680),
+                   'Shape': shape},
+                  800, 2300, includes=(METAL_REFLECTION_INCLUDE,))
+
+
 def object_scale(material, x, y):
     """The primitive's local X axis in world space; its length is the drawn scale (uniform for a pilot)."""
     axis = node(material, unreal.MaterialExpressionConstant3Vector, x - 200, y)
@@ -620,31 +662,33 @@ def mail(material, samples, facing, colour, pre_pos, pre_nrm):
     mask.set_editor_property('texture', data_texture('T_CreaturePilotMailDefault', (0, 0, 0, 255)))
     mask.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     wire(coordinates, '', mask, 'UVs')
+    patch = node(material, unreal.MaterialExpressionTextureObject, -420, 1760)
+    patch.set_editor_property('texture', mail_rings_texture())
+    patch.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     rings = custom(material, 'MailRings', MAIL_RINGS, unreal.CustomMaterialOutputType.CMOT_FLOAT4, {
         'Mask': (mask, 'R'),
+        'Uv': coordinates,
         'Position': pre_pos,
         'Normal': pre_nrm,
-        'Pitch_': scalar(material, 'MailPitchCm', 1.1, -420, 2120)}, -40, 1960)
-    bend_local = node(material, unreal.MaterialExpressionComponentMask, 160, 1960)
+        'Rings': patch,
+        'Patch': scalar(material, 'MailPatchCm', 11.7, -420, 2120),
+        'UvCm': scalar(material, 'MailUvCm', 0.0, -420, 2180)}, -40, 1960)
+    bend = node(material, unreal.MaterialExpressionComponentMask, 160, 1960)
     for channel, keep in zip('rgba', (True, True, True, False)):
-        bend_local.set_editor_property(channel, keep)
-    wire(rings, '', bend_local, '')
-    bend_world = node(material, unreal.MaterialExpressionTransform, 340, 1960)
-    bend_world.set_editor_property('transform_source_type', unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL)
-    bend_world.set_editor_property('transform_type', unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
-    wire(bend_local, '', bend_world, '')
-    inputs = {'Base': colour, 'Facing': facing, 'Bend': bend_world, 'Rings': rings,
+        bend.set_editor_property(channel, keep)
+    wire(rings, '', bend, '')
+    inputs = {'Base': colour, 'Facing': facing, 'Bend': bend, 'Rings': rings,
               'Mask': (mask, 'R'), 'Rough': (samples['RoughnessMap'], 'R'), 'Metal': (samples['MetallicMap'], 'R'),
-              'Strength': scalar(material, 'MailBend', 0.6, 340, 2120),
-              'RingRough': scalar(material, 'MailRoughness', 0.38, 340, 2180),
-              'Gap': scalar(material, 'MailGapShade', 0.3, 340, 2240)}
+              'Strength': scalar(material, 'MailBend', 1.0, 340, 2120),
+              'RingRough': scalar(material, 'MailRoughness', 0.34, 340, 2180),
+              'Gap': scalar(material, 'MailGapShade', 0.03, 340, 2240)}
     # One Custom node per output keeps the blend in one place: each returns its own channel of the mail.
     blend = """float M = saturate(Mask);
 float C = saturate(Rings.w);
 %s"""
     base = custom(material, 'MailBase', blend % 'return Base * lerp(1, lerp(Gap, 1, C), M);',
                   unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs, 560, 1900)
-    normal = custom(material, 'MailNormal', blend % 'return normalize(Facing + Bend * Strength * M);',
+    normal = custom(material, 'MailNormal', blend % 'return normalize(Facing * max(sqrt(saturate(1 - dot(Bend, Bend))), 0.2) + Bend * Strength);',
                     unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs, 560, 1980)
     roughness = custom(material, 'MailRoughness', blend % 'return lerp(Rough, lerp(0.8, RingRough, C), M);',
                        unreal.CustomMaterialOutputType.CMOT_FLOAT1, inputs, 560, 2060)
@@ -2402,7 +2446,8 @@ def build():
                                       coordinates)
         final_base, final_normal, final_roughness, final_specular = predator_surface(
             material, tinted, mail_normal, mail_roughness, coordinates, pre_pos)
-        if not edit.connect_material_property(final_base, '', unreal.MaterialProperty.MP_BASE_COLOR):
+        reflecting = metal_reflection(material, final_base, mail_metallic, final_roughness, final_normal)
+        if not edit.connect_material_property(reflecting, '', unreal.MaterialProperty.MP_BASE_COLOR):
             raise RuntimeError('Failed base colour connection')
         for source, prop in ((final_roughness, unreal.MaterialProperty.MP_ROUGHNESS),
                              (mail_metallic, unreal.MaterialProperty.MP_METALLIC),
@@ -3575,29 +3620,7 @@ def build_water_web_texture():
     """Build the shared linear data map in the project, including its mip chain."""
     import water_web_texture
     importlib.reload(water_web_texture)
-    name = 'T_CreatureWaterWeb'
-    imports = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())) / 'GeneratedImport'
-    imports.mkdir(parents=True, exist_ok=True)
-    source = imports / (name + '.png')
-    source.write_bytes(water_web_texture.water_web_png())
-    task = unreal.AssetImportTask()
-    task.set_editor_property('filename', str(source))
-    task.set_editor_property('destination_path', ROOT)
-    task.set_editor_property('destination_name', name)
-    task.set_editor_property('automated', True)
-    task.set_editor_property('replace_existing', True)
-    task.set_editor_property('save', False)
-    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-    texture = unreal.load_asset(ROOT + '/' + name)
-    if not texture or not task.get_editor_property('imported_object_paths'):
-        raise RuntimeError('Could not import ' + name)
-    texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
-    texture.set_editor_property('srgb', False)
-    texture.set_editor_property('address_x', unreal.TextureAddress.TA_WRAP)
-    texture.set_editor_property('address_y', unreal.TextureAddress.TA_WRAP)
-    texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
-    if not unreal.EditorAssetLibrary.save_loaded_asset(texture, only_if_is_dirty=False):
-        raise RuntimeError('Could not save ' + name)
+    texture = import_linear_map('T_CreatureWaterWeb', water_web_texture.water_web_png())
     print('CREATURE_WATER_WEB_READY ' + texture.get_path_name())
     return texture
 

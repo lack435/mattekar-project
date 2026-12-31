@@ -10,6 +10,7 @@
 #include "AcHudLayoutTestViewport.h"
 #include "AcLayoutProfileStore.h"
 #include "AcLocalSettingsScope.h"
+#include "AcNativePlayerState.h"
 #include "AcNotificationsDomain.h"
 #include "AcSpellDragOperation.h"
 #include "AcUiModel.h"

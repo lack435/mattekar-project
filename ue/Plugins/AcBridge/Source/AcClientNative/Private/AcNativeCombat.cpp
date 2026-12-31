@@ -411,6 +411,7 @@ FAcNativeCombatStep FAcNativeCombat::SendAttack(const AcCore::FTargetedAttack& A
 	RefusedAttacks = 0;
 	RepeatMode = bAutoRepeat ? Mode : ECombatMode::Unknown;
 	LastAttack = Attack;
+	LastAttackLiveAt = Now;
 	const bool bMissile = Mode == ECombatMode::Missile;
 	// A server that queues attacks keeps a queued one when its fight ends early and would swing at that old target in
 	// the next fight. A follow-up with every attack replaces it.
@@ -451,6 +452,10 @@ FAcNativeCombatStep FAcNativeCombat::Advance(const AcCore::FShadowState& World,
 	if (bAttackInProgress && !AttackStartedAt)
 	{
 		AttackStartedAt = Now;
+	}
+	if (bAttackReplyPending || bAttackInProgress || IsRepeatingAttack())
+	{
+		LastAttackLiveAt = Now;
 	}
 	const bool bSelectionChanged = ObservedSelection != Selection;
 	ObservedSelection = Selection;

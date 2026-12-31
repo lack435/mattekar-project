@@ -708,10 +708,45 @@ namespace
 			{
 				Species.MaterialPath = TallFernMaterialPath;
 			}
-			if (Slug == TEXT("desert-pebble") || Slug == TEXT("sandstone-shard") ||
-				Slug == TEXT("desert-weathered-slab") || Slug == TEXT("desert-quartz-cluster"))
+			if (Slug == TEXT("desert-pebble") || Slug == TEXT("sandstone-shard"))
 			{
 				Species.MaterialPath = TEXT("/Game/Mattekar/Rendition/WorldArt/DesertCoast/Shared/M_DesertDebris.M_DesertDebris");
+			}
+			const bool bBlades = Slug == TEXT("desert-wind-grass") || Slug == TEXT("dry-tuft");
+			const bool bDesertPlant = bBlades || Slug == TEXT("desert-shrub") || Slug == TEXT("desert-dead-scrub");
+			if (bDesertPlant)
+			{
+				Species.MaterialPath = bBlades
+					? TEXT("/Game/Mattekar/Rendition/WorldArt/DesertPlants/M_DesertBlades.M_DesertBlades")
+					: TEXT("/Game/Mattekar/Rendition/WorldArt/DesertPlants/M_DesertTwigs.M_DesertTwigs");
+			}
+			const bool bFragments = Slug == TEXT("desert-mineral-fragments") || Slug == TEXT("desert-ironstone-chips");
+			const bool bQuartz = Slug == TEXT("desert-quartz-cluster");
+			const bool bDesertStone = bFragments || bQuartz || Slug == TEXT("desert-weathered-slab");
+			if (bDesertStone)
+			{
+				Species.MaterialPath = bFragments
+					? TEXT("/Game/Mattekar/Rendition/WorldArt/DesertStones/M_DesertFragments.M_DesertFragments")
+					: bQuartz
+						? TEXT("/Game/Mattekar/Rendition/WorldArt/DesertStones/M_DesertQuartz.M_DesertQuartz")
+						: TEXT("/Game/Mattekar/Rendition/WorldArt/DesertStones/M_DesertBeds.M_DesertBeds");
+			}
+			const bool bLitter = Slug == TEXT("desert-palm-frond-litter") || Slug == TEXT("desert-curled-leaf-litter");
+			const bool bWildflowers = Slug == TEXT("desert-wildflowers");
+			const bool bMyrrh = Slug == TEXT("herb-myrrh");
+			const bool bHerb = bLitter || bWildflowers || bMyrrh || Slug == TEXT("desert-spear-rosette");
+			if (bHerb)
+			{
+				const TCHAR* Surface = bLitter ? TEXT("M_DesertLitter") : bWildflowers ? TEXT("M_DesertWildflowers") :
+					bMyrrh ? TEXT("M_DesertMyrrh") : TEXT("M_DesertSpearRosette");
+				Species.MaterialPath = FString::Printf(TEXT("/Game/Mattekar/Rendition/WorldArt/DesertHerbs/%s.%s"),
+					Surface, Surface);
+			}
+			if (bDesertPlant || bDesertStone || bHerb)
+			{
+				// The original asset remains the primary shape for the catalog contract.
+				Species.AlternateMeshPaths.Add(Species.MeshPath.Replace(TEXT("."), TEXT("_B.")) + TEXT("_B"));
+				Species.AlternateMeshPaths.Add(Species.MeshPath.Replace(TEXT("."), TEXT("_C.")) + TEXT("_C"));
 			}
 			if (Slug.StartsWith(TEXT("volcanic-fracture-")) || Slug.StartsWith(TEXT("volcanic-wall-")))
 			{

@@ -172,6 +172,17 @@ void UAcTooltipWidget::ApplyRich(UWidget* Target, FAcUiRichTooltipProvider Provi
 	Target->SetToolTipText(FText::GetEmpty());
 }
 
+void UAcTooltipWidget::ApplyRichBeside(UWidget* Target, FAcUiRichTooltipProvider Provider)
+{
+	const bool bBound = Provider.IsBound();
+	ApplyRich(Target, MoveTemp(Provider));
+	UAcTooltipWidget* const Tooltip = Target && bBound ? FindSharedTooltip(Target) : nullptr;
+	if (Tooltip)
+	{
+		Tooltip->BesideSources.Add(Target);
+	}
+}
+
 bool UAcTooltipWidget::bBuildingFullDetail = false;
 TOptional<FVector2D> UAcTooltipWidget::ViewportOverride;
 TOptional<FVector2D> UAcTooltipWidget::PointerOverride;
@@ -396,6 +407,7 @@ void UAcTooltipWidget::RegisterSource(UWidget* Source, const FText& Text, bool b
 	if (Source != nullptr)
 	{
 		RichSources.Remove(Source);
+		BesideSources.Remove(Source);
 		SourceTexts.FindOrAdd(Source) = Text;
 		if (bFitToText)
 		{
@@ -415,6 +427,7 @@ void UAcTooltipWidget::RegisterRichSource(UWidget* Source, FAcUiRichTooltipProvi
 	{
 		SourceTexts.Remove(Source);
 		FitToTextSources.Remove(Source);
+		BesideSources.Remove(Source);
 		RichSources.FindOrAdd(Source) = MoveTemp(Provider);
 		// A shown tooltip for this source asks the new provider at once.
 		if (ActiveSource.Get() == Source)
@@ -432,6 +445,7 @@ void UAcTooltipWidget::UnregisterSource(UWidget* Source)
 		SourceTexts.Remove(Source);
 		RichSources.Remove(Source);
 		FitToTextSources.Remove(Source);
+		BesideSources.Remove(Source);
 		LastNegativePath.Reset();
 		for (auto It = SlateSources.CreateIterator(); It; ++It)
 		{
@@ -635,7 +649,8 @@ void UAcTooltipWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		return;
 	}
 	const FVector2D Pointer = GetPointerPosition(MyGeometry);
-	UWidget* HoveredSource = bSuppressTooltip ? nullptr : FindHoveredSource(Pointer);
+	UWidget* const Focused = FindFocusSource(Pointer);
+	UWidget* HoveredSource = bSuppressTooltip ? nullptr : Focused ? Focused : FindHoveredSource(Pointer);
 	// After a press closed a held card, its slot shows no card until the pointer leaves it.
 	if (HoveredSource != nullptr && HoveredSource == DismissedSource.Get())
 	{
@@ -693,7 +708,62 @@ void UAcTooltipWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 			ForceLayoutPrepass();
 		}
 	}
+	const bool bBeside = HoveredSource == Focused || BesideSources.Contains(HoveredSource);
+	if (UCanvasPanelSlot* const PanelSlot = bBeside ? Cast<UCanvasPanelSlot>(TooltipPanel->Slot) : nullptr)
+	{
+		const FGeometry& Place = HoveredSource->GetCachedGeometry();
+		PanelSlot->SetPosition(FindPlaceBeside(FBox2D(FVector2D(MyGeometry.AbsoluteToLocal(Place.GetAbsolutePosition())),
+			FVector2D(MyGeometry.AbsoluteToLocal(Place.GetAbsolutePosition() + Place.GetAbsoluteSize()))),
+			TooltipPanel->GetDesiredSize(), MyGeometry.GetLocalSize()));
+		return;
+	}
 	UpdateCursorPlacement(MyGeometry, Pointer);
+}
+
+void UAcTooltipWidget::ShowForFocus(const UWidget& Context, UWidget* Source)
+{
+	UAcTooltipWidget* const Tooltip = FindSharedTooltip(&Context);
+	if (Tooltip && Tooltip->FocusSource.Get() != Source)
+	{
+		Tooltip->FocusSource = Source;
+		Tooltip->FocusPointer.Reset();
+		Tooltip->bFocusSourceNew = Source != nullptr;
+	}
+}
+
+UWidget* UAcTooltipWidget::FindFocusSource(const FVector2D& Pointer)
+{
+	static constexpr double StillPixels = 4.0;
+	UWidget* const Source = FocusSource.Get();
+	if (!Source || !IsRegistered(Source) || !Source->GetCachedWidget())
+	{
+		return nullptr;
+	}
+	if (bFocusSourceNew)
+	{
+		bFocusSourceNew = false;
+		FocusPointer = Pointer;
+	}
+	if (FocusPointer && FVector2D::Distance(*FocusPointer, Pointer) > StillPixels)
+	{
+		FocusPointer.Reset();
+	}
+	return FocusPointer ? Source : nullptr;
+}
+
+FVector2D UAcTooltipWidget::FindPlaceBeside(const FBox2D& Source, const FVector2D& TooltipSize, const FVector2D& ScreenSize)
+{
+	static constexpr double Gap = 10.0;
+	const FVector2D Last = FVector2D::Max(ScreenSize - TooltipSize, FVector2D::ZeroVector);
+	const double Right = Source.Max.X + Gap;
+	const double Left = Source.Min.X - Gap - TooltipSize.X;
+	if (Right <= Last.X || Left >= 0.0)
+	{
+		return FVector2D(Right <= Last.X ? Right : Left, FMath::Clamp(Source.Min.Y, 0.0, Last.Y));
+	}
+	const double Under = Source.Max.Y + Gap;
+	return FVector2D(FMath::Clamp(Source.Min.X, 0.0, Last.X), Under <= Last.Y ? Under
+		: FMath::Max(0.0, Source.Min.Y - Gap - TooltipSize.Y));
 }
 
 UWidget* UAcTooltipWidget::FindHoveredSource(const FVector2D& Pointer)

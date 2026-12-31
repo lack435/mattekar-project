@@ -89,9 +89,12 @@ uint64 UAcBiomeResponsePresentationResolver::MakeResponseGroupKey(
 	{
 		Key ^= 0xC2B2AE3D27D4EB4Full * static_cast<uint64>(Group.ClumpVariant + 1);
 	}
+	// Alternate shapes have their own components and response handles. Shape
+	// zero preserves the existing species key, including unvaried species.
+	Key ^= 0x165667B19E3779F9ull * static_cast<uint64>(Group.ShapeIndex);
 	if (Group.WindCell == INDEX_NONE)
 	{
-		return Key;
+		return Key != 0 ? Key : 1;
 	}
 	// A group split into wind cells (issue #1604) is one response group per cell; whole groups
 	// keep their established key.

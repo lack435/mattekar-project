@@ -226,6 +226,7 @@ public:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 protected:
+	virtual bool PaintsFromCache() const override { return true; }
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	/** The window follows a drag with its first tab under the pointer. */
 	bool GetFollowGrabOrigin(FVector2D& OutOrigin) const override;

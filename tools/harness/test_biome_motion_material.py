@@ -165,7 +165,7 @@ class BiomeMotionImportTests(unittest.TestCase):
             self.assertEqual(module.world_art_pins(tree),
                              {"SpringHz": 0.45, "MotionStrength": 0.7, "RawPush": 1.0}, tree)
         for foliage in ("M_temperate_gold_bush", "M_temperate_world_fern", "M_temperate_fern_stones",
-                        "M_temperate_sparse_grass", "M_temperate_woodland_shrub"):
+                        "M_temperate_sparse_grass", "M_temperate_low_bush"):
             self.assertEqual(module.world_art_pins(foliage),
                              {"SpringHz": 1.0, "MotionStrength": 1.0, "RawPush": 1.0}, foliage)
 

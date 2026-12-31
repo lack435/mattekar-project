@@ -96,14 +96,28 @@ public:
 
 private:
 	friend class FAcSpringPetalShootsTest;
+	friend class FAcSpringOrchardBlossomDistanceTest;
+
+	struct FBlossomPlacement
+	{
+		FTransform Transform = FTransform::Identity;
+		float Window = 0.0f;
+		uint64 HostHash = 0;
+	};
+	struct FBlockBlossom
+	{
+		TObjectPtr<UInstancedStaticMeshComponent> Component = nullptr;
+		uint64 Signature = 0;
+		int32 InstanceCount = 0;
+	};
 
 	/** Seasonal leaf or petal fall, out of doors with motion allowed. */
 	bool IsEnabled(const FAcFrameContextV2& Ctx) const;
 	/** Gather the nearest shedding crowns and return the steady wind in cm/s. */
 	FVector GatherCrowns(UWorld& World, const FVector& Camera, const FVector& Forward,
-		TArray<AcSpringPetals::FCrown>& OutCrowns);
-	/** The shoots of Mesh in its own space, read once per mesh. */
-	const TArray<AcSpringPetals::FShoot>& FindLocalShoots(const UStaticMesh& Mesh);
+		TArray<AcSpringPetals::FCrown>& OutCrowns, bool bRequireRecentlyRendered = true);
+	/** The shoots of Mesh in its own space, read once per mesh and seasonal mode. */
+	const TArray<AcSpringPetals::FShoot>& FindLocalShoots(const UStaticMesh& Mesh, bool bLeafMode);
 	/** Mesh's shoots: its Shoot_NN sockets, else points spread through the upper part of its bounds. */
 	static TArray<AcSpringPetals::FShoot> ReadLocalShoots(const UStaticMesh& Mesh);
 	/** Autumn releases inside the lower canopy, excluding wind clearance around the tree. */
@@ -116,7 +130,13 @@ private:
 	void Clear();
 	void DestroyRig();
 	void UpdateBlossom(const FAcFrameContextV2& Ctx);
-	void FitBlossom(UStaticMeshComponent& Host, int32 Instance, const FTransform& Tree, uint32 Word, const FVector& Origin);
+	bool EnsureBlossomRig(UWorld& World);
+	bool EnsureBlossomMesh();
+	static uint64 HashBlossomPlacements(const TArray<FBlossomPlacement>& Placements, const FVector& Origin);
+	void SyncBlossomBlocks(UWorld& World, bool bSpring, const TSet<uint32>& PlacedBlocks,
+		TFunctionRef<void(uint32, TArray<FBlossomPlacement>&)> GatherBlock,
+		TFunctionRef<void(UInstancedStaticMeshComponent&, uint32)> StyleComponent);
+	int32 CountFittedBlossoms() const;
 	void ClearBlossom();
 
 	struct FLeafHost
@@ -163,11 +183,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAcWeatherDomain> WeatherDomain = nullptr;
 
-	using FCrownKey = TTuple<TObjectKey<UStaticMeshComponent>, int32>;
-	TMap<FCrownKey, TWeakObjectPtr<UStaticMeshComponent>> Blossoms;
+	TMap<uint32, FBlockBlossom> BlockBlossoms;
 	double NextBlossomSearch = 0.0;
-	FVector LastBlossomSearch = FVector::ZeroVector;
+	uint64 LastBlossomResidencyRevision = MAX_uint64;
 	bool bTriedBlossom = false;
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> BlossomRig = nullptr;
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> BlossomMesh = nullptr;
 
@@ -248,6 +269,7 @@ private:
 	AcSpringPetals::FSimulation Simulation;
 	TArray<AcSpringPetals::FCrown> CachedCrowns;
 	TMap<TObjectKey<UStaticMesh>, TArray<AcSpringPetals::FShoot>> LocalShoots;
+	TMap<TObjectKey<UStaticMesh>, TArray<AcSpringPetals::FShoot>> LocalLeafShoots;
 	FIntVector CachedOrigin = FIntVector::ZeroValue;
 	bool bRigFailed = false;
 	bool bEnabled = false;

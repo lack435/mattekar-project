@@ -88,7 +88,7 @@ internal static partial class RuntimeContentArchive
     internal static readonly byte[] Magic = "ACARCH01"u8.ToArray();
 
     internal const string GeneratorContract =
-        "mattekar.runtime-content-archive.v1;header=256;entry=96;alignment=64;codec=none";
+        "mattekar.runtime-content-archive.v1.1;header=256;entry=96;alignment=64;codec=none|lz4-block;digest=stored";
 
     internal static void Write(
         string path,
@@ -130,7 +130,7 @@ internal static partial class RuntimeContentArchive
         {
             cursor = Align(cursor, RecordAlignment);
             offsets[i] = cursor;
-            cursor = checked(cursor + (ulong)records[i].PayloadLength);
+            cursor = checked(cursor + (ulong)records[i].StoredLength);
         }
         var fileBytes = cursor;
         if (fileBytes > MaxArchiveBytes)
@@ -146,19 +146,19 @@ internal static partial class RuntimeContentArchive
             BinaryPrimitives.WriteUInt16LittleEndian(entry[2..4], 0); // flags
             BinaryPrimitives.WriteUInt32LittleEndian(entry[4..8], record.SourceId);
             BinaryPrimitives.WriteUInt32LittleEndian(entry[8..12], record.Variant);
-            BinaryPrimitives.WriteUInt32LittleEndian(entry[12..16], 0); // codec: none
+            BinaryPrimitives.WriteUInt32LittleEndian(entry[12..16], record.IsPacked ? 1u : 0u); // codec: none or LZ4 block
             BinaryPrimitives.WriteUInt64LittleEndian(entry[16..24], offsets[i]);
-            BinaryPrimitives.WriteUInt64LittleEndian(entry[24..32], (ulong)record.PayloadLength);
+            BinaryPrimitives.WriteUInt64LittleEndian(entry[24..32], (ulong)record.StoredLength);
             BinaryPrimitives.WriteUInt64LittleEndian(entry[32..40], (ulong)record.PayloadLength);
             BinaryPrimitives.WriteUInt32LittleEndian(entry[40..44], RecordAlignment);
-            record.PayloadSha256.CopyTo(entry[48..80]);
+            record.StoredSha256.CopyTo(entry[48..80]);
             // 44..48 and 80..96 are reserved zero bytes.
         }
 
         var header = new byte[HeaderBytes];
         Magic.CopyTo(header, 0);
         BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(8, 2), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(10, 2), 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(10, 2), 1);
         BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(12, 4), HeaderBytes);
         BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(16, 4), EntryBytes);
         BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(20, 4), 0); // flags
@@ -171,7 +171,7 @@ internal static partial class RuntimeContentArchive
         sourceIdentity.CopyTo(header.AsSpan(72, 32));
         SHA256.HashData(Encoding.ASCII.GetBytes(GeneratorContract)).CopyTo(header.AsSpan(104, 32));
         SHA256.HashData(index).CopyTo(header.AsSpan(136, 32));
-        // The payloads are read back once, for the file and the data hash together, so the header's data hash
+        // The stored bytes are read back once, for the file and the data hash together, so the header's data hash
         // (168..200) and its own hash (200..232) follow them. 232..256 are reserved zero bytes.
 
         var fullPath = Path.GetFullPath(path);
@@ -192,7 +192,7 @@ internal static partial class RuntimeContentArchive
                     var padding = checked((long)(offset - (ulong)file.Position));
                     WriteZeros(file, padding);
                     AppendZeros(dataHash, padding);
-                    record.ReadPayload((piece, _) =>
+                    record.ReadStored((piece, _) =>
                     {
                         file.Write(piece);
                         dataHash.AppendData(piece);
@@ -243,8 +243,8 @@ internal static partial class RuntimeContentArchive
             UnsupportedStaticMesh(
                 0x01001646, RuntimeContentUnsupportedReason.NoDrawableTriangles),
         };
-        var first = Path.Combine(outDir, "synthetic.accontent");
-        var second = Path.Combine(outDir, "synthetic-repeat.accontent");
+        var first = Path.Combine(outDir, "synthetic-packed.accontent");
+        var second = Path.Combine(outDir, "synthetic-packed-repeat.accontent");
         Write(first, records, sourceIdentity);
         Write(second, records.Reverse(), sourceIdentity);
         var firstBytes = File.ReadAllBytes(first);
@@ -391,7 +391,7 @@ internal static partial class RuntimeContentArchive
             }
         }
         const string expectedSha256 =
-            "9922de688c321c231e0d5aed4dc2dcbdec60e6db250eb674ca6aef28e49d2f9c";
+            "f287a2f3199b7a4ae290ba5b71b784c70540ceb1552b7d3eee55d9c85b63d640";
         var actualSha256 = Convert.ToHexStringLower(SHA256.HashData(firstBytes));
         if (!actualSha256.Equals(expectedSha256, StringComparison.Ordinal))
             throw new InvalidOperationException(
@@ -399,7 +399,7 @@ internal static partial class RuntimeContentArchive
         File.Delete(second);
 
         // ACWV runtime-sound record: deterministic serialization + canonical structure. Kept out
-        // of the pinned synthetic.accontent above, which is a fixed cross-language byte anchor.
+        // of the pinned synthetic-packed.accontent above, which is a fixed cross-language byte anchor.
         var soundPcm = new byte[] { 0x00, 0x00, 0xFF, 0x7F, 0x00, 0x80, 0x34, 0x12 }; // 2 stereo frames
         var soundOne = SerializeAcwv(0x0A00002A, 22050, 2, soundPcm, out var soundFrames);
         var soundTwo = SerializeAcwv(0x0A00002A, 22050, 2, soundPcm, out _);

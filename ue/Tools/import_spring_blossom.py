@@ -89,16 +89,14 @@ return R*(C-1)+cross(Axis,R)*S+Axis*dot(Axis,R)*(1-C);
                     [('End', end_world, ''), ('Pivot', pivot_world, ''), ('Force', motion, 'WorldPositionOffset'),
                      ('Mask', tint, 'A'), ('Position', world, '')], 200, 700)
     bind(PROP.MP_WORLD_POSITION_OFFSET, rotate)
-    # The host component supplies the site window. One gate per spray,
-    # constant across a fan even when its bough is moving.
+    # Each per-landblock blossom instance supplies its own site bloom window in
+    # PerInstanceCustomData[0]. One gate per spray, constant across a fan even when its bough moves.
     spring = node(unreal.MaterialExpressionCollectionParameter, -500, 1300)
     spring.set_editor_property('collection', unreal.load_asset(vegetation.WORLD_MPC))
     spring.set_editor_property('parameter_name', 'SeasonSpring')
-    window = node(unreal.MaterialExpressionScalarParameter, -500, 1450)
-    window.set_editor_property('parameter_name', 'BlossomWindow')
-    window.set_editor_property('default_value', 1.)
-    window.set_editor_property('use_custom_primitive_data', True)
-    window.set_editor_property('primitive_data_index', 0)
+    window = node(unreal.MaterialExpressionPerInstanceCustomData, -500, 1450)
+    window.set_editor_property('data_index', 0)
+    window.set_editor_property('const_default_value', 1.0)
     timing = node(unreal.MaterialExpressionTextureCoordinate, -500, 1650)
     timing.set_editor_property("coordinate_index", 3)
     mask = custom('Opening sprays', """
@@ -158,11 +156,25 @@ def main():
         raise RuntimeError("Crown build failed")
     for extent in ("negative_bounds_extension", "positive_bounds_extension"):
         mesh.set_editor_property(extent, unreal.Vector(140, 140, 140))
+    # Match LOD switch distances to the host apple tree: SM_AppleBlossom has a smaller
+    # bounding sphere than yaraq-apple-tree, so scale its LOD1-3 screen sizes by R_blossom / R_host.
+    host_radius = float(host.get_bounds().sphere_radius)
+    blossom_radius = float(mesh.get_bounds().sphere_radius)
+    ratio = blossom_radius / host_radius if host_radius > 1.0 else 1.0
+    matched_screens = [1.0] + [round(float(s) * ratio, 5) for s in screens[1:]]
+    for index, level in enumerate(levels):
+        level.set_editor_property("screen_size", matched_screens[index])
+    mesh = LIB.build_apple_blossom(levels, shoots, material)
+    if not mesh or mesh.get_num_lods() != 4:
+        raise RuntimeError("Crown rebuild with host-matched screen sizes failed")
+    for extent in ("negative_bounds_extension", "positive_bounds_extension"):
+        mesh.set_editor_property(extent, unreal.Vector(140, 140, 140))
     save(mesh)
     issues = LIB.verify_material_shader_maps(material)
     if issues:
         raise RuntimeError(str(issues))
-    unreal.log(f"BLOSSOM PASS {len(shoots)} shoots {screens}")
+    tris = [int(mesh.get_num_triangles(i)) for i in range(mesh.get_num_lods())]
+    unreal.log(f"BLOSSOM PASS {len(shoots)} shoots tris={tris} host_r={host_radius:.1f} blossom_r={blossom_radius:.1f} screens={matched_screens}")
 
 
 if __name__ == "__main__":

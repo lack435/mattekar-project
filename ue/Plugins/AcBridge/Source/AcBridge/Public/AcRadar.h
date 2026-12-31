@@ -139,6 +139,7 @@ public:
 	const FString& GetDistanceTextForDiagnostics() const { return LastDistanceText; }
 
 protected:
+	virtual bool PaintsFromCache() const override { return true; }
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
 private:

@@ -150,4 +150,6 @@ namespace AcPrimitiveDataSlots
 	/** M_WorkedOakLeaf: stable per-leaf board permutation key assigned at spawn from the stationary door actor and piece
 	 *  index so paired leaves never mirror knots and wood grain never jumps while swinging (DoorLeafSeed). */
 	inline constexpr int32 DoorLeafSeed = 29;
+	/** How strongly the metal of a character's worn garments reflects varied surroundings (WornReflection). */
+	inline constexpr int32 WornReflection = 30;
 }

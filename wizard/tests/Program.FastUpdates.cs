@@ -298,6 +298,7 @@ internal static partial class Program
                 ["game/MattekarHost.exe"] = PatternBytes(256, 42),
                 ["tools/rendition/cookless_content_pack_v1.py"] = Encoding.UTF8.GetBytes(processor),
                 ["tools/rendition/dat_source_v1.py"] = Encoding.ASCII.GetBytes("# keyed\n"),
+                ["tools/rendition/shared_archives_v1.py"] = Encoding.ASCII.GetBytes("# shares\n"),
             }, version);
 
             // Seed v1 as the current install with 3 configured DAT folders.
@@ -356,6 +357,9 @@ internal static partial class Program
                     File.ReadAllText(Path.Combine(argsDir, $"{folderName}.json")))!;
                 True(argv.Contains("--previous-local"), $"{folderName} update receives --previous-local");
                 False(argv.Contains("--verify-local"), $"{folderName} update does not set --verify-local");
+                int beside = Array.IndexOf(argv, "--default-dat-beside");
+                Equal(folderName == "dat-retail" ? null : dat1, beside < 0 ? null : argv[beside + 1],
+                      $"{folderName} shares the records of the default folder prepared beside it");
             }
 
             // Check that MattekarSetup.log kept each folder's output in contiguous readable blocks

@@ -1057,6 +1057,17 @@ bool FAcNativeSessionWorker::IsGiveTarget(uint32 TargetId) const
 		AcCore::IsGiveTarget(WorldState, TargetId);
 }
 
+bool FAcNativeSession::CanBeOfferedItems(uint32 TargetId) const
+{
+	return Worker && Worker->CanBeOfferedItems(TargetId);
+}
+
+bool FAcNativeSessionWorker::CanBeOfferedItems(uint32 TargetId) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	return Update.Phase == EAcNativeSessionPhase::InWorld && AcCore::CanBeOfferedItems(WorldState, TargetId);
+}
+
 uint32 FAcNativeSession::GetPlayerObjectId() const
 {
 	return Worker ? Worker->GetPlayerObjectId() : 0u;

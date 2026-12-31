@@ -4,6 +4,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcAssetLibrary.h"
+#include "AcBridgeSubsystem.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -142,6 +144,18 @@ bool FMattekarRenditionP1DCompositionLifecycleTest::RunTest(const FString&)
 		State->FamilyCount = Before.Families.Num();
 		State->CommittedGenerationBefore = Before.CommittedGeneration;
 
+		// Remastered trees stand in several shapes and retail in one. A change of rendition while some of the
+		// other shapes are resident must skip them, not fail for want of a retail mesh (#10550).
+		UAcBridgeSubsystem* Bridge = GEditor->PlayWorld->GetSubsystem<UAcBridgeSubsystem>();
+		UAcAssetLibrary* Assets = Bridge ? Bridge->GetDomain<UAcAssetLibrary>() : nullptr;
+		if (TestNotNull(TEXT("the asset library runs in PIE"), Assets))
+		{
+			for (const uint32 Tree : {0x02000240u, 0x02000246u, 0x02000256u, 0x020003EEu})
+			{
+				Assets->SetSetupMeshProofResidency(Tree, true, TOptional<uint32>(1u));
+			}
+		}
+
 		FString Error;
 		TestTrue(TEXT("uniform Restored transition accepted"),
 			Rendition->RequestTransition(
@@ -198,6 +212,7 @@ bool FMattekarRenditionP1DCompositionLifecycleTest::RunTest(const FString&)
 			Committed.RetiringGeneration, GenerationBefore);
 		TestTrue(TEXT("the committed generation is the requested one"),
 			AcRenditionP1DEditorStatus::IsRequestedGenerationCommitted(Committed));
+		TestEqual(TEXT("no owner fails to prepare the requested rendition"), Committed.AttemptIndex, 0);
 		TestEqual(TEXT("participant count remains complete after commit"),
 			Committed.ParticipantCount, State->ParticipantCount);
 		State->GenerationCommitDelta = static_cast<int32>(

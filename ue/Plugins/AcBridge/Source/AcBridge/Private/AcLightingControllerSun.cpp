@@ -133,74 +133,75 @@ void UAcLightingController::ApplyGeometrySunLights(const FLinearColor& WeatherSu
 	}
 }
 
-void UAcLightingController::ApplyAtmosphereSunLight(const FVector& ToSkyLight, const FVector* RealToSun,
-	const FLinearColor& AmbSourceColor, const FLinearColor& SunColor, float DayBlend, bool bSecondMoonLit)
+void UAcLightingController::ApplyAtmosphereSunLights(const FVector* RealToSun, const FLinearColor& AmbSourceColor,
+	const FLinearColor& SunColor, float DayBlend)
 {
-	if (AtmosphereSun)
+	// AC renders an authored colored sky box even while its physical sun is at or
+	// below the horizon. A physical UE atmosphere has no radiance in that state.
+	// The night-elevated SkyToLight keeps the live azimuth; tint toward SmartBox's
+	// authored ambient source. This lights the SkyAtmosphere and volumetric clouds,
+	// never geometry (all channels are off). It follows the same body as the
+	// geometry light (#1468): otherwise the clouds were lit from the
+	// old due-east azimuth while the shadows came from the visible moon, a second
+	// light source with nothing in the sky to explain it. By day it stands in the
+	// exact client sun direction, so the daytime sky is unchanged.
+	const float NightFloor = FMath::Clamp(AcLightingMoon::CVarSunDiscNightScale.GetValueOnGameThread(), 0.0f, 1.0f);
+	const auto Apply = [&](ADirectionalLight* Actor, const FVector& Dir, float DiscScale)
 	{
-		// AC renders an authored colored sky box even while its physical sun is at or
-		// below the horizon. A physical UE atmosphere has no radiance in that state.
-		// The night-elevated SkyToLight keeps the live azimuth; tint toward SmartBox's
-		// authored ambient source. This lights the SkyAtmosphere and volumetric clouds,
-		// never geometry (all channels are off). It follows the same moon-driven
-		// direction as the geometry light (#1468): otherwise the clouds were lit from the
-		// old due-east azimuth while the shadows came from the visible moon, a second
-		// light source with nothing in the sky to explain it. By day ToSkyLight is the
-		// exact client sun direction, so the daytime sky is unchanged.
-		AtmosphereSun->SetActorRotation((-ToSkyLight).Rotation());
-		if (SecondMoonAtmosphereSun && bSecondMoonLit)
+		if (!Actor)
 		{
-			// The second moon's sky/cloud light: same authored ambient-source tint as the
-			// primary at night (intensity is set with the SkyFactor below).
-			SecondMoonAtmosphereSun->SetActorRotation((-SecondMoonSlot.Dir).Rotation());
-			if (ULightComponent* Light = SecondMoonAtmosphereSun->GetLightComponent())
-			{
-				Light->SetLightColor(FMath::Lerp(AmbSourceColor, SunColor, DayBlend * DayBlend));
-			}
+			return;
 		}
-		if (ULightComponent* Light = AtmosphereSun->GetLightComponent())
+		Actor->SetActorRotation((-Dir).Rotation());
+		UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(Actor->GetLightComponent());
+		if (!Light)
 		{
-			Light->SetLightColor(FMath::Lerp(AmbSourceColor, SunColor, DayBlend * DayBlend));
-			if (UDirectionalLightComponent* D = Cast<UDirectionalLightComponent>(Light))
-			{
-				// The visible DISK belongs to the real sun only (#1437). Through dusk and night this
-				// light points along the night-lifted sky vector and then the moonlight (#1468), so
-				// a disc there is a second sun beside the moon; the disc fades out as the light's
-				// direction leaves the client's sun by a few disc widths, and by day the two agree.
-				// Sky scatter (color/intensity) is untouched -- only the visible disk fades. Gate on
-				// bAcMoonsVisible (set by UpdateAcMoons, earlier in the same tick): if no real moon
-				// actually drew -- invalid sky snapshot, missing material/corpus -- keep the disc as
-				// the fallback rather than retire it into an empty night sky. The gate is the
-				// smoothed MoonsVisibleBlend (#1477), so the disc fades over the crossfade when the
-				// moons first draw instead of vanishing in a frame. ac.SunDiscNightScale floors it.
-				//
-				// Fade the disc's brightness, never its size: the engine draws the disc at the
-				// light's illuminance over its solid angle, so a shrinking disc got hotter -- a third
-				// of the size was nine times brighter, a hot dot beside the moon -- and at size 0 any
-				// pixel past the disc test is infinitely bright.
-				// No client sun direction is a zero sunlight vector -- authoritative night -- so the
-				// light cannot be pointing at the real sun.
-				float RealSun = 0.0f;
-				if (RealToSun)
-				{
-					const float CosDeviation = FVector::DotProduct(ToSkyLight.GetSafeNormal(), RealToSun->GetSafeNormal());
-					const float DeviationDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(CosDeviation, -1.0f, 1.0f)));
-					RealSun = 1.0f - FMath::SmoothStep(AcLightingMoon::AcSunBaseDiscAngleDeg,
-						4.0f * AcLightingMoon::AcSunBaseDiscAngleDeg, DeviationDeg);
-				}
-				const float NightFloor = FMath::Clamp(AcLightingMoon::CVarSunDiscNightScale.GetValueOnGameThread(), 0.0f, 1.0f);
-				const float DiscScale = AcLightingMoon::CVarMoonsEnable.GetValueOnGameThread() != 0
-					? FMath::Lerp(1.0f, FMath::Max(NightFloor, RealSun), MoonsVisibleBlend)
-					: 1.0f;
-				if (!FMath::IsNearlyEqual(D->LightSourceAngle, AcLightingMoon::AcSunBaseDiscAngleDeg))
-				{
-					D->LightSourceAngle = AcLightingMoon::AcSunBaseDiscAngleDeg;
-					D->MarkRenderStateDirty();
-				}
-				// A lightweight proxy update (no render-state rebuild), and a no-op when unchanged.
-				D->SetAtmosphereSunDiskColorScale(FLinearColor(DiscScale, DiscScale, DiscScale, 1.0f));
-			}
+			return;
 		}
+		Light->SetLightColor(FMath::Lerp(AmbSourceColor, SunColor, DayBlend * DayBlend));
+		// Fade the disc's brightness, never its size: the engine draws the disc at the
+		// light's illuminance over its solid angle, so a shrinking disc got hotter -- a third
+		// of the size was nine times brighter, a hot dot beside the moon -- and at size 0 any
+		// pixel past the disc test is infinitely bright.
+		if (!FMath::IsNearlyEqual(Light->LightSourceAngle, AcLightingMoon::AcSunBaseDiscAngleDeg))
+		{
+			Light->LightSourceAngle = AcLightingMoon::AcSunBaseDiscAngleDeg;
+			Light->MarkRenderStateDirty();
+		}
+		// A lightweight proxy update (no render-state rebuild), and a no-op when unchanged.
+		Light->SetAtmosphereSunDiskColorScale(FLinearColor(DiscScale, DiscScale, DiscScale, 1.0f));
+	};
+	// The visible DISK belongs to the real sun only (#1437). Through dusk and night these
+	// lights point along the night-lifted sky vector and then the moonlight (#1468), so
+	// a disc there is a second sun; it fades out as the light's direction leaves the
+	// client's sun by a few disc widths, and by day the two agree. Sky scatter
+	// (color/intensity) is untouched -- only the visible disk fades. ac.SunDiscNightScale floors it.
+	// No client sun direction is a zero sunlight vector -- authoritative night -- so the
+	// light cannot be pointing at the real sun.
+	const auto DiscAt = [&](const FVector& Dir)
+	{
+		if (!RealToSun)
+		{
+			return NightFloor;
+		}
+		const float CosDeviation = FVector::DotProduct(Dir.GetSafeNormal(), RealToSun->GetSafeNormal());
+		const float DeviationDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(CosDeviation, -1.0f, 1.0f)));
+		return FMath::Max(NightFloor, 1.0f - FMath::SmoothStep(AcLightingMoon::AcSunBaseDiscAngleDeg,
+			4.0f * AcLightingMoon::AcSunBaseDiscAngleDeg, DeviationDeg));
+	};
+	const FVector& PrimaryDir = SkyBodyLights.Primary.Body.Dir;
+	const float PrimaryDisc = SkyBodyLights.bDiscApart ? NightFloor
+		: FMath::Max(NightFloor, DiscAt(PrimaryDir) * SkyBodyLights.Disc);
+	Apply(AtmosphereSun, PrimaryDir, PrimaryDisc);
+	VisibleSunDisc = SkyBodyLights.bDiscApart ? SkyBodyLights.Disc : PrimaryDisc;
+	if (SkyBodyLights.Second.IsLit())
+	{
+		Apply(SecondMoonAtmosphereSun, SkyBodyLights.Second.Body.Dir, DiscAt(SkyBodyLights.Second.Body.Dir));
+	}
+	else if (SkyBodyLights.bDiscApart)
+	{
+		// The disc is as bright as the primary light's: its scale makes up for the light's strength.
+		Apply(SecondMoonAtmosphereSun, SkyBodyLights.DiscDir, SkyBodyLights.Disc / FAcSkyLights::DiscOnlyLevel);
 	}
 }
 
@@ -231,22 +232,24 @@ float UAcLightingController::UpdateDayNightSkyLevel(float DayBlend, float NightB
 	const float RawCloudScale = CVarNightCloudLuminanceScale.GetValueOnGameThread();
 	const float NightCloudDial = AcLightingMath::NightCloudScale(NightBlend,
 		FMath::IsFinite(RawCloudScale) ? RawCloudScale : 1.0f);
-	const bool bSecondMoonActive = !bIndoors && SecondMoonSlot.Scale > KINDA_SMALL_NUMBER;
+	const bool bSecondActive = !bIndoors && SkyBodyLights.Second.IsLit();
 	ApplyCloudLuminanceScale(AcLightingMath::CloudLightCompensation(LegacySkyFactor, SkyFactor) * NightCloudDial,
-		bSecondMoonActive);
+		bSecondActive);
 	// The weather-free counterpart, restored by OnBridgeLost with the weather-free sky factor.
 	LastDayNightCloudScale = AcLightingMath::CloudLightCompensation(
 		AcLightingMath::SkyFactor(DayBlend, NightFloor), AcLightingMath::SkyFactor(SkyDayBlend, NightFloor)) *
 		NightCloudDial;
 	if (!bIndoors && SecondMoonAtmosphereSun)
 	{
-		// Second-moon sky light (#1468): the same lux x sky factor as the primary, scaled by the
-		// smoothed second slot (score x ac.MoonSecondaryScale x elevation normalisation); 0
-		// whenever the second moon is not lit.
+		// The second sky light: the same lux x sky factor as the primary, at its own level.
+		// Or the sun's disc alone, too weak to light anything.
 		if (ULightComponent* L = SecondMoonAtmosphereSun->GetLightComponent())
 		{
+			const float SecondLevel = SkyBodyLights.bDiscApart
+				? (SkyBodyLights.Disc > 0.0f ? SkyBodyLights.Primary.Level * FAcSkyLights::DiscOnlyLevel : 0.0f)
+				: SkyBodyLights.Second.Level;
 			L->SetIntensity(FMath::Max(0.0f, AcLightingRig::CVarSkyRigAtmosphereLux.GetValueOnGameThread()) *
-				SkyFactor * SecondMoonSlot.Scale);
+				SkyFactor * SecondLevel);
 		}
 	}
 	// The primary sky light composes the night elevation normalisation (#1476) on top of the
@@ -270,10 +273,10 @@ float UAcLightingController::UpdateDayNightSkyLevel(float DayBlend, float NightB
 	return SkyFactor;
 }
 
-void UAcLightingController::ApplyCloudLuminanceScale(float Scale, bool bSecondMoonActive)
+void UAcLightingController::ApplyCloudLuminanceScale(float Scale, bool bSecondActive)
 {
 	const FLinearColor PrimaryLuminance(Scale, Scale, Scale, 1.0f);
-	const FLinearColor SecondLuminance = bSecondMoonActive ? PrimaryLuminance : FLinearColor::Black;
+	const FLinearColor SecondLuminance = bSecondActive ? PrimaryLuminance : FLinearColor::Black;
 	const auto ApplyScale = [](ADirectionalLight* SkyLight, const FLinearColor& TargetLuminance)
 	{
 		if (SkyLight)

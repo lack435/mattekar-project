@@ -27,6 +27,7 @@ from tools.rendition import biome_ground_fields_tier_v1 as biome_ground_fields
 from tools.rendition import biome_town_wear_tier_v1 as biome_town_wear
 from tools.rendition import meshrep_cache_v1 as meshrep_cache
 from tools.rendition import representation_plan_v1 as representation
+from tools.rendition import shared_archives_v1 as shared_archives
 from tools.rendition import strict_json
 from tools.rendition import tier_files_v1 as tier_files
 
@@ -913,6 +914,12 @@ def publish_base_release(*, source_root: Path, game_root: Path,
         return content_id
 
 
+def runtime_loose_names(loose_root: Path) -> tuple[str, ...]:
+    """What a Local set takes from this loose root: RUNTIME_LOOSE_FILES, and for a further game data folder the
+    archives of the default folder that its own share records with (shared_archives_v1)."""
+    return tuple(sorted((*RUNTIME_LOOSE_FILES, *shared_archives.shared_names(loose_root))))
+
+
 def require_runtime_loose_files(loose_root: Path) -> None:
     """Preflight the shared runtime loose set before Local-set assembly.
 
@@ -934,7 +941,8 @@ def assemble_local_candidate(*, catalog_path: Path, loose_root: Path, work_root:
                              sealed_inodes_out: dict[str, tuple[int, bytes, int, int]] | None = None) -> LocalCandidate:
     # Local is permanently zero-container: DAT-derived Classic presentation is the loose corpus.
     containers: tuple[artifact.ArtifactEntry, ...] = ()
-    loose_sources = tuple(loose_root / name for name in RUNTIME_LOOSE_FILES)
+    loose_names = runtime_loose_names(loose_root)
+    loose_sources = tuple(loose_root / name for name in loose_names)
 
     def hash_loose(pair: tuple[str, Path]) -> tuple[artifact.ArtifactEntry, tuple[int, bytes, int, int] | None]:
         name, path = pair
@@ -956,7 +964,7 @@ def assemble_local_candidate(*, catalog_path: Path, loose_root: Path, work_root:
     # Hashed on a thread pool: the loose corpora are a few GiB, one file over a gigabyte.
     # When sealed_inodes_out is provided, each loose source is sealed before hashing so activation
     # can confirm its hardlinked inode and avoid hashing the same sealed bytes a second time.
-    hashed = list(tier_files.thread_map(hash_loose, zip(RUNTIME_LOOSE_FILES, loose_sources)))
+    hashed = list(tier_files.thread_map(hash_loose, zip(loose_names, loose_sources)))
     loose = tuple(entry for entry, _trusted in hashed)
     if sealed_inodes_out is not None:
         for entry, trusted in hashed:

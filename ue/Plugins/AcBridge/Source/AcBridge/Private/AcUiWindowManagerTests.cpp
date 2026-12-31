@@ -68,8 +68,10 @@ bool FAcUiWindowManagerBandsTest::RunTest(const FString& Parameters)
 			if (Descriptor.DefaultZone == EAcUiZone::Notifications)
 			{
 				// F6b: the centre-screen lines paint above every window, in both layout modes.
+				// The messages also over everything else there, open menus included (#10470).
+				const int32 Band = Id == TEXT("Notifications") ? GameMessages : AcUiZBands::Notifications;
 				TestTrue(FString::Printf(TEXT("%s is in its band above the windows"), *Id),
-					Z.Normal == AcUiZBands::Notifications && Z.LayoutEdit == AcUiZBands::Notifications);
+					Z.Normal == Band && Z.LayoutEdit == Band);
 				break;
 			}
 			if (Descriptor.Id == AcUiPanels::EditHudPanelId)

@@ -69,6 +69,27 @@ bool FMattekarLocalDatSourceSelectionTest::RunTest(const FString& Parameters)
 	FString Error;
 	TestTrue(TEXT("read lobby default"), ReadLocalSourceKey(Root, {}, {}, Key, Error));
 	TestEqual(TEXT("the lobby starts with retail"), Key, RetailKey);
+	const FString CustomSet = Root / CustomKey / TEXT("Sets/one");
+	const FString Fixtures = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../tests/runtime_content/fixtures"));
+	TArray<uint8> BaseBytes;
+	TestTrue(TEXT("read the base fixture"), FFileHelper::LoadFileToArray(BaseBytes, *(Fixtures / TEXT("synthetic-packed.accontent"))));
+	const FString Base = CustomSet / TEXT("AcAssets/shared") / BytesToHexLower(BaseBytes.GetData() + 200, 8) + TEXT(".accontent");
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Base), true);
+	IFileManager::Get().Copy(*(CustomSet / TEXT("AcAssets/further.accontent")), *(Fixtures / TEXT("synthetic-shared.accontent")));
+	FFileHelper::SaveStringToFile(TEXT("{\"set_relative_path\":\"Sets/one\"}"), *(Root / CustomKey / TEXT("active.json")),
+		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	TestTrue(TEXT("read custom slot without its base"), ReadLocalSourceKey(Root, Custom, {}, Key, Error));
+	TestTrue(TEXT("a slot whose shared archive is missing is not prepared"), Key.IsEmpty());
+	FFileHelper::SaveArrayToFile(TArrayView<const uint8>(BaseBytes.GetData(), 300), *Base);
+	TestTrue(TEXT("read custom slot with a cut base"), ReadLocalSourceKey(Root, Custom, {}, Key, Error));
+	TestTrue(TEXT("nor is one whose shared archive is cut off"), Key.IsEmpty());
+	FFileHelper::SaveArrayToFile(BaseBytes, *Base);
+	TestTrue(TEXT("read custom slot with its base"), ReadLocalSourceKey(Root, Custom, {}, Key, Error));
+	TestEqual(TEXT("with it the slot is prepared"), Key, CustomKey);
+	IFileManager::Get().Delete(*Base);
+	TestTrue(TEXT("read custom slot once its base went"), ReadLocalSourceKey(Root, Custom, {}, Key, Error));
+	TestTrue(TEXT("a base that goes later is noticed"), Key.IsEmpty());
+	FFileHelper::SaveArrayToFile(BaseBytes, *Base);
 	FString RetailAlias = Retail;
 	RetailAlias.ReplaceInline(TEXT("/"), TEXT("\\"));
 	RetailAlias = TEXT("\\\\?\\") + RetailAlias;

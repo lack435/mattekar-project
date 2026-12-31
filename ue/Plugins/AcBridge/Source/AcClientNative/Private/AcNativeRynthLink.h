@@ -94,6 +94,8 @@ public:
 	// until IsReady(), and from a Rynth before 0.5.
 	const TArray<FString>& GetPlugins() const { return Plugins; }
 	const TArray<FString>& GetOptionalPlugins() const { return OptionalPlugins; }
+	// HELLO_ACK's features named coordinate_click: this Rynth does something with a clicked coordinate.
+	bool TakesCoordinateClicks() const { return bTakesCoordinateClicks; }
 
 	// A whole server game message, opcode first, before the session handles it. It is also kept in the history (the
 	// compacted replay log Decal's late attach uses), so a Rynth that connects or reconnects later catches up.
@@ -186,6 +188,7 @@ private:
 	std::vector<std::string> CommandPrefixes;
 	TArray<FString> Plugins;
 	TArray<FString> OptionalPlugins;
+	bool bTakesCoordinateClicks = false;
 	AcCore::FDecalReplayLog History{MaxHistoryBytes};
 	uint32 HistorySequence = 0;
 	bool bInWorld = false;

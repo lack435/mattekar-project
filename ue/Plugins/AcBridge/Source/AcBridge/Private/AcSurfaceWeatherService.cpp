@@ -171,8 +171,22 @@ void UAcSurfaceWeatherService::RegisterSurfaceWeatherWrapper(const FAcWeatherMat
 	MIDRoots.Add(&MID);
 	MIDCache.Add(Key, &MID);
 	SourceByWrapper.Add(&MID, &Source);
-	KeyByWrapper.Add(&MID, Key);
-	SourceRoots.AddUnique(&Source);
+	SetWrapperKey(MID, Key);
+	SourceRoots.Add(&Source);
+}
+
+void UAcSurfaceWeatherService::SetWrapperKey(UMaterialInstanceDynamic& Wrapper, const FAcWeatherMaterialKey& Key)
+{
+	KeyByWrapper.Add(&Wrapper, Key);
+	if (Key.InstanceKey == 0) { return; }
+	TArray<TWeakObjectPtr<UMaterialInterface>>& Wrappers = WrappersByInstance.FindOrAdd(Key.InstanceKey);
+	if (Wrappers.Num() == Wrappers.Max())
+	{
+		// An object that lives long takes new wrappers at every landblock: drop the dead ones before growing.
+		Wrappers.RemoveAllSwap([](const TWeakObjectPtr<UMaterialInterface>& Listed) { return !Listed.IsValid(); },
+			EAllowShrinking::No);
+	}
+	Wrappers.Add(&Wrapper);
 }
 
 void UAcSurfaceWeatherService::RegisterStaticSnowWrapper(UMaterialInstanceDynamic& MID, UMaterialInterface& Current)
@@ -184,13 +198,13 @@ void UAcSurfaceWeatherService::RegisterStaticSnowWrapper(UMaterialInstanceDynami
 		OriginalSource = Original->Get();
 	}
 	SourceByWrapper.Add(&MID, OriginalSource);
-	SourceRoots.AddUnique(OriginalSource);
+	SourceRoots.Add(OriginalSource);
 	// The per-placement wrapper keeps the shared wrapper's key (but stays out of the shared
 	// cache), so shader tier changes and the coverage debug override reach it (issue #2701).
 	if (const FAcWeatherMaterialKey* Key = KeyByWrapper.Find(&Current))
 	{
 		const FAcWeatherMaterialKey SharedKey = *Key; // Add may reallocate the map Key points into
-		KeyByWrapper.Add(&MID, SharedKey);
+		SetWrapperKey(MID, SharedKey);
 	}
 }
 
@@ -354,28 +368,20 @@ void UAcSurfaceWeatherService::RefreshSurfaceWeatherDebugOverrides(const FAcBake
 void UAcSurfaceWeatherService::ReleaseSurfaceWeatherInstance(uint32 InstanceKey)
 {
 	if (InstanceKey == 0) { return; }
-	// A wrapper can outlive its reusable cache entry while its actor drains.
-	TSet<TWeakObjectPtr<UMaterialInterface>> ReleasedWrappers;
-	for (auto It = KeyByWrapper.CreateIterator(); It; ++It)
+	TArray<TWeakObjectPtr<UMaterialInterface>> Wrappers;
+	if (!WrappersByInstance.RemoveAndCopyValue(InstanceKey, Wrappers)) { return; }
+	for (const TWeakObjectPtr<UMaterialInterface>& Wrapper : Wrappers)
 	{
-		if (It.Value().InstanceKey == InstanceKey)
-		{
-			ReleasedWrappers.Add(It.Key());
-			MIDCache.Remove(It.Value());
-			SourceByWrapper.Remove(It.Key());
-			It.RemoveCurrent();
-		}
+		// A wrapper can outlive its reusable cache entry while its actor drains.
+		FAcWeatherMaterialKey Key;
+		if (!KeyByWrapper.RemoveAndCopyValue(Wrapper, Key)) { continue; }
+		MIDCache.Remove(Key);
+		SourceByWrapper.Remove(Wrapper);
+		MIDRoots.Remove(Cast<UMaterialInstanceDynamic>(Wrapper.Get()));
+		// Several mirrored objects can retire together. Rebuild once before the next garbage
+		// collection, retaining sources that still back another live wrapper.
+		bSourceRootsDirty = true;
 	}
-	if (ReleasedWrappers.IsEmpty()) { return; }
-
-	MIDRoots.RemoveAllSwap(
-		[&ReleasedWrappers](const TObjectPtr<UMaterialInstanceDynamic>& MID)
-		{
-			return ReleasedWrappers.Contains(MID.Get());
-		});
-	// Several mirrored objects can retire together. Rebuild once on the next
-	// stream tick, retaining sources that still back another live wrapper.
-	bSourceRootsDirty = true;
 }
 
 bool UAcSurfaceWeatherService::SetKeepWindow(const TSet<uint32>& InKeepWords)
@@ -426,19 +432,22 @@ void UAcSurfaceWeatherService::RebuildSurfaceWeatherSourceRoots()
 	{
 		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
 	}
+	// What KeyByWrapper no longer holds leaves the lists by object too: an object of an earlier session is never released.
+	for (auto It = WrappersByInstance.CreateIterator(); It; ++It)
+	{
+		It.Value().RemoveAllSwap([this](const TWeakObjectPtr<UMaterialInterface>& Listed)
+			{
+				return !KeyByWrapper.Contains(Listed);
+			});
+		if (It.Value().IsEmpty()) { It.RemoveCurrent(); }
+	}
 	SourceRoots.Empty(SourceByWrapper.Num());
-	// A window can contain thousands of per-placement wrappers. AddUnique on the root
-	// array scans every preceding source for each wrapper (quadratic at landblock crossings).
-	TSet<UMaterialInterface*> UniqueSources;
-	UniqueSources.Reserve(SourceByWrapper.Num());
 	for (const TPair<TWeakObjectPtr<UMaterialInterface>, TWeakObjectPtr<UMaterialInterface>>& Pair :
 		SourceByWrapper)
 	{
 		if (UMaterialInterface* Source = Pair.Value.Get())
 		{
-			bool bAlreadyPresent = false;
-			UniqueSources.Add(Source, &bAlreadyPresent);
-			if (!bAlreadyPresent) { SourceRoots.Add(Source); }
+			SourceRoots.Add(Source);
 		}
 	}
 }
@@ -453,7 +462,7 @@ void UAcSurfaceWeatherService::CollectStaleAuthoredWrappers(const TSet<const UMa
 		{
 			OutStaleSharedWrappers.Add(MID);
 			OutStaleWrappers.Add(MID);
-			MIDRoots.RemoveSingleSwap(MID);
+			MIDRoots.Remove(MID);
 			It.RemoveCurrent();
 		}
 	}
@@ -523,7 +532,7 @@ void UAcSurfaceWeatherService::RefreshSurfaceWeatherMaterialsForTier(UMeshCompon
 					{
 						Replacement->CopyMaterialUniformParameters(Current);
 						SourceByWrapper.Add(Replacement, Source);
-						SourceRoots.AddUnique(Source);
+						SourceRoots.Add(Source);
 						Mesh->SetMaterial(Slot, Replacement);
 						if (ActiveTierRefresh)
 						{
@@ -592,7 +601,7 @@ UMaterialInstanceDynamic* UAcSurfaceWeatherService::RebuildSurfaceWeatherWrapper
 	else
 	{
 		SourceByWrapper.Add(Replacement, &Source);
-		KeyByWrapper.Add(Replacement, NewKey);
+		SetWrapperKey(*Replacement, NewKey);
 	}
 	return Replacement;
 }
@@ -642,7 +651,7 @@ void UAcSurfaceWeatherService::PurgeStaleSurfaceWeatherGenerations(uint64 KeepGe
 	{
 		if (It.Key().ShaderGeneration != KeepGeneration) { It.RemoveCurrent(); }
 	}
-	MIDRoots.Reset(MIDCache.Num());
+	MIDRoots.Empty(MIDCache.Num());
 	for (const TPair<FAcWeatherMaterialKey, UMaterialInstanceDynamic*>& Pair : MIDCache)
 	{
 		if (Pair.Value)
@@ -678,16 +687,21 @@ void UAcSurfaceWeatherService::PurgeStaleSurfaceWeatherGenerations(uint64 KeepGe
 	for (const TPair<TWeakObjectPtr<UMaterialInterface>, TWeakObjectPtr<UMaterialInterface>>& Pair :
 		SourceByWrapper)
 	{
-		if (Pair.Value.IsValid()) { SourceRoots.AddUnique(Pair.Value.Get()); }
+		if (Pair.Value.IsValid()) { SourceRoots.Add(Pair.Value.Get()); }
 	}
 }
 
-void UAcSurfaceWeatherService::RegisterPostGarbageCollect()
+void UAcSurfaceWeatherService::RegisterGarbageCollect()
 {
 	if (PostGarbageCollectHandle.IsValid())
 	{
 		return;
 	}
+	PreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddWeakLambda(this,
+		[this]()
+		{
+			RebuildSurfaceWeatherSourceRootsIfDirty();
+		});
 	PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddWeakLambda(this,
 		[this]()
 		{
@@ -695,10 +709,12 @@ void UAcSurfaceWeatherService::RegisterPostGarbageCollect()
 		});
 }
 
-void UAcSurfaceWeatherService::UnregisterPostGarbageCollect()
+void UAcSurfaceWeatherService::UnregisterGarbageCollect()
 {
 	if (PostGarbageCollectHandle.IsValid())
 	{
+		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGarbageCollectHandle);
+		PreGarbageCollectHandle.Reset();
 		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
 		PostGarbageCollectHandle.Reset();
 	}
@@ -706,16 +722,17 @@ void UAcSurfaceWeatherService::UnregisterPostGarbageCollect()
 
 void UAcSurfaceWeatherService::BeginDestroy()
 {
-	UnregisterPostGarbageCollect();
+	UnregisterGarbageCollect();
 	Super::BeginDestroy();
 }
 
 void UAcSurfaceWeatherService::Reset()
 {
-	UnregisterPostGarbageCollect();
+	UnregisterGarbageCollect();
 	MIDCache.Empty();
 	SourceByWrapper.Empty();
 	KeyByWrapper.Empty();
+	WrappersByInstance.Empty();
 	KeepWords.Empty();
 	MIDRoots.Empty();
 	SourceRoots.Empty();

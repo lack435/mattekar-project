@@ -449,6 +449,9 @@ void FAcStaticMeshRenditionParticipant::CompletePrepare(
 				{
 					continue;
 				}
+				UE_LOG(LogAcAssets, Warning,
+					TEXT("Asset library: rendition prepare got no runtime mesh for Setup %s: %s"),
+					*Operation->SemanticKeys[Index], RuntimeError.IsEmpty() ? TEXT("no reason recorded") : *RuntimeError);
 				FinishFailed(TEXT("RuntimeContentPrepareFailed"));
 				return;
 			}

@@ -15,7 +15,8 @@ public sealed record DatSlotRequest(
     bool VerifyLocal = false,
     int? ExportWorkers = null,
     bool LowPriority = false,
-    bool ReuseHeldSlot = false);
+    bool ReuseHeldSlot = false,
+    string? DefaultDatBeside = null);
 
 /// <summary>
 /// Drives the sole cookless content processor and surfaces its [ACPACK] phase markers
@@ -180,6 +181,13 @@ public sealed class PackRunner
             {
                 psi.ArgumentList.Add("--previous-local");
                 psi.ArgumentList.Add(previousLocal);
+            }
+            if (slot.DefaultDatBeside is string defaultDat
+                && File.Exists(Path.Combine(toolsDir, "rendition", "shared_archives_v1.py")))
+            {
+                // This folder shares records with the default one, whose pass runs at the same time.
+                psi.ArgumentList.Add("--default-dat-beside");
+                psi.ArgumentList.Add(defaultDat);
             }
             if (slot.ReuseHeldSlot)
             {

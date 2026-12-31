@@ -147,12 +147,12 @@ internal static class CharacterDefinitions
             1,
             new[]
             {
-                new StatDefinition(1, "Strength", "Physical power and carrying capacity."),
-                new StatDefinition(2, "Endurance", "Health, stamina, and physical resilience."),
-                new StatDefinition(3, "Quickness", "Speed and quickness-governed skills."),
-                new StatDefinition(4, "Coordination", "Accuracy and coordination-governed skills."),
-                new StatDefinition(5, "Focus", "Mental aptitude and focus-governed skills."),
-                new StatDefinition(6, "Self", "Willpower, mana, and self-governed skills."),
+                new StatDefinition(1, "Strength", "How strong you are. More melee damage, and you can carry more."),
+                new StatDefinition(2, "Endurance", "How tough you are. More health and stamina."),
+                new StatDefinition(3, "Quickness", "How fast you are. You run and attack faster."),
+                new StatDefinition(4, "Coordination", "Your reflexes and precision. Helps you fight and do other skilled work."),
+                new StatDefinition(5, "Focus", "How sharp your mind is. Helps with magic and other mental skills."),
+                new StatDefinition(6, "Self", "How strong your will is. More mana, and helps with magic."),
             },
             new[]
             {

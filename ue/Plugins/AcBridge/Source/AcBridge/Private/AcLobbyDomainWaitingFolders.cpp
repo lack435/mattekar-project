@@ -10,11 +10,17 @@
 #include "HAL/PlatformTime.h"
 #include "MattekarContentBootstrap.h"
 #include "Misc/Paths.h"
+#include "RenderTimer.h"
 
 // #10296: servers whose game data folder Setup has not prepared yet. The list says so, a login to one waits for it
-// (the dialog, AcLobbyScreenFolderWait.cpp) and then goes on by itself. Setup's worker runs only while the lobby is up.
+// (the dialog, AcLobbyScreenFolderWait.cpp) and then goes on by itself. Setup's worker runs at full speed while the lobby
+// is up, and beside play only as FAcQuietWorkPace allows.
 
 static constexpr double PollSeconds = 0.5;
+/** In play nobody sees the list. */
+static constexpr double PlayPollSeconds = 10.0;
+/** A worker that ended by itself beside play (no memory, a metered network) is tried again this much later. */
+static constexpr double PlayRestartSeconds = 300.0;
 /** Folder settings and the DAT files themselves can change under the lobby too. */
 static constexpr double LookSeconds = 5.0;
 static constexpr double RestartSeconds = 5.0;
@@ -237,11 +243,26 @@ bool UAcLobbyDomain::LookAtFolders()
 	return !bSame;
 }
 
-void UAcLobbyDomain::TickFolders()
+void UAcLobbyDomain::TickFolders(bool bCalm)
 {
 	const double Now = FPlatformTime::Seconds();
 	FAcLobbyFolders& Use = UseFolders();
-	if (Use.bPosed || Now < Use.NextPollSeconds || !Use.Setup)
+	if (Use.bPosed || !Use.Setup)
+	{
+		return;
+	}
+	const bool bMayWork = Phase == EAcLobbyPhase::Idle || Use.Wait.IsSet();
+	if (Use.IsOn())
+	{
+		if (!bMayWork)
+		{
+			Use.Pace.Tick(Now, bCalm, Use.bWorkerSeen, FPlatformTime::ToSeconds(FMath::Max(GGameThreadTime, GRenderThreadTime)));
+		}
+		using ESays = FAcWaitingFolders::ESays;
+		Use.Setup->Say(Use.Wait ? ESays::LoginWaits : bMayWork ? ESays::Nothing :
+			Use.Pace.MayWork() ? ESays::Playing : ESays::PlayingHold);
+	}
+	if (Now < Use.NextPollSeconds && bMayWork == Use.bMayWork)
 	{
 		return;
 	}
@@ -251,18 +272,28 @@ void UAcLobbyDomain::TickFolders()
 	{
 		return;
 	}
-	const bool bMayWork = Phase == EAcLobbyPhase::Idle || Use.Wait.IsSet();
 	if (bMayWork != Use.bMayWork)
 	{
 		Use.bMayWork = bMayWork;
+		Use.Pace.Reset();
 		Use.UnaskedStarts = 0;
 		Use.NextLookSeconds = 0.0;
 		Use.NextStartSeconds = 0.0;
 	}
 	if (!bMayWork)
 	{
-		// Setup leaves the PC to the game from the login on. Asked again each time: a worker just started listens late.
-		Use.Setup->StopWorker();
+		if (bCalm)
+		{
+			Use.NextPollSeconds = Now + PlayPollSeconds;
+			Use.bWorkerSeen = Use.Setup->IsAnyWorkerRunning();
+			if (Use.Pace.MayWork() && !Use.bWorkerSeen && Now >= Use.NextStartSeconds && Use.Setup->HasWork() &&
+				!FPlatformMisc::IsRunningOnBattery())
+			{
+				Use.NextStartSeconds = Now + PlayRestartSeconds;
+				Use.Setup->StartWorkerBesidePlay();
+			}
+			return;
+		}
 		if (bChanged && LookAtFolders())
 		{
 			// The list behind the login no longer says that a folder is being prepared.

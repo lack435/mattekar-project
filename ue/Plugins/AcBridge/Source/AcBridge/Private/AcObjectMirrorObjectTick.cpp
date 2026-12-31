@@ -31,8 +31,6 @@
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/SkinnedAsset.h"
-#include "ReferenceSkeleton.h"
 
 #include "AcBridgeLog.h"
 
@@ -108,38 +106,6 @@ static double LiftOntoRoadPaving(const AcObject& Object, const AActor* Actor, co
 	return Lift;
 }
 
-// How far a rig's bones reach from the actor's origin in its reference pose: the creature's own size,
-// which bounds (twice over, as a body lying flat reaches farther) where its bones can lie (#7893). At least
-// MinReachCm, so a rig whose reference pose is collapsed still keeps a corpse-sized patch.
-static double RigReachCm(const USkinnedMeshComponent& Skinned, const FVector& Origin)
-{
-	constexpr double MinReachCm = 150.0;
-	const FTransform& ComponentTransform = Skinned.GetComponentTransform();
-	const double Scale = ComponentTransform.GetScale3D().GetAbsMax();
-	double Reach = MinReachCm * Scale;
-	const USkinnedAsset* Asset = Skinned.GetSkinnedAsset();
-	if (!Asset)
-	{
-		return Reach;
-	}
-	const FReferenceSkeleton& Skeleton = Asset->GetRefSkeleton();
-	const TArray<FTransform>& Pose = Skeleton.GetRefBonePose();
-	TArray<FTransform, TInlineAllocator<64>> ComponentSpace;
-	ComponentSpace.SetNum(Pose.Num());
-	const double ComponentOffset = (ComponentTransform.GetLocation() - Origin).Size();
-	for (int32 Bone = 0; Bone < Pose.Num(); ++Bone)
-	{
-		const int32 Parent = Skeleton.GetParentIndex(Bone);
-		ComponentSpace[Bone] = Parent >= 0 && Parent < Bone ? Pose[Bone] * ComponentSpace[Parent] : Pose[Bone];
-		const double Distance = ComponentOffset + ComponentSpace[Bone].GetLocation().Size() * Scale;
-		if (FMath::IsFinite(Distance))
-		{
-			Reach = FMath::Max(Reach, Distance);
-		}
-	}
-	return Reach;
-}
-
 // The plan footprint ground cover bends around (#2827, corpses #2833): the bounds of every rendered mesh on the actor,
 // static or skeletal (a multi-part item draws as a rig), boxed about the object's yaw, so a Remastered
 // item replacement (a posed overlay under the hidden Classic mesh) or an authored prop's parts are what
@@ -155,12 +121,10 @@ static double RigReachCm(const USkinnedMeshComponent& Skinned, const FVector& Or
 // the grass under it, and for one taller than MaxHeightCm (a signpost, a lamp), whose bounds would
 // press grass under parts that never touch it.
 static bool MakeRestingFootprint(const AcObject& Object, const AActor* Actor, const FIntVector& WorldOrigin,
-	FAcCorpseFootprintHoldsV1& CorpseHolds, FAcRestingFootprintV1& OutFootprint)
+	FAcCorpseBoneMeasure& CorpseBones, FAcCorpseFootprintHoldsV1& CorpseHolds, FAcRestingFootprintV1& OutFootprint)
 {
 	constexpr float MaxHalfExtentCm = 150.0f;
 	constexpr double MaxHeightCm = 100.0;
-	// A rig's bones sit at its parts' joints; this much past them covers a limb's thickness and ends.
-	constexpr double CorpseLimbCm = 25.0;
 	if (!Actor || !IsRestingOutdoors(Object) || (Object.flags & AC_OBJ_NODRAW) != 0u)
 	{
 		return false;
@@ -199,11 +163,7 @@ static bool MakeRestingFootprint(const AcObject& Object, const AActor* Actor, co
 				bUnposedRig = true;
 				continue;
 			}
-			FAcCorpseBoneBoxV1 Bones(RigReachCm(*Skinned, Origin), CorpseLimbCm * Transform.GetScale3D().GetMax());
-			for (int32 Bone = 0; Bone < Skinned->GetNumBones(); ++Bone)
-			{
-				Bones.AddBone(Skinned->GetBoneLocation(Skinned->GetBoneName(Bone)) - Origin, AxisX, AxisY);
-			}
+			const FAcCorpseBoneBoxV1 Bones = CorpseBones.Measure(*Skinned, Transform);
 			if (!Bones.IsEmpty())
 			{
 				bAnyMesh = true;
@@ -405,7 +365,7 @@ void UAcObjectMirror::TickMirroredObject(const FAcAnimatedObjectPresentationFram
 
 	FAcRestingFootprintV1 Footprint;
 	if (MakeRestingFootprint(Obj, Actor, Pass.Ctx.World ? Pass.Ctx.World->OriginLocation : FIntVector::ZeroValue,
-		CorpseFootprintHolds, Footprint))
+		State.CorpseBones, CorpseFootprintHolds, Footprint))
 	{
 		// Seen from the play camera, grass hides an item drawn lower from about this much farther in front of it.
 		constexpr double PressPerLoweredCm = 2.5;

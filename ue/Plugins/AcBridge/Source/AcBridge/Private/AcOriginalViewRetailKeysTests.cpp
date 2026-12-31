@@ -106,7 +106,7 @@ bool FAcOriginalViewRetailKeysTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a Modern player's G toggles the view"), ActionOn(Live(), EKeys::G), FName(TEXT("original_view.toggle")));
 	TestEqual(TEXT("a Modern player's F7 toggles the view"), ActionOn(Live(), EKeys::F7), FName(TEXT("original_view.toggle")));
 	TestEqual(TEXT("and / is not a key of theirs"), ActionOn(Live(), EKeys::Slash), FName());
-	TestEqual(TEXT("the Modern T chord is free"), ActionOn(Live(), EKeys::T), NAME_None);
+	TestEqual(TEXT("a Modern player's T examines"), ActionOn(Live(), EKeys::T), FName(TEXT("selected.examine")));
 	TestEqual(TEXT("the Modern 0 chord is free"), ActionOn(Live(), EKeys::Zero), NAME_None);
 	TestEqual(TEXT("the Modern Ctrl+0 chord is free"), ActionOn(Live(), EKeys::Zero, false, true), NAME_None);
 

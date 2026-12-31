@@ -219,7 +219,7 @@ void UAcBridgeInput::SetEjectedInputBlocked(bool bBlocked)
 	bEjectedInputBlocked = bBlocked;
 	UE_LOG(LogAcBridgeInput, Log, TEXT("PIE viewport %s: gameplay input %s"),
 		bBlocked ? TEXT("ejected") : TEXT("possessed"), bBlocked ? TEXT("stands aside") : TEXT("restored"));
-	// Keys held through the hand-back (F8 itself, a fly key) must be released before they act in the world.
+	// Keys held through the hand-back (the eject key itself, a fly key) must be released before they act in the world.
 	if (!bBlocked) { BeginPhysicalReleaseGate(TEXT("the viewport being possessed"), CommittedBindings); }
 	ReleaseHeldInput();
 	bUsePressed = bSelectPressed = bExaminePressed = false;
@@ -231,7 +231,7 @@ void UAcBridgeInput::ReconcileEjectedCursorLease()
 	// The ejected viewport's capture still asks the PIE PlayerController whether its cursor shows
 	// (FSceneViewport::AcquireFocusAndCapture): only a hidden game cursor gets the editor camera's drag the
 	// unbounded high-precision path, instead of a drag that stops at the screen edge. Outranks every lease.
-	// Retried until the cursor subsystem is reachable (the world may not be set when F8 lands).
+	// Retried until the cursor subsystem is reachable (the world may not be set when the eject lands).
 	if (bEjectedCursorLeaseHeld == bEjectedInputBlocked) { return; }
 	if (UMattekarCursorSubsystem* Cursor = FindCursorSubsystem())
 	{

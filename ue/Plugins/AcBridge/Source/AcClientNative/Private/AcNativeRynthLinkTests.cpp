@@ -1313,6 +1313,7 @@ bool FAcNativeRynthCoordinateClickTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	TestTrue(TEXT("this Rynth takes coordinate clicks"), Link.TakesCoordinateClicks());
 	// Non-finite values are ignored; a valid click delivers NS then EW as two IEEE 754 doubles.
 	Link.SendCoordinateClick(std::numeric_limits<double>::quiet_NaN(), 82.5);
 	Link.SendCoordinateClick(-61.4, 82.5);
@@ -1328,6 +1329,59 @@ bool FAcNativeRynthCoordinateClickTest::RunTest(const FString& Parameters)
 	FMemory::Memcpy(&EastWest, Frame.Body.data() + sizeof(double), sizeof(double));
 	TestEqual(TEXT("NS is -61.4"), NorthSouth, -61.4);
 	TestEqual(TEXT("EW is 82.5"), EastWest, 82.5);
+	return true;
+}
+
+// #10473: the session says whether a click was the plugins' to answer. Every ready Rynth hears it, but only one that
+// named coordinate_click keeps it from the Map, and each connection answers for itself.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeRynthCoordinateClickTakenTest,
+	"Mattekar.NativeCore.RynthLink.CoordinateClickTaken", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeRynthCoordinateClickTakenTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using Access = FAcNativeRynthChatTestAccess;
+	ISocketSubsystem& Sockets = *ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	const TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+	FFakeRynth Rynth(Sockets);
+	FAcNativeRynthLink& Link = Access::AttachRynth(*Worker, Sockets, Rynth.DiscoveryPath);
+	FAcRynthLinkRequests Requests;
+	const auto PumpUntil = [&](double Now, bool bReady)
+	{
+		const double Deadline = FPlatformTime::Seconds() + 3.0;
+		while (Link.IsReady() != bReady && FPlatformTime::Seconds() < Deadline)
+		{
+			Access::PumpRynth(*Worker, Now);
+			FPlatformProcess::Sleep(0.005f);
+		}
+		return Link.IsReady() == bReady;
+	};
+	TestFalse(TEXT("no Rynth: the click is the game's"), Worker->RequestChatCoordinateClick(-61.4, 82.5));
+	struct FConnection { const TCHAR* Features; bool bTaken; };
+	const FConnection Connections[] = {{TEXT("\"coordinate_click\""), true}, {TEXT(""), false}, {TEXT("\"coordinate_click\""), true}};
+	double Now = 1.0;
+	for (const FConnection& Connection : Connections)
+	{
+		if (!TestTrue(TEXT("Rynth connects"), Rynth.IsListening() && Rynth.Accept(Link, Now, Requests)))
+		{
+			return false;
+		}
+		Rynth.SendText(RynthFrames::HelloAck, FString::Printf(
+			TEXT("{\"protocol\":1,\"commandPrefixes\":[],\"features\":[%s]}"), Connection.Features));
+		if (!TestTrue(TEXT("and is ready"), PumpUntil(Now, true)))
+		{
+			return false;
+		}
+		TestEqual(FString::Printf(TEXT("features [%s]: the click is the plugins'"), Connection.Features),
+			Worker->RequestChatCoordinateClick(-61.4, 82.5), Connection.bTaken);
+		Rynth.Drop();
+		if (!TestTrue(TEXT("gone again"), PumpUntil(Now, false)))
+		{
+			return false;
+		}
+		TestFalse(TEXT("dropped: the click is the game's"), Worker->RequestChatCoordinateClick(-61.4, 82.5));
+		Now += 60.0;
+	}
 	return true;
 }
 

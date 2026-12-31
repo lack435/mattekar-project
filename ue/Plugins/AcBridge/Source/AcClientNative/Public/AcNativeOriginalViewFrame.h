@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AcNativeCamera.h"
+#include "AcNativePaletteStamps.h"
 #include "AcCore/AcCreateObject.h"
 #include "AcCore/AcPartTranslucency.h"
 #include "AcCore/AcPhysicsDat.h"
@@ -51,6 +52,8 @@ struct FAcNativeEnvironment
 struct FAcNativeOriginalViewFrame
 {
 	uint64 FrameIndex = 0;
+	// What the paired world frame's palette slots hold. A copy into another frame needs another of these.
+	FAcNativePaletteStamps Palettes;
 	uint64 ParticleSequence = 0;
 	// The particle sequence when the current teleport began: a presentation world it starts reads only after it.
 	uint64 TeleportParticleSequence = 0;

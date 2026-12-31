@@ -8,6 +8,7 @@
 #include "AcHudPanel.h"
 #include "AcAudioDomain.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterSceneFraming.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
@@ -429,11 +430,13 @@ void UAcPreWorldScreen::NativeConstruct()
 	// turn, the lore's scroll bar) is taken by the world camera's raw-input capture (review 15).
 	UAcHudPanel::RegisterHudPointerBlocker(this);
 	BindInterfaceAudio();
+	SelectCloseness = AcCharacterSceneFraming::FullFigure;
 	StartPad();
 }
 
 void UAcPreWorldScreen::NativeDestruct()
 {
+	UAcTooltipWidget::ShowForFocus(*this, nullptr);
 	StopPad();
 	UAcHudPanel::UnregisterHudPointerBlocker(this);
 	if (PreWorldArt)
@@ -473,6 +476,7 @@ void UAcPreWorldScreen::NativeTick(
 	if (AppearanceEditor)
 	{
 		AppearanceEditor->ApplyHeldSlider();
+		UAcTooltipWidget::ShowForFocus(*this, AppearanceEditor->FindFocusedHelp());
 	}
 	RestoreTownMarkerFocus();
 	HoldCreationSkillScroll();

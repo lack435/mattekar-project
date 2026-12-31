@@ -56,9 +56,9 @@ public:
 
 	/**
 	 * The seam for a later filter or reword of the game's lines (F6b Q2: the game's wording for now).
-	 * False drops the line. Pure.
+	 * False drops the line: with the Inventory open, a refused gift is its footer's to say (#10470). Pure.
 	 */
-	static bool ShapeGameLine(const FAcUiSystemMessage& Message, FText& OutText);
+	static bool ShapeGameLine(const FAcUiSystemMessage& Message, bool bInventoryOpen, FText& OutText);
 
 private:
 	UFUNCTION()

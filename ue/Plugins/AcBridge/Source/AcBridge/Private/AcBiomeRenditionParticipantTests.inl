@@ -37,11 +37,14 @@ bool FAcBiomeAuthoredBundleLoadPlanTest::RunTest(const FString&)
 	AddSpecies(TEXT("species/dry-tuft"),
 		TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertDryTuftClump.SM_DesertDryTuftClump"));
 
+	Resolution.Species.Last().AlternateMeshPaths.Add(
+		TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertDryTuftClump_B.SM_DesertDryTuftClump_B"));
 	TArray<FSoftObjectPath> Paths;
 	TestTrue(TEXT("authored bundle produces an async load plan"),
 		BuildAuthoredBundleObjectPaths(Resolution, Paths));
-	TestEqual(TEXT("profile, four meshes, and one shared material are staged"),
-		Paths.Num(), 6);
+	TestEqual(TEXT("profile, five shapes, and one shared material are staged"), Paths.Num(), 7);
+	TestTrue(TEXT("the alternate loads in the same transaction"),
+		Paths.Contains(FSoftObjectPath(Resolution.Species.Last().AlternateMeshPaths[0])));
 	TestEqual(TEXT("profile is the first staged object"), Paths[0],
 		FSoftObjectPath(Resolution.ProfileDefinitionPath));
 	TestEqual(TEXT("shared material is deduplicated"),

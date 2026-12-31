@@ -90,6 +90,9 @@ public sealed partial class ChannelInstaller
     /// would not fit under the install root is refused before download (#1907).</summary>
     public bool LongPathsEnabled { get; init; } = InstallPathLimit.LongPathsEnabled();
 
+    /// <summary>Paces every download of this installer that names no pace of its own; null: as fast as the line allows.</summary>
+    internal BandwidthThrottle? Throttle { get; init; }
+
     /// <summary>An HttpClient for installs: pooled keep-alive connections (tens of thousands
     /// of objects over fresh connections exhaust the ephemeral ports), one per object in flight,
     /// no transparent decompression (objects are verified as stored) and no redirects (a release

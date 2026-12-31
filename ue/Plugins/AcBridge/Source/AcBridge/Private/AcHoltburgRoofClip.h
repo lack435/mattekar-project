@@ -6,10 +6,12 @@
 namespace AcHoltburgRoofClip
 {
 struct FRoof { FVector A,B,C,Normal; };
-struct FVertex { FVector P,N; FVector2D U; FProcMeshTangent T; };
+struct FVertex { FVector P,N; FVector2D U; FProcMeshTangent T; FColor C; };
 inline void ClipWallFraming(TArray<FVector>& Positions,TArray<int32>& Indices,TArray<FVector>& Normals,
-    TArray<FVector2D>& Uvs,TArray<FProcMeshTangent>& Tangents,const TArray<FRoof>& Roofs)
+    TArray<FVector2D>& Uvs,TArray<FProcMeshTangent>& Tangents,const TArray<FRoof>& Roofs,
+    TArray<FColor>* Colors=nullptr)
 {
+    const bool bHasColors=Colors && Colors->Num()==Positions.Num();
     TArray<FVertex> Result;
     for (int32 I=0; I<Indices.Num(); I+=3)
     {
@@ -18,7 +20,7 @@ inline void ClipWallFraming(TArray<FVector>& Positions,TArray<int32>& Indices,TA
         for (int32 J=0; J<3; ++J)
         {
             const int32 K=Indices[I+J];
-            Original.Add({Positions[K],Normals[K],Uvs[K],Tangents[K]});
+            Original.Add({Positions[K],Normals[K],Uvs[K],Tangents[K],bHasColors ? (*Colors)[K] : FColor::White});
         }
         Pieces.Add(MoveTemp(Original));
         for (const FRoof& Roof:Roofs)
@@ -61,9 +63,14 @@ inline void ClipWallFraming(TArray<FVector>& Positions,TArray<int32>& Indices,TA
                         if ((DA<0 && DB>0) || (DA>0 && DB<0))
                         {
                             const double T=DA/(DA-DB);
+                            const FColor InterpC = (A.C==B.C) ? A.C : FColor(
+                                FMath::Clamp(FMath::RoundToInt(FMath::Lerp(float(A.C.R),float(B.C.R),float(T))),0,255),
+                                FMath::Clamp(FMath::RoundToInt(FMath::Lerp(float(A.C.G),float(B.C.G),float(T))),0,255),
+                                FMath::Clamp(FMath::RoundToInt(FMath::Lerp(float(A.C.B),float(B.C.B),float(T))),0,255),
+                                FMath::Clamp(FMath::RoundToInt(FMath::Lerp(float(A.C.A),float(B.C.A),float(T))),0,255));
                             const FVertex V={FMath::Lerp(A.P,B.P,T),FMath::Lerp(A.N,B.N,T).GetSafeNormal(),
                                 FMath::Lerp(A.U,B.U,T),FProcMeshTangent(
-                                    FMath::Lerp(A.T.TangentX,B.T.TangentX,T).GetSafeNormal(),A.T.bFlipTangentY)};
+                                    FMath::Lerp(A.T.TangentX,B.T.TangentX,T).GetSafeNormal(),A.T.bFlipTangentY),InterpC};
                             Next.Add(V); Outside.Add(V);
                         }
                     }
@@ -84,9 +91,11 @@ inline void ClipWallFraming(TArray<FVector>& Positions,TArray<int32>& Indices,TA
         }
     }
     Positions.Reset(); Indices.Reset(); Normals.Reset(); Uvs.Reset(); Tangents.Reset();
+    if (bHasColors) { Colors->Reset(); }
     for (const FVertex& V:Result)
     {
         Indices.Add(Positions.Add(V.P)); Normals.Add(V.N); Uvs.Add(V.U); Tangents.Add(V.T);
+        if (bHasColors) { Colors->Add(V.C); }
     }
 }
 }

@@ -163,7 +163,8 @@ bool FAcNativeSessionWorker::RequestChatCoordinateClick(double NorthSouth, doubl
 		return false;
 	}
 	QueuedRynthCoordinateClicks.Add({NorthSouth, EastWest});
-	return true;
+	// Every ready Rynth hears the click; one that does nothing with it leaves it to the caller too (#10473).
+	return RynthUi.bTakesCoordinateClicks;
 }
 
 void FAcNativeSessionWorker::PumpRynthLink(double Now)
@@ -210,6 +211,7 @@ void FAcNativeSessionWorker::PumpRynthLink(double Now)
 			// A new Rynth draws from scratch: the textures of the last one are gone, and it hears the view again.
 			ResetRynthUiLocked();
 			RynthUi.bReady = RynthLink->IsReady();
+			RynthUi.bTakesCoordinateClicks = RynthUi.bReady && RynthLink->TakesCoordinateClicks();
 			RynthUi.bViewChanged = RynthUi.bReady;
 		}
 		if (RynthUi.bReady)
@@ -404,6 +406,7 @@ void FAcNativeSessionWorker::ResetRynthUiLocked()
 	// Unique across sessions, so the panels tell another session's connection from this one's.
 	static std::atomic<uint32> LastGeneration{0};
 	RynthUi.bReady = false;
+	RynthUi.bTakesCoordinateClicks = false;
 	RynthUi.Generation = ++LastGeneration;
 	++RynthUi.Revision;
 	RynthUi.Textures.Reset();

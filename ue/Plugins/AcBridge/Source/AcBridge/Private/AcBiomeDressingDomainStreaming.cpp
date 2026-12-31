@@ -158,6 +158,23 @@ void UAcBiomeDressingDomain::ApplySmallCoverDistanceScaleIfChanged()
 
 UAcBiomeDressingDomain::FPendingBlock::~FPendingBlock() = default;
 
+static bool IsDesertStone(const FString& Species)
+{
+	return Species == TEXT("species/desert-ironstone-chips") || Species == TEXT("species/desert-mineral-fragments") ||
+		Species == TEXT("species/desert-weathered-slab") || Species == TEXT("species/desert-quartz-cluster");
+}
+
+static bool IsDesertLitter(const FString& Species)
+{
+	return Species == TEXT("species/desert-curled-leaf-litter") || Species == TEXT("species/desert-palm-frond-litter");
+}
+
+static bool IsDesertHerb(const FString& Species)
+{
+	return Species == TEXT("species/desert-wildflowers") || Species == TEXT("species/desert-spear-rosette") ||
+		Species == TEXT("species/herb-myrrh");
+}
+
 // A failed block is not retried until the artifact, fields or quality change (a fresh block stays
 // empty; a rebuild keeps its previous committed dressing), so every failure says why in the log.
 static void MarkBlockFailed(TMap<uint32, FString>& FailedBlocks, uint32 Landblock, FString Reason)
@@ -275,7 +292,9 @@ bool UAcBiomeDressingDomain::StartBlock(uint32 Landblock, UWorld& World)
 		const bool bFineGrass=Group.Binding->SpeciesKey==TEXT("species/holtburg-fine-grass") ||
             Group.Binding->SpeciesKey==TEXT("species/holtburg-hill-grass");
 		UStaticMesh* const ClumpMesh = AcBiomeLawnClumps::Mesh(Group.ClumpVariant);
-		Component->SetStaticMesh(ClumpMesh ? ClumpMesh : Group.Binding->Mesh.Get());
+		UStaticMesh* const Shape = Group.ShapeIndex == 0 ? Group.Binding->Mesh.Get() :
+			Group.Binding->AlternateMeshes[Group.ShapeIndex - 1].Get();
+		Component->SetStaticMesh(ClumpMesh ? ClumpMesh : Shape);
 		if (ClumpMesh && (Group.ClumpVariant == 1 || Group.ClumpVariant == 2))
 		{
 			Component->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::BiomeLawnFlowers, 1.0f);
@@ -288,6 +307,11 @@ bool UAcBiomeDressingDomain::StartBlock(uint32 Landblock, UWorld& World)
 		}
 		Component->SetMobility(Group.FlowerSlot == INDEX_NONE ? EComponentMobility::Static : EComponentMobility::Movable);
 		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (IsDesertStone(Group.Binding->SpeciesKey) || IsDesertLitter(Group.Binding->SpeciesKey) ||
+			IsDesertHerb(Group.Binding->SpeciesKey))
+		{
+			Component->SetCastContactShadow(false);
+		}
 		Component->SetGenerateOverlapEvents(false);
 		Component->SetCanEverAffectNavigation(false);
 		// ADR 0030: dressing stays out of the ray-tracing scene. Ray tracing runs only for
@@ -388,6 +412,45 @@ bool UAcBiomeDressingDomain::StartBlock(uint32 Landblock, UWorld& World)
 	return true;
 }
 
+// Fit multi-root plants and stone groups to the current terrain. The yaw
+// is authored in AC space, whose north points along UE -Y.
+static void SeatDesertDressing(const UAcWorldStreamer& Streamer,
+	const FAcBiomeDressingPlacement& Placement, bool bHugGround, FTransform& InOutTransform)
+{
+	const double BlockCm = AcUtil::AcLandblockMeters * 100.0;
+	const double East = (Placement.Landblock >> 8) * BlockCm + Placement.LocalXcm;
+	const double North = (Placement.Landblock & 255) * BlockCm + Placement.LocalYcm;
+	float CentreZ = 0.0f;
+	if (!Streamer.GetTerrainHeightAtAcCm(East, North, CentreZ))
+	{
+		return;
+	}
+	InOutTransform.SetLocation(FVector(Placement.LocalXcm, -static_cast<double>(Placement.LocalYcm), CentreZ));
+	constexpr double Reach = 48.0;
+	float WestZ = 0.0f;
+	float EastZ = 0.0f;
+	float SouthZ = 0.0f;
+	float NorthZ = 0.0f;
+	if (Streamer.GetTerrainHeightAtAcCm(East - Reach, North, WestZ) &&
+		Streamer.GetTerrainHeightAtAcCm(East + Reach, North, EastZ) &&
+		Streamer.GetTerrainHeightAtAcCm(East, North - Reach, SouthZ) &&
+		Streamer.GetTerrainHeightAtAcCm(East, North + Reach, NorthZ))
+	{
+		const FVector Normal = FVector(WestZ - EastZ, NorthZ - SouthZ, Reach * 2.0).GetSafeNormal();
+		const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, Normal);
+		const FQuat Yaw(FVector::UpVector, -Placement.YawTurnI16 * (2.0 * UE_DOUBLE_PI / 32768.0));
+		InOutTransform.SetRotation(Tilt * Yaw);
+		if (bHugGround)
+		{
+			// At a convex ridge keep the underside of low stones and fallen
+			// leaves below the lower of the two fitted cross sections.
+			const double Seat = FMath::Min3(static_cast<double>(CentreZ),
+				(WestZ + EastZ) * 0.5, (SouthZ + NorthZ) * 0.5);
+			InOutTransform.AddToTranslation(FVector(0.0, 0.0, Seat - CentreZ));
+		}
+	}
+}
+
 void UAcBiomeDressingDomain::AdvancePendingBlock()
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(AcBiome_AdvancePendingBlock);
@@ -429,6 +492,11 @@ void UAcBiomeDressingDomain::AdvancePendingBlock()
 			VisibleTransforms.Reserve(BatchCount);
 			CustomData.Reserve(BatchCount * Component->NumCustomDataFloats);
 			const bool bWallGroup = AcVolcanicWall::IsSpecies(Group.Binding->SpeciesKey);
+			const FString& Species = Group.Binding->SpeciesKey;
+			const bool bHugGround = IsDesertStone(Species) || IsDesertLitter(Species);
+			const bool bDesertPlant = Species == TEXT("species/desert-wind-grass") ||
+				Species == TEXT("species/dry-tuft") || Species == TEXT("species/desert-shrub") ||
+				Species == TEXT("species/desert-dead-scrub") || IsDesertHerb(Species);
 			const bool bPasture = !bWallGroup && Component->NumCustomDataFloats == PastureCustomDataFloats;
 			const bool bMeadow = WinterRole == EAcBiomeWinterRole::Grass || bPasture;
 			const AcAutumnGround::FGrassField Autumn(PendingBlock->Landblock, bMeadow ? Streamer.Get() : nullptr);
@@ -437,6 +505,10 @@ void UAcBiomeDressingDomain::AdvancePendingBlock()
 				const FAcBiomeDressingPlacement& Placement =
 					Group.Placements[FirstPlacementIndex + Offset];
 				VisibleTransforms.Add(Placement.MakeLocalTransform());
+				if ((bDesertPlant || bHugGround) && Streamer)
+				{
+					SeatDesertDressing(*Streamer, Placement, bHugGround, VisibleTransforms.Last());
+				}
 				CustomData.Add(0.0f);
 				CustomData.Add(1.0f);
 				CustomData.Add(Placement.Variation01);
@@ -449,7 +521,10 @@ void UAcBiomeDressingDomain::AdvancePendingBlock()
 				{
 					CustomData.Add(Placement.FieldTint);
 					// WinterCoverCustomData: keep the load above one for grass burial (ADR 0062).
-					const FVector RootMeters(Placement.LocalXcm * 0.01, Placement.LocalYcm * 0.01, Placement.LocalZcm * 0.01);
+					// Seating changes only Z. Keep the ground root for meadow meshes with a visual lift.
+					const double RootHeightCm = (bDesertPlant || bHugGround)
+						? VisibleTransforms.Last().GetLocation().Z : Placement.LocalZcm;
+					const FVector RootMeters(Placement.LocalXcm * 0.01, Placement.LocalYcm * 0.01, RootHeightCm * 0.01);
 					const float Load = Streamer ? Streamer->SampleWinterLoad(PendingBlock->Landblock, RootMeters) : 0.0f;
 					const float Arid = Streamer ? Streamer->SampleSpringAridity(
 						(PendingBlock->Landblock >> 8) * AcSpringAridity::BlockMeters + Placement.LocalXcm * 0.01,

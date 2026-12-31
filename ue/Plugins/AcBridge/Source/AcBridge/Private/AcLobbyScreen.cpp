@@ -811,8 +811,8 @@ void UAcLobbyScreen::LoadServerForm(const FString& ServerId)
 	}
 	ServerNameField->SetText(Server ? FText::FromString(Server->Name) : FText::GetEmpty());
 	ServerHostField->SetText(Server ? FText::FromString(Server->Host) : FText::GetEmpty());
-	ServerPortField->SetText(Server ? FText::AsNumber(Server->Port, &FNumberFormattingOptions::DefaultNoGrouping())
-		: FText::GetEmpty());
+	// Plain digits in every culture: HandleSaveServer reads this text back.
+	ServerPortField->SetText(FText::FromString(FString::FromInt(Server ? Server->Port : AcLobbyStore::DefaultPort)));
 	ServerEmulator->SetSelectedKey(Server ? FName(AcLobbyStore::EmulatorKey(Server->Emulator)) : FName(TEXT("ACE")));
 	const FName DataFolderKey = AcLobbyDataFolderKey(Server ? Server->DatFolderId : FString());
 	TArray<FAcUiDropdownOption> DataFolders;

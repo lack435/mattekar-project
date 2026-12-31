@@ -3,15 +3,19 @@
 #include "AcBridgeLog.h"
 #include "AcItemRecolor.h"
 #include "AcCreaturePilotMaterial.h"
+#include "AcCreatureRegionMask.h"
+#include "AcCreatureVariantTint.h"
 #include "AcRuntimeContentCacheDomain.h"
 #include "AcRuntimeSkeletalAssembly.h"
 #include "Algo/Count.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "HAL/CriticalSection.h"
 #include "ImageCore.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "UObject/ObjectKey.h"
@@ -210,6 +214,180 @@ static void AcMatchRegionColors(AcItemReplacement::FRegionMap& Map, TConstArrayV
 			Map.Indices[Texel] = Best->Key;
 		}
 	}
+}
+
+static void AcLogAuthoredRegionMapFallbackOnce(const FString& Directory, const FString& Reason)
+{
+	static FCriticalSection Lock;
+	static TSet<FString> Logged;
+	FScopeLock Guard(&Lock);
+	const FString Key = Directory + TEXT("|") + Reason;
+	bool bSeen = false;
+	Logged.Add(Key, &bSeen);
+	if (!bSeen)
+	{
+		UE_LOG(LogAcObjectMirror, Warning,
+			TEXT("AC_ITEM_REPLACEMENT authored region map fallback for %s (%s); using projected region map"),
+			*Directory, *Reason);
+	}
+}
+
+bool AcItemReplacement::LoadAuthoredRegionMap(const FString& Directory, int32 Lod,
+	TConstArrayView<const FAcRuntimePaletteIndexMap*> SectionMaps, int32 Size, const FRegionColors& Colors,
+	FRegionMap& OutMap)
+{
+	OutMap = {};
+	if (Directory.IsEmpty())
+	{
+		return false;
+	}
+	TOptional<FAcCreaturePilotPalette> Palette;
+	FString Error;
+	if (!AcLoadCreaturePilotPalette(Directory, Palette, Error))
+	{
+		AcLogAuthoredRegionMapFallbackOnce(Directory, Error);
+		return false;
+	}
+	if (!Palette.IsSet())
+	{
+		return false;
+	}
+	const uint32 BasePaletteId = FindRegionPaletteId(SectionMaps);
+	if (BasePaletteId == 0 || Size <= 0 || Colors.Width <= 0 || Colors.Height <= 0 ||
+		Colors.BaseColor.Num() != Colors.Width * Colors.Height || Colors.DefaultColors.IsEmpty())
+	{
+		return false;
+	}
+	const FString LodDir = LodDirectory(Directory, Lod);
+	const FString& MaskDir = AcPayloadMapExists(LodDir, TEXT("regions-skin-cloth-metal.png")) ? LodDir : Directory;
+	FImage Mask;
+	FIntPoint FullSize{0, 0};
+	if (!AcLoadPayloadMapPixels(MaskDir, TEXT("regions-skin-cloth-metal.png"), Mask, Size, &FullSize))
+	{
+		AcLogAuthoredRegionMapFallbackOnce(Directory, TEXT("cannot decode regions-skin-cloth-metal.png"));
+		return false;
+	}
+	Mask.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::Linear);
+	if (!AcValidateCreatureRegionMask(Mask, Error))
+	{
+		AcLogAuthoredRegionMapFallbackOnce(Directory, Error);
+		return false;
+	}
+	if (Mask.SizeX <= 0 || Mask.SizeY <= 0 ||
+		static_cast<int64>(Mask.SizeX) * Colors.Height != static_cast<int64>(Mask.SizeY) * Colors.Width)
+	{
+		AcLogAuthoredRegionMapFallbackOnce(Directory, TEXT("regions-skin-cloth-metal.png aspect/size mismatch"));
+		return false;
+	}
+
+	TArray<FAcIndexCandidate> Candidates[FAcCreaturePilotPalette::RegionCount];
+	for (int32 RegionIdx = 0; RegionIdx < FAcCreaturePilotPalette::RegionCount; ++RegionIdx)
+	{
+		const FAcCreaturePilotTintRegion& Region = Palette->Regions[RegionIdx];
+		if (Region.Reach <= 0.0f || Region.Ranges.IsEmpty())
+		{
+			continue;
+		}
+		TSet<uint32> Seen;
+		for (const TRange<int32>& Range : Region.Ranges)
+		{
+			const int32 Start = FMath::Max(0, Range.GetLowerBoundValue());
+			const int32 End = FMath::Min(Colors.DefaultColors.Num(), Range.GetUpperBoundValue());
+			for (int32 Index = Start; Index < End; ++Index)
+			{
+				bool bSeen = false;
+				Seen.Add(Colors.DefaultColors[Index], &bSeen);
+				if (!bSeen)
+				{
+					const FLinearColor Default = AcLinearFromArgb(Colors.DefaultColors[Index]);
+					Candidates[RegionIdx].Add(
+						{static_cast<uint16>(Index), AcItemRecolor::Chroma(Default), AcLogLuminance(Default)});
+				}
+			}
+		}
+	}
+
+	TArray<FLinearColor> Authored;
+	Authored.Init(FLinearColor::Transparent, Size * Size);
+	TArray<int32> Samples;
+	Samples.Init(0, Size * Size);
+	for (int32 Y = 0; Y < Colors.Height; ++Y)
+	{
+		const int32 Row = FMath::Min(Y * Size / Colors.Height, Size - 1) * Size;
+		for (int32 X = 0; X < Colors.Width; ++X)
+		{
+			const int32 Texel = Row + FMath::Min(X * Size / Colors.Width, Size - 1);
+			Authored[Texel] += FLinearColor(Colors.BaseColor[Y * Colors.Width + X]);
+			++Samples[Texel];
+		}
+	}
+
+	OutMap.Size = Size;
+	OutMap.BasePaletteId = BasePaletteId;
+	OutMap.Indices.Init(FRegionMap::NoIndex, Size * Size);
+	const TArrayView64<const FColor> MaskPixels = Mask.AsBGRA8();
+	TMap<uint64, uint16> Closest;
+	for (int32 Y = 0; Y < Size; ++Y)
+	{
+		const int32 My = FMath::Clamp((Y * 2 + 1) * static_cast<int32>(Mask.SizeY) / (Size * 2), 0,
+			static_cast<int32>(Mask.SizeY) - 1);
+		for (int32 X = 0; X < Size; ++X)
+		{
+			const int32 Mx = FMath::Clamp((X * 2 + 1) * static_cast<int32>(Mask.SizeX) / (Size * 2), 0,
+				static_cast<int32>(Mask.SizeX) - 1);
+			const FColor& Pixel = MaskPixels[static_cast<int64>(My) * Mask.SizeX + Mx];
+			if (Pixel.A < 128)
+			{
+				continue;
+			}
+			const int32 Weights[FAcCreaturePilotPalette::RegionCount] = {
+				Pixel.R, Pixel.G, Pixel.B,
+				FMath::Max(0, 255 - static_cast<int32>(Pixel.R) - Pixel.G - Pixel.B)
+			};
+			int32 BestCh = 0;
+			for (int32 Ch = 1; Ch < FAcCreaturePilotPalette::RegionCount; ++Ch)
+			{
+				if (Weights[Ch] > Weights[BestCh])
+				{
+					BestCh = Ch;
+				}
+			}
+			if (Candidates[BestCh].IsEmpty())
+			{
+				continue;
+			}
+			const int32 Texel = Y * Size + X;
+			if (Samples[Texel] <= 0)
+			{
+				continue;
+			}
+			const FColor Quantized = (Authored[Texel] / static_cast<float>(Samples[Texel])).ToFColor(true);
+			const uint32 Key = ((Quantized.R >> 3) << 10) | ((Quantized.G >> 3) << 5) | (Quantized.B >> 3);
+			const uint64 CacheKey = (static_cast<uint64>(BestCh) << 32) | Key;
+			uint16* Cached = Closest.Find(CacheKey);
+			if (!Cached)
+			{
+				const FLinearColor Color(FColor(static_cast<uint8>(((Key >> 10) << 3) | 4),
+					static_cast<uint8>((((Key >> 5) & 31) << 3) | 4), static_cast<uint8>(((Key & 31) << 3) | 4)));
+				const FVector3f Chroma = AcItemRecolor::Chroma(Color);
+				const float LogLuminance = AcLogLuminance(Color);
+				uint16 BestIndex = FRegionMap::NoIndex;
+				float BestDist = TNumericLimits<float>::Max();
+				for (const FAcIndexCandidate& Candidate : Candidates[BestCh])
+				{
+					const float Distance = AcColorDistance(Chroma, LogLuminance, Candidate.Chroma, Candidate.LogLuminance);
+					if (Distance < BestDist)
+					{
+						BestDist = Distance;
+						BestIndex = Candidate.Index;
+					}
+				}
+				Cached = &Closest.Add(CacheKey, BestIndex);
+			}
+			OutMap.Indices[Texel] = *Cached;
+		}
+	}
+	return true;
 }
 
 bool AcItemReplacement::BuildRegionMap(const FAcRuntimeStaticMeshData& Payload,
@@ -622,9 +800,11 @@ static TSharedPtr<FAcItemPrep> AcPrepareItem(const FAcItemPrepInputs& In)
 		Colors.Height = Height;
 		Colors.DefaultColors = In.DefaultColors;
 		FRegionMap Map;
-		if (!BuildRegionMap(In.Lods[Lod], In.Classic, SectionMaps, In.TriangleSurfaces[Lod], AcRegionSize, Map, SurfaceMap,
-			In.bMatchAuthoredColors && !Colors.DefaultColors.IsEmpty() ? &Colors : nullptr) ||
-			!AcItemRecolor::BuildRegions(Map, Pixels, Width, Height, Prep->Lods[Lod].Regions))
+		const bool bBuiltMap = (!Colors.DefaultColors.IsEmpty() &&
+			LoadAuthoredRegionMap(In.Directory, Lod, SectionMaps, AcRegionSize, Colors, Map)) ||
+			BuildRegionMap(In.Lods[Lod], In.Classic, SectionMaps, In.TriangleSurfaces[Lod], AcRegionSize, Map, SurfaceMap,
+				In.bMatchAuthoredColors && !Colors.DefaultColors.IsEmpty() ? &Colors : nullptr);
+		if (!bBuiltMap || !AcItemRecolor::BuildRegions(Map, Pixels, Width, Height, Prep->Lods[Lod].Regions))
 		{
 			Prep->bRegionsFailed = true;
 			break;

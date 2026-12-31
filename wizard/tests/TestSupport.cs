@@ -83,10 +83,13 @@ internal sealed class TestBaseActivation : IBaseUpdateActivation
 
 internal sealed class TestDirectory : IDisposable
 {
+    /// <summary>Every folder a test makes is in here.</summary>
+    public static string Root { get; } =
+        System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mattekar-map-download-tests");
+
     public TestDirectory()
     {
-        Path = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "mattekar-map-download-tests", Guid.NewGuid().ToString("N"));
+        Path = System.IO.Path.Combine(Root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
     }
 

@@ -93,4 +93,112 @@ bool FAcHoltburgFrameJointTest::RunTest(const FString&)
     TestTrue(TEXT("posts rails and braces have distinct joint depths"),bPost && bRail && bBrace);
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcHoltburgWindowCornersTest,
+    "Mattekar.Holtburg.WindowCorners",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcHoltburgWindowCornersTest::RunTest(const FString&)
+{
+    // Rectangular window cutout on +X wall: Y in [100, 210], Z in [200, 350].
+    // Plaster sits outside all four cutout edges (concave opening corners).
+    const FVector WallN(1, 0, 0);
+    const FVector BL(0, 100, 200), BR(0, 210, 200), TR(0, 210, 350), TL(0, 100, 350);
+    const FVector Above(0, 155, 400), Below(0, 155, 150), Left(0, 50, 275), Right(0, 260, 275);
+    AcHoltburgTrim::FEdges Opening;
+    Opening.Add(TL, TR, WallN, false, &Above); // lintel
+    Opening.Add(BL, BR, WallN, false, &Below); // sill
+    Opening.Add(BL, TL, WallN, false, &Left);  // left post
+    Opening.Add(BR, TR, WallN, false, &Right); // right post
+    TArray<FVector> P, N;
+    TArray<int32> I;
+    TArray<FVector2D> U;
+    TArray<FProcMeshTangent> T;
+    TArray<FColor> C;
+    Opening.Append(P, I, N, U, T, &C);
+    TestEqual(TEXT("every trim vertex has a color"), C.Num(), P.Num());
+    double MinY = 1e9, MaxY = -1e9, MaxX = -1e9;
+    bool bHasEndCap = false, bHasBoardSide = false, bPostCoplanarAtLintel = false;
+    bool bLintelGrainHorizontal = false, bPostGrainVertical = false;
+    for (int32 Tri = 0; Tri + 2 < I.Num(); Tri += 3)
+    {
+        const FVector A = P[I[Tri]], B = P[I[Tri + 1]], D = P[I[Tri + 2]];
+        const FVector2D UA = U[I[Tri]], UB = U[I[Tri + 1]], UD = U[I[Tri + 2]];
+        const FVector TriN = N[I[Tri]];
+        const uint8 Alpha = C[I[Tri]].A;
+        bHasEndCap |= (Alpha == 128);
+        bHasBoardSide |= (Alpha == 0);
+        for (const FVector& V : {A, B, D})
+        {
+            MinY = FMath::Min(MinY, V.Y);
+            MaxY = FMath::Max(MaxY, V.Y);
+            MaxX = FMath::Max(MaxX, V.X);
+        }
+        // No post end cap may lie coplanar with the lintel underside (Z=345) above the back shoulder (X>1.01).
+        if (Alpha == 128 && FMath::Abs(TriN.Z) > 0.95 &&
+            FMath::Max3(A.X, B.X, D.X) > 1.01 &&
+            (FMath::IsNearlyEqual(A.Z, 345.0, 0.05) || FMath::IsNearlyEqual(A.Z, 205.0, 0.05)))
+        {
+            bPostCoplanarAtLintel = true;
+        }
+        // Front face of lintel (X=5, Z around 350): UV.y must vary with Y (horizontal grain).
+        if (Alpha == 0 && FMath::IsNearlyEqual(A.X, 5.0, 0.05) &&
+            FMath::IsNearlyEqual(B.X, 5.0, 0.05) && FMath::IsNearlyEqual(D.X, 5.0, 0.05) && A.Z > 340.0)
+        {
+            const double DY = FMath::Max3(A.Y, B.Y, D.Y) - FMath::Min3(A.Y, B.Y, D.Y);
+            const double DV = FMath::Max3(UA.Y, UB.Y, UD.Y) - FMath::Min3(UA.Y, UB.Y, UD.Y);
+            bLintelGrainHorizontal |= (DY > 100.0 && DV > 0.3);
+        }
+        // Front face of left post (X=4, Y around 100): UV.y must vary with Z (vertical grain), Z trimmed to [205,345].
+        if (Alpha == 0 && FMath::IsNearlyEqual(A.X, 4.0, 0.05) &&
+            FMath::IsNearlyEqual(B.X, 4.0, 0.05) && FMath::IsNearlyEqual(D.X, 4.0, 0.05) && A.Y < 110.0)
+        {
+            const double MinZ = FMath::Min3(A.Z, B.Z, D.Z), MaxZ = FMath::Max3(A.Z, B.Z, D.Z);
+            const double MinV = FMath::Min3(UA.Y, UB.Y, UD.Y), MaxV = FMath::Max3(UA.Y, UB.Y, UD.Y);
+            const double DV = MaxV - MinV;
+            TestTrue(TEXT("post butts strictly between sill and lintel"), MinZ >= 204.99 && MaxZ <= 345.01);
+            TestTrue(TEXT("single jamb stays inside one unbroken plank V span"), MinV > 0.01 && MaxV < 0.99);
+            bPostGrainVertical |= (MaxZ - MinZ > 100.0 && DV > 0.3);
+        }
+        if (Alpha == 0)
+        {
+            for (const FVector2D& UV : {UA, UB, UD})
+            {
+                const double FracU = UV.X - FMath::FloorToDouble(UV.X);
+                TestTrue(TEXT("board UV.x stays inside clean plank interior"), FracU >= 0.12 && FracU <= 0.88);
+            }
+        }
+    }
+    TestTrue(TEXT("lintel and sill extend flush across posts"), FMath::IsNearlyEqual(MinY, 95.0, 0.05) && FMath::IsNearlyEqual(MaxY, 215.0, 0.05));
+    TestTrue(TEXT("lintel and sill sit one bevel prouder than posts"), FMath::IsNearlyEqual(MaxX, 5.0, 0.05));
+    TestTrue(TEXT("exposed ends receive end-grain caps and sides receive board alpha"), bHasEndCap && bHasBoardSide);
+    TestFalse(TEXT("no coplanar post cap inside lintel or sill underside"), bPostCoplanarAtLintel);
+    TestTrue(TEXT("lintel grain runs horizontally and post grain runs vertically"), bLintelGrainHorizontal && bPostGrainVertical);
+
+    // Non-opening convex corner (doorway jamb down to floor + bottom wall edge) and gable slope must stay untouched.
+    AcHoltburgTrim::FEdges DoorFoot;
+    const FVector FloorLeft(0, 0, 0), DoorBase(0, 100, 0), DoorTop(0, 100, 200), SlopeTop(0, 200, 300);
+    const FVector PlasterLeft(0, 50, 100);
+    DoorFoot.Add(FloorLeft, DoorBase, WallN, false, &PlasterLeft);
+    DoorFoot.Add(DoorBase, DoorTop, WallN, false, &PlasterLeft);
+    DoorFoot.Add(DoorTop, SlopeTop, WallN, false, &PlasterLeft);
+    TArray<FVector> DP, DN;
+    TArray<int32> DI;
+    TArray<FVector2D> DU;
+    TArray<FProcMeshTangent> DT;
+    TArray<FColor> DC;
+    DoorFoot.Append(DP, DI, DN, DU, DT, &DC);
+    double DoorMaxX = -1e9, DoorMinZ = 1e9;
+    bool bDoorEndCap = false;
+    for (int32 K = 0; K < DP.Num(); ++K)
+    {
+        DoorMaxX = FMath::Max(DoorMaxX, DP[K].X);
+        DoorMinZ = FMath::Min(DoorMinZ, DP[K].Z);
+        bDoorEndCap |= (DC[K].A == 128);
+    }
+    TestTrue(TEXT("convex door foot and gable slope keep base depth"), FMath::IsNearlyEqual(DoorMaxX, 4.0, 0.05));
+    TestTrue(TEXT("floor-standing door jamb is not trimmed short"), DoorMinZ <= 0.01);
+    TestFalse(TEXT("non-opening corners add no extra end caps"), bDoorEndCap);
+    return true;
+}
 #endif

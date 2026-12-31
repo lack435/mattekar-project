@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 from tools.runtime_content_archive import (
-    ArchiveError, ENTRY, ENTRY_BYTES, HEADER_BYTES, validate_archive,
+    ArchiveError, ENTRY, ENTRY_BYTES, HEADER_BYTES, read_payload, validate_archive,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -35,11 +35,10 @@ def _read_records(path):
         stream.seek(HEADER_BYTES)
         index = stream.read(report.record_count * ENTRY_BYTES)
         for number in range(report.record_count):
-            kind, _, source, variant, _, offset, size, *_ = ENTRY.unpack_from(
-                index, number * ENTRY_BYTES)
+            entry = ENTRY.unpack_from(index, number * ENTRY_BYTES)
+            kind, _, source, variant, *_ = entry
             if kind in (4, 7):
-                stream.seek(offset)
-                records[kind, source, variant] = stream.read(size)
+                records[kind, source, variant] = read_payload(stream, entry)
     return records
 
 

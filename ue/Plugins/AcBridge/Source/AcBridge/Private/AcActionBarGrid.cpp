@@ -238,6 +238,7 @@ bool UAcActionBarWidget::ApplyGridShape()
 	}
 	AppliedLayout = Layout;
 	LayoutCells();
+	FitSpellTip();
 	return true;
 }
 
@@ -653,6 +654,7 @@ void UAcActionBarWidget::LayoutCells()
 		UAcUiItemSlot* Well = WidgetTree->ConstructWidget<UAcUiItemSlot>(UAcUiItemSlot::StaticClass(),
 			*FString::Printf(TEXT("SpellSlotEmpty%d"), EmptyWells.Num()));
 		Well->SetTileSize(static_cast<int32>(GAcSpellPitch));
+		Well->SetRepaintThrough(SpellSlots);
 		Well->SetVisibility(ESlateVisibility::HitTestInvisible);
 		EmptyWells.Add(Well);
 		SpellSlots->AddChildToCanvas(Well);

@@ -104,11 +104,13 @@ public:
 	/** Evict cached wrappers outside KeepWords and rebuild the roots. */
 	void PruneToWindow(const TSet<uint32>& KeepWords);
 	void RebuildSurfaceWeatherSourceRoots();
-	/** The deferred rebuild ReleaseSurfaceWeatherInstance asks for, once per stream tick. */
+	/** The deferred rebuild ReleaseSurfaceWeatherInstance asks for, before the next garbage collection: the roots
+	 *  matter to nothing else, and rebuilding them after every despawn cost 0.2 ms a frame in a fight. */
 	void RebuildSurfaceWeatherSourceRootsIfDirty();
-	/** Rebuild SourceRoots after garbage collection drops retired wrappers (#10012). */
-	void RegisterPostGarbageCollect();
-	void UnregisterPostGarbageCollect();
+	/** Rebuild SourceRoots before garbage collection if a release asked for it, and after it drops retired
+	 *  wrappers (#10012). */
+	void RegisterGarbageCollect();
+	void UnregisterGarbageCollect();
 	virtual void BeginDestroy() override;
 	/** Domain teardown: forget every wrapper. */
 	void Reset();
@@ -122,6 +124,8 @@ private:
 	friend class FAcAuthoredSurfaceTierAsyncTest;
 
 	UAcWorldStreamer& GetStreamer() const;
+	/** Record the key Wrapper was built under, and list it under its object for ReleaseSurfaceWeatherInstance. */
+	void SetWrapperKey(UMaterialInstanceDynamic& Wrapper, const FAcWeatherMaterialKey& Key);
 	/** OldKey's wrapper (Current, standing for Source) at the current tier; a shared one comes from the
 	 *  cache. Null when the tier has no buildable parent. */
 	UMaterialInstanceDynamic* RebuildSurfaceWeatherWrapper(UMaterialInterface& Current, UMaterialInterface& Source,
@@ -132,15 +136,19 @@ private:
 	TMap<FAcWeatherMaterialKey, UMaterialInstanceDynamic*> MIDCache;
 	TMap<TWeakObjectPtr<UMaterialInterface>, TWeakObjectPtr<UMaterialInterface>> SourceByWrapper;
 	TMap<TWeakObjectPtr<UMaterialInterface>, FAcWeatherMaterialKey> KeyByWrapper;
+	/** The wrappers made for one mirrored object (InstanceKey), so its despawn does not read every wrapper there is.
+	 *  Only a list to look through: KeyByWrapper says which of them still stand. */
+	TMap<uint32, TArray<TWeakObjectPtr<UMaterialInterface>>> WrappersByInstance;
 	TSet<uint32> KeepWords;
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> MIDRoots;
+	TSet<TObjectPtr<UMaterialInstanceDynamic>> MIDRoots;
 	/** Preserve dynamic palette/override sources while a live weather wrapper refers back to them.
 	 *  Without this root, GC can collect the source after Mesh->SetMaterial replaces it, preventing
 	 *  a later landblock crossing from unwrapping stale coverage parameters correctly. */
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInterface>> SourceRoots;
+	TSet<TObjectPtr<UMaterialInterface>> SourceRoots;
 	bool bSourceRootsDirty = false;
 	FAcAuthoredTierRefreshScope* ActiveTierRefresh = nullptr;
+	FDelegateHandle PreGarbageCollectHandle;
 	FDelegateHandle PostGarbageCollectHandle;
 };

@@ -48,6 +48,8 @@ public:
 	 * any plain text Target registered; an unbound Provider clears Target's tooltip.
 	 */
 	static void ApplyRich(UWidget* Target, FAcUiRichTooltipProvider Provider);
+	/** #10473: as ApplyRich, the tooltip standing beside Target (FindPlaceBeside), not by the pointer: for a row among others. */
+	static void ApplyRichBeside(UWidget* Target, FAcUiRichTooltipProvider Provider);
 	/**
 	 * Read tooltip copy through the shared presentation, with plain-text fallback (a rich tooltip's
 	 * words). bFullDetail reads a rich tooltip as it shows while Ctrl is held.
@@ -82,6 +84,14 @@ public:
 	static FVector2D FindPlaceByPointer(const FVector2D& Pointer, const FVector2D& TooltipSize, const FVector2D& ScreenSize,
 		const FBox2D& Mark);
 	static void SetGamepadView(const FGamepadView& View);
+	/**
+	 * #10473: Source, which the keyboard or the pad came to, shows its tooltip beside itself, on the surface of Context's
+	 * world, until Source changes or the pointer moves (the hover's tooltip then). Null: nothing focused has one. Asked
+	 * each frame by the screen that has the focus.
+	 */
+	static void ShowForFocus(const UWidget& Context, UWidget* Source);
+	/** Where that tooltip stands, all in the screen's own units: beside Source where it fits, right first, else under or over it. */
+	static FVector2D FindPlaceBeside(const FBox2D& Source, const FVector2D& TooltipSize, const FVector2D& ScreenSize);
 	/**
 	 * #2238: the room a rich tooltip's body has on Source's screen, in layout units: the viewport (as
 	 * the shared surface last laid itself out, else the game viewport) less the panel's padding and a
@@ -139,6 +149,8 @@ private:
 	bool IsRegistered(const UWidget* Source) const;
 	FText GetSourceText(const UWidget* Source) const;
 	UWidget* FindHoveredSource(const FVector2D& Pointer);
+	/** The focused source while its tooltip is due (ShowForFocus): the pointer has not moved since it was focused. */
+	UWidget* FindFocusSource(const FVector2D& Pointer);
 	/** Show Text in the plain body; bFitToText drops the minimum width. */
 	void SetText(const FText& Text, bool bFitToText);
 	/** Show Content in the rich body in place of the text. */
@@ -173,6 +185,8 @@ private:
 	TMap<TWeakObjectPtr<UWidget>, FAcUiRichTooltipProvider> RichSources;
 	/** The plain sources whose panel fits their words (ApplyFitToText). */
 	TSet<TWeakObjectPtr<UWidget>> FitToTextSources;
+	/** The sources whose tooltip stands beside them (ApplyRichBeside). */
+	TSet<TWeakObjectPtr<UWidget>> BesideSources;
 	/** The plain text shown now fits its words (no minimum width). */
 	bool bShowingFitToText = false;
 	/** Time to the next ask of the shown rich source's provider. */
@@ -187,6 +201,10 @@ private:
 	TMap<const SWidget*, TWeakObjectPtr<UWidget>> SlateSources;
 	TArray<TWeakPtr<SWidget>> LastNegativePath;
 	TWeakObjectPtr<UWidget> ActiveSource;
+	/** ShowForFocus's source, and where the pointer stood then: unset until the next tick, and once it has moved. */
+	TWeakObjectPtr<UWidget> FocusSource;
+	TOptional<FVector2D> FocusPointer;
+	bool bFocusSourceNew = false;
 	float HideGraceRemaining = 0.0f;
 	/** #8750: the side window (a spell's card, or the Enchantments window) beside a held item card. */
 	UPROPERTY(Transient) TObjectPtr<UBorder> SidePanel;

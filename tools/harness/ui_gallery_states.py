@@ -466,6 +466,7 @@ STATES = {
         ("drop_reject", {"magic": {"spells": _MAGIC_SPELLS}}, None),
         ("vertical_column", {"magic": {"spells": _MAGIC_SPELLS}}, None),
         ("grid_block", {"magic": {"spells": _MAGIC_SPELLS}}, None),
+        ("empty", {"magic": {"spells": _MAGIC_SPELLS}}, None),
         ("tabs_hidden", {"magic": {"spells": _MAGIC_SPELLS}}, None),
         ("tabs_edit_hud", {"magic": {"spells": _MAGIC_SPELLS}}, None),
     ],

@@ -403,9 +403,13 @@ CORNER_FOLIAGE = {
 }
 
 CORNER_PLACEMENT_VARIANTS = (
+    ('temperate-perky-sapling-v1', 0x02000257, 1),
+    ('temperate-perky-large-sapling-v1', 0x02000256, 1),
     ('temperate-swamp-large-green-tree-v1', 0x020003EE, 1),
     ('temperate-compact-yellow-wetland-v1', 0x020012FC, 1),
+    ('temperate-perky-tiered-fir-v1', 0x02000258, 1),
     ('forked-water-tree-v1', 0x02000A38, 1),
+    ('snow-laden-tiered-fir-v1', 0x020003A4, 1),
 )
 
 
@@ -543,6 +547,13 @@ def _tree_specs(source, asset, mesh_path, setup_did, recipe, revision, bundle_sl
         if ((not existing_bark and _content_sha256(source / surface['shader']) != surface['shader_sha256'])
                 or _content_sha256(source / (asset + '.mesh.json')) != provenance['promotion']['sha256']):
             raise ValueError(asset + ' surface or mesh payload does not match provenance')
+    if 'bark_textures' in provenance:
+        bark = provenance['bark_textures']
+        if (_content_sha256(source / bark['basecolor']) != bark['basecolor_sha256']
+                or _content_sha256(source / bark['normal']) != bark['normal_sha256']):
+            raise ValueError(asset + ' bark textures do not match provenance')
+        if 'micro' in bark and _content_sha256(source / bark['micro']) != bark['micro_sha256']:
+            raise ValueError(asset + ' bark micro texture does not match provenance')
     if _content_sha256(source / (asset + '.glb')) != provenance['export']['sha256']:
         raise ValueError('Temperate tree GLB does not match provenance')
     def project(slug):
@@ -805,6 +816,7 @@ def build_specs():
                                     | JUNGLE_ALIASES | EXACT_ALIASES).items()}
     primary = {setup: (asset, None) for setup, asset in (CORNER_CONIFERS | CORNER_FOLIAGE).items()}
     alternate = {
+        'temperate-woodland-broadleaf-tree': 'east',
         'temperate-small-twin-broadleaf': 'east',
         'temperate-twin-trunk-broadleaf': 'east',
         'temperate-marae-broadleaf': 'west',
@@ -814,13 +826,16 @@ def build_specs():
     for setup, (asset, bundle_slug) in (aliases | primary).items():
         mesh = f'/Game/Mattekar/Rendition/WorldArt/TemperateCorner/{asset}/StaticMeshes/{asset}.{asset}'
         revision = (3 if asset == 'academy-strap-leaf-rosette' else
-                    2 if asset == 'academy-upright-broadleaf-tree' else
+                    2 if asset in ('academy-upright-broadleaf-tree', 'temperate-woodland-broadleaf-tree') else
                     4 if asset in ('temperate-world-fern', 'temperate-giant-fern') else
                     3 if asset in ('temperate-shrub-stones', 'temperate-fern-stones') else
-                    2 if asset in ('darkmoss-crescent', 'darkmoss-cushion', 'darkmoss-lobe',
+                    2 if asset in ('temperate-perky-sapling', 'temperate-perky-large-sapling',
+                                   'snow-laden-sapling', 'snow-laden-large-sapling',
+                                   'darkmoss-crescent', 'darkmoss-cushion', 'darkmoss-lobe',
                                    'temperate-violet-mound', 'temperate-gold-mound',
                                    'temperate-low-bush', 'temperate-green-birch',
-                                   'temperate-autumn-birch', 'temperate-small-twin-broadleaf') else 1)
+                                   'temperate-autumn-birch', 'temperate-small-twin-broadleaf',
+                                   'snow-laden-tiered-fir') else 1)
         extra = _tree_specs(SOURCE.with_name('TemperateCorner'), asset, mesh, setup,
                             f'mattekar-{asset}-v{revision}', revision, bundle_slug)
         records += extra[0]

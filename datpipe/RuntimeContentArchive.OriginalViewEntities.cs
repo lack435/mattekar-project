@@ -27,10 +27,10 @@ internal static partial class RuntimeContentArchive
         }
         return record =>
             !shared.TryGetValue(((ushort)record.Kind, record.SourceId, record.Variant), out var digest) ||
-            !digest.AsSpan().SequenceEqual(record.PayloadSha256);
+            !digest.AsSpan().SequenceEqual(record.StoredSha256);
     }
 
-    // (Kind, SourceId, Variant) -> payload SHA-256 for every record in an ACARCH01 archive's index.
+    // (Kind, SourceId, Variant) -> SHA-256 of the stored bytes for every record in an ACARCH01 archive's index.
     private static List<((ushort Kind, uint SourceId, uint Variant) Key, byte[] Digest)> ReadArchiveDigests(string path)
     {
         var result = new List<((ushort Kind, uint SourceId, uint Variant) Key, byte[] Digest)>();

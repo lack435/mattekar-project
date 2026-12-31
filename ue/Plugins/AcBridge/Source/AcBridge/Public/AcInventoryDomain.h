@@ -856,6 +856,7 @@ public:
 	FAcUiInventoryTransferDecision EvaluateTransferRequest(
 		const FAcUiInventoryTransferRequest& Request) const;
 	bool SubmitTransferRequest(const FAcUiInventoryTransferRequest& Request);
+	/** The selection when it can be offered an item, else 0 (#10470: an item or a door selected is nobody to give to). */
 	int64 GetSelectedGiveTargetIid() const;
 	/** #9506: the player's input while a gamepad is what they play with, else null. */
 	UAcBridgeInput* GetGamepadInUse() const;

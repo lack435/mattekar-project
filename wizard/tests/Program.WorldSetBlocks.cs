@@ -157,10 +157,10 @@ internal static partial class Program
         True(progress.All(report => report.Download == pending), "the progress counts to the prompt's size");
         Equal(pending, progress[^1].Received, "and ends there");
         Equal(progress[^1].Total, progress[^1].Done, "with every file done");
-        Equal("391 of 456 files (62 of 104 MB)", new DownloadProgress(820L << 20, 1312L << 20, "391 of 456 files",
+        Equal("62 of 104 MB (391 of 456 files)", new DownloadProgress(820L << 20, 1312L << 20, "391 of 456 files",
             62L << 20, 108_974_701).Describe(), "the text shows the download, not the files' size");
         Equal("456 of 456 files", new DownloadProgress(5, 5, "456 of 456 files", 0, 0).Describe(), "no size when nothing is fetched");
-        Equal("8 of 9 files (1 of 3 MB)", new DownloadProgress((2 << 20) - 1, 3 << 20, "8 of 9 files").Describe(),
+        Equal("1 of 3 MB (8 of 9 files)", new DownloadProgress((2 << 20) - 1, 3 << 20, "8 of 9 files").Describe(),
             "a release counts its files, and a megabyte once it is whole");
     }
 

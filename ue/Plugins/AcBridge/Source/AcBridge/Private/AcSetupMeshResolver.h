@@ -85,7 +85,7 @@ public:
 	void EndStreamedSetupMeshResidencyFrame(bool bRetainPrevious = false);
 	void ClearStreamedSetupMeshResidency();
 #if WITH_DEV_AUTOMATION_TESTS
-	void SetSetupMeshProofResidency(uint32 SetupId, bool bResident);
+	void SetSetupMeshProofResidency(uint32 SetupId, bool bResident, TOptional<uint32> PlacementVariant);
 #endif
 	void RegisterStaticMeshRenditionParticipant();
 	void UnregisterStaticMeshRenditionParticipant();

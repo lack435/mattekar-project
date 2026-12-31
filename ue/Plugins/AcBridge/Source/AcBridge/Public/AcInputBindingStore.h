@@ -23,6 +23,8 @@ public:
 	static bool MigrateOriginalViewToggleKey(int32 FromSchema, FAcInputBindingSet& Bindings);
 	/** #8410: give an older schema's empty second gait modifier key RightShift where nothing conflicts. */
 	static bool MigrateRightShiftGaitModifier(int32 FromSchema, FAcInputBindingSet& Bindings);
+	/** #10473: give an older schema's Examine Selected, with no key at all, T where nothing conflicts. */
+	static bool MigrateExamineKey(int32 FromSchema, FAcInputBindingSet& Bindings);
 
 private:
 	friend struct FAcInputBindingStoreTestAccess;

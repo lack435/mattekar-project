@@ -1,6 +1,7 @@
 #include "AcCreatureVariantTint.h"
 #include "AcRuntimeSkeletalAssembly.h"
 #include "HAL/FileManager.h"
+#include "ac_bridge_protocol.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
@@ -24,6 +25,16 @@ bool FAcCreatureVariantTintTest::RunTest(const FString& Parameters)
 	Colors[3] = 0xFFFF0000u;   // red: only seen when not a clip map
 	FAcPaletteTexels Texels;
 	AcAccumulatePaletteTexels(Map,Colors,true,Texels);
+	const FAcRuntimePaletteIndexMap Copy = Map;
+	Map.Indices = {8,8,9000};
+	TArray<uint32> Counts;
+	AcCountPaletteIndices(Copy,true,Counts);
+	TestTrue(TEXT("a copy keeps its counts when the original takes other indices"),
+		Counts.Num() == 501 && Counts[3] == 0 && Counts[8] == 3 && Counts[9] == 1 && Counts[500] == 1);
+	AcCountPaletteIndices(Map,false,Counts);
+	TestTrue(TEXT("counts add up over surfaces; an index past the largest palette is its last entry"),
+		Counts.Num() == AC_PALETTE_MAX_COLORS && Counts[8] == 5 && Counts[AC_PALETTE_MAX_COLORS - 1] == 1);
+	Map = Copy;
 	const TOptional<FLinearColor> Mean = AcPaletteTexelsMean(Texels,{});
 	TestTrue(TEXT("clip-map key is transparent; overflow draws the last colour; texel-weighted linear mean"),
 		Mean.IsSet() && Mean->Equals(FLinearColor(0.6f,0.6f,0.6f,1.0f),0.0001f));
@@ -73,6 +84,15 @@ bool FAcCreatureVariantTintTest::RunTest(const FString& Parameters)
 		Luma(AcCreatureRegionTint(FLinearColor(0.9f,0.9f,0.9f),FLinearColor(0.01f,0.01f,0.01f),Grey) * Grey),Luma(Grey) * 2.0f,0.001f);
 	TestTrue(TEXT("a black variant darkens"),Luma(AcCreatureRegionTint(FLinearColor(0.004f,0.004f,0.004f),Grey,Grey)) < 0.1f);
 
+	// With a curve a strong dye keeps its hue (the plain rule clips blue first), and a dark one lifts.
+	const FLinearColor Dye(0.004f,0.22f,0.53f);
+	const FLinearColor Middle(0.3f,0.3f,0.3f);
+	const FLinearColor Curved = AcCreatureRegionTint(Dye,Middle,Grey,0.7f);
+	TestEqual(TEXT("a curved dye keeps its hue"),Curved.G / Curved.B,Dye.G / Dye.B,0.001f);
+	TestTrue(TEXT("a curved bright dye is held back"),Curved.B < Dye.B / Middle.B && Curved.B > 1.0f);
+	TestEqual(TEXT("the reference is where a curve changes nothing"),AcCreatureRegionTint(Middle,Middle,Grey,0.7f).R,1.0f,0.001f);
+	TestTrue(TEXT("a curved dark dye lifts"),AcCreatureRegionTint(Dye * 0.1f,Middle,Grey,0.7f).B > Dye.B * 0.1f / Middle.B);
+
 	FAcCreaturePilotPalette Palette;
 	Palette.Regions[1].Reach = 1.0f;
 	Palette.Regions[1].Reference = FLinearColor(0.25f,0.125f,0.0625f);
@@ -86,6 +106,12 @@ bool FAcCreatureVariantTintTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ranges round trip"),Read.Regions[1].Ranges == Palette.Regions[1].Ranges);
 	TestTrue(TEXT("an unreached region needs only its reach"),Read.Regions[0].Reach == 0 && Read.Regions[0].Ranges.IsEmpty());
 	TestTrue(TEXT("palette-2 has no marks"),Read.Version == 2 && Read.Marks.IsEmpty());
+	TestEqual(TEXT("a region has no curve unless it names one"),Read.Regions[1].Curve,0.0f);
+	FAcCreaturePilotPalette Bent = Palette;
+	Bent.Regions[1].Curve = 0.75f;
+	const FString ValidCurve = AcWriteCreaturePilotPalette(Bent);
+	TestTrue(TEXT("a curve round trips"),AcReadCreaturePilotPalette(ValidCurve,Read,Error) && Read.Regions[1].Curve == 0.75f);
+	TestFalse(TEXT("a curve is over 0, to 1"),AcReadCreaturePilotPalette(ValidCurve.Replace(TEXT("0.75"),TEXT("1.5")),Read,Error));
 	FAcCreaturePilotPalette Marked = Palette;
 	Marked.Version = 3;
 	Marked.Marks.Emplace(TRangeBound<int32>::Inclusive(416),TRangeBound<int32>::Exclusive(640));

@@ -134,7 +134,7 @@ bool FAcNativeSessionWorker::CopyWorldFrame(uint64 WorldEntrySequence, AcBridgeF
 	if (bReady)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AcNativeFrame_Appearance);
-		WorldAppearance.Apply(WorldState, DatDirectory, Out);
+		WorldAppearance.Apply(WorldState, DatDirectory, Out, OutOriginalView ? &OutOriginalView->Palettes : nullptr);
 	}
 
 	bCaptureOriginalViewRooms = OutOriginalView && OutOriginalView->bIncludeOriginalView;

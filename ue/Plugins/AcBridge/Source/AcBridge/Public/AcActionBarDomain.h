@@ -227,6 +227,8 @@ public:
 	/** Show the spell bar in every combat stance, as the magic stance does, while the player puts spells on it. */
 	void SetShownForPlacing(bool bShown);
 	bool IsShownForPlacing() const { return bShownForPlacing; }
+	/** Tooling (ac.ActionBar.Preview empty): the spell bar with no spell on any tab, for this session; never sent. */
+	void PreviewEmptyForTooling(bool bEmpty);
 	/** Bar as it is shown then. */
 	const FAcUiActionBarState& AsShown(const FAcUiActionBarState& Bar) const;
 	/** A change asked for is not on the bar yet. */
@@ -303,6 +305,7 @@ private:
 	friend class FAcSpellBarEndowmentTest;
 	friend class FAcSpellBarEndowmentSplitTest;
 	friend class FAcActionBarCombatOptionsTest;
+	friend class FAcActionBarSpellTipSourceTest;
 
 	void EnsureActionBar();
 	void TeardownActionBar();
@@ -336,6 +339,8 @@ private:
 	void HandleCombatKeys(const FAcUiActionBarState& Bar, float DeltaSeconds);
 	/** Give the bar its slots' key labels when the committed bindings (or the bar) changed. */
 	void RefreshHotkeyLabels();
+	/** #10473: the empty bar's tip, for a character that knows a spell, with the spellbook's key; never in Original View. */
+	void RefreshSpellTip(const class UAcMagicModel* Magic);
 	bool PublishFavoriteEdit(uint32 Op, int64 SpellId, int32 Position);
 	/** Publish one favorite request through the writer (or the test sender); its sequence or 0. */
 	uint32 SendFavoriteRequest(uint32 Op, uint32 SpellId, uint32 Tab, uint32 Position, uint32 Count,
@@ -351,6 +356,7 @@ private:
 	TSubclassOf<UAcActionBarWidget> ResolveActionBarClass();
 
 	bool bShownForPlacing = false;
+	bool bShownEmpty = false;
 	/** AsShown's copy, and the frame it was made in. */
 	mutable TPimplPtr<FAcUiActionBarState> PlacingBar;
 	mutable uint64 PlacingFrame = 0;
@@ -456,6 +462,8 @@ private:
 	FText NextTabKeyLabel;
 	FText PreviousSpellKeyLabel;
 	FText NextSpellKeyLabel;
+	/** #10473: the player's key for the spellbook, for an empty bar's tip. */
+	FText SpellbookKeyLabel;
 	/** The bindings the bar's key labels were read from (P4-3): relabel when either changes. */
 	TWeakObjectPtr<const class UAcBridgeInput> LabelledInput;
 	/** Tests only (PR6): the input to read the key labels from. */

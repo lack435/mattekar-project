@@ -374,7 +374,7 @@ static uint32 FindNamedCombatVictim(const AcCore::FShadowState& World, std::stri
 	return Victim;
 }
 
-void FAcNativeSessionWorker::ConfirmCombatTargetDeathLocked(uint32 ObjectId, const TCHAR* Source)
+void FAcNativeSessionWorker::ConfirmCombatTargetDeathLocked(uint32 ObjectId, const TCHAR* Source, double Now)
 {
 	if (!ObjectId || ObjectId == PlayerId || ConfirmedCombatDeaths.Contains(ObjectId))
 	{
@@ -384,12 +384,53 @@ void FAcNativeSessionWorker::ConfirmCombatTargetDeathLocked(uint32 ObjectId, con
 	if (Object != WorldState.GetObjects().end() && (Object->second.Description.Weenie.ItemType & CombatCreatureItemType))
 	{
 		ConfirmedCombatDeaths.Add(ObjectId);
+		CombatVictims.NoteDeath(ObjectId, Object->second.Description.Weenie.Name.Text, Now);
 		if (SelectedObjectId == ObjectId && bEarlyAutoTarget.load())
 		{
 			bEarlyAutoTargetPending = true;
 			UE_LOG(LogAcNativeSession, Verbose, TEXT("Native auto-target: selected 0x%08X died (%s)"), ObjectId, Source);
 		}
 	}
+}
+
+uint32 FAcNativeSessionWorker::FindCombatVictimLocked(const AcCore::FInboundMessage& Message, double Now)
+{
+	const auto* Event = std::get_if<AcCore::FMagicCombatEvent>(&Message.Payload);
+	if (!Event)
+	{
+		return 0;
+	}
+	// A swing keeps its target when the selection moves on; a spell goes to the selection.
+	// Among living namesakes this is the best evidence, not proof. No id would not mean no guess: the HUD then goes by
+	// the name a frame later, when the selection may already have moved on (#10461).
+	const uint32 AttackTarget = Combat.GetRecentAttackTarget(Now);
+	using AcCore::EMagicCombatEventType;
+	const auto* Line = std::get_if<std::string>(&Event->Payload);
+	if (const auto* Hit = std::get_if<AcCore::FCombatHit>(&Event->Payload);
+		Hit && Event->Type == EMagicCombatEventType::AttackerNotification)
+	{
+		const uint32 Struck = CombatVictims.FindStruck(Hit->OtherName, WorldState, {AttackTarget, SelectedObjectId});
+		if (Struck && Hit->DamageAmount > 0)
+		{
+			CombatVictims.NoteWound(Struck, Now);
+		}
+		return Struck;
+	}
+	if (Line && Event->Type == EMagicCombatEventType::EvasionAttackerNotification)
+	{
+		return CombatVictims.FindStruck(*Line, WorldState, {AttackTarget, SelectedObjectId});
+	}
+	if (Line && Event->Type == EMagicCombatEventType::KillerNotification)
+	{
+		const bool bMagic = AcCore::GetPlayerCombatMode(WorldState) == AcCore::ECombatMode::Magic;
+		const FAcNativeCombatVictims::FFocus Focus = bMagic ? FAcNativeCombatVictims::FFocus{SelectedObjectId, AttackTarget}
+			: FAcNativeCombatVictims::FFocus{AttackTarget, SelectedObjectId};
+		const uint32 Victim = CombatVictims.TakeKill(*Line, WorldState, PlayerId, Focus, Now);
+		UE_LOG(LogAcNativeSession, Verbose, TEXT("Native kill line: victim 0x%08X, selection 0x%08X, attacked 0x%08X"),
+			Victim, SelectedObjectId, AttackTarget);
+		return Victim;
+	}
+	return 0;
 }
 
 void FAcNativeSessionWorker::ObserveCombatAutoTargetLocked(const AcCore::FInboundMessage& Message, double Now)
@@ -412,7 +453,7 @@ void FAcNativeSessionWorker::ObserveCombatAutoTargetLocked(const AcCore::FInboun
 		const auto Object = WorldState.GetObjects().find(Message.ObjectId);
 		if (Object != WorldState.GetObjects().end() && HasServerDeathMotion(Object->second.Description.Physics))
 		{
-			ConfirmCombatTargetDeathLocked(Message.ObjectId, TEXT("death motion"));
+			ConfirmCombatTargetDeathLocked(Message.ObjectId, TEXT("death motion"), Now);
 		}
 	}
 
@@ -444,7 +485,7 @@ void FAcNativeSessionWorker::ObserveCombatAutoTargetLocked(const AcCore::FInboun
 			const std::string_view Name = ReadKillVictimName(*Line);
 			if (!Name.empty())
 			{
-				ConfirmCombatTargetDeathLocked(FindNamedCombatVictim(WorldState, Name), TEXT("kill notification"));
+				ConfirmCombatTargetDeathLocked(FindNamedCombatVictim(WorldState, Name), TEXT("kill notification"), Now);
 			}
 		}
 	}

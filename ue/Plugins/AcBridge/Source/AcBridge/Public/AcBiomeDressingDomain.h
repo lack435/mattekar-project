@@ -58,6 +58,9 @@ struct FAcBiomeSpeciesBinding
 	TObjectPtr<UStaticMesh> Mesh = nullptr;
 
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMesh>> AlternateMeshes;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> Material = nullptr;
 
 	UPROPERTY(Transient)
@@ -267,6 +270,7 @@ private:
 		/** The lawn clump mesh (AcBiomeLawnClumps) the group draws its placements with;
 		 *  INDEX_NONE = the binding's mesh. */
 		int32 ClumpVariant = INDEX_NONE;
+		int32 ShapeIndex = 0;
 		TArray<FAcBiomeDressingPlacement> Placements;
 	};
 	/** Issue #1604: splits dense swaying groups into wind cells within the component limit. */
@@ -328,6 +332,7 @@ private:
 			 *  widest mesh that can draw it (a short-grass stand variant, a lawn clump). The floor
 			 *  cutout keeps that whole disc on ground; 0 tests the root alone. */
 			float FootprintRadiusCm = 0.0f;
+			int32 ShapeCount = 1;
 		};
 		TArray<FSpecies> SpeciesBindings;
 		/** The rendered ground (terrain cut) of this block and its eight neighbours, indexed

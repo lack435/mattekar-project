@@ -137,8 +137,64 @@ bool FAcNotificationGameLinesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a Mattekar line keeps its source and severity"), Ours.Source == EAcNotificationSource::Mattekar &&
 		Ours.Severity == EAcNotificationSeverity::Warning);
 
+	// #10470: a refused gift is the Inventory's to say while it is open, and said here while it is not.
+	FAcUiSystemMessage Gift = Screen;
+	Gift.Text = TEXT("The Ust can't be given");
+	Gift.bGiftRefusal = true;
+	FText Shown;
+	TestFalse(TEXT("a refused gift isn't said twice"), UAcNotificationsDomain::ShapeGameLine(Gift, true, Shown));
+	TestTrue(TEXT("it is said with the Inventory closed"), UAcNotificationsDomain::ShapeGameLine(Gift, false, Shown));
+	TestTrue(TEXT("and any other line always is"), UAcNotificationsDomain::ShapeGameLine(Screen, true, Shown));
+
 	Domain->OnBridgeLost();
 	TestTrue(TEXT("a lost bridge clears the lines"), Domain->GetStack().IsEmpty());
+	return true;
+}
+
+// #10470: the lines cover no open window: they go to the first free place under it, and stay while they show.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNotificationsOverWindowsTest,
+	"Mattekar.UI.Notifications.OverWindows",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNotificationsOverWindowsTest::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("No renderer: the widget checks are skipped"));
+		return true;
+	}
+	FHudLayoutTestViewport Viewport;
+	UAcNotificationsWidget* Widget = CreateWidget<UAcNotificationsWidget>(Viewport.World,
+		UAcNotificationsWidget::StaticClass());
+	UAcUiWindowManager* Manager = NewObject<UAcUiWindowManager>();
+	if (!TestTrue(TEXT("presented"), Widget && Manager->Present(Widget)))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Widget->RemoveFromParent(); };
+	const UBorder* Plate = Cast<UBorder>(Widget->WidgetTree->FindWidget(TEXT("NotificationsPlate")));
+	if (!TestNotNull(TEXT("a plate"), Plate))
+	{
+		return false;
+	}
+	const FVector2D View(1920.0, 1080.0);
+	const TArray<FBox2D> Window{FBox2D(FVector2D(690.0, 24.0), FVector2D(1174.0, 542.0))};
+	const TArray<FBox2D> Beside{FBox2D(FVector2D(20.0, 24.0), FVector2D(300.0, 542.0))};
+	Widget->ShowLines({});
+	Widget->PlateOver(Window, View);
+	const float Without = Plate->GetBrushColor().A;
+	const float TextTop = Plate->GetPadding().Top;
+	Widget->ShowLines({AcTestLine(TEXT("Your backpack is full."))});
+	Widget->PlateOver(Beside, View);
+	TestEqual(TEXT("a window beside the line changes nothing"), Plate->GetBrushColor().A, Without);
+	Widget->PlateOver(Window, View);
+	TestEqual(TEXT("one behind it puts a solid plate there"), Plate->GetBrushColor().A, 1.0f);
+	TestEqual(TEXT("with the same room above and below the text"), Plate->GetPadding().Top, Plate->GetPadding().Bottom);
+	const UWidget* Frame = Widget->WidgetTree->FindWidget(TEXT("NotificationsFrame"));
+	TestEqual(TEXT("and the text stays where it is"),
+		Plate->GetPadding().Top + static_cast<float>(Frame->GetRenderTransform().Translation.Y), TextTop);
+	Widget->PlateOver({}, View);
+	TestEqual(TEXT("gone with the window"), Plate->GetBrushColor().A, Without);
 	return true;
 }
 
@@ -162,11 +218,11 @@ bool FAcNotificationSurfaceTest::RunTest(const FString& Parameters)
 		Descriptor->bServerAuthoredText && Descriptor->DefaultZone == EAcUiZone::Notifications &&
 		Descriptor->ToggleAction.IsNone());
 	const FAcUiPanelZ Z = UAcUiWindowManager::ResolvePanelZ(TEXT("Notifications"), EAcUiPresentSource::FirstParty);
-	TestTrue(TEXT("its band in both layout modes"), Z.Normal == AcUiZBands::Notifications &&
-		Z.LayoutEdit == AcUiZBands::Notifications);
+	TestTrue(TEXT("its band in both layout modes"), Z.Normal == AcUiZBands::GameMessages &&
+		Z.LayoutEdit == AcUiZBands::GameMessages);
 	TestTrue(TEXT("hosted above every window"),
 		AcUiZBands::HostedUmg(Z.Normal) > AcUiZBands::HostedUmg(AcUiZBands::WindowLast));
-	TestTrue(TEXT("and under an open kit menu"), AcUiZBands::HostedUmg(Z.Normal) < AcUiZBands::KitMenu);
+	TestTrue(TEXT("and above an open kit menu"), AcUiZBands::HostedUmg(Z.Normal) > AcUiZBands::KitMenu);
 
 	if (!FApp::CanEverRender())
 	{

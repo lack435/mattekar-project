@@ -102,6 +102,7 @@ namespace
         TArray<FVector2D> Uvs;
         TArray<int32> Indices;
         TArray<FProcMeshTangent> Tangents;
+        TArray<FColor> Colors;
     };
 
     struct FShellVertex { FVector3f Position, Normal, Tangent; FVector2f Uv; };
@@ -118,6 +119,7 @@ static void ToProcSection(const FDetailSection& Section, FProcMeshSection& OutSe
         Vertex.Normal = Section.Normals[Index];
         Vertex.Tangent = Section.Tangents[Index];
         Vertex.UV0 = Section.Uvs[Index];
+        Vertex.Color = Section.Colors.IsValidIndex(Index) ? Section.Colors[Index] : FColor::White;
         OutSection.SectionLocalBox += Vertex.Position;
     }
     OutSection.ProcIndexBuffer.Reserve(Section.Indices.Num());
@@ -141,6 +143,7 @@ TSharedPtr<AcHoltburgBuildings::FDetail> AcHoltburgBuildings::Generate(const FSh
     TArray<int32> FrameIndices;
     TArray<FVector2D> FrameUvs;
     TArray<FProcMeshTangent> FrameTangents;
+    TArray<FColor> FrameColors;
     AcHoltburgTrim::FEdges TrimEdges;
     TArray<AcHoltburgRoofClip::FRoof> RoofFaces;
     constexpr int32 MaxBuildingTriangles = 30000;
@@ -286,13 +289,14 @@ TSharedPtr<AcHoltburgBuildings::FDetail> AcHoltburgBuildings::Generate(const FSh
                         FVector(V[2].Position - V[0].Position)).GetSafeNormal();
                     if (FVector::DotProduct(TrimNormal, FaceNormal) < 0) { TrimNormal = -TrimNormal; }
                 }
+                const FVector TriCenter = (FVector(V[0].Position) + FVector(V[1].Position) + FVector(V[2].Position)) / 3.0;
                 for (int32 I = 0; I < 3; ++I)
                 {
                     const FVector A(V[I].Position), B(V[(I + 1) % 3].Position), D = B - A;
                     const bool bAxisEdge = FMath::Abs(D.Z) < D.Size() * .01 || D.Size2D() < D.Size() * .01;
                     // Low diagonal wall seams are portal/triangle cuts, not architectural edges.
                     if (bRoof || bAxisEdge || FMath::Min(A.Z, B.Z) > Shell.Bounds.Origin.Z)
-                    { TrimEdges.Add(A, B, TrimNormal, bRoof); }
+                    { TrimEdges.Add(A, B, TrimNormal, bRoof, &TriCenter); }
                 }
             }
             if (Role == 1)
@@ -301,7 +305,7 @@ TSharedPtr<AcHoltburgBuildings::FDetail> AcHoltburgBuildings::Generate(const FSh
                 for (int32 I = 0; I < 3; ++I)
                 { Points[I] = {FVector(V[I].Position), FVector2D(V[I].Uv.X, 1 - V[I].Uv.Y)}; }
                 AcHoltburgFrames::Append(Surface, Points, FVector(V[0].Normal), FramePositions,
-                    FrameIndices, FrameNormals, FrameUvs, FrameTangents);
+                    FrameIndices, FrameNormals, FrameUvs, FrameTangents, &FrameColors);
             }
             const float Edge = FMath::Max3((V[1].Position - V[0].Position).Size(),
                 (V[2].Position - V[0].Position).Size(), (V[2].Position - V[1].Position).Size());
@@ -352,8 +356,8 @@ TSharedPtr<AcHoltburgBuildings::FDetail> AcHoltburgBuildings::Generate(const FSh
         TotalTriangles += Out.Indices.Num() / 3;
     }
     if (DetailedSections < 2) { return Skip(Detail, TEXT("fewer than two detailed sections"), false); }
-    TrimEdges.Append(FramePositions, FrameIndices, FrameNormals, FrameUvs, FrameTangents);
-    AcHoltburgRoofClip::ClipWallFraming(FramePositions, FrameIndices, FrameNormals, FrameUvs, FrameTangents, RoofFaces);
+    TrimEdges.Append(FramePositions, FrameIndices, FrameNormals, FrameUvs, FrameTangents, &FrameColors);
+    AcHoltburgRoofClip::ClipWallFraming(FramePositions, FrameIndices, FrameNormals, FrameUvs, FrameTangents, RoofFaces, &FrameColors);
     if (TotalTriangles + FrameIndices.Num() / 3 > MaxBuildingTriangles)
     {
         return Skip(Detail, FString::Printf(TEXT("trim triangle budget %d exceeds %d"),
@@ -367,6 +371,7 @@ TSharedPtr<AcHoltburgBuildings::FDetail> AcHoltburgBuildings::Generate(const FSh
         Frame.Normals = MoveTemp(FrameNormals);
         Frame.Uvs = MoveTemp(FrameUvs);
         Frame.Tangents = MoveTemp(FrameTangents);
+        Frame.Colors = MoveTemp(FrameColors);
         ToProcSection(Frame, ProcSections.AddDefaulted_GetRef());
         FSectionRecipe FrameRecipe;
         FrameRecipe.Role = 4;

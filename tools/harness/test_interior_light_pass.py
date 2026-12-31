@@ -675,6 +675,66 @@ class RoomsTest(unittest.TestCase):
         self.assertEqual(lp.open_above(room, [copy], records, meshes.get), [])
 
 
+class ChamberTest(unittest.TestCase):
+    """#10452: a hallway behind a doorway stayed dark, as the lights of the hall it joins met the count of both."""
+
+    WORD = 0x1234
+    HALL, CHAMBER = 0x0ABC0000, 0x0ABC0001
+    LAMP = 0x02000001
+
+    def scene(self, opening_m: float, lamps=(None,)):
+        """A hall and a chamber east of it on one level, a wall with an opening between them; one copy for each
+        lamp, the cell its own lamp stands in."""
+        half = opening_m / 2
+        portal = [[3.0, -half, 0.0], [3.0, half, 0.0], [3.0, half, 2.2], [3.0, -half, 2.2]]
+        copies, records = [], {}
+        for index, lamp in enumerate(lamps):
+            word = self.WORD + index
+            hall, chamber = (word << 16) | 0x100, (word << 16) | 0x101
+            position = (6.0, 0.0, 1.0) if lamp == self.CHAMBER else (0.0, 0.0, 1.0)
+            statics = {chamber if lamp == self.CHAMBER else hall: [(self.LAMP, position, (1.0, 0.0, 0.0, 0.0))]} if lamp else {}
+            copies.append(lp.Copy(word, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0),
+                                  cells={hall: self.HALL, chamber: self.CHAMBER}, statics=statics))
+            records[hall] = {"portals": [{"outside": False, "other_cell": "0x0101", "vertices": portal}]}
+
+        def floor(x):
+            corners = [(x - 300.0, -300.0, 0.0), (x + 300.0, -300.0, 0.0), (x + 300.0, 300.0, 0.0), (x - 300.0, 300.0, 0.0)]
+            return [((corners[0], corners[1], corners[2]), (0, 0, 1)), ((corners[0], corners[2], corners[3]), (0, 0, 1))]
+
+        edge = half * 100.0
+        wall = [(((300.0, side * edge, 0.0), (300.0, side * 300.0, 0.0), (300.0, side * 300.0, 300.0)), (-1.0, 0.0, 0.0))
+                for side in (-1, 1)]
+        ceiling = [(tuple((x, y, 300.0) for x, y, _z in face), (0, 0, -1)) for face, _normal in floor(600.0)]
+        triangles = {self.HALL: floor(0.0) + wall, self.CHAMBER: floor(600.0) + ceiling}
+        inputs = {"cell_records": records, "triangles": triangles.get, "contents": {}, "setup_lights": set(),
+                  "lit_models": {self.LAMP}, "bounds": {self.LAMP: ((-0.1, -0.1, -0.1), (0.1, 0.1, 0.1))}}
+        room = square_room(shapes=(self.HALL, self.CHAMBER))
+        entry = lp.propose(room, lp.wall_stations(room, [], RECIPE["walls"]), False, RECIPE, lambda slot: 0.0, 1, None)
+        return room, entry, [(copy, *lp.room_facts(room, copy, inputs, RECIPE), "lived") for copy in copies], inputs
+
+    def dark(self, *scene):
+        return lp.dark_chambers(*self.scene(*scene), RECIPE)
+
+    def test_a_dark_chamber_behind_a_doorway_is_parted_from_its_hall(self):
+        self.assertEqual(self.dark(1.2), [(self.CHAMBER,)])
+        self.assertEqual(self.dark(1.2, (self.HALL,)), [(self.CHAMBER,)], "the hall's own lamp is not the chamber's")
+
+    def test_open_floor_and_a_lit_chamber_are_not(self):
+        self.assertEqual(self.dark(1.2, (self.CHAMBER,)), [(self.HALL,)], "here the hall is the dark one")
+        self.assertEqual(self.dark(4.0), [])
+
+    def test_an_alcove_a_near_lamp_shines_into_is_not(self):
+        room, _entry, [(copy, lights, _props, _mood)], inputs = self.scene(2.8, (self.HALL,))
+        self.assertLess(lp.lit_share((self.CHAMBER,), room, inputs["triangles"], lights), 0.9, "7 m away")
+        self.assertEqual(lp.lit_share((self.CHAMBER,), room, inputs["triangles"], [(250.0, 0.0, 200.0)]), 1.0)
+        self.assertEqual(lp.lit_share((self.CHAMBER,), room, inputs["triangles"], [(250.0, 290.0, 200.0)]), 0.0,
+                         "the wall stands between")
+
+    def test_a_chamber_stays_where_parting_it_would_light_another_lamp_of_the_hall(self):
+        # The second copy's lamp in the chamber meets the count of both; alone, the hall would light one more.
+        self.assertEqual(self.dark(1.2, (None, self.CHAMBER)), [])
+
+
 class ShellTest(unittest.TestCase):
     def test_only_a_building_placement_at_the_copys_frame_is_its_shell(self):
         # ACPL v2 ids carry the LandblockInfo source in their top two bits: 0 buildings, 1 objects.

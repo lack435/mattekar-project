@@ -86,7 +86,7 @@ def _local_candidate_key(loose_root: Path) -> dict | None:
     re-hashing. Every staged loose file is still verified against a sealed post-seal digest (or
     hashed if not sealed/identical)."""
     try:
-        outputs = _output_stats(loose_root / name for name in production.RUNTIME_LOOSE_FILES)
+        outputs = _output_stats(loose_root / name for name in production.runtime_loose_names(loose_root))
         if outputs is not None:
             script = Path(__file__).resolve()
             return {"python": sys.version, "outputs": outputs,
@@ -129,7 +129,7 @@ def _load_local_candidate(receipt: Path, key: dict, loose_root: Path, base_id: s
         if not isinstance(model, dict) or model.get("inputs") != key:
             return None
         record = install_record.parse(strict_json.canonical_bytes(model["record"]))
-        loose = {f"AcAssets/{name}": loose_root / name for name in production.RUNTIME_LOOSE_FILES}
+        loose = {f"AcAssets/{name}": loose_root / name for name in production.runtime_loose_names(loose_root)}
         if (record.state != install_record.InstallState.COMPLETE or record.containers
                 or set(loose) != {entry.relative_name for entry in record.loose}):
             return None
@@ -240,6 +240,13 @@ def installed_tier_matches_bundle(tier, game_source: Path, install_root: Path) -
     except (OSError, ValueError):
         return False
     return True
+
+
+def base_snapshot(stage: Path) -> dict[str, str]:
+    """Name -> SHA-256 of every file in the installed Base metadata directory."""
+    base = stage / "Mattekar" / "Content" / "Mattekar" / "Rendition" / "Base"
+    return {path.relative_to(base).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(base.rglob("*")) if path.is_file()}
 
 
 def install_base_game(game_source: Path, install_root: Path) -> BaseGameInstall:
@@ -403,12 +410,17 @@ def _prepare_local_set(repo: Path, content_root: Path, base_id: str,
     if not verify_local and key is not None and (content_id := _receipt_content_id(receipt, key)) is not None:
         reused = activation.reuse_unchanged_active(
             local_root, content_id, base_id,
-            {f"AcAssets/{name}": loose_root / name for name in production.RUNTIME_LOOSE_FILES},
+            {f"AcAssets/{name}": loose_root / name for name in production.runtime_loose_names(loose_root)},
             before_return=before_reuse)
         if reused is not None:
             print("[cookless] the active Local set is current for this source; reused it", flush=True)
             return reused.content_id
     recovery = activation.recover(local_root)
+    if recovery.outcome == activation.RecoveryOutcome.REPAIR_REQUIRED and slot_key is not None:
+        # Everything in a slot is made again from the cache: a damaged one must not stop every later run.
+        print(f"[cookless] the installed Local set is rebuilt: {recovery.diagnostic}", flush=True)
+        activation.reset_repair_required(local_root)
+        recovery = activation.recover(local_root)
     if recovery.outcome == activation.RecoveryOutcome.REPAIR_REQUIRED:
         raise production.ProductionPackError(recovery.diagnostic)
     # Activation requires a fresh generation even for identical content; it then

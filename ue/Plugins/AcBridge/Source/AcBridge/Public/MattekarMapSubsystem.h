@@ -72,6 +72,15 @@ struct FMattekarMapPoiFeature
 	FVector2D GridOffset = FVector2D::ZeroVector;
 };
 
+/** A place the Map was asked to show (coordinates clicked in chat, #10473), marked until the player lets go of it. */
+struct FMattekarMapPlaceMark
+{
+	FVector2D Normalized = FVector2D::ZeroVector;
+	/** Signed map coordinates: east and north positive. */
+	double EastWest = 0.0;
+	double NorthSouth = 0.0;
+};
+
 /** Owns ACMP loading, compatibility state, and the bounded asynchronous map tile cache. */
 UCLASS(Config = Game, DefaultConfig)
 class ACBRIDGE_API UMattekarMapSubsystem final : public UGameInstanceSubsystem
@@ -99,6 +108,13 @@ public:
 	bool IsSessionInWorld() const { return bSessionInWorld; }
 	bool OpenMap();
 	void CloseMap();
+	/**
+	 * #10473: open the Map (or bring it forward) on Dereth at these signed map coordinates, with a mark there that
+	 * lasts until a click on empty map or the Map's close. False off the map, or where the Map cannot open.
+	 */
+	bool ShowPlace(double EastWest, double NorthSouth);
+	/** The place marked now (ShowPlace); unset with none. */
+	const TOptional<FMattekarMapPlaceMark>& GetPlaceMark() const { return PlaceMark; }
 	void ToggleMap();
 	bool IsMapOpen() const;
 	bool IsPresentationAllowed() const { return bPresentationAllowed; }
@@ -130,7 +146,7 @@ public:
 	 * to level 4 (one level in when already that close) and is never focused or pinned.
 	 */
 	void ActivatePoiFeature(const FMattekarMapPoiFeature& Feature);
-	/** Let go of the pinned and focused location or marker (a click on empty map); the hover stays. */
+	/** Let go of the pinned and focused location or marker and the place mark (a click on empty map); the hover stays. */
 	void ClearPoiSelection();
 	// True once (then cleared) after a cluster/POI activation, so the map surface animates
 	// the pan to the target ("fly to") instead of snapping the center. IsMapFlyToPending
@@ -349,6 +365,7 @@ private:
 	bool bMarkerReadOnlyNoticeShown = false;
 	bool bPoiReadOnlyNoticeShown = false;
 	bool bFlyToRequested = false;
+	TOptional<FMattekarMapPlaceMark> PlaceMark;
 	FVector2D DraggedMarkerPreview = FVector2D::ZeroVector;
 	/** Whether the drag has taken a pointer place yet: until then a finish moves nothing. */
 	bool bDraggedMarkerPreviewed = false;

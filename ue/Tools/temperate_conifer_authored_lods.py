@@ -20,8 +20,9 @@ ROOT_PROFILES = {
     'temperate-perky-tall-fir': _FIR,
     'temperate-perky-giant-fir': _FIR,
     'temperate-hanging-great-fir': (537.9, 669.3),
-    'temperate-perky-tiered-fir': _TIERED,
-    'snow-laden-tiered-fir': _TIERED,
+    # temperate-perky-tiered-fir, snow-laden-tiered-fir and their -v1 variants author their own
+    # non-tapering fluted root skirt to -1.45 m below grade (inside _TIERED's 174.3 cm depth)
+    # so steep hillsides never expose a bevelled cut.
     'snow-laden-blue-fir': _FIR,
     'snow-laden-green-fir': _FIR,
     'temperate-forked-weeping-tree': (315.0, 484.1),

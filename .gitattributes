@@ -10,6 +10,7 @@
 *.pdb binary
 *.dat binary
 *.png binary
+*.tga binary
 *.uasset binary
 *.umap binary
 *.glb binary
@@ -79,6 +80,13 @@ ue/SourceArt/Mattekar/Rendition/WorldArt/VolcanicDeadwood/*.mesh.json filter=lfs
 # Large generated mesh payloads: keep code-review captures focused on the code that
 # writes or reads them; reviewers can inspect the JSON tree.
 ue/SourceArt/**/*.mesh.json -diff
+# These per-level exports use the same generated vertex arrays as *.mesh.json.
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertPavement/SM_DesertPavement_*_LOD*.json -diff -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertWindfall/SM_Desert*_LOD*.json -diff -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertPlants/SM_Desert*_LOD*.json -diff -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertPans/SM_Desert*_LOD*.json -diff -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertStones/SM_Desert*_LOD*.json -diff -text
+ue/SourceArt/Mattekar/Rendition/WorldArt/DesertHerbs/SM_*_LOD*.json -diff -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/SandEntrance/** -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/SandEntrance/*.mesh.json filter=lfs -diff merge=lfs -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/AncientHeads/** -text
@@ -255,3 +263,6 @@ ue/SourceArt/Mattekar/Rendition/WorldArt/SceneryAssemblies/*.mesh.json filter=lf
 ue/SourceArt/Mattekar/Rendition/WorldArt/TallForks/*.mesh.json filter=lfs -diff merge=lfs -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/Sho/FoldingScreen/*.mesh.json filter=lfs diff=lfs merge=lfs -text
 ue/SourceArt/Mattekar/Rendition/WorldArt/Sho/LowTable/*.mesh.json filter=lfs diff=lfs merge=lfs -text
+# Generated Spring card meshes (1-line vertex arrays); keep provenance JSON diffable.
+ue/SourceArt/Mattekar/Rendition/Biome/P2/Spring/*.json -diff
+ue/SourceArt/Mattekar/Rendition/Biome/P2/Spring/*.provenance.json diff

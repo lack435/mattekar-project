@@ -78,6 +78,7 @@ void UAcBiomeDressingDomain::SplitDenseGroupsIntoWindCells(TArray<FGroupPlan>& G
 			Split.ResponseClass = Group.ResponseClass;
 			Split.WindCell = Cell;
 			Split.ClumpVariant = Group.ClumpVariant;
+			Split.ShapeIndex = Group.ShapeIndex;
 		}
 		for (FAcBiomeDressingPlacement& Placement : Group.Placements)
 		{
@@ -480,17 +481,21 @@ bool UAcBiomeDressingDomain::GroupSparsePlacements(const FBlockPlanInput& Input,
 			WarnUnresolvedSpeciesOnce(Placement.SpeciesKey);
 			continue;
 		}
+		// The placement key is stable across block reloads and quality changes.
+		const int32 ShapeIndex = Placement.PlacementKey.Bytes[0] % Binding->ShapeCount;
 		FGroupPlan* Group = OutGroups.FindByPredicate(
-			[Binding, &SpeciesBindings, &Placement](const FGroupPlan& Candidate)
+			[Binding, &SpeciesBindings, &Placement, ShapeIndex](const FGroupPlan& Candidate)
 			{
 				return Candidate.BindingIndex == Binding - SpeciesBindings.GetData() && Candidate.Layer == Placement.Layer &&
 					Candidate.ResponseClass == Placement.ResponseClass &&
-					Candidate.ZoneId == Placement.ZoneId && Candidate.ClumpVariant == Placement.ClumpVariant;
+					Candidate.ZoneId == Placement.ZoneId && Candidate.ClumpVariant == Placement.ClumpVariant &&
+					Candidate.ShapeIndex == ShapeIndex;
 			});
 		if (!Group)
 		{
 			FGroupPlan& Added = OutGroups.AddDefaulted_GetRef();
 			Added.ClumpVariant = Placement.ClumpVariant;
+			Added.ShapeIndex = ShapeIndex;
 			Added.BindingIndex = static_cast<int32>(Binding - SpeciesBindings.GetData());
 			Added.ZoneId = Placement.ZoneId;
 			Added.Layer = Placement.Layer;
@@ -632,6 +637,10 @@ void UAcBiomeDressingDomain::SortGroupPlans(const FBlockPlanInput& Input,
 			{
 				return static_cast<uint8>(Left.ResponseClass) <
 					static_cast<uint8>(Right.ResponseClass);
+			}
+			if (Left.ShapeIndex != Right.ShapeIndex)
+			{
+				return Left.ShapeIndex < Right.ShapeIndex;
 			}
 			Compare = SpeciesBindings[Left.BindingIndex].LodPolicy.Compare(
 				SpeciesBindings[Right.BindingIndex].LodPolicy, ESearchCase::CaseSensitive);

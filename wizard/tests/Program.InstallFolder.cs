@@ -247,7 +247,10 @@ internal static partial class Program
         byte[] secret = SaveTestCredential(from.Path, "account-1");
         try
         {
+            string played = Path.Combine(to.Path, InstallMove.PlayedFileName);
+            File.WriteAllText(played, "");
             InstallMove.Begin(from.Path, to.Path);
+            False(File.Exists(played), "an earlier move's note of a played game goes");
             Equal(null, InstallMove.Problem(from.Path, to.Path), "a stopped move is taken up again");
             Equal(false, InstallMove.Finish(to.Path, registry.Entry, registry.Shortcut, _ => { }), "nothing goes before the move is complete");
             InstallMove.CopyPlayerState(from.Path, to.Path, _ => { });
@@ -265,16 +268,19 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(from.Path, "Saved", "Config", "Late.ini"), "played from the old copy since");
             File.SetCreationTimeUtc(Path.Combine(from.Path, "Saved", "Config", "Late.ini"), DateTime.UtcNow.AddMinutes(1));
             List<string> log = [];
+            File.WriteAllText(played, "");
             using (File.Open(Path.Combine(PlayerLayout.VersionDirectory(from.Path, NewVersion), "game", "install.lock"),
                              FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 Equal(false, InstallMove.Finish(to.Path, registry.Entry, registry.Shortcut, log.Add), "nor while the old copy is in use");
                 Equal(NewVersion, PlayerLayout.CurrentVersion(from.Path), "which still starts");
+                True(File.Exists(played), "and the next close tries again");
             }
             Equal(true, InstallMove.Finish(to.Path, registry.Entry, registry.Shortcut, log.Add),
                   $"finished: {string.Join(" / ", log)}");
             Equal(string.Join("|", ["notes.txt", "Saved", @"Saved\Config", @"Saved\Config\Late.ini"]), string.Join("|", Everything(from.Path)),
                   "only the player's own file and the changed setting stay");
+            False(File.Exists(played), "the note goes with the move's record");
             Equal(null, registry.Entry.Read(from.Path, "DisplayVersion"), "the old entry is gone");
             Equal(null, ReadTestCredential(from.Path, "account-1"), "and so is the old name's password");
             SequenceEqual(secret, ReadTestCredential(to.Path, "account-1") ?? [], "the new one's stays");
@@ -379,7 +385,16 @@ internal static partial class Program
             Equal(fetched, server.ObjectRequests,
                   "no release file is downloaded again");
 
-            Equal(0, InstallMove.RunFinish(to), "after the first game from the new folder");
+            Task<int> finish;
+            using (PlayerLayout.Lock(to))
+            {
+                Equal(1, InstallMove.RunFinish(to, TimeSpan.Zero), "nothing goes while another setup works on the install");
+                True(Directory.Exists(from), "the old copy stays for the next close");
+                finish = Task.Run(() => InstallMove.RunFinish(to, TimeSpan.FromMinutes(1)));
+                await Task.Delay(300);
+                False(finish.IsCompleted, "the background updater's lock is waited for");
+            }
+            Equal(0, await finish, "after the first game from the new folder");
             False(Directory.Exists(from), "the old copy is gone");
             False(File.Exists(Path.Combine(to, InstallMove.FileName)), "and the move is over");
             Equal(NewVersion, registry.Entry.Read(to, "DisplayVersion"), "Apps & Features lists the new folder");

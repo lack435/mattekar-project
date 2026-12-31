@@ -143,12 +143,16 @@ int wmain() {
                                       L"--background-update", L"--root", L"C:\\M",
                                       L"--watch-pid", L"4242"}));
 
-    // A moved install's earlier copy goes only once a game has closed normally, and only when there is one (#10392).
+    // A moved install's earlier copy goes only once the game has noted a normal close, and only when there is one
+    // (#10392, #10453).
     assert(MoveRecordPath(L"D:\\M") == L"D:\\M\\move.json");
-    assert(ShouldFinishMove(0, FILE_ATTRIBUTE_NORMAL));
-    assert(!ShouldFinishMove(1, FILE_ATTRIBUTE_NORMAL));
-    assert(!ShouldFinishMove(0, INVALID_FILE_ATTRIBUTES));
-    assert(!ShouldFinishMove(0, FILE_ATTRIBUTE_DIRECTORY));
+    assert(MovePlayedPath(L"D:\\M") == L"D:\\M\\move.played");
+    const DWORD none = INVALID_FILE_ATTRIBUTES;
+    assert(ShouldFinishMove(FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_NORMAL));
+    assert(!ShouldFinishMove(FILE_ATTRIBUTE_NORMAL, none));
+    assert(!ShouldFinishMove(FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_DIRECTORY));
+    assert(!ShouldFinishMove(none, FILE_ATTRIBUTE_NORMAL));
+    assert(!ShouldFinishMove(FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL));
 
     // The updater gets the root and nothing of the launcher's (the login stays with the host).
     const std::wstring updater =
@@ -162,9 +166,9 @@ int wmain() {
     const auto updated = ParseCurrentVersion("{\"version\":\"2026.09.26.3\"}");
     assert(updated);
     const auto setup = SetupPath(setupRoot, *updated);
-    assert((Tokens(SetupCommandLine(setup, setupRoot, L"--game-data-folders")) ==
+    assert((Tokens(SetupCommandLine(setup, setupRoot, nullptr)) ==
             std::vector<std::wstring>{L"C:\\Users\\p q\\Mattekar-test\\versions\\2026.09.26.3\\setup\\MattekarSetup.exe",
-                                      L"--game-data-folders", L"--root", setupRoot}));
+                                      L"--root", setupRoot}));
 
     // #8405: a start Windows Security refused reads calmly and says how to allow it; any other
     // failure keeps its code.

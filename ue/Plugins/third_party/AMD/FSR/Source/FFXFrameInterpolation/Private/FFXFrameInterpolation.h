@@ -22,6 +22,7 @@
 #pragma once
 
 #include "Engine/Engine.h"
+#include <atomic>
 #include "SceneViewExtension.h"
 
 #include "IFFXFrameInterpolation.h"
@@ -127,5 +128,6 @@ private:
 	uint32 FramesNotInterpolated;
 	bool bReportedNotRunning;
 	bool bLoggedNotRunning;
+	std::atomic<bool> bGameWindowMinimized;
 	bool bInterpolatedFrame;
 };

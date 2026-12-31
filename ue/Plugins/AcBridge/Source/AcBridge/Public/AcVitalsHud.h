@@ -55,12 +55,14 @@ public:
 	bool IsCompactStyle() const;
 
 protected:
+	virtual bool PaintsFromCache() const override { return true; }
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual void OnElementOptionsChanged() override;
 	virtual bool TakesZoneWidth() const override;
 
 private:
+	friend class FAcHudPanelIdlePaintsFromCacheTest;
 	friend class UAcVitalsDomain;
 	friend class FAcRetailUiCrawl;
 	friend class FAcRetailUiCrawlCustomSurfacesTest;

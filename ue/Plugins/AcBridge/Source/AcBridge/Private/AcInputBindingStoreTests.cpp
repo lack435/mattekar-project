@@ -203,7 +203,7 @@ bool FAcInputRemovedActionIgnoredTest::RunTest(const FString& Parameters)
 	FAcInputBindingStoreTestAccess::Stage(Cache, Section, Filename, Bindings);
 	TArray<FString> Lines;
 	Cache.GetSection(*Section, Lines, Filename);
-	TestTrue(TEXT("the save writes the current schema"), Lines.Contains(TEXT("SchemaVersion=7")));
+	TestTrue(TEXT("the save writes the current schema"), Lines.Contains(TEXT("SchemaVersion=8")));
 	TestFalse(TEXT("the save drops the retired map.* keys"), Lines.ContainsByPredicate(
 		[](const FString& Line) { return Line.Contains(TEXT("Binding.map.")); }));
 	TestTrue(TEXT("the save keeps the World Map key"), Lines.ContainsByPredicate(
@@ -385,6 +385,89 @@ bool FAcInputRightShiftGaitMigrationTest::RunTest(const FString&)
 	FAcInputBindingSet Current = Classic;
 	*Current.FindMutable(Run, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Secondary) = FAcInputChord();
 	TestFalse(TEXT("schema 7 is left as saved"), FAcInputBindingStore::MigrateRightShiftGaitModifier(7, Current));
+	return true;
+}
+
+// #10473: a profile saved before schema 8 gets T for Examine Selected where it has no key; a T the player gave another
+// action stays theirs, a key they gave Examine stays its only one, and Classic keeps retail's E.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInputExamineKeyMigrationTest,
+	"Mattekar.Input.Bindings.ExamineKeyMigration",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcInputExamineKeyMigrationTest::RunTest(const FString&)
+{
+	using namespace AcInputBindingStoreTests;
+	using FStore = FAcInputBindingStoreTestAccess;
+	const FName Examine(TEXT("selected.examine"));
+	const FString Filename(TEXT("ExamineKeyMigrationTest.ini"));
+	FConfigCacheIni Cache(EConfigCacheType::Temporary);
+	Cache.DisableFileOperations();
+	FConfigFile Empty;
+	Cache.SetFile(Filename, &Empty);
+	const auto Load = [&](const TCHAR* Section, EAcInputPreset Preset, const FKey& ExamineKey, const TCHAR* ActionOnT)
+	{
+		FAcInputBindingSet Saved;
+		Saved.ResetToPreset(Preset);
+		*Saved.FindMutable(Examine, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary) = KeyChord(ExamineKey);
+		if (ActionOnT)
+		{
+			*Saved.FindMutable(ActionOnT, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary) =
+				KeyChord(EKeys::T);
+		}
+		FStore::StageLegacy(Cache, Section, Filename, 5, Saved);
+		FAcInputBindingSet Bindings;
+		FString Warning;
+		TestTrue(TEXT("the saved profile loads"), FStore::Load(Cache, Section, Filename, Bindings, Warning));
+		TestTrue(TEXT("with nothing repaired"), Warning.IsEmpty());
+		return Bindings;
+	};
+	const auto Key = [](const FAcInputBindingSet& Bindings, FName Action, EAcInputBindingSlot Slot)
+	{
+		return Bindings.Find(Action, EAcInputBindingDevice::KeyboardMouse, Slot)->Key;
+	};
+
+	FAcInputBindingSet Modern;
+	Modern.ResetToPreset(EAcInputPreset::Modern);
+	TestTrue(TEXT("a Modern profile gains T, which is today's Modern set"),
+		Load(TEXT("Account.Modern"), EAcInputPreset::Modern, FKey(), nullptr).Equals(Modern));
+
+	const FAcInputBindingSet Taken = Load(TEXT("Account.Taken"), EAcInputPreset::Modern, FKey(), TEXT("ui.map"));
+	TestTrue(TEXT("a T the player gave the map stays the map's"),
+		Key(Taken, TEXT("ui.map"), EAcInputBindingSlot::Primary) == EKeys::T);
+	TestFalse(TEXT("and Examine stays without a key"), Taken.HasKeyboardBinding(Examine));
+
+	const FAcInputBindingSet Own = Load(TEXT("Account.Own"), EAcInputPreset::Modern, EKeys::Z, nullptr);
+	TestTrue(TEXT("a key the player gave Examine stays its only one"),
+		Key(Own, Examine, EAcInputBindingSlot::Primary) == EKeys::Z &&
+		!Key(Own, Examine, EAcInputBindingSlot::Secondary).IsValid());
+
+	FAcInputBindingSet Classic;
+	Classic.ResetToPreset(EAcInputPreset::Classic);
+	TestTrue(TEXT("Classic keeps E"),
+		Load(TEXT("Account.Classic"), EAcInputPreset::Classic, EKeys::E, nullptr).Equals(Classic));
+
+	// Classic with neither E for Examine nor T for the stack split, both cleared by the player: T is not filled in.
+	{
+		FAcInputBindingProfiles Profiles(EAcInputPreset::Modern);
+		Profiles.SelectPreset(EAcInputPreset::Classic);
+		for (const FName Action : {Examine, FName(TEXT("selected.split_stack"))})
+		{
+			*Profiles.EditActive().FindMutable(Action, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary) =
+				FAcInputChord();
+		}
+		const FAcInputBindingSet Saved = Profiles.GetActive();
+		FStore::StageProfiles(Cache, TEXT("Account.ClassicCleared"), Filename, Profiles);
+		Cache.SetInt(TEXT("Account.ClassicCleared"), TEXT("SchemaVersion"), 7, Filename);
+		FAcInputBindingSet Bindings;
+		FString Warning;
+		FStore::Load(Cache, TEXT("Account.ClassicCleared"), Filename, Bindings, Warning);
+		TestTrue(TEXT("a Classic profile with its keys cleared stays as saved"), Bindings.Equals(Saved));
+		TestTrue(TEXT("where T was free to take"), FAcInputBindingStore::MigrateExamineKey(7, Bindings));
+	}
+
+	FAcInputBindingSet Cleared = Modern;
+	*Cleared.FindMutable(Examine, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary) = FAcInputChord();
+	TestFalse(TEXT("schema 8 is left as saved"), FAcInputBindingStore::MigrateExamineKey(8, Cleared));
 	return true;
 }
 

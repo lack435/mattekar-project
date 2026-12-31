@@ -594,7 +594,7 @@ void UAcCreaturePilotComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 static TAutoConsoleVariable<int32> CVarCreaturePilotPoseRate(
 	TEXT("ac.CreaturePilot.PoseRate"), 1,
 	TEXT("1 (default) re-solves a remastered creature's pose less often where it costs nothing to see: every 4th ")
-	TEXT("frame at character level 3 or once it has not been drawn lately; the selected target every frame. ")
+	TEXT("frame at the last comfort screen size or once it has not been drawn lately; the selected target every frame. ")
 	TEXT("0 solves every creature every frame (A/B). Players and NPCs: ac.CharacterPoseRate."),
 	ECVF_Default);
 
@@ -678,9 +678,14 @@ bool UAcCreaturePilotComponent::IsPoseDue() const
 	{
 		return true;
 	}
+	return AcCharacterLod::IsPoseDue(GFrameCounter, TargetObjectId,
+		AcCharacterLod::PoseInterval(GetPoseLevel(), WasRecentlyRendered(0.2f)));
+}
+
+int32 UAcCreaturePilotComponent::GetPoseLevel() const
+{
 	// The character LOD budget forces the level of every creature it places (0 lets the engine pick).
-	const int32 Level = GetForcedLOD() - 1;
-	return AcCharacterLod::IsPoseDue(GFrameCounter, TargetObjectId, AcCharacterLod::PoseInterval(Level, WasRecentlyRendered(0.2f)));
+	return GetForcedLOD() > 0 ? FMath::Max(GetForcedLOD() - 1, PoseLevel) : INDEX_NONE;
 }
 
 static TAutoConsoleVariable<int32> CVarCreatureVariantTint(
@@ -858,7 +863,7 @@ void UAcCreaturePilotComponent::UpdateVariantTint()
 		const TOptional<FLinearColor> Live = Characters && TintRegion.Reach > 0
 			? Characters->FindRuntimeColorMean(TargetObjectId,TintRegion.Ranges,OwnedPartIndices) : TOptional<FLinearColor>();
 		Tints[Region] = Live.IsSet() && bVariantTint
-			? AcCreatureRegionTint(Live.GetValue(),TintRegion.Reference,TintRegion.Authored) : FLinearColor::White;
+			? AcCreatureRegionTint(Live.GetValue(),TintRegion.Reference,TintRegion.Authored,TintRegion.Curve) : FLinearColor::White;
 		if (Region == 1 && Live.IsSet() && bVariantTint)
 		{
 			const float Peak = FMath::Max3(Live->R,Live->G,Live->B);

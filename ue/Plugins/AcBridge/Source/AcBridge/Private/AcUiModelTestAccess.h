@@ -961,6 +961,11 @@ struct FAcUiModelTestAccess
 	{
 		Domain.SkillDefinitionsForTests = MoveTemp(Definitions);
 	}
+	/** The attributes' names and descriptions its FindAttributeDefinition answers with. */
+	static void SetPreWorldAttributeDefinitions(UAcPreWorldDomain& Domain, TMap<uint32, FAcCharacterCatalogEntry> Definitions)
+	{
+		Domain.AttributeDefinitionsForTests = MoveTemp(Definitions);
+	}
 
 	static void SetPreWorldCreation(UAcPreWorldModel& Model, FAcPreWorldCreationCatalogState Catalog,
 		FAcPreWorldCreationStateState State)

@@ -106,7 +106,9 @@ static void DrawAll()
 	{
 		// A scene and captures of its own: nothing here is in the game's world, and no view, volume or setting of the
 		// game's is touched.
-		FPreviewScene Scene(FPreviewScene::ConstructionValues().SetCreatePhysicsScene(false).SetTransactional(false).AllowAudioPlayback(false));
+		// Not an editor's scene, which is the default: outside the editor the engine draws no component of one (#10109).
+		FPreviewScene Scene(FPreviewScene::ConstructionValues().SetEditor(false).SetCreateDefaultLighting(false)
+			.SetCreatePhysicsScene(false).SetTransactional(false).AllowAudioPlayback(false));
 		TArray<TStrongObjectPtr<UObject>> Held;
 		const auto Capture = [&Scene, &Held](EPixelFormat Format, int32 Width, TFunctionRef<void(USceneCaptureComponent2D&)> Configure)
 		{

@@ -3404,6 +3404,15 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_chest_filigree_oak.M_chest_filigree_oak",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_chest_filigree_oak_SurfaceOff.MI_chest_filigree_oak_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_chest_filigree_oak_SurfaceLow.MI_chest_filigree_oak_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_chest_filigree_oak_SurfaceHigh.MI_chest_filigree_oak_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_chest_filigree_oak_SurfaceUltra.MI_chest_filigree_oak_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_chest_ossuary.M_chest_ossuary",
       "variants": [
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_chest_ossuary_SurfaceOff.MI_chest_ossuary_SurfaceOff",
@@ -5924,6 +5933,96 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/M_DesertLitter.M_DesertLitter",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertLitter_SurfaceOff.MI_DesertLitter_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertLitter_SurfaceLow.MI_DesertLitter_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertLitter_SurfaceHigh.MI_DesertLitter_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertLitter_SurfaceUltra.MI_DesertLitter_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/M_DesertMyrrh.M_DesertMyrrh",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertMyrrh_SurfaceOff.MI_DesertMyrrh_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertMyrrh_SurfaceLow.MI_DesertMyrrh_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertMyrrh_SurfaceHigh.MI_DesertMyrrh_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertMyrrh_SurfaceUltra.MI_DesertMyrrh_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/M_DesertSpearRosette.M_DesertSpearRosette",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertSpearRosette_SurfaceOff.MI_DesertSpearRosette_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertSpearRosette_SurfaceLow.MI_DesertSpearRosette_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertSpearRosette_SurfaceHigh.MI_DesertSpearRosette_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertSpearRosette_SurfaceUltra.MI_DesertSpearRosette_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/M_DesertWildflowers.M_DesertWildflowers",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertWildflowers_SurfaceOff.MI_DesertWildflowers_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertWildflowers_SurfaceLow.MI_DesertWildflowers_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertWildflowers_SurfaceHigh.MI_DesertWildflowers_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertHerbs/SurfaceTiers/MI_DesertWildflowers_SurfaceUltra.MI_DesertWildflowers_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertPans/M_DesertClayPan.M_DesertClayPan",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertClayPan_SurfaceOff.MI_DesertClayPan_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertClayPan_SurfaceLow.MI_DesertClayPan_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertClayPan_SurfaceHigh.MI_DesertClayPan_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertClayPan_SurfaceUltra.MI_DesertClayPan_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertPans/M_DesertCushion.M_DesertCushion",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertCushion_SurfaceOff.MI_DesertCushion_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertCushion_SurfaceLow.MI_DesertCushion_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertCushion_SurfaceHigh.MI_DesertCushion_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertCushion_SurfaceUltra.MI_DesertCushion_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertPans/M_DesertSucculent.M_DesertSucculent",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertSucculent_SurfaceOff.MI_DesertSucculent_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertSucculent_SurfaceLow.MI_DesertSucculent_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertSucculent_SurfaceHigh.MI_DesertSucculent_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPans/SurfaceTiers/MI_DesertSucculent_SurfaceUltra.MI_DesertSucculent_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertPavement/M_DesertPavement.M_DesertPavement",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertPavement/SurfaceTiers/MI_DesertPavement_SurfaceOff.MI_DesertPavement_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPavement/SurfaceTiers/MI_DesertPavement_SurfaceLow.MI_DesertPavement_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPavement/SurfaceTiers/MI_DesertPavement_SurfaceHigh.MI_DesertPavement_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPavement/SurfaceTiers/MI_DesertPavement_SurfaceUltra.MI_DesertPavement_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertPlants/M_DesertBlades.M_DesertBlades",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertPlants/SurfaceTiers/MI_DesertBlades_SurfaceOff.MI_DesertBlades_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPlants/SurfaceTiers/MI_DesertBlades_SurfaceLow.MI_DesertBlades_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPlants/SurfaceTiers/MI_DesertBlades_SurfaceHigh.MI_DesertBlades_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPlants/SurfaceTiers/MI_DesertBlades_SurfaceUltra.MI_DesertBlades_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertPlants/M_DesertTwigs.M_DesertTwigs",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertPlants/SurfaceTiers/MI_DesertTwigs_SurfaceOff.MI_DesertTwigs_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPlants/SurfaceTiers/MI_DesertTwigs_SurfaceLow.MI_DesertTwigs_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPlants/SurfaceTiers/MI_DesertTwigs_SurfaceHigh.MI_DesertTwigs_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertPlants/SurfaceTiers/MI_DesertTwigs_SurfaceUltra.MI_DesertTwigs_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/DesertSandstone/M_ColumnBasalt.M_ColumnBasalt",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/DesertSandstone/SurfaceTiers/MI_ColumnBasalt_SurfaceOff.MI_ColumnBasalt_SurfaceOff",
@@ -5993,6 +6092,42 @@
         "/Game/Mattekar/Rendition/WorldArt/DesertShrubs/SurfaceTiers/MI_GiantDesertShrub_SurfaceLow.MI_GiantDesertShrub_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/DesertShrubs/SurfaceTiers/MI_GiantDesertShrub_SurfaceHigh.MI_GiantDesertShrub_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/DesertShrubs/SurfaceTiers/MI_GiantDesertShrub_SurfaceUltra.MI_GiantDesertShrub_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertStones/M_DesertBeds.M_DesertBeds",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertBeds_SurfaceOff.MI_DesertBeds_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertBeds_SurfaceLow.MI_DesertBeds_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertBeds_SurfaceHigh.MI_DesertBeds_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertBeds_SurfaceUltra.MI_DesertBeds_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertStones/M_DesertFragments.M_DesertFragments",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertFragments_SurfaceOff.MI_DesertFragments_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertFragments_SurfaceLow.MI_DesertFragments_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertFragments_SurfaceHigh.MI_DesertFragments_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertFragments_SurfaceUltra.MI_DesertFragments_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertStones/M_DesertQuartz.M_DesertQuartz",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertQuartz_SurfaceOff.MI_DesertQuartz_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertQuartz_SurfaceLow.MI_DesertQuartz_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertQuartz_SurfaceHigh.MI_DesertQuartz_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertStones/SurfaceTiers/MI_DesertQuartz_SurfaceUltra.MI_DesertQuartz_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DesertWindfall/M_DesertLayeredSlab.M_DesertLayeredSlab",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DesertWindfall/SurfaceTiers/MI_DesertLayeredSlab_SurfaceOff.MI_DesertLayeredSlab_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DesertWindfall/SurfaceTiers/MI_DesertLayeredSlab_SurfaceLow.MI_DesertLayeredSlab_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DesertWindfall/SurfaceTiers/MI_DesertLayeredSlab_SurfaceHigh.MI_DesertLayeredSlab_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DesertWindfall/SurfaceTiers/MI_DesertLayeredSlab_SurfaceUltra.MI_DesertLayeredSlab_SurfaceUltra"
       ]
     },
     {
@@ -9776,24 +9911,6 @@
       ]
     },
     {
-      "source": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_temperate_open_shrub.M_temperate_open_shrub",
-      "variants": [
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_open_shrub_SurfaceOff.MI_temperate_open_shrub_SurfaceOff",
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_open_shrub_SurfaceLow.MI_temperate_open_shrub_SurfaceLow",
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_open_shrub_SurfaceHigh.MI_temperate_open_shrub_SurfaceHigh",
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_open_shrub_SurfaceUltra.MI_temperate_open_shrub_SurfaceUltra"
-      ]
-    },
-    {
-      "source": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_temperate_round_shrub.M_temperate_round_shrub",
-      "variants": [
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_round_shrub_SurfaceOff.MI_temperate_round_shrub_SurfaceOff",
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_round_shrub_SurfaceLow.MI_temperate_round_shrub_SurfaceLow",
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_round_shrub_SurfaceHigh.MI_temperate_round_shrub_SurfaceHigh",
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_round_shrub_SurfaceUltra.MI_temperate_round_shrub_SurfaceUltra"
-      ]
-    },
-    {
       "source": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_temperate_sapling.M_temperate_sapling",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_sapling_SurfaceOff.MI_temperate_sapling_SurfaceOff",
@@ -9845,15 +9962,6 @@
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_violet_bush_SurfaceLow.MI_temperate_violet_bush_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_violet_bush_SurfaceHigh.MI_temperate_violet_bush_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_violet_bush_SurfaceUltra.MI_temperate_violet_bush_SurfaceUltra"
-      ]
-    },
-    {
-      "source": "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/M_temperate_woodland_shrub.M_temperate_woodland_shrub",
-      "variants": [
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_woodland_shrub_SurfaceOff.MI_temperate_woodland_shrub_SurfaceOff",
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_woodland_shrub_SurfaceLow.MI_temperate_woodland_shrub_SurfaceLow",
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_woodland_shrub_SurfaceHigh.MI_temperate_woodland_shrub_SurfaceHigh",
-        "/Game/Mattekar/Rendition/WorldArt/TemperateCorner/SurfaceTiers/MI_temperate_woodland_shrub_SurfaceUltra.MI_temperate_woodland_shrub_SurfaceUltra"
       ]
     },
     {

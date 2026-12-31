@@ -4213,6 +4213,24 @@
       "rendition": 2,
       "target_key": {
         "identity": {
+          "did32": 33561649
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
           "did32": 33557045
         },
         "kind": 0,
@@ -4232,6 +4250,24 @@
       "target_key": {
         "identity": {
           "did32": 33557048
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "did32": 33555008
         },
         "kind": 0,
         "namespace": 0,
@@ -4285,6 +4321,60 @@
       "rendition": 2,
       "target_key": {
         "identity": {
+          "did32": 33555030
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "did32": 33555031
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "did32": 33555032
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
           "did32": 33559194
         },
         "kind": 0,
@@ -4311,6 +4401,24 @@
           {
             "tag": 0,
             "uint32": 2
+          }
+        ]
+      }
+    },
+    {
+      "family": 0,
+      "mode": 0,
+      "rendition": 2,
+      "target_key": {
+        "identity": {
+          "did32": 33555364
+        },
+        "kind": 0,
+        "namespace": 0,
+        "qualifiers": [
+          {
+            "tag": 0,
+            "uint32": 1
           }
         ]
       }
@@ -7748,7 +7856,7 @@
       }
     }
   ],
-  "policy_checksum": "7b7c070a11cc12a4d4a5abdf342f272a85554c7ec36aba4c2fdf72b6e3674dec",
+  "policy_checksum": "db5ac7fece7b2648cbeadbb656abd742ee3b97785d82a18e31c26e1fdd2e3c5d",
   "schema": "mattekar.rendition-authority.v1",
   "scope_defaults": [
     {

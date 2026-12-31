@@ -60,6 +60,8 @@ struct FAcPreWorldScreenTestAccess
 	{
 		return Screen.SelectStage ? Screen.SelectStage->GetFigureFraction() : 0.0f;
 	}
+	static float SelectCloseness(const UAcPreWorldScreen& Screen) { return Screen.SelectCloseness; }
+	static void ZoomSelected(UAcPreWorldScreen& Screen, float Nearer) { Screen.ZoomSelected(Nearer); }
 	static float SelectHeadCover(const UAcPreWorldScreen& Screen)
 	{
 		return Screen.SelectStage ? Screen.SelectStage->GetHeadCover() : 0.0f;
@@ -83,6 +85,7 @@ struct FAcPreWorldScreenTestAccess
 	{
 		Screen.NativeOnPreviewMouseButtonDown(FGeometry(), FPointerEvent());
 	}
+	static const UAcAppearanceEditor* GetAppearanceEditor(const UAcPreWorldScreen& Screen) { return Screen.AppearanceEditor; }
 	static int32 StepperCount(const UAcPreWorldScreen& Screen)
 	{
 		return Screen.AppearanceEditor ? Screen.AppearanceEditor->GetLaidOutCount() : 0;

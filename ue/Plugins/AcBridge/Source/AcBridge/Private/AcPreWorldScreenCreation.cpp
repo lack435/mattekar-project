@@ -15,6 +15,7 @@
 #include "Kit/AcUiButton.h"
 #include "Kit/AcUiStepper.h"
 #include "AcBridgeSubsystem.h"
+#include "AcCharacterDomain.h"
 #include "AcPreWorldDomain.h"
 #include "AcPreWorldModel.h"
 #include "AcPreWorldPresentationPolicy.h"
@@ -441,6 +442,8 @@ TArray<FAcPreWorldCreationChoiceRow> UAcPreWorldScreen::GatherCreationChoiceRows
 		}
 		static const TCHAR* AttributeNames[6] = {TEXT("Strength"), TEXT("Endurance"), TEXT("Coordination"),
 			TEXT("Quickness"), TEXT("Focus"), TEXT("Self")};
+		// Their ids in the Character window's catalog, which has Quickness before Coordination.
+		static constexpr uint32 AttributeIds[6] = {1u, 2u, 4u, 3u, 5u, 6u};
 		// #8259: each attribute is a slider over 10..100, as retail's, beside a number to type or hold an arrow on. #8332:
 		// past the credits left a drag, a typed value and an arrow take the points from the other attributes, as retail's
 		// sliders do, so each goes as far as the others can give down to 10 (DragCreationAttribute).
@@ -450,6 +453,10 @@ TArray<FAcPreWorldCreationChoiceRow> UAcPreWorldScreen::GatherCreationChoiceRows
 			AddRow(AttributeNames[Index], FString::FromInt(Value), EAcPreWorldCreationField::Attribute, Index);
 			FAcPreWorldCreationChoiceRow& Row = Rows.Last();
 			Row.bNumeric = true;
+			if (const FAcCharacterCatalogEntry* Definition = Domain->FindAttributeDefinition(AttributeIds[Index]))
+			{
+				Row.Help = Definition->Description;
+			}
 			Row.NumericValue = Value;
 			Row.NumericMinimum = MinimumCreationAttribute;
 			Row.NumericMaximum = FMath::Clamp(Domain->GetCreationAttributeCeiling(Index), Value,

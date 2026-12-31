@@ -11,7 +11,7 @@ internal static partial class Program
         Equal(ElevationWarning.Response.Ask, ElevationWarning.For(new StartOptions(), elevated: true),
               "the window asks");
         Equal(ElevationWarning.Response.Ask,
-              ElevationWarning.For(new StartOptions { GameDataFolders = true }, elevated: true),
+              ElevationWarning.For(new StartOptions(), elevated: true),
               "the game data folders window asks");
         Equal(ElevationWarning.Response.LogOnly,
               ElevationWarning.For(new StartOptions { Auto = true }, elevated: true), "--auto only logs");

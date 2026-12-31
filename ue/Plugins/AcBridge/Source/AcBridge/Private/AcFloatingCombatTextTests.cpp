@@ -727,6 +727,15 @@ bool FAcFloatingCombatTextKillingBlowTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("with none remembered, the selection it names"),
 		AcFloatingCombatText::ResolveKillAnchor(Skull, TArrayView<const AcFloatingCombatText::FRecentTarget>(), nullptr, Player,
 			Selection, FAcUiRadarState()), Selection.SelectedIid);
+	// #10461: Early Auto Target has selected a namesake before the line lands, and the body may be gone.
+	Model.NoteSelection(TEXT("Drudge Skulker"), 0x80000078, FVector(9.0, 9.0, 9.0));
+	FNumber Known = Skull;
+	Known.OtherIid = 0x80000077;
+	const int64 KnownAnchor = AcFloatingCombatText::ResolveKillAnchor(Known, Model.GetRecentTargets(), Model.GetLastSelection(),
+		Player, Selection, FAcUiRadarState());
+	TestEqual(TEXT("the skull goes to the creature that died, not to the new target"), KnownAnchor, int64(0x80000077));
+	const AcFloatingCombatText::FRecentTarget* Fallen = Model.FindKnownTarget(KnownAnchor);
+	TestTrue(TEXT("and stands where it was last seen"), Fallen && Fallen->WorldHead.Equals(FVector(1.0, 2.0, 3.0)));
 	for (int32 Index = 0; Index < AcFloatingCombatText::MaxRecentTargets + 3; ++Index)
 	{
 		Model.NoteTarget(TEXT("Rat"), 0x80000100 + Index);

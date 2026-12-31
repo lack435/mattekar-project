@@ -214,6 +214,7 @@ FFXFrameInterpolation::FFXFrameInterpolation()
 , FramesNotInterpolated(0u)
 , bReportedNotRunning(false)
 , bLoggedNotRunning(false)
+, bGameWindowMinimized(false)
 , bInterpolatedFrame(false)
 {
 	UGameViewportClient::OnViewportCreated().AddRaw(this, &FFXFrameInterpolation::OnViewportCreatedHandler_SetCustomPresent);
@@ -284,6 +285,10 @@ void FFXFrameInterpolation::OnViewportCreatedHandler_SetCustomPresent()
 
 void FFXFrameInterpolation::OnBeginDrawHandler()
 {
+	// MATTEKAR PATCH (issue #10491): a minimized game keeps drawing, but its window has no size to interpolate for.
+	const TSharedPtr<SWindow> GameWindow = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr;
+	bGameWindowMinimized = GameWindow && GameWindow->IsWindowMinimized();
+
 	// MATTEKAR PATCH (issue #10107): attach on the first draw with interpolation on, so a session
 	// that never turns it on presents without this plugin's custom present.
 	if (CVarEnableFFXFI.GetValueOnGameThread() != 0 && GEngine && GEngine->GameViewport)
@@ -952,7 +957,7 @@ inline static FRDGTextureRef RegisterExternalTexture(FRDGBuilder& GraphBuilder, 
 void FFXFrameInterpolation::ReportWhetherInterpolating(bool bInterpolated, bool bHasPresenter, bool bHasGameView)
 {
 	const bool bMissing = !bInterpolated && !GIsEditor && CVarEnableFFXFI.GetValueOnRenderThread() != 0;
-	if (bMissing && !bHasGameView)
+	if (bMissing && (!bHasGameView || bGameWindowMinimized))
 	{
 		// Nothing to interpolate (a menu without a world, a minimized window): keep the count as it is.
 		return;
@@ -1203,8 +1208,12 @@ void FFXFrameInterpolation::OnSlateWindowRendered(SWindow& SlateWindow, void* Vi
 #else
 								RHICmdList.PushEvent(TEXT("FFXFrameInterpolation::OnSlateWindowRendered"), FColor::White);
 #endif
-								check(FIntPoint(InterpolatedFrame->GetSizeXYZ().X, InterpolatedFrame->GetSizeXYZ().Y) == FIntPoint(BackBuffer->GetSizeXYZ().X, BackBuffer->GetSizeXYZ().Y));
-								TransitionAndCopyTexture(RHICmdList, InterpolatedFrame, BackBuffer, {});
+								// MATTEKAR PATCH (issue #10491): this frame can still have the size from before the window
+								// changed (a restored window), so copy only what both have.
+								FRHICopyTextureInfo CopyInfo;
+								CopyInfo.Size = FIntVector(FMath::Min(InterpolatedFrame->GetSizeXYZ().X, BackBuffer->GetSizeXYZ().X),
+									FMath::Min(InterpolatedFrame->GetSizeXYZ().Y, BackBuffer->GetSizeXYZ().Y), 1);
+								TransitionAndCopyTexture(RHICmdList, InterpolatedFrame, BackBuffer, CopyInfo);
 #if UE_VERSION_OLDER_THAN(5, 5, 0)
 								RHICmdList.PopEvent();
 #endif

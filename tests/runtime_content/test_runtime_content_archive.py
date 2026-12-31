@@ -16,9 +16,11 @@ from runtime_content_archive import (  # noqa: E402
     ArchiveError,
     ENTRY,
     ENTRY_BYTES,
-    GENERATOR_CONTRACT,
+    GENERATOR_CONTRACTS,
     HEADER_BYTES,
     MAGIC,
+    read_payload,
+    unpack_lz4_block,
     validate_archive,
 )
 
@@ -57,7 +59,7 @@ def _archive_bytes(records: list[tuple[int, int, int, bytes]]) -> bytearray:
         data_offset, len(output) - data_offset, len(records),
     )
     header[72:104] = hashlib.sha256(b"source").digest()
-    header[104:136] = hashlib.sha256(GENERATOR_CONTRACT).digest()
+    header[104:136] = hashlib.sha256(GENERATOR_CONTRACTS[0]).digest()
     header[136:168] = hashlib.sha256(index).digest()
     header[168:200] = hashlib.sha256(output[data_offset:]).digest()
     header[200:232] = hashlib.sha256(header[:200]).digest()
@@ -255,6 +257,30 @@ class RuntimeContentArchiveTests(unittest.TestCase):
         ]
         self.assertEqual(variants, [0, 0x04000003, 0x84000003])
 
+    def test_packed_records_read_as_the_plain_ones(self) -> None:
+        # The same records in both minor versions: 1.0 stores them as they are, 1.1 as LZ4 blocks where that is smaller.
+        folder = ROOT / "tests" / "runtime_content" / "fixtures"
+        payloads, codecs = [], []
+        for name in ("synthetic.accontent", "synthetic-packed.accontent"):
+            report = validate_archive(folder / name)
+            with (folder / name).open("rb") as stream:
+                stream.seek(HEADER_BYTES)
+                index = stream.read(report.record_count * ENTRY_BYTES)
+                entries = list(ENTRY.iter_unpack(index))
+                payloads.append([(entry[0], entry[2], entry[3], read_payload(stream, entry)) for entry in entries])
+            codecs.append({entry[4] for entry in entries})
+        self.assertEqual(payloads[0], payloads[1])
+        self.assertEqual(codecs, [{0}, {0, 1}])
+
+    def test_lz4_block_with_long_runs_and_overlapping_match(self) -> None:
+        # 20 literals (15 + 5), then a match of 19 + 255 + 1 bytes at offset 1, then 5 literals.
+        literals = bytes(range(20))
+        block = b"\xff\x05" + literals + b"\x01\x00\xff\x01" + b"\x50tails"
+        self.assertEqual(unpack_lz4_block(block, 20 + 275 + 5), literals + b"\x13" * 275 + b"tails")
+        for broken, size in ((block[:-3], 300), (block, 299), (b"\x10a\x02\x00", 5)):
+            with self.subTest(size=size, length=len(broken)), self.assertRaises(ArchiveError):
+                unpack_lz4_block(broken, size)
+
     def test_actx_v2_full_mip_chain_validates(self) -> None:
         for pixel_format in (1, 2, 3):
             with self.subTest(pixel_format=pixel_format):
@@ -360,7 +386,9 @@ class RuntimeContentArchiveTests(unittest.TestCase):
     def test_header_contract_rejects_mutation(self) -> None:
         for offset, value, message in (
             (0, 0, "magic"),
-            (10, 1, "version"),
+            (10, 3, "version"),
+            (10, 2, "generator contract"),
+            (10, 1, "generator contract"),
             (20, 1, "flags"),
             (232, 1, "reserved"),
         ):
@@ -664,6 +692,24 @@ class RuntimeContentArchiveTests(unittest.TestCase):
         first = ENTRY.unpack_from(data, HEADER_BYTES)
         second = ENTRY.unpack_from(data, HEADER_BYTES + ENTRY_BYTES)
         self.assertEqual((first[3], second[3]), (0x04000003, 0x84000003))
+
+    def test_an_archive_that_shares_records_reads_them_from_its_base(self) -> None:
+        fixtures = ROOT / "tests" / "runtime_content" / "fixtures"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runtime-shared.accontent"
+            path.write_bytes((fixtures / "synthetic-shared.accontent").read_bytes())
+            base = Path(directory) / "shared" / "2f94ea4198777039.accontent"
+            base.parent.mkdir()
+            with self.assertRaisesRegex(ArchiveError, "No such file"):
+                validate_archive(path)
+            packed = (fixtures / "synthetic-packed.accontent").read_bytes()
+            base.write_bytes(packed)
+            shared, full = validate_archive(path), validate_archive(base)
+            self.assertEqual((shared.record_count, shared.kinds), (full.record_count, full.kinds))
+            data_offset = struct.unpack_from("<Q", packed, 48)[0]
+            base.write_bytes(packed[:data_offset] + bytes(len(packed) - data_offset))
+            with self.assertRaises(ArchiveError):
+                validate_archive(path)
 
 
 if __name__ == "__main__":

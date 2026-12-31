@@ -1,5 +1,6 @@
 #include "AcHudPanel.h"
 #include "AcHudVisibility.h"
+#include "SAcHudPanelCache.h"
 #include "AcTextStyle.h"
 
 #include "AcBridgeLog.h"
@@ -70,7 +71,12 @@ void UAcHudPanel::NativeConstruct()
 	CaptureDefaultLayout();
 	ApplyHudLayoutMode(IsHudLayoutUnlocked() || IsLayoutInteractionAlwaysEnabled());
 	AcTextStyle::OnPresentationRefresh().RemoveAll(this);
-	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { SyncEditHudChromeLook(); });
+	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]()
+		{
+			SyncEditHudChromeLook();
+			// The kit reads the theme and the skin as it paints: paint this one in full.
+			RequestLayoutSettle();
+		});
 	SyncEditHudChromeLook();
 }
 
@@ -222,12 +228,18 @@ TSharedRef<SWidget> UAcHudPanel::RebuildWidget()
 	// cannot replace the ShowHUD attribute on the inner box.
 	// #2475: the outer box is the settle box, which ticks after this panel's NativeTick (a subclass's included) and
 	// before its content is arranged, so the layout settle pass sees what this paint shows.
+	// #10450: inside the gate, the cache an idle HUD element paints from (PaintsFromCache).
+	const TSharedRef<SAcHudPanelCache> Cache = SNew(SAcHudPanelCache)
+		[
+			PanelContent
+		];
+	ContentCache = Cache;
 	const TSharedRef<SWidget> Gate = SNew(SBox)
 		.Visibility(TAttribute<EVisibility>::Create(
 			TAttribute<EVisibility>::FGetter::CreateUObject(
 				this, &UAcHudPanel::GetShowHudVisibility)))
 		[
-			PanelContent
+			Cache
 		];
 	ShowHudBox = Gate;
 	return MakeLayoutSettleBox(Gate);

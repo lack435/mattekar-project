@@ -9,7 +9,9 @@ import stat
 from pathlib import Path
 
 from tools.rendition import activation_v1 as activation
+from tools.rendition import compact_files_v1
 from tools.rendition import production_pack_v1 as production
+from tools.rendition import shared_archives_v1 as shared_archives
 
 
 # Paths, relative to the loose root, that an earlier export wrote and this one no longer does: Local
@@ -107,6 +109,7 @@ def unrecognized_loose_entries(loose_root: Path, steps=()) -> list[str]:
     a known export byproduct accounts for, sorted."""
     loose_root = Path(loose_root)
     known = {name.split("/", 1)[0] for name in production.RUNTIME_LOOSE_FILES}
+    known.add(shared_archives.SHARED_DIRECTORY)
     for step in steps:
         for output in step.outputs:
             try:
@@ -130,14 +133,17 @@ def _editor_sidecars(loose_root: Path) -> list[str]:
                       if any(fnmatch.fnmatchcase(entry.name, pattern) for pattern in EDITOR_SIDECAR_PATTERNS))
 
 
-def tidy_loose_root(loose_root: Path, steps=(), *, prune_editor_sidecars=False) -> None:
-    """Prune the retired paths (and, for a player cache, the editor sidecars an older export left),
-    then report what else the export does not account for. Advisory: a failure here is reported and
-    never fails the export."""
+def tidy_loose_root(loose_root: Path, steps=(), *, player_cache=False) -> None:
+    """For a player cache (an installed game's, or the one a developer's custom world is prepared in) compress
+    the large files; prune the retired paths and, for a player cache, the editor sidecars an older export left;
+    then report what else the export does not account for. Advisory: a failure here is reported and never fails
+    the export."""
     try:
+        if player_cache:
+            compact_files_v1.compact_files(loose_root)
         removed = prune_retired_loose_paths(loose_root)
         sidecars = (prune_retired_loose_paths(loose_root, _editor_sidecars(loose_root))
-                    if prune_editor_sidecars else [])
+                    if player_cache else [])
         unknown = unrecognized_loose_entries(loose_root, steps)
     except OSError as exc:
         print(f"[cookless] WARNING: could not tidy the loose root {loose_root}: {exc}")

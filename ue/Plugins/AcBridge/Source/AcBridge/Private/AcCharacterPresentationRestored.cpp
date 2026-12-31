@@ -30,7 +30,7 @@
 // A/B review of Restored Characters while they animate (development builds only): 0 presents
 // every character Classic without a rendition commit, 1 follows the Characters setting. The gate
 // reads it each frame, so the swap is immediate. F1 flips it (AcPollRestoredCharactersHotkey); not
-// F8, which ejects from the pawn in Play In Editor, nor F7, the Original View toggle.
+// F8, the free camera in Play In Editor, nor F7, the Original View toggle.
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarRestoredCharacters(TEXT("ac.RestoredCharacters"), 1,
 	TEXT("1: Restored Characters follow the Characters setting. 0: present Classic (A/B review)."));

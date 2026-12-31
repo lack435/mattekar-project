@@ -91,7 +91,7 @@ public static class UninstallCommand
         bool removeSettings = options.RemoveSettings;
         if (!options.Quiet)
         {
-            UninstallPrompt prompt = new(root, Uninstaller.HasSettings(root));
+            UninstallPrompt prompt = new(root, Uninstaller.HasSettings(root) || LoginCredentials.MayHaveAny(root));
             prompt.ShowDialog();
             if (prompt.Choice != "remove")
             {
@@ -122,7 +122,7 @@ public static class UninstallCommand
         {
             if (!options.Quiet)
             {
-                ResultDialog(root, left, result.Foreign, result.SettingsKept).ShowDialog();
+                ResultDialog(root, left, result.Foreign, result.SettingsKept, result.PasswordsKept).ShowDialog();
             }
         }, start => Process.Start(start)?.Dispose(), log);
     }
@@ -169,12 +169,17 @@ public static class UninstallCommand
 
     /// <summary>What the uninstall did, for the player.</summary>
     internal static CodexDialog ResultDialog(string root, IReadOnlyList<string> left, IReadOnlyList<string> foreign,
-                                             bool settingsKept)
+                                             bool settingsKept, bool passwordsKept)
     {
         string kept = settingsKept
             ? $" Your settings, logs and screenshots are still in {root}, for a later install; delete that folder to "
               + "remove them too."
             : "";
+        if (passwordsKept)
+        {
+            kept += " Windows keeps any passwords you saved in Mattekar; you can remove them in Credential Manager, "
+                    + "under Mattekar/Login.";
+        }
         string others = foreign.Count == 0 ? ""
             : $" What is not Mattekar's was left in {root}: {Describe(foreign.Select(Path.GetFileName).OfType<string>().ToList())}.";
         if (left.Count == 0)
@@ -196,14 +201,14 @@ public static class UninstallCommand
 /// <summary>Asks before removing anything; the player's settings stay unless they tick the box.</summary>
 public sealed class UninstallPrompt : CodexDialog
 {
-    private readonly CheckBox _removeSettings = new() { Content = "Also remove my settings, logs and screenshots" };
+    private readonly CheckBox _removeSettings = new() { Content = "Also remove all of these" };
 
     public UninstallPrompt(string root, bool hasSettings)
         : base("Uninstall Mattekar", "Remove Mattekar?",
                $"This removes Mattekar from {root}: every installed version, the content it built from your game "
                + "files, and the world map. Your Asheron's Call install and its files are not touched."
-               + (hasSettings ? " Your settings, logs and screenshots are kept for a later install unless you tick "
-                                + "the box." : ""))
+               + (hasSettings ? " Your settings, saved passwords, logs and screenshots are kept for a later "
+                                + "install unless you tick the box." : ""))
     {
         if (hasSettings)
         {

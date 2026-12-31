@@ -18,6 +18,7 @@
 #include "Engine/Console.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/Input/SEditableText.h"
@@ -27,6 +28,8 @@
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "AcRetailUiDomain.h"
+#include "Engine/GameInstance.h"
+#include "MattekarMapSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "MattekarChat"
 
@@ -1249,15 +1252,27 @@ bool UAcChatDomain::ClickLink(const FAcChatLink& Link)
 	{
 		return LinkClickForTests(Link);
 	}
-	if (!Subsystem)
-	{
-		return false;
-	}
 	if (Link.Kind == EAcChatLinkKind::Coordinate)
 	{
-		return Subsystem->RequestChatCoordinateClick(Link.NorthSouth, Link.EastWest);
+		const bool bPluginTook = CoordinateClickForTests ? CoordinateClickForTests(Link.NorthSouth, Link.EastWest)
+			: Subsystem && Subsystem->RequestChatCoordinateClick(Link.NorthSouth, Link.EastWest);
+		if (bPluginTook)
+		{
+			return true;
+		}
+		const UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr;
+		const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+		UMattekarMapSubsystem* Map = TestMap ? TestMap.Get()
+			: GameInstance ? GameInstance->GetSubsystem<UMattekarMapSubsystem>() : nullptr;
+		return Map && Map->ShowPlace(Link.EastWest, Link.NorthSouth);
 	}
-	return Subsystem->RequestChatLinkClick(Link.Id, Link.Text);
+	return Subsystem && Subsystem->RequestChatLinkClick(Link.Id, Link.Text);
+}
+
+void UAcChatDomain::SetCoordinateClickForTests(TFunction<bool(double, double)> Handler, UMattekarMapSubsystem* Map)
+{
+	CoordinateClickForTests = MoveTemp(Handler);
+	TestMap = Map;
 }
 
 //~ Windows

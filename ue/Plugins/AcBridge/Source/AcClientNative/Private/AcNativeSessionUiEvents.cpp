@@ -83,7 +83,7 @@ void FAcNativeSessionWorker::AppendUiEvent(FAcNativeUiEvent Event)
 	UiEvents.Add(MoveTemp(Event));
 }
 
-void FAcNativeSessionWorker::PostGameplayNotice(const TCHAR* Text, bool bScreen)
+void FAcNativeSessionWorker::PostGameplayNotice(const TCHAR* Text, bool bScreen, bool bGiftRefusal)
 {
 	if (!Text)
 	{
@@ -96,6 +96,7 @@ void FAcNativeSessionWorker::PostGameplayNotice(const TCHAR* Text, bool bScreen)
 		Notice.Text = Text;
 		Notice.ChatType = bScreen ? 0x1A : 0;
 		Notice.bScreen = bScreen;
+		Notice.bGiftRefusal = bGiftRefusal;
 		AppendUiEvent({MoveTemp(Notice)});
 	}
 }

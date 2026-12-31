@@ -96,7 +96,7 @@ void UMattekarSettingsSubsystem::InitializeEngineModel()
 		if (bCounted || (bFreshProfile && bRepairsCommitted))
 		{
 			StartupGpuCheck = MakeShared<FMattekarQuietGpuCheck>();
-			StartupGpuCheck->Sample();
+			StartupGpuCheck->Start();
 		}
 	}
 	bEngineModelInitialized = true;
@@ -1254,16 +1254,7 @@ void UMattekarSettingsSubsystem::HandleEngineLoopInitComplete()
 	ApplyUpscalerPolicy();
 	if (StartupGpuCheck)
 	{
-		// The last moment nobody sees. A card that has not answered yet is a slow one, and the first frame would wait
-		// behind a second sample.
-		StartupGpuCheck->Poll();
-		FlushRenderingCommands();
-		if (StartupGpuCheck->Poll() == FMattekarQuietGpuCheck::EState::Done && MattekarHardwareBenchmark::NeedsSecondSample(
-			StartupGpuCheck->GetGpuPerfIndex(), SettingsModel->GetCommittedEngine().Resolution, SettingsModel->DraftUsesVendorUpscaler()))
-		{
-			StartupGpuCheck->Sample();
-			StartupGpuCheck->Poll();
-		}
+		StartupGpuCheck->MakeRoomForFrames();
 	}
 }
 

@@ -245,6 +245,31 @@ bool FAcSceneryStableVariationTest::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAcStandaloneWoodlandWinterTest,
+	"Mattekar.Streaming.WorldStreamer.StandaloneWoodlandWinter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcStandaloneWoodlandWinterTest::RunTest(const FString&)
+{
+	FAcScenePlacement Placement{};
+	const auto SampleRoot = [](const FVector& Root) { return Root.X < 24.0 ? 0.8f : 0.0f; };
+	for (const uint32 ModelId : {0x02000240u, 0x02001C31u})
+	{
+		Placement.ModelId = ModelId;
+		Placement.AcPos = FVector(23.9, 5.0, 0.0);
+		TestEqual(TEXT("Snowy root sheds even with a sheltered bounds centre"),
+			AcWorldStreamerPrivate::StandaloneWinterCover(Placement, 0.0f, SampleRoot), 0.8f);
+		Placement.AcPos.X = 24.1;
+		TestEqual(TEXT("Sheltered root stays leafy despite exposed bounds"),
+			AcWorldStreamerPrivate::StandaloneWinterCover(Placement, 1.0f, SampleRoot), 0.0f);
+	}
+	Placement.ModelId = 0x02000246u;
+	TestEqual(TEXT("Other standalones keep their placement sample"),
+		AcWorldStreamerPrivate::StandaloneWinterCover(Placement, 0.5f, SampleRoot), 0.5f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAcSceneryWinterBroadleafSplitTest,
 	"Mattekar.Streaming.WorldStreamer.SceneryWinterBroadleafSplit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

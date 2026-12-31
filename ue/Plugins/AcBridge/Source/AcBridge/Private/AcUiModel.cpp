@@ -554,6 +554,7 @@ void UAcUiModel::DispatchUiEvents(TConstArrayView<FAcUiEvent> Events)
 			Message.ChatType = static_cast<int32>(Event.SystemText.ChatType);
 			Message.bScreen = Event.SystemText.bScreen;
 			Message.bRefusal = Event.SystemText.bRefusal;
+			Message.bGiftRefusal = Event.SystemText.bGiftRefusal;
 			Message.SpeakerStart = Event.SystemText.SpeakerStart;
 			Message.SpeakerLength = Event.SystemText.SpeakerLength;
 			Message.SpeakerIid = static_cast<int64>(Event.SystemText.SpeakerIid);

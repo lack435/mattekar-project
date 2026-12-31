@@ -47,12 +47,16 @@ RELEASE = Path('release') / 'worn'
 MAPS = ('base-color.png', 'normal.png', 'roughness.png', 'metallic.png', 'regions-skin-cloth-metal.png', 'mail.png',
         'ao.png')
 LEVELS = ('', 'lod1/')
+# A garment's coarser levels, which share its maps; a piece has at most lod1, with maps of its own.
+COARSER = ('lod1/mesh.json', 'lod2/mesh.json', 'lod3/mesh.json')
 # What AcBridge.Build.cs stages from a registered directory (a game build only the .dds of a baked map): the meshes, a
 # garment's palette.json and widths.json (the retail part widths of the body it was made on, which widens it on broader
-# bodies, #4892) and male.json (the shape men's bodies wear it in, #4940), and each level's maps with their bake.
-FILES = ('mesh.json', 'palette.json', 'widths.json', 'male.json') + tuple(
+# bodies, #4892), hinges.json (the plates that hang from the belt, #4486), mail.json (the scale mail lies along its unwrap
+# at, #4485) and male.json (the shape men's bodies wear it
+# in, #4940), broad.json (a Lugian's, likewise), and each level's maps with their bake.
+FILES = ('mesh.json', 'palette.json', 'widths.json', 'hinges.json', 'mail.json', 'male.json', 'broad.json') + COARSER + tuple(
     level + name for level in LEVELS
-    for name in ('mesh.json',) * bool(level) + MAPS + tuple(textures.dds_name(png) for png in MAPS) + (textures.MANIFEST,))
+    for name in MAPS + tuple(textures.dds_name(png) for png in MAPS) + (textures.MANIFEST,))
 SLUG = re.compile(r'\A[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 
 
@@ -148,16 +152,34 @@ def unpin(slug: str, worn: Path = WORN) -> None:
         _write_manifest(kept, worn)
 
 
-def promote(payload: Path, slug: str, cuts=(), piece=None, worn: Path = WORN) -> Path:
+def audited_rows(payload: Path, override: Path) -> list[dict]:
+    """The garment rows a local override (ue/Saved/WornPilot/registrations.json) gives a payload, as they were seen in
+    game: their entries, and their looks and beside where they have them."""
+    try:
+        garments = json.loads(Path(override).read_text(encoding='utf-8'))['garments']
+        rows = [{key: row[key] for key in ('entries', 'looks', 'beside') if key in row} for row in garments
+                if Path(row['directory']).resolve() == Path(payload).resolve()]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise StoreError(f'unreadable local registrations ({type(error).__name__})') from None
+    if not rows:
+        raise StoreError(f'{override} registers nothing for {payload}')
+    if any('colors' in look for row in rows for look in row.get('looks', ())):
+        raise StoreError('a local look names colours: promote by --item, then run looks')
+    return rows
+
+
+def promote(payload: Path, slug: str, cuts=(), piece=None, worn: Path = WORN, rows=(), preview=False) -> Path:
     """Copy a payload's runtime files into worn/<slug>/ and register it in the promoted catalog: a garment for each
-    cut (its (part, GfxObj) entries), replacing the slug's earlier cuts and any garment that could tie with one, or a
-    piece (wear.piece_for's keys) replacing one with the same slug or a same key. Drops the slug's pins."""
+    cut (its (part, GfxObj) entries) or for each of rows (audited_rows), replacing the slug's earlier ones and any
+    garment that could tie with one, or a piece (wear.piece_for's keys) replacing one with the same slug or a same key.
+    preview: a garment still in progress, which only test builds draw. Drops the slug's pins."""
     if not SLUG.match(slug) or len(slug) > 64:
         raise StoreError(f'invalid payload directory name: {slug!r}')
     payload = Path(payload)
     if not (payload / 'mesh.json').is_file():
         raise StoreError(f'{payload} has no mesh.json: export the payload first')
-    if bool(cuts) == bool(piece):
+    rows = list(rows) or [{'entries': entries} for entries in _distinct(cuts)]
+    if bool(rows) == bool(piece):
         raise StoreError('promote a garment (its cuts) or a piece, not both or neither')
     target = worn / slug
     if target.exists():
@@ -177,11 +199,10 @@ def promote(payload: Path, slug: str, cuts=(), piece=None, worn: Path = WORN) ->
         except (OSError, RuntimeError, ValueError) as error:
             raise StoreError(f'{slug}: {error}') from None
     catalog = load_catalog(worn)
-    if cuts:
-        unique = _distinct(cuts)
+    if rows:
         catalog['garments'] = [g for g in catalog['garments'] if g['directory'] != slug
-                               and not any(wear.could_tie(g['entries'], entries) for entries in unique)]
-        catalog['garments'] += [{'directory': slug, 'entries': entries} for entries in unique]
+                               and not any(wear.rows_could_tie(g, row) for row in rows)]
+        catalog['garments'] += [{'directory': slug, **row, **({'preview': True} if preview else {})} for row in rows]
     else:
         wear.add_piece(catalog, slug, piece, lambda directory: directory == slug)
     if not catalog.get('pieces'):
@@ -236,7 +257,7 @@ def register(slug: str, cuts, worn: Path = WORN) -> list:
     # A garment limited to some looks (`looks`) stays so: the new cut draws on nobody until `looks` runs again.
     limited = any('looks' in garment for garment in garments if garment['directory'] == slug)
     for entries in added:
-        tied = next((g for g in garments if wear.could_tie(g['entries'], entries)), None)
+        tied = next((g for g in garments if wear.rows_could_tie(g, {'entries': entries})), None)
         if tied:
             raise StoreError(f'a cut could tie with one of {tied["directory"]}: {entries}')
         garments.append({'directory': slug, 'entries': entries, **({'looks': []} if limited else {})})
@@ -293,6 +314,9 @@ def main(argv=None) -> int:
     commands = parser.add_subparsers(dest='command', required=True)
     promoting = commands.add_parser('promote', help='copy a payload into its home and register it')
     promoting.add_argument('--payload', type=Path, required=True)
+    promoting.add_argument('--rows', type=Path, help='the local override whose rows for --payload to register as they '
+                                                     'are, instead of reading cuts from --item (looks, beside)')
+    promoting.add_argument('--preview', action='store_true', help='still in progress: only test builds draw it')
     promoting.add_argument('--gfxobj', type=lambda text: int(text, 0), help='a piece: the drawn part GfxObj')
     registering = commands.add_parser('register', help='add cuts to a promoted garment without touching its payload')
     for command in (promoting, registering):
@@ -319,7 +343,11 @@ def main(argv=None) -> int:
     releasing.add_argument('artlab', type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command in ('promote', 'register'):
+        if args.command == 'promote' and args.rows:
+            if args.item or args.gfxobj is not None:
+                parser.error('--rows takes no --item or --gfxobj')
+            promote(args.payload, args.slug, rows=audited_rows(args.payload, args.rows), preview=args.preview)
+        elif args.command in ('promote', 'register'):
             if not args.item:
                 parser.error(f'{args.command} needs at least one --item')
             survey, weenies = garment_survey.load(args.export, ace_folder=args.ace_world)
@@ -338,7 +366,7 @@ def main(argv=None) -> int:
                     added = register(args.slug, cuts)
                     print(f'worn payloads: {args.slug} gained {len(added)} cut(s)')
                     return 0
-                promote(args.payload, args.slug, cuts=cuts)
+                promote(args.payload, args.slug, cuts=cuts, preview=args.preview)
             print('Release it with: py -m tools.garments.payload_store release <art-lab checkout>', file=sys.stderr)
         elif args.command == 'looks':
             if len(args.range) != 2:

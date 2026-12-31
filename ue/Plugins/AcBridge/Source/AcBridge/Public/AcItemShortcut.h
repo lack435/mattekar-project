@@ -48,6 +48,7 @@ public:
 	virtual void NativeDestruct() override;
 
 protected:
+	virtual bool PaintsFromCache() const override { return true; }
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual FVector2D SnapResizeSize(const FVector2D& Desired, const FVector2D& Maximum) const override;
 	virtual EAcHudResizeCorner GetResizeCorner() const override { return EAcHudResizeCorner::TopRight; }

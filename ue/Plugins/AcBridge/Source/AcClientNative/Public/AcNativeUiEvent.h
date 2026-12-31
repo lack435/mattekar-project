@@ -32,6 +32,8 @@ struct FAcNativeCombatFeedback
 {
 	FString Name;
 	FString Text;
+	/** The creature the player hit or killed, when the session knows which of its name it was; else 0. */
+	uint32 OtherId = 0;
 	uint32 Flags = 0;
 	uint32 DamageType = 0;
 	int32 Amount = 0;

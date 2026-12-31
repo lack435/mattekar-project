@@ -382,11 +382,7 @@ void UAcFloatingCombatTextDomain::SpawnPending(uint32 PlayerGuid)
 				PlayerIid, Selection, UiModel->GetRadar());
 			const AActor* Actor = AnchorIid > 0 && AnchorIid <= MAX_uint32
 				? Mirror->FindMirroredActor(static_cast<uint32>(AnchorIid)) : nullptr;
-			const AcFloatingCombatText::FRecentTarget* Fallen = Model->FindRecentTarget(AnchorIid);
-			if (!Fallen && LastSelection && LastSelection->Iid == AnchorIid)
-			{
-				Fallen = LastSelection;
-			}
+			const AcFloatingCombatText::FRecentTarget* Fallen = Model->FindKnownTarget(AnchorIid);
 			if (!Actor && Fallen && Fallen->bHasWorldHead)
 			{
 				// Seen live: the creature's object is gone by the time its killer line lands.

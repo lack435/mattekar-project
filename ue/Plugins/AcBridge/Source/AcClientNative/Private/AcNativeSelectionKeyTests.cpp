@@ -233,6 +233,11 @@ bool FAcNativeFocusActionTest::RunTest(const FString&)
 	TestTrue(TEXT("townsfolk and players can be given things"), Worker->IsGiveTarget(Near) && Worker->IsGiveTarget(Friend));
 	TestFalse(TEXT("a monster, the player and an item can't"), Worker->IsGiveTarget(Monster) ||
 		Worker->IsGiveTarget(Access::Player) || Worker->IsGiveTarget(Kit));
+	// #10470: the Inventory's Give asks more loosely: the server says why a monster won't have it.
+	TestTrue(TEXT("anyone alive can be offered an item"), Worker->CanBeOfferedItems(Near) &&
+		Worker->CanBeOfferedItems(Friend) && Worker->CanBeOfferedItems(Monster));
+	TestFalse(TEXT("an item, the player and nothing can't"), Worker->CanBeOfferedItems(Kit) ||
+		Worker->CanBeOfferedItems(Access::Player) || Worker->CanBeOfferedItems(0));
 	Access::PressFocus(*Worker, EAcNativeFocusAction::NearestTarget, Kit, {}, 0.0, true);
 	TestEqual(TEXT("the nearest person, past the nearer monster"), Access::Selection(*Worker), Near);
 	Access::PressFocus(*Worker, EAcNativeFocusAction::NextTarget, Kit, {}, 0.0, true);
@@ -599,6 +604,107 @@ bool FAcNativeEarlyAutoTargetZeroDamageHitTest::RunTest(const FString& Parameter
 	TestTrue(TEXT("zero health response confirms death"), Access::IsConfirmedCombatDeath(*Worker, First));
 	Access::PumpCombatAutoTarget(*Worker, 3.0);
 	TestEqual(TEXT("zero health response advances to the next target"), Access::Selection(*Worker), Second);
+	return true;
+}
+
+// #10461: the wire names a hit or killed creature only by name, and Early Auto Target moves on to a namesake.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcNativeKilledNamesakeTest,
+	"Mattekar.NativeCore.Selection.KilledNamesake", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcNativeKilledNamesakeTest::RunTest(const FString& Parameters)
+{
+	using Access = FAcNativeSelectionKeyTestAccess;
+	constexpr uint32 First = 0x80001001;
+	constexpr uint32 Second = 0x80001002;
+	constexpr uint32 Third = 0x80001003;
+	constexpr uint32 Fourth = 0x80001004;
+	constexpr uint32 Attackable = 0x10;
+	constexpr uint32 PackedJo = 0x6F4A0002;
+	constexpr const char* Line = "Jo is incinerated by your assault!";
+	TUniquePtr<FAcNativeSessionWorker> Worker = Access::MakeWorker();
+	Access::SetPhase(*Worker, EAcNativeSessionPhase::InWorld);
+	Access::Deliver(*Worker, {0xF7B0, Access::Player, 1, 0x13, 0, 1, 0, Access::Player, 0, 0, 0, 0, 0});
+	Access::PlaceCreature(*Worker, Access::Player, 10.0f, 0x8);
+	Access::PlaceCreature(*Worker, First, 12.0f, Attackable, PackedJo);
+	Access::PlaceCreature(*Worker, Second, 14.0f, Attackable, PackedJo);
+	Access::PlaceCreature(*Worker, Third, 16.0f, Attackable, PackedJo);
+	Access::PlaceCreature(*Worker, Fourth, 18.0f, Attackable, PackedJo);
+	Access::SetCombatMode(*Worker, AcCore::ECombatMode::Melee, 1);
+	TestTrue(TEXT("Auto Target is enabled"), Access::SetAutoTarget(*Worker, true));
+	Worker->SetAutoTargetOptions(true, false, false);
+	Access::PumpCombatAutoTarget(*Worker, 1.0);
+	TestEqual(TEXT("starts with the closest target"), Access::Selection(*Worker), First);
+	uint32 Cursor = 0;
+	Access::ReadCombatFeedback(*Worker, Cursor);
+	const auto Victim = [this, &Worker, &Cursor]() -> uint32
+	{
+		const TArray<FAcNativeCombatFeedback> Lines = Access::ReadCombatFeedback(*Worker, Cursor);
+		return TestEqual(TEXT("one combat line"), Lines.Num(), 1) ? Lines[0].OtherId : 0u;
+	};
+	const auto Fall = [&Worker](uint32 Id, double Now)
+	{
+		Access::Deliver(*Worker, {0xF74C, Id, 0x00010000, 0, 0x003D0000, 2, 0x11}, Now);
+		Access::PumpCombatAutoTarget(*Worker, Now);
+	};
+
+	// The death first: the selection is on the namesake when the killer's line comes.
+	Fall(First, 2.0);
+	TestEqual(TEXT("the target moved on"), Access::Selection(*Worker), Second);
+	Access::DeliverKillerLine(*Worker, 2, Line, 2.1);
+	TestEqual(TEXT("the line is about the one that fell, not the new target"), Victim(), First);
+
+	// The line first, while the first body still lies there.
+	Access::DeliverKillerLine(*Worker, 3, Line, 3.0);
+	TestEqual(TEXT("the next line is about the target, not the same body again"), Victim(), Second);
+	Fall(Second, 3.1);
+	TestEqual(TEXT("the target moved on again"), Access::Selection(*Worker), Third);
+
+	// The body is gone before the line.
+	Fall(Third, 4.0);
+	Access::Deliver(*Worker, {0xF747, Third, 0}, 4.0);
+	TestEqual(TEXT("the last one is the target"), Access::Selection(*Worker), Fourth);
+	Access::DeliverKillerLine(*Worker, 4, Line, 4.1);
+	TestEqual(TEXT("a line about a body already gone"), Victim(), Third);
+
+	// A swing under way lands on the creature it was meant for, whatever is selected by then.
+	Access::PlaceCreature(*Worker, First, 12.0f, Attackable, PackedJo, 1);
+	Worker->SetSelection(First);
+	Access::AdvanceCombat(*Worker, 1, 5.0);
+	Access::ApplyCombatInput(*Worker, {EAcNativeCombatInputKind::Press, AC_ATK_HEIGHT_MEDIUM}, 5.1);
+	Access::AdvanceCombat(*Worker, 2, 5.1);
+	Access::ApplyCombatInput(*Worker, {EAcNativeCombatInputKind::Release}, 5.2);
+	TestFalse(TEXT("the attack is sent"), Access::AdvanceCombat(*Worker, 2, 5.7).Bytes.empty());
+	Worker->SetSelection(Fourth);
+	Access::ReadCombatFeedback(*Worker, Cursor);
+	Access::Deliver(*Worker, {0xF7B0, Access::Player, 5, 0x01B1, PackedJo, 4, 0, 0, 7, 0, 0}, 5.8);
+	TestEqual(TEXT("the hit is on the creature attacked"), Victim(), First);
+	// Fourth is selected now, but First, just hit, may have died of its wounds.
+	Worker->SetSelection(Fourth);
+	Access::DeliverKillerLine(*Worker, 8, Line, 10.75);
+	TestEqual(TEXT("a line that may be about either is about neither"), Victim(), 0u);
+	// A new creature under the same id has no wound, and a hit that did no damage gives it none.
+	Access::PlaceCreature(*Worker, First, 12.0f, Attackable, PackedJo, 2);
+	Worker->SetSelection(First);
+	Access::Deliver(*Worker, {0xF7B0, Access::Player, 9, 0x01B1, PackedJo, 4, 0, 0, 0, 0, 0}, 10.77);
+	TestEqual(TEXT("the harmless hit is on the selected creature"), Victim(), First);
+	Worker->SetSelection(Fourth);
+	Access::DeliverKillerLine(*Worker, 10, Line, 10.79);
+	TestEqual(TEXT("an unhurt namesake leaves the line with the target"), Victim(), Fourth);
+
+	// Nothing tells two living namesakes apart: the HUD goes by the name.
+	Access::PlaceCreature(*Worker, Second, 14.0f, Attackable, PackedJo, 1);
+	Access::PlaceCreature(*Worker, Third, 16.0f, Attackable, PackedJo, 1);
+	Worker->SetSelection(0);
+	Access::ReadCombatFeedback(*Worker, Cursor);
+	Access::DeliverKillerLine(*Worker, 6, Line, 60.0);
+	TestEqual(TEXT("no guess between living namesakes, one attacked long ago"), Victim(), 0u);
+
+	// One that walked out of range did not die.
+	Worker->SetSelection(Second);
+	Access::Deliver(*Worker, {0xF747, Second, 1}, 61.0);
+	Worker->SetSelection(0);
+	Access::DeliverKillerLine(*Worker, 7, Line, 61.1);
+	TestEqual(TEXT("a line after it left is not about it"), Victim(), 0u);
 	return true;
 }
 

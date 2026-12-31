@@ -88,6 +88,7 @@ namespace AcSeasonAssets
 				TEXT("temperate-wind-broadleaf"),
 				TEXT("temperate-wind-broadleaf-west"),
 				TEXT("temperate-woodland-broadleaf-tree"),
+				TEXT("temperate-woodland-broadleaf-tree-east"),
 				TEXT("yaraq-apple-tree"),
 			};
 			for (const TCHAR* Name : Names)

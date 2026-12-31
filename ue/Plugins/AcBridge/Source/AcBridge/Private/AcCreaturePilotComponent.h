@@ -84,6 +84,9 @@ public:
 	/** The crowd LOD domain's measure of this creature (AcCharacterLodDomain): its screen size and the size below which it
 	 *  draws its payload's coarsest level, at NowSeconds (FPlatformTime::Seconds). */
 	void NoteDetailScreenSize(double ScreenSize, double CoarsestBelow, double NowSeconds);
+	/** The crowd LOD domain's comfort level for this creature's screen size, which its pose rate follows: a payload with
+	 *  fewer levels than the comfort table still poses at the rate of its distance (#10480). */
+	void NotePoseLevel(int32 Level) { PoseLevel = Level; }
 	/** Whether it is prominent enough for its payload's finer levels (ADR 0057): past the coarsest level's threshold by
 	 *  the hysteresis band (15% above it to go Near, 15% below it to leave), or not measured lately (the crowd LOD is off),
 	 *  so it never stays coarse for want of a measure. */
@@ -141,6 +144,7 @@ private:
 	friend class FAcCreaturePilotAttachmentTest;
 	friend class FAcCreaturePilotAttachmentLifecycleTest;
 	friend class FAcCreaturePilotTierSwapReleaseTest;
+	friend class FAcCharacterLodPoseRateTest;
 	/** Calibrate the fit and keep what measuring a fitted pose's bounds needs. */
 	bool InitializeFit(TConstArrayView<FAcRuntimeSkeletalBone> AuthoredBones, TConstArrayView<FTransform> LocalBind, FString& OutError,
 		const FAcCreaturePilotLayout& Layout, const FAcCreaturePilotBoneMap* BoneMap, const FAcCreaturePilotSplit* Split,
@@ -148,10 +152,13 @@ private:
 	/** As above from a whole authored mesh, measured here (tests). */
 	bool InitializeFit(const FAcRuntimeSkeletalMeshData& Mesh, TConstArrayView<FTransform> LocalBind, FString& OutError);
 	bool ApplyPose(const TArray<FTransform>& Pose);
-	/** Whether this frame re-solves the pose: a creature small on screen (character level 2 or coarser, AcCharacterLod)
+	/** Whether this frame re-solves the pose: a creature small on screen (comfort level 3, AcCharacterLod::PoseInterval)
 	 *  or not drawn lately keeps its last pose for a frame or three, as UE's own update-rate optimisation does; one
 	 *  under review, waiting for a pose or newly changed always solves. ac.CreaturePilot.PoseRate 0 solves every frame. */
 	bool IsPoseDue() const;
+	/** The level its pose rate goes by: by its size on screen, not by how many levels its payload has (#10480).
+	 *  INDEX_NONE while the crowd budget does not place it. */
+	int32 GetPoseLevel() const;
 	/** #7283: log the feet of the drawn body and its driving retail rig (ac.CreaturePilot.FootProbe). */
 	void LogFootProbe(const USkeletalMeshComponent& Driver) const;
 	/**
@@ -226,6 +233,8 @@ private:
 	double DetailScreenSize = 0.0;
 	double DetailCoarsestBelow = 0.0;
 	double DetailMeasuredSeconds = -1.0e9;
+	/** NotePoseLevel's last level. */
+	int32 PoseLevel = 0;
 	/** HoldNearPayload's end. */
 	double NearHeldUntilSeconds = 0.0;
 	FAcCharacterLodRule LodRule;

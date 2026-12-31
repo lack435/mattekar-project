@@ -75,6 +75,16 @@ bool FAcOccupantLightingPolicyTest::RunTest(const FString&)
 		TestTrue(TEXT("an occupant takes the occupant channels wherever it stands"), Resolve(Cell, true).bOccupantChannels);
 		TestFalse(TEXT("props and scenery do not"), Resolve(Cell, false).bOccupantChannels);
 	}
+	const float Reflection = 0.9f;
+	auto Reflects = [&](ECell Cell, bool bOccupant)
+		{ return AcOccupantLighting::Resolve(Cell, bOccupant, Interior, Night, Reflection).WornReflection; };
+	TestEqual(TEXT("worn metal reflects the open sky in full"), Reflects(ECell::Outdoor, true), Reflection);
+	TestEqual(TEXT("scenery does not"), Reflects(ECell::Outdoor, false), 0.0f);
+	for (const ECell Room : {ECell::Building, ECell::Dungeon})
+	{
+		TestTrue(TEXT("a room less"), Reflects(Room, true) > 0.0f && Reflects(Room, true) < Reflection);
+		TestEqual(TEXT("its props not at all"), Reflects(Room, false), 0.0f);
+	}
 	TestFalse(TEXT("an unknown cell lights nothing"), Resolve(ECell::Unknown, true).bOccupantChannels ||
 		Resolve(ECell::Unknown, true).Glow > 0.0f);
 	return true;

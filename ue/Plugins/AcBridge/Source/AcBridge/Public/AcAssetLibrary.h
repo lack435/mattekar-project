@@ -285,7 +285,7 @@ public:
 	void ClearStreamedSetupMeshResidency();
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Independent harness residency; bridge-loss cleanup must not erase a packaged proof request. */
-	void SetSetupMeshProofResidency(uint32 SetupId, bool bResident);
+	void SetSetupMeshProofResidency(uint32 SetupId, bool bResident, TOptional<uint32> PlacementVariant = {});
 	/** Harness-only: whether the envcell shape corpus opened (the runtime shape route is active). */
 	bool IsEnvCellRuntimeReady() const { return bEnvCellRuntimeReady; }
 	/** Harness-only: whether an envcell shape retreated to cooked (typed runtime failure). Delegates to

@@ -166,6 +166,11 @@ Other switches: `AC_IMPORT_FORCE=1` (re-import everything), `AC_IMPORT_FLAG_ONLY
 `AC_IMPORT_SKIP_SETUPS` / `AC_IMPORT_SKIP_TERRAIN` / `AC_IMPORT_SKIP_OVERRIDES` (the
 override pass is not hash-gated, so skip it when iterating on models).
 
+**Texture encoding.** The cook encodes textures with Oodle rate-distortion, lambda 30 (`DefaultEngine.ini`, #10448):
+about a third smaller once compressed. The interface's texture group (`DefaultDeviceProfiles.ini`) and the payload maps
+of creatures and items (`AcPayloadTextureBake`) stay out. The editor uses a cooked encoding only where this PC has cached
+one. A texture that looks worse for it sets its own Lossy Compression Amount to None.
+
 **Shared materials.** Materials and textures are deduplicated across imports:
 `gen_shared_materials.py` synthesizes `shared_materials_*.gltf` (every distinct surface,
 keyed by its globally unique id), `import_assets.py` harvests them once into
@@ -340,9 +345,12 @@ snow roof and its generated caps take the native share on purpose, to match the 
   (`python tools/install_hooks.py` once) runs them headless through `tools/ue_content_gate.py`
   when a pushed tip changes paths relative to its merge base with `origin/main` (or `origin/HEAD`
   if `origin/main` is absent). The gated paths are `ue/Content/Mattekar/Rendition`,
-  `ue/Content/Mattekar/RuntimeContent`, `ue/Tools` and engine-facing `ue/Plugins/AcBridge/Source`
+  `ue/Content/Mattekar/RuntimeContent`, `ue/Tools` and engine-facing `ue/Plugins/AcBridge/Source`,
+  and any other package under `ue/Content`
   (build the editor first, since the tests run the last-built binaries). The hook refuses the push
-  while a test fails. The tests take about a minute beside an open editor. Run
+  while a test fails. The same editor measures how large the changed meshes and textures will cook,
+  and the hook also refuses a package over the release's 32 MiB budget that
+  `tools/release_budget_exceptions.json` does not list (#10444). The tests take about a minute beside an open editor. Run
   `py tools/ue_content_gate.py` before opening a content PR and fix any failures before pushing.
 
 - **Build a material graph inside `material_graph_edit.batch(mat)`.** A notified

@@ -1242,7 +1242,7 @@ bool UAcBridgeSubsystem::TryConnectReader(AcBridgeFrame* Frame, bool bTickProfil
 				AcDomainProfile::FScopedMs Scope(bTickProfile, ReadMsAccum);
 				bQuarantineRead = Reader->ReadFrame(*Frame, reinterpret_cast<AcAnimationPartFrame*>(AnimationPartBuffer.GetData()),
 				reinterpret_cast<AcTranslucencyFrame*>(TranslucencyBuffer.GetData()),
-				reinterpret_cast<AcAttachmentFrame*>(AttachmentBuffer.GetData()));
+				reinterpret_cast<AcAttachmentFrame*>(AttachmentBuffer.GetData()), &FrameBufferPalettes);
 			}
 			if (!bQuarantineRead || Frame->header.frame_index == QuarantinedFrameIndex)
 			{
@@ -1289,7 +1289,7 @@ bool UAcBridgeSubsystem::TryReadFrame(AcBridgeFrame* Frame, bool bTickProfile, d
 		}
 		return Reader->ReadFrame(*Frame, reinterpret_cast<AcAnimationPartFrame*>(AnimationPartBuffer.GetData()),
 			reinterpret_cast<AcTranslucencyFrame*>(TranslucencyBuffer.GetData()),
-			reinterpret_cast<AcAttachmentFrame*>(AttachmentBuffer.GetData()));
+			reinterpret_cast<AcAttachmentFrame*>(AttachmentBuffer.GetData()), &FrameBufferPalettes);
 	}
 	if (!Reader->IsConnected() && !TryConnectReader(Frame, bTickProfile, ReadMsAccum))
 	{
@@ -1300,7 +1300,7 @@ bool UAcBridgeSubsystem::TryReadFrame(AcBridgeFrame* Frame, bool bTickProfile, d
 		AcDomainProfile::FScopedMs Scope(bTickProfile, ReadMsAccum);
 		bFrameRead = Reader->ReadFrame(*Frame, reinterpret_cast<AcAnimationPartFrame*>(AnimationPartBuffer.GetData()),
 			reinterpret_cast<AcTranslucencyFrame*>(TranslucencyBuffer.GetData()),
-			reinterpret_cast<AcAttachmentFrame*>(AttachmentBuffer.GetData()));
+			reinterpret_cast<AcAttachmentFrame*>(AttachmentBuffer.GetData()), &FrameBufferPalettes);
 	}
 	if (!bFrameRead)
 	{

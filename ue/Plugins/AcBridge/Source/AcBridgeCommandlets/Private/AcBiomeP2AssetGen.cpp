@@ -223,14 +223,11 @@ int32 UAcBiomeP2AssetGenCommandlet::Main(const FString& Params)
 	// The coastal kit importer owns the three authored debris LODs and their mineral atlas.
 	UStaticMesh* DesertMicroMesh = LoadObject<UStaticMesh>(nullptr,
 		TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertMicroComposite.SM_DesertMicroComposite"));
-	UStaticMesh* DesertMesoMesh = Material ? BuildAuthoredMesh(
-		TEXT("SM_DesertDryTuftClump"), Material, TEXT("R3/Desert"),
-		TEXT("desert-dry-tuft-clump.mesh.json"), TEXT("desert-dry-tuft-clump"),
-		DesertAuthoredRevision) : nullptr;
-	UStaticMesh* DesertShrubMesh = Material ? BuildAuthoredMesh(
-		TEXT("SM_DesertDryShrubCluster"), Material, TEXT("R3/Desert"),
-		TEXT("desert-dry-shrub-cluster.mesh.json"), TEXT("desert-dry-shrub-cluster"),
-		DesertAuthoredRevision) : nullptr;
+	// import_desert_plants.py owns the four levels, wind bounds and foliage surfaces.
+	UStaticMesh* DesertMesoMesh = LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertDryTuftClump.SM_DesertDryTuftClump"));
+	UStaticMesh* DesertShrubMesh = LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Mattekar/Rendition/Biome/P2/SM_DesertDryShrubCluster.SM_DesertDryShrubCluster"));
 	UStaticMesh* DesertSandstoneMesh = Material ? BuildAuthoredMesh(
 		TEXT("SM_DesertSandstoneShards"), Material, TEXT("R3/Desert"),
 		TEXT("desert-sandstone-shards.mesh.json"), TEXT("desert-sandstone-shards"),

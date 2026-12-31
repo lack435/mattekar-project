@@ -78,6 +78,7 @@ internal static class DatFolderSlots
                 }
                 if (IsSlotKey(key)
                     && SourceStampsMatch(dat, slot.GetProperty("dat_files"))
+                    && SharedArchives.AreComplete(Path.Combine(Path.GetDirectoryName(path)!, key))
                     && (!expectOverlay || OverlayStampsMatch(overlay!, activeOverlayFiles, slot.GetProperty("overlay_files"))))
                 {
                     return key;

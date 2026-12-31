@@ -1,8 +1,8 @@
 // Auberean's two moons (issue #1437) and the night lights they drive (issue #1468): the
 // retail disc quads placed from the client's AcSky channel (plus the per-rendition glow, halo
 // and atmosphere overlays, and Remastered's sun-lit disc with phases, issue #1478), and the
-// second-moon geometry / atmosphere lights; plus the night-light slots (ChaseMoonSlot /
-// UpdateMoonLightSlots) the sun path drives from the lit moons. The controller and sun
+// second-moon geometry / atmosphere lights; plus the choice of the body that lights the ground
+// and the sky (UpdateSkyBodyLights), which the sun path reads. The controller and sun
 // application read the shared CVars through AcLightingControllerMoonShared.h.
 
 #include "AcLightingController.h"
@@ -380,8 +380,8 @@ namespace AcLightingMoon
 	}
 	TAutoConsoleVariable<float> CVarSunDiscNightScale(TEXT("ac.SunDiscNightScale"), 0.0f,
 		TEXT("Atmosphere sun-disk brightness, as a fraction of day, while the sky light points away from\n"
-		     "the real sun (dusk and night, when ac.Moons is on). 0 = retire the disc so only the real\n"
-		     "moons show; 1 = keep it."));
+		     "the real sun (dusk and night). 0 = no disc there, so only the real sun and moons show;\n"
+		     "1 = keep it."));
 }
 
 void UAcLightingController::HideAcMoons()
@@ -420,8 +420,8 @@ void UAcLightingController::EnsureSecondMoonAtmosphereLight()
 	if (SecondMoonAtmosphereSun == nullptr)
 	{
 		// Sky/cloud light for the second moon on atmosphere light index 1 (SkyAtmosphere and the
-		// volumetric clouds take two). Channel-excluded like AtmosphereSun; no disk (the sprite
-		// IS the visible moon), no shadows. The disk is hidden by a black disk color, not a zero
+		// volumetric clouds take two). Channel-excluded like AtmosphereSun; no shadows. Its disk
+		// starts hidden (a moon's sprite IS the visible moon) by a black disk color, not a zero
 		// angle: the engine draws it at illuminance over solid angle, so a zero angle is
 		// infinitely bright wherever a pixel slips past the disc test.
 		SecondMoonAtmosphereSun = World->SpawnActor<ADirectionalLight>(
@@ -1100,29 +1100,6 @@ float UAcLightingController::ApplyLitMoonDisc(UMaterialInstanceDynamic& Mid, uin
 		AcLightingMath::IlluminatedFraction(FVector::DotProduct(Dir, SunDir)), PhaseLightFloor);
 }
 
-void UAcLightingController::ChaseMoonSlot(FAcMoonLightSlot& Slot, const FVector& TargetDir,
-	const FLinearColor& TargetTint, float TargetScale, float Alpha)
-{
-	if (!Slot.bValid || Alpha >= 1.0f)
-	{
-		Slot.Dir = TargetDir;
-		Slot.Tint = TargetTint;
-		Slot.Scale = TargetScale;
-		Slot.bValid = true;
-		return;
-	}
-	// Lerp + renormalise is enough for the direction: every target is lifted above the
-	// horizon, so two of them are never opposite and the chord never collapses through zero.
-	const FVector Blended = FMath::Lerp(Slot.Dir, TargetDir, Alpha).GetSafeNormal();
-	Slot.Dir = Blended.IsNearlyZero() ? TargetDir : Blended;
-	Slot.Tint = FMath::Lerp(Slot.Tint, TargetTint, Alpha);
-	Slot.Scale = FMath::Lerp(Slot.Scale, TargetScale, Alpha);
-	// Land exactly once within tolerance: a settled slot is frame-exact, not an asymptote.
-	if (Slot.Dir.Equals(TargetDir, 1e-4f)) { Slot.Dir = TargetDir; }
-	if (Slot.Tint.Equals(TargetTint, 1e-4f)) { Slot.Tint = TargetTint; }
-	if (FMath::IsNearlyEqual(Slot.Scale, TargetScale, 1e-4f)) { Slot.Scale = TargetScale; }
-}
-
 // A moon below the minimum elevation lights from its azimuth, lifted to that elevation.
 static FVector LiftToMinElevation(const FVector& In, float MinZ)
 {
@@ -1146,9 +1123,15 @@ static float ElevationScale(const FVector& ToLight, float MinZ)
 	return AcLightingMath::MoonElevationScale(RefZ, ToLight.Z, MinZ);
 }
 
-void UAcLightingController::UpdateGroundLight(const FVector& SkyToLight, float SunLux, float MoonLux, float MoonBlend,
+void UAcLightingController::UpdateSkyBodyLights(const FVector& SkyToLight, float SunLux, float MoonLux, float MoonBlend,
 	bool bMoonDriven, float MinZ, float Dt)
 {
+	if (bNightLightsSnap)
+	{
+		GroundLight.bValid = false;
+		SkyBodyLights.bValid = false;
+		bNightLightsSnap = false;
+	}
 	// The sun, and at night without a moon the night-lifted sun azimuth.
 	FAcGroundLightBody Sky{0, SkyToLight, AcLightingMoon::AcMoonlightColor};
 	TArray<FAcGroundLightBody, TInlineAllocator<4>> Bodies;
@@ -1166,79 +1149,36 @@ void UAcLightingController::UpdateGroundLight(const FVector& SkyToLight, float S
 	}
 	const bool bMoonStronger = Bodies.Num() > 0 && MoonLux * MoonBlend * Bodies[0].MoonScale * Bodies[0].Dir.Z
 		> SunLux * (1.0f - MoonBlend) * SkyToLight.Z;
-	Bodies.Insert(Sky, bMoonStronger ? Bodies.Num() : 0);
-	GroundLight.Follow(Bodies, Dt, AcLightingMoon::CVarMoonLightBlendSeconds.GetValueOnGameThread());
-}
-
-void UAcLightingController::UpdateMoonLightSlots(
-	const FVector& SkyToLight, float MoonBlend, bool bMoonDriven, float MinZ, float Dt)
-{
-	// Slot targets (#1477). The primary slot's target is the dominant lit moon, else the
-	// night-elevated fallback; the second slot's is LitMoons[1] while both moons are up,
-	// else scale 0 (its pose is held so a fade-out does not swing). Second moon (#1468):
-	// the dimmer moon lights the sky and clouds from its own disc (its tint, its azimuth);
-	// its intensity rides the same moon blend, scaled by ac.MoonSecondaryScale and the
-	// moon's own score. It has no geometry light: a second shadowing directional re-rendered
-	// its whole virtual shadow map at every step and did not show in the image (#4568).
-	FVector PrimaryTargetDir = SkyToLight;
-	FLinearColor PrimaryTargetTint = AcLightingMoon::AcMoonlightColor;
-	float PrimaryTargetScale = 1.0f;
-	if (bMoonDriven)
-	{
-		PrimaryTargetDir = LiftToMinElevation(LitMoons[0].Dir, MinZ);
-		PrimaryTargetTint = LitMoons[0].Tint;
-		// The phase scale (#1478) is 1 unless the rendition draws lit discs, so the validated
-		// full-moon night is unchanged for Classic and Restored.
-		PrimaryTargetScale = ElevationScale(PrimaryTargetDir, MinZ) * LitMoons[0].PhaseScale;
-	}
-	const float SecondaryScale = FMath::Max(0.0f, AcLightingMoon::CVarMoonSecondaryScale.GetValueOnGameThread());
-	const bool bSecondTargetLit = bMoonDriven && LitMoons.Num() > 1 && SecondaryScale > 0.0f && MoonBlend > 0.0f;
-	FVector SecondTargetDir = SecondMoonSlot.Dir;
-	FLinearColor SecondTargetTint = SecondMoonSlot.Tint;
-	float SecondTargetScale = 0.0f;
-	if (bSecondTargetLit)
-	{
-		SecondTargetDir = LiftToMinElevation(LitMoons[1].Dir, MinZ);
-		SecondTargetTint = LitMoons[1].Tint;
-		// Score already carries the second moon's phase scale (#1478).
-		SecondTargetScale = LitMoons[1].Score * SecondaryScale * ElevationScale(SecondTargetDir, MinZ);
-	}
-	// Crossfade alpha: an exponential response (~95% settled after ac.MoonLightBlendSeconds)
-	// so overlapping transitions compose and a settled slot tracks the slow moon arc with
-	// no visible lag. 0 s = snap.
+	const int32 SkyIndex = bMoonStronger ? Bodies.Num() : 0;
+	Bodies.Insert(Sky, SkyIndex);
 	const float BlendSeconds = FMath::Max(0.0f, AcLightingMoon::CVarMoonLightBlendSeconds.GetValueOnGameThread());
-	const float Alpha = (BlendSeconds > KINDA_SMALL_NUMBER && Dt > 0.0f)
+	GroundLight.Follow(Bodies, Dt, BlendSeconds);
+
+	// The sky and the clouds are lit from the same body. While the client's data turns the sun's azimuth round at
+	// midnight, the sky's light waits where it stands, as the one on the ground does.
+	if (GroundLight.IsTurning() && SkyBodyLights.bValid && SkyBodyLights.Primary.Body.Id == 0)
+	{
+		Bodies[SkyIndex].Dir = SkyBodyLights.Primary.Body.Dir;
+	}
+	// The brightest moon that does not light the world lights the sky and the clouds from its own place (#1468).
+	// It has no light on the ground: a second shadowing directional re-rendered its whole virtual shadow map at
+	// every step and did not show in the image (#4568).
+	const FAcGroundLightBody* SecondWanted = nullptr;
+	float SecondLevel = 0.0f;
+	const int32 SecondMoon = bMoonStronger ? 1 : 0;
+	if (bMoonDriven && LitMoons.IsValidIndex(SecondMoon) && MoonBlend > 0.0f)
+	{
+		SecondWanted = &Bodies[1];
+		// The score already carries the moon's phase scale (#1478). Beside the sun it fades with the night.
+		SecondLevel = LitMoons[SecondMoon].Score * ElevationScale(SecondWanted->Dir, MinZ) *
+			FMath::Max(0.0f, AcLightingMoon::CVarMoonSecondaryScale.GetValueOnGameThread()) *
+			(bMoonStronger ? 1.0f : MoonBlend);
+	}
+	// By day the sky follows the client's authored sun with no fade, and 0 s is a snap.
+	const float Alpha = MoonBlend > 0.0f && BlendSeconds > KINDA_SMALL_NUMBER && Dt > 0.0f
 		? 1.0f - FMath::Exp(-3.0f * Dt / BlendSeconds)
 		: 1.0f;
-	if (bNightLightsSnap)
-	{
-		PrimaryMoonSlot.bValid = false;
-		SecondMoonSlot.bValid = false;
-		GroundLight.bValid = false;
-		MoonsVisibleBlend = bAcMoonsVisible ? 1.0f : 0.0f;
-		bNightLightsSnap = false;
-	}
-	// By day the moon term is invisible (MoonBlend 0): snap both slots so the primary never
-	// lags the client's authored sun, the second lands on dark at once (its sky light is not
-	// gated by the moon blend, so a lingering fade would light the dawn sky), and a fresh
-	// dusk starts from the live targets.
-	if (MoonBlend <= 0.0f)
-	{
-		PrimaryMoonSlot.bValid = false;
-		SecondMoonSlot.bValid = false;
-	}
-	// A dark second light can be posed freely: take the target's direction and tint so the
-	// fade-in comes up in the right place, and crossfade only its intensity.
-	if (SecondMoonSlot.bValid && SecondMoonSlot.Scale <= KINDA_SMALL_NUMBER)
-	{
-		SecondMoonSlot.Dir = SecondTargetDir;
-		SecondMoonSlot.Tint = SecondTargetTint;
-	}
-	ChaseMoonSlot(PrimaryMoonSlot, PrimaryTargetDir, PrimaryTargetTint, PrimaryTargetScale, Alpha);
-	ChaseMoonSlot(SecondMoonSlot, SecondTargetDir, SecondTargetTint, SecondTargetScale, Alpha);
-	MoonsVisibleBlend = FMath::Lerp(MoonsVisibleBlend, bAcMoonsVisible ? 1.0f : 0.0f, Alpha);
-	if (FMath::IsNearlyEqual(MoonsVisibleBlend, bAcMoonsVisible ? 1.0f : 0.0f, 1e-4f))
-	{
-		MoonsVisibleBlend = bAcMoonsVisible ? 1.0f : 0.0f;
-	}
+	// The elevation normalisation (#1476) keeps the sky's level at any height of the moon; by day it is 1.
+	SkyBodyLights.Follow(Bodies, bMoonStronger ? FMath::Lerp(1.0f, Bodies[0].MoonScale, MoonBlend) : 1.0f,
+		SecondWanted, SecondLevel, Alpha, Dt);
 }

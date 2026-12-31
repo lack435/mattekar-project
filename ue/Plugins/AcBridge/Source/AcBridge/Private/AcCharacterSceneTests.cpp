@@ -25,6 +25,7 @@
 #include "AcRegionalScenery.h"
 #include "AcUiPresentation.h"
 #include "AcUploadedMeshComponent.h"
+#include "AcUpscalerPolicy.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
 #include "Camera/CameraActor.h"
@@ -136,12 +137,14 @@ bool FAcCharacterSceneExitTest::RunTest(const FString&)
 		TestTrue(TEXT("a shown scene has a frame of its own"), Frame && Frame->bCharacterScene && Scene.GetFrame());
 		TestTrue(TEXT("and its small ground window"), AcGroundWindow::IsScene());
 		TestTrue(TEXT("and its lamp shadows"), ReadLampShadows() != Before);
+		TestTrue(TEXT("and no generated frames"), AcUpscalerPolicy::IsFrameGenerationSuspendedForTests());
 	};
 	const auto Check = [this, &Before](const TCHAR* Exit, const UAcCharacterSceneDomain& Scene)
 	{
 		TestTrue(FString::Printf(TEXT("%s: the lamp shadows are as they were"), Exit), ReadLampShadows() == Before);
 		TestFalse(FString::Printf(TEXT("%s: the ground window is the player's"), Exit), AcGroundWindow::IsScene());
 		TestNull(FString::Printf(TEXT("%s: no frame is left"), Exit), Scene.GetFrame());
+		TestFalse(FString::Printf(TEXT("%s: frame generation is the player's"), Exit), AcUpscalerPolicy::IsFrameGenerationSuspendedForTests());
 	};
 	const auto Tick = [&Fixture](UAcCharacterSceneDomain& Scene, bool bInWorld)
 	{

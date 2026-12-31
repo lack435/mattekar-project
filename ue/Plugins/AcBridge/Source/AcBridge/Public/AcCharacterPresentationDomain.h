@@ -798,6 +798,8 @@ private:
 		uint32 BaseDid = 0;
 		uint32 ColorCount = 0;
 		uint32 Hash = 0;
+		/** The native palette it was read from (FAcNativePaletteStamps); 0 when the client numbers none. */
+		uint64 Stamp = 0;
 		/** Replaced, never changed, when the slot's content moves, so a character can keep the ones it wore. */
 		TSharedPtr<const TArray<uint32>> Colors;
 	};
@@ -851,8 +853,10 @@ private:
 	FCustomizationRowsV1 CustomizationRows;
 	/** Takes the frame's rows; false when they are the ones already held. */
 	bool TakeCustomizationRows(const struct AcBridgeFrame& Frame);
-	void RefreshPaletteHashes(const struct AcBridgeFrame& Frame);
-	void RefreshFrameCustomizationIndex(const struct AcBridgeFrame& Frame, uint32 BridgeEpoch);
+	/** Stamps, when known, describe Frame's palette slots. */
+	void RefreshPaletteHashes(const struct AcBridgeFrame& Frame, const struct FAcNativePaletteStamps* Stamps);
+	void RefreshFrameCustomizationIndex(const struct AcBridgeFrame& Frame, uint32 BridgeEpoch,
+		const struct FAcNativePaletteStamps* Stamps = nullptr);
 	void ApplyCommittedCharacterRigSteady(const struct AcObject& Object, ASkeletalMeshActor& Actor,
 		struct FAcActorMirrorState& State, TConstArrayView<AcCore::FTextureMapChange> PartTextureChanges);
 	FAcActorMirrorState& UpdateRuntimeAnimationCursor(const FAcFrameContextV2& Ctx,

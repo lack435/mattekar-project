@@ -10,7 +10,7 @@ struct FPoint { FVector Position; FVector2D Uv; };
 struct FStrip { FVector2D A, B; double Width; };
 inline void Append(uint32 Surface, const FPoint* Triangle, FVector Normal,
     TArray<FVector>& Positions, TArray<int32>& Indices, TArray<FVector>& Normals,
-    TArray<FVector2D>& Uvs, TArray<FProcMeshTangent>& Tangents)
+    TArray<FVector2D>& Uvs, TArray<FProcMeshTangent>& Tangents, TArray<FColor>* Colors = nullptr)
 {
     if (Surface != 0x0800074E && Surface != 0x080007E3 && Surface != 0x080007E5) { return; }
     TArray<FStrip> Strips = {
@@ -64,7 +64,27 @@ inline void Append(uint32 Surface, const FPoint* Triangle, FVector Normal,
             (Triangle[2].Position-Triangle[0].Position)*U.Y)/Det;
         const FVector PerV=((Triangle[2].Position-Triangle[0].Position)*U.X-
             (Triangle[1].Position-Triangle[0].Position)*V.X)/Det;
-        const FVector Tangent=(PerU*Across.X+PerV*Across.Y).GetSafeNormal();
+        const FVector WorldAlong=PerU*Along.X+PerV*Along.Y;
+        const FVector WorldAcross=PerU*Across.X+PerV*Across.Y;
+        const double CmPerUvAcross=WorldAcross.Size();
+        const double StripWidthCm=2.0*Strip.Width*CmPerUvAcross;
+        // Keep across-board UVs strictly inside each plank's clean interior (avoiding dark plank-gap borders).
+        const double AcrossScale=FMath::Max(24.0,StripWidthCm*1.45);
+        const auto CanonicalDir=[](FVector Dir)
+        {
+            Dir=Dir.GetSafeNormal();
+            if (Dir.X<-1e-4 || (FMath::Abs(Dir.X)<=1e-4 && (Dir.Y<-1e-4 || (FMath::Abs(Dir.Y)<=1e-4 && Dir.Z<-1e-4))))
+            { Dir=-Dir; }
+            return Dir;
+        };
+        const FVector CanonAlong=CanonicalDir(WorldAlong);
+        const FVector CanonAcross=CanonicalDir(WorldAcross);
+        const FVector OriginPos=Triangle[0].Position+PerU*(Origin.X-Triangle[0].Uv.X)+PerV*(Origin.Y-Triangle[0].Uv.Y);
+        const int32 AcrossBucket=FMath::RoundToInt(FVector::DotProduct(OriginPos,CanonAcross)/20.0);
+        const int32 PlaneBucket=FMath::RoundToInt(FVector::DotProduct(OriginPos,Normal)/20.0);
+        const int32 KindSalt=bPost ? 11 : (bRail ? 29 : 53);
+        const int32 BoardRow=FMath::Abs(AcrossBucket*73+PlaneBucket*151+KindSalt*31)%251;
+        const FVector Tangent=WorldAcross.GetSafeNormal();
         const double Cuts[] = {-Strip.Width, -Strip.Width+Bevel, Strip.Width-Bevel, Strip.Width};
         for (int32 Band=0; Band<3; ++Band)
         {
@@ -94,7 +114,7 @@ inline void Append(uint32 Surface, const FPoint* Triangle, FVector Normal,
             return FaceHeight-1.0+FMath::Clamp(Edge/Bevel,0.0,1.0);
         };
         const auto Emit = [&](const FPoint& A,const FPoint& B,const FPoint& C,
-                              double HA,double HB,double HC,FVector N, bool bTop=false)
+                              double HA,double HB,double HC,FVector N, bool bTop=false, bool bEndCut=false)
         {
             const FVector Area=FVector::CrossProduct(B.Position+Normal*HB-A.Position-Normal*HA,
                 C.Position+Normal*HC-A.Position-Normal*HA);
@@ -107,16 +127,30 @@ inline void Append(uint32 Surface, const FPoint* Triangle, FVector Normal,
                 if (FVector::DotProduct(N,Normal)<0) { N=-N; }
             }
             const FPoint Points[]={A,B,C}; const double Heights[]={HA,HB,HC};
+            const FColor VertexColor(255,255,255,bEndCut ? 128 : 0);
             for (int32 I=0; I<3; ++I)
             {
                 Indices.Add(Positions.Add(Points[I].Position+Normal*Heights[I]));
                 Normals.Add(N);
                 const FVector2D UV=Points[I].Uv-Origin;
-                Uvs.Add({FVector2D::DotProduct(UV,Across)/(2*Strip.Width)+0.5,FVector2D::DotProduct(UV,Along)/Length});
+                if (bEndCut)
+                {
+                    const double AcrossCm=FVector2D::DotProduct(UV,Across)*CmPerUvAcross;
+                    Uvs.Add({BoardRow+0.5+FMath::Clamp(AcrossCm/FMath::Max(16.0,StripWidthCm*1.45),-0.36,0.36),
+                        Heights[I]/16.0});
+                }
+                else
+                {
+                    const double AcrossU=bTop
+                        ? FMath::Clamp(FVector2D::DotProduct(UV,Across)*CmPerUvAcross/AcrossScale,-0.36,0.36)
+                        : FMath::Clamp((Heights[I]-FaceHeight*0.5)/24.0,-0.36,0.36);
+                    Uvs.Add({BoardRow+0.5+AcrossU,FVector::DotProduct(Points[I].Position,CanonAlong)/280.0});
+                }
                 FVector FaceTangent=(Tangent-N*FVector::DotProduct(Tangent,N)).GetSafeNormal();
                 if (FaceTangent.IsNearlyZero())
-                { FaceTangent=FVector::CrossProduct(PerU*Along.X+PerV*Along.Y,N).GetSafeNormal(); }
+                { FaceTangent=FVector::CrossProduct(WorldAlong,N).GetSafeNormal(); }
                 Tangents.Add(FProcMeshTangent(FaceTangent,true));
+                if (Colors) { Colors->Add(VertexColor); }
             }
         };
         for (int32 I=1; I+1<Polygon.Num(); ++I)
@@ -124,8 +158,10 @@ inline void Append(uint32 Surface, const FPoint* Triangle, FVector Normal,
         for (int32 I=0; I<Polygon.Num(); ++I)
         {
             const FPoint& A=Polygon[I]; const FPoint& B=Polygon[(I+1)%Polygon.Num()];
+            const FVector EdgeDir=(B.Position-A.Position).GetSafeNormal();
+            const bool bEndCut=!EdgeDir.IsNearlyZero() && FMath::Abs(FVector::DotProduct(EdgeDir,CanonAlong))<0.35;
             const FVector Side=FVector::CrossProduct(B.Position-A.Position,Normal).GetSafeNormal();
-            Emit(A,B,B,0,0,Height(B),Side); Emit(A,B,A,0,Height(B),Height(A),Side);
+            Emit(A,B,B,0,0,Height(B),Side,false,bEndCut); Emit(A,B,A,0,Height(B),Height(A),Side,false,bEndCut);
         }
         }
     }

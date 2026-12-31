@@ -64,6 +64,10 @@ static float MeshHorizontalReachCm(const UStaticMesh* Mesh)
 static float SpeciesFootprintRadiusCm(const TArray<FAcBiomeSpeciesBinding>& Bindings, const FAcBiomeSpeciesBinding& Binding)
 {
 	float Reach = MeshHorizontalReachCm(Binding.Mesh);
+	for (const UStaticMesh* Alternate : Binding.AlternateMeshes)
+	{
+		Reach = FMath::Max(Reach, MeshHorizontalReachCm(Alternate));
+	}
 	if (Binding.SpeciesKey == TEXT("species/short-grass"))
 	{
 		for (int32 Variant = 0; Variant < AcBiomeCoverageVariants::Variants; ++Variant)
@@ -228,7 +232,7 @@ bool UAcBiomeDressingDomain::EnsureBlockPlanReady(uint32 Landblock)
 	{
 		Input.SpeciesBindings.Add({Binding.SpeciesKey, Binding.MeshCandidateIdentity,
 			Binding.MaterialCandidateIdentity, Binding.LodPolicy, Binding.bOmitted,
-			SpeciesFootprintRadiusCm(SpeciesBindings, Binding)});
+			SpeciesFootprintRadiusCm(SpeciesBindings, Binding), 1 + Binding.AlternateMeshes.Num()});
 	}
 	Input.Quality = BiomeDressingQuality;
 	// Town wear steers Remastered composition only; the Restored rows keep their shape.

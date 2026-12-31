@@ -15,6 +15,10 @@ internal sealed record InstallMove(string From, DateTime? CopiedUtc)
     internal const string FileName = "move.json";
     internal const string LogFileName = "move.log";
 
+    /// <summary>The game's note that it was closed normally from the new folder (AcInstallMove.cpp): with it the front
+    /// door finishes the move whatever the exit code (#10453).</summary>
+    internal const string PlayedFileName = "move.played";
+
     /// <summary>`--finish-move`, run by the front door.</summary>
     internal const string FinishOption = "--finish-move";
 
@@ -75,6 +79,7 @@ internal sealed record InstallMove(string From, DateTime? CopiedUtc)
         {
             throw new SetupRefusalException(problem);
         }
+        File.Delete(Path.Combine(to, PlayedFileName));   // an earlier move's says nothing about this one
         new InstallMove(Uninstaller.FullRoot(from), null).Write(to);
         File.Copy(Path.Combine(from, PlayerLayout.UpdateFileName), Path.Combine(to, PlayerLayout.UpdateFileName), overwrite: true);
     }
@@ -140,13 +145,21 @@ internal sealed record InstallMove(string From, DateTime? CopiedUtc)
         }
         RemoveCopiedState(move.From, copied, log);
         LoginCredentials.RemoveCopied(move.From, root);
+        File.Delete(Path.Combine(root, PlayedFileName));
         File.Delete(Path.Combine(root, FileName));
         log($"the copy in {move.From} is removed");
         return true;
     }
 
+    internal static readonly TimeSpan FinishLockLimit = TimeSpan.FromMinutes(2);
+
+    private static readonly TimeSpan LockPoll = TimeSpan.FromMilliseconds(250);
+
     /// <summary>The --finish-move command: no window, its own log at the root. Never fails a launch.</summary>
-    internal static int RunFinish(string root)
+    /// <remarks>The background updater waits for the same close and takes the lock first, usually for less than a
+    /// second (#10453), so a held lock is waited for. While it prepares a release or server changes it holds the lock
+    /// for longer: then the next close tries again.</remarks>
+    internal static int RunFinish(string root, TimeSpan lockLimit)
     {
         if (Read(root) is null)
         {
@@ -158,7 +171,14 @@ internal sealed record InstallMove(string From, DateTime? CopiedUtc)
             void Log(string line) => writer.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}");
             try
             {
-                using FileStream? held = PlayerLayout.TryLock(root);
+                long started = Environment.TickCount64;
+                FileStream? taken;
+                while ((taken = PlayerLayout.TryLock(root)) is null
+                    && Environment.TickCount64 - started < lockLimit.TotalMilliseconds)
+                {
+                    Thread.Sleep(LockPoll);
+                }
+                using FileStream? held = taken;
                 if (held is null)
                 {
                     Log("another setup is working on this install; the earlier copy stays for now");

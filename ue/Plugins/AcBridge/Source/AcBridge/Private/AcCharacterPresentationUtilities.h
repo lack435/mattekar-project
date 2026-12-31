@@ -7,6 +7,13 @@ struct AcBridgeFrame;
 
 namespace AcCharacterPresentationPrivate
 {
+	/**
+	 * What a static item's recolor depends on: its mesh, its weenie, its texture changes and its palette's colours.
+	 * Not where the frame lists that palette: the list shifts whenever anything with colours comes or goes, and
+	 * every item in view was rebuilt each time (materials, weather wrappers and render state).
+	 */
+	uint32 ItemRecolorSignature(const class UStaticMesh* Mesh, uint32 WeenieClassId, bool bHasPalette, uint32 PaletteHash,
+		const TArray<int32>* OverrideIndices, const struct AcBridgeFrame& Frame);
 	uint32 OverrideSetSignature(uint32 SetupId, const TArray<int32>& OverrideIndices,
 		const AcBridgeFrame* Frame);
 	uint32 PartSwapSetSignature(uint32 SetupId, const TArray<int32>& SwapIndices,

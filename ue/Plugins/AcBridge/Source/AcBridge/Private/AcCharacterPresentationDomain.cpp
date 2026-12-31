@@ -8,6 +8,7 @@
 
 #include "AcBridgeSubsystem.h"
 #include "AcBridgeReader.h"
+#include "AcNativeOriginalViewFrame.h"
 #include "AcPreWorldDomain.h"
 #include "AcBridgeLog.h"
 #include "AcPartFollowerComponent.h"
@@ -88,7 +89,7 @@ void UAcCharacterPresentationDomain::Deinitialize()
 }
 
 void UAcCharacterPresentationDomain::RefreshFrameCustomizationIndex(
-	const AcBridgeFrame& Frame, uint32 BridgeEpoch)
+	const AcBridgeFrame& Frame, uint32 BridgeEpoch, const FAcNativePaletteStamps* Stamps)
 {
 	// The index is a pure function of the frame, so a UE tick that re-sees the frame the previous
 	// tick indexed (the client publishes at ~68 Hz against a ~100 Hz tick) keeps it. A bridge epoch
@@ -111,7 +112,7 @@ void UAcCharacterPresentationDomain::RefreshFrameCustomizationIndex(
 	bCustomizationIndexValid = true;
 	CustomizationIndexBridgeEpoch = BridgeEpoch;
 	CustomizationIndexFrameIndex = Frame.header.frame_index;
-	RefreshPaletteHashes(Frame);
+	RefreshPaletteHashes(Frame, Stamps);
 	if (!bRebuild)
 	{
 		return;
@@ -215,7 +216,8 @@ bool UAcCharacterPresentationDomain::TakeCustomizationRows(const AcBridgeFrame& 
 	return bChanged;
 }
 
-void UAcCharacterPresentationDomain::RefreshPaletteHashes(const AcBridgeFrame& Frame)
+void UAcCharacterPresentationDomain::RefreshPaletteHashes(const AcBridgeFrame& Frame,
+	const FAcNativePaletteStamps* Stamps)
 {
 	FFrameCustomizationIndexV1& Out = CustomizationIndex;
 	// A palette slot whose bytes repeat between frames keeps its hash: the client republishes the
@@ -232,6 +234,13 @@ void UAcCharacterPresentationDomain::RefreshPaletteHashes(const AcBridgeFrame& F
 		const uint32 ColorCount = FMath::Min<uint32>(Palette.num_colors, AC_PALETTE_MAX_COLORS);
 		const SIZE_T ColorBytes = ColorCount * sizeof(uint32);
 		FRetainedPaletteV1& Retained = RetainedPalettes[Index];
+		const uint64 Stamp = Stamps ? Stamps->Slots[Index] : 0;
+		if (Stamp && Retained.Stamp == Stamp)
+		{
+			Out.PalHashes[Index] = Retained.Hash;
+			continue;
+		}
+		Retained.Stamp = Stamp;
 		if (Retained.BaseDid != Palette.base_did || Retained.ColorCount != ColorCount ||
 			!Retained.Colors || FMemory::Memcmp(Retained.Colors->GetData(), Palette.colors, ColorBytes) != 0)
 		{
@@ -418,7 +427,8 @@ void UAcCharacterPresentationDomain::TickDomain(const FAcFrameContextV2& Ctx, fl
 	double MsCompose = 0.0;
 	{
 		FAcScopedMs Scope(bProfile, MsIndex);
-		RefreshFrameCustomizationIndex(*Frame, Ctx.BridgeEpoch);
+		const FAcNativeOriginalViewFrame* Native = Ctx.Reader ? Ctx.Reader->ReadNativePresentation(Frame->header.frame_index) : nullptr;
+		RefreshFrameCustomizationIndex(*Frame, Ctx.BridgeEpoch, Native ? &Native->Palettes : nullptr);
 		RefreshCorpseAppearances(*Frame, Presentation);
 	}
 	const TMap<uint32, TArray<int32>>& OverridesByObject = CustomizationIndex.OverridesByObject;

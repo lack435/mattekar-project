@@ -78,10 +78,13 @@ struct FAcBiomeAuthoredMotion
 			// A separate strength bucket keeps the taller root mask out of other MIDs.
 			return {0.30f, 95.0f, 6.0f, false};
 		}
-		if (Species == TEXT("species/desert-wind-grass"))
+		if (Species == TEXT("species/desert-wind-grass") || Species == TEXT("species/dry-tuft"))
 		{
-			// Tilted geometry fits a 65 cm sphere inside the 75 cm placement envelope.
-			return {0.22f, 50.0f, 6.0f, false};
+			return {0.71f, 41.0f, 9.0f, false, 0.0f};
+		}
+		if (Species == TEXT("species/desert-shrub") || Species == TEXT("species/desert-dead-scrub"))
+		{
+			return {0.28f, 53.0f, 4.0f, false, 0.23f};
 		}
 		if (Species == TEXT("species/herb-damiana") || Species == TEXT("species/herb-myrrh"))
 		{

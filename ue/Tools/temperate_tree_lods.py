@@ -6,9 +6,8 @@ import section_preserving_lods
 
 def build_lods(mesh, needle_cards=False):
     from painted_broadleaf import FORMS
-    if mesh.get_name() in FORMS.values() or mesh.get_name() in ('temperate-autumn-birch', 'temperate-green-birch', 'temperate-forked-weeping-tree',
-                           'temperate-twin-trunk-broadleaf', 'temperate-small-twin-broadleaf',
-                           'temperate-marae-broadleaf',
+    if mesh.get_name() in FORMS or mesh.get_name() in FORMS.values() or mesh.get_name() in (
+                           'temperate-forked-weeping-tree',
                            'temperate-wind-broadleaf', 'temperate-wind-broadleaf-west',
                            'temperate-shrub-stones'):
         from temperate_conifer_authored_lods import install

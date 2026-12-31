@@ -39,6 +39,12 @@ void UAcActionBarSlotWidget::NativeConstruct()
 		Tile->SetDragProvider(IsEndowmentSlot() ? FAcUiItemSlotDragProvider()
 			: FAcUiItemSlotDragProvider::CreateUObject(this, &UAcActionBarSlotWidget::HandleTileDrag));
 	}
+	if (Tile && !IsEndowmentSlot())
+	{
+		// #10450, as the Inventory's slots (#4010): a slot scrolled out of the bar's view never repaints alone from the
+		// clip it last had.
+		Tile->SetRepaintThrough(ActionBarOwner ? ActionBarOwner->GetSpellCells() : nullptr);
+	}
 	ApplyToTile();
 	AcTextStyle::OnPresentationRefresh().RemoveAll(this);
 	AcTextStyle::OnPresentationRefresh().AddWeakLambda(this, [this]() { ApplyToTile(); });

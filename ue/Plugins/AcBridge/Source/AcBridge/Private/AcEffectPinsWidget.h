@@ -42,6 +42,7 @@ public:
 	void OpenPinMenu(int32 Index, const FVector2D& ScreenPosition);
 
 protected:
+	virtual bool PaintsFromCache() const override { return true; }
 	TSharedRef<SWidget> RebuildWidget() override;
 	void NativeConstruct() override;
 	void NativeDestruct() override;

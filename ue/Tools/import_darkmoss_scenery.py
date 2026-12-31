@@ -238,15 +238,42 @@ def build_loose_leaf():
 
 
 def stand_fir(donor):
-    """The donor wraps bark around the origin. Each planted stem has its own axis."""
+    """The donor wraps bark around the origin (or UV1.xy stem axis). Ensure M_Stand* matches."""
     name = 'M_Stand'+donor.get_name().removeprefix('M_')
     folder = ROOT+'/TemperateCorner'
     path = folder+'/'+name
+    editing = unreal.MaterialEditingLibrary
+    donor_cyl = [n for n in editing.get_material_expressions(donor)
+                 if isinstance(n, unreal.MaterialExpressionCustom)
+                 and 'LocalPos.xy - UV1.xy * 100.0' in n.get_editor_property('code')]
+    if donor_cyl:
+        # Cylindrical fir bark already centres each stem on UV1.xy * 100 cm; rebuild in-place
+        # via conifer_cylindrical_bark if missing or stale so asset references stay intact.
+        if unreal.EditorAssetLibrary.does_asset_exist(path):
+            result = unreal.load_asset(path)
+            existing_cyl = [n for n in editing.get_material_expressions(result)
+                            if isinstance(n, unreal.MaterialExpressionCustom)
+                            and 'LocalPos.xy - UV1.xy * 100.0' in n.get_editor_property('code')]
+            if not existing_cyl:
+                import conifer_cylindrical_bark
+                asset = next(a for a, m in conifer_cylindrical_bark.ROLLOUT_MASTERS if m == name)
+                importer = Path(__file__).with_name('import_temperate_wind_tree.py')
+                ns = {'__file__': str(importer), 'TREE_ASSET': asset,
+                      'TREE_FOLDER': 'TemperateCorner', 'TREE_MATERIAL': name,
+                      'TREE_MATERIAL_ONLY': True}
+                exec(compile(importer.read_text(encoding='ascii'), str(importer), 'exec'), ns)
+                result = unreal.load_asset(path)
+        else:
+            result = unreal.AssetToolsHelpers.get_asset_tools().duplicate_asset(name, folder, donor)
+        material_weather_intent.require(result, path)
+        errors = unreal.AcHoltburgPreviewLibrary.verify_material_shader_maps(result)
+        if errors or not unreal.EditorAssetLibrary.save_loaded_asset(result, only_if_is_dirty=False):
+            raise RuntimeError(f'Cannot save {path}: {errors}')
+        return result
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         result = unreal.load_asset(path)
     else:
         result = unreal.AssetToolsHelpers.get_asset_tools().duplicate_asset(name, folder, donor)
-    editing = unreal.MaterialEditingLibrary
     with batch(result):
         bark, = [n for n in editing.get_material_expressions(result)
                  if isinstance(n, unreal.MaterialExpressionCustom)

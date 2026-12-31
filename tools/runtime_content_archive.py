@@ -3,19 +3,32 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import hashlib
+import io
 import json
 import math
+import os
 import struct
 from pathlib import Path
 from typing import BinaryIO
 
 
 MAGIC = b"ACARCH01"
-GENERATOR_CONTRACT = (
-    b"mattekar.runtime-content-archive.v1;header=256;entry=96;alignment=64;codec=none"
+# By minor version. 1.1 may store a record as an LZ4 block; a digest is always of the stored bytes.
+GENERATOR_CONTRACTS = (
+    b"mattekar.runtime-content-archive.v1;header=256;entry=96;alignment=64;codec=none",
+    b"mattekar.runtime-content-archive.v1.1;header=256;entry=96;alignment=64;codec=none|lz4-block;digest=stored",
+    # A further game data folder's archive (tools/rendition/shared_archives_v1.py): an entry with flag 1 is in
+    # the base, shared/<first 8 bytes of its header digest>.accontent, at the offset it gives there.
+    b"mattekar.runtime-content-archive.v1.2;header=256;entry=96;alignment=64;codec=none|lz4-block;digest=stored;"
+    b"flags=none|in-base;base=shared",
 )
+SHARED_MINOR = 2
+FLAG_IN_BASE = 1
+CODEC_NONE = 0
+CODEC_LZ4_BLOCK = 1
 HEADER_BYTES = 256
 ENTRY_BYTES = 96
 ALIGNMENT = 64
@@ -111,6 +124,76 @@ def _f32(value: float) -> float:
     if not math.isfinite(result):
         raise ArchiveError("ACAN v2 float32 calculation overflow")
     return result
+
+
+def unpack_lz4_block(block: bytes, raw_bytes: int) -> bytes:
+    """An LZ4 block's content (https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md)."""
+    result = bytearray()
+    position = 0
+
+    def length(nibble: int) -> int:
+        nonlocal position
+        more = 255 if nibble == 15 else 0
+        while more == 255:
+            more = block[position]
+            position += 1
+            nibble += more
+        return nibble
+
+    try:
+        while True:
+            token = block[position]
+            position += 1
+            literals = length(token >> 4)
+            if position + literals > len(block):
+                raise ArchiveError("LZ4 literals run past their block")
+            result += block[position:position + literals]
+            position += literals
+            if position == len(block):
+                break
+            offset = block[position] | block[position + 1] << 8
+            position += 2
+            count = length(token & 15) + 4
+            start = len(result) - offset
+            if offset == 0 or start < 0:
+                raise ArchiveError("LZ4 match starts before its block")
+            if len(result) + count > raw_bytes:
+                raise ArchiveError("LZ4 block unpacks to more than the recorded size")
+            if offset >= count:
+                result += result[start:start + count]
+            else:
+                result += (bytes(result[start:]) * (count // offset + 1))[:count]
+    except IndexError as exc:
+        raise ArchiveError("LZ4 block is truncated") from exc
+    if len(result) != raw_bytes:
+        raise ArchiveError("LZ4 block does not unpack to the recorded size")
+    return bytes(result)
+
+
+def open_base(path: Path) -> BinaryIO | None:
+    """The archive this one shares records with, or None for a full archive."""
+    with path.open("rb") as file:
+        header = _read_exact(file, 0, HEADER_BYTES, "header")
+    if _u16(header, 10) != SHARED_MINOR:
+        return None
+    base_id = header[232:256]
+    base = (path.parent / "shared" / f"{base_id[:8].hex()}.accontent").open("rb")
+    base_header = _read_exact(base, 0, HEADER_BYTES, "base header")
+    if (hashlib.sha256(base_header[:200]).digest() != base_header[200:232] or base_header[200:224] != base_id
+            or _u16(base_header, 10) >= SHARED_MINOR):
+        base.close()
+        raise ArchiveError("the base archive is not the one this archive names")
+    return base
+
+
+def read_payload(file: BinaryIO, entry: tuple, base: BinaryIO | None = None) -> bytes:
+    """A record's payload, unpacked. ``entry`` is what ``ENTRY`` unpacks from the index, ``base`` what
+    ``open_base`` gave."""
+    if entry[1] & FLAG_IN_BASE:
+        file = base
+    codec, offset, stored_bytes, raw_bytes = entry[4:8]
+    stored = _read_exact(file, offset, stored_bytes, "record")
+    return unpack_lz4_block(stored, raw_bytes) if codec == CODEC_LZ4_BLOCK else stored
 
 
 def _align(value: int) -> int:
@@ -651,11 +734,12 @@ def validate_archive(path: Path) -> ArchiveReport:
         raise ArchiveError("archive size is outside the supported bounds")
 
     try:
-        with resolved.open("rb") as file:
+        with contextlib.ExitStack() as stack, resolved.open("rb") as file:
             header = _read_exact(file, 0, HEADER_BYTES, "header")
             if header[:8] != MAGIC:
                 raise ArchiveError("archive magic is not ACARCH01")
-            if (_u16(header, 8), _u16(header, 10)) != (1, 0):
+            minor_version = _u16(header, 10)
+            if _u16(header, 8) != 1 or minor_version >= len(GENERATOR_CONTRACTS):
                 raise ArchiveError("archive version is unsupported")
             if _u32(header, 12) != HEADER_BYTES or _u32(header, 16) != ENTRY_BYTES:
                 raise ArchiveError("archive structure sizes are unsupported")
@@ -683,11 +767,15 @@ def validate_archive(path: Path) -> ArchiveReport:
             generator_identity = header[104:136]
             if not any(source_identity):
                 raise ArchiveError("archive identities must be non-zero")
-            if generator_identity != hashlib.sha256(GENERATOR_CONTRACT).digest():
+            if generator_identity != hashlib.sha256(GENERATOR_CONTRACTS[minor_version]).digest():
                 raise ArchiveError("generator contract identity is unsupported")
             if hashlib.sha256(header[:200]).digest() != header[200:232]:
                 raise ArchiveError("header SHA-256 mismatch")
-            _require_zero(header[232:256], "header reserved bytes")
+            if minor_version != SHARED_MINOR:
+                _require_zero(header[232:256], "header reserved bytes")
+            base = open_base(resolved)
+            if base is not None:
+                stack.callback(base.close)
 
             index = _read_exact(file, index_offset, index_bytes, "index")
             if hashlib.sha256(index).digest() != header[136:168]:
@@ -702,7 +790,7 @@ def validate_archive(path: Path) -> ArchiveReport:
 
             entries: list[ArchiveEntry] = []
             previous_key: tuple[int, int, int] | None = None
-            expected_offset = data_offset
+            expected_offset = own_end = data_offset
             kind_counts: dict[str, int] = {}
             acan_clips: dict[int, _AcanClip] = {}
             acan_cycles: list[_AcanCycle] = []
@@ -712,33 +800,40 @@ def validate_archive(path: Path) -> ArchiveReport:
                  raw_bytes, alignment, reserved, payload_hash, reserved_tail) = fields
                 if kind not in KNOWN_KINDS:
                     raise ArchiveError(f"entry {entry_number} has unknown kind {kind}")
-                if flags != 0 or codec != 0:
+                packed = codec == CODEC_LZ4_BLOCK and minor_version >= 1
+                in_base = flags == FLAG_IN_BASE and base is not None
+                if (flags != 0 and not in_base) or not (packed or codec == CODEC_NONE):
                     raise ArchiveError(f"entry {entry_number} uses unsupported flags or codec")
                 if alignment != ALIGNMENT or reserved != 0:
                     raise ArchiveError(f"entry {entry_number} has non-canonical alignment or reserved data")
                 _require_zero(reserved_tail, f"entry {entry_number} reserved bytes")
-                if stored_bytes == 0 or stored_bytes != raw_bytes or stored_bytes > MAX_RECORD_BYTES:
+                if (stored_bytes == 0 or raw_bytes > MAX_RECORD_BYTES
+                        or (stored_bytes >= raw_bytes if packed else stored_bytes != raw_bytes)):
                     raise ArchiveError(f"entry {entry_number} has invalid payload sizes")
                 key = (kind, source_id, variant)
                 if previous_key is not None and key <= previous_key:
                     raise ArchiveError("archive keys are duplicated or not strictly sorted")
                 previous_key = key
-                expected_offset = _align(expected_offset)
-                if offset != expected_offset or offset % ALIGNMENT:
+                holder = base if in_base else file
+                if not in_base:
+                    expected_offset = _align(expected_offset)
+                if (not in_base and offset != expected_offset) or offset % ALIGNMENT:
                     raise ArchiveError(f"entry {entry_number} payload extent is not canonical")
                 end = offset + stored_bytes
-                if end > file_bytes:
+                if end > (os.fstat(base.fileno()).st_size if in_base else file_bytes):
                     raise ArchiveError(f"entry {entry_number} payload is outside the archive")
-                if offset > data_offset:
-                    padding_start = data_offset if not entries else entries[-1].offset + entries[-1].stored_bytes
+                if not in_base and offset > data_offset:
+                    padding_start = own_end
                     _require_zero(
                         _read_exact(file, padding_start, offset - padding_start, "record padding"),
                         "record padding",
                     )
-                if _hash_range(file, offset, stored_bytes) != payload_hash:
+                if _hash_range(holder, offset, stored_bytes) != payload_hash:
                     raise ArchiveError(f"entry {entry_number} payload SHA-256 mismatch")
+                payload_file, payload_offset = (
+                    (io.BytesIO(read_payload(file, fields, base)), 0) if packed else (holder, offset))
                 acan = _validate_payload(
-                    file, kind, source_id, variant, offset, stored_bytes
+                    payload_file, kind, source_id, variant, payload_offset, raw_bytes
                 )
                 if isinstance(acan, _AcanClip):
                     acan_clips[acan.animation_id] = acan
@@ -747,7 +842,8 @@ def validate_archive(path: Path) -> ArchiveReport:
                 entry = ArchiveEntry(kind, source_id, variant, offset, stored_bytes,
                                      raw_bytes, payload_hash)
                 entries.append(entry)
-                expected_offset = end
+                if not in_base:
+                    expected_offset = own_end = end
                 name = KNOWN_KINDS[kind]
                 kind_counts[name] = kind_counts.get(name, 0) + 1
             if expected_offset != file_bytes:

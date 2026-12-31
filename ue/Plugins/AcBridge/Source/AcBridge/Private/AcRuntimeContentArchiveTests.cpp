@@ -12,6 +12,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Engine/Texture2D.h"
 #include "RenderingThread.h"
 #include "TextureResource.h"
@@ -636,6 +637,138 @@ bool FAcRuntimePreparePaletteRecordsTest::RunTest(const FString&)
 	}
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	IFileManager::Get().Delete(*Path);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRuntimeContentPackedArchiveTest,
+	"Mattekar.Distribution.PackedArchive",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRuntimeContentPackedArchiveTest::RunTest(const FString&)
+{
+	// The exporter writes both fixtures from the same records: one as format 1.0 did, one with LZ4 blocks (#10448).
+	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+		FPaths::ProjectDir(), TEXT(".."), TEXT("tests"), TEXT("runtime_content"), TEXT("fixtures")));
+	const FString PackedPath = Folder / TEXT("synthetic-packed.accontent");
+	FString Error;
+	const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Plain =
+		FAcRuntimeContentArchive::Load(Folder / TEXT("synthetic.accontent"), Error);
+	const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Packed = FAcRuntimeContentArchive::Load(PackedPath, Error);
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("both formats load"), Plain.IsValid() && Packed.IsValid()) ||
+		!TestTrue(TEXT("packed fixture reads"), FFileHelper::LoadFileToArray(Bytes, *PackedPath)))
+	{
+		return false;
+	}
+	const int32 RecordCount = Packed->GetRecordCount();
+	TestEqual(TEXT("both formats hold the same records"), RecordCount, Plain->GetRecordCount());
+	int32 PackedEntry = INDEX_NONE;
+	for (int32 Entry = 256; Entry < 256 + RecordCount * 96; Entry += 96)
+	{
+		const EAcRuntimeContentKind Kind = static_cast<EAcRuntimeContentKind>(ReadTestLittle32(Bytes, Entry));
+		const uint32 SourceId = ReadTestLittle32(Bytes, Entry + 4);
+		const uint32 Variant = ReadTestLittle32(Bytes, Entry + 8);
+		TArray<uint8> FromPlain;
+		TArray<uint8> FromPacked;
+		uint64 PayloadBytes = 0;
+		TestTrue(TEXT("plain record reads"), Plain->Read(Kind, SourceId, Variant, FromPlain, Error));
+		TestTrue(TEXT("packed record reads"), Packed->Read(Kind, SourceId, Variant, FromPacked, Error));
+		TestTrue(TEXT("a packed record reads as the plain one"), FromPacked == FromPlain);
+		TestTrue(TEXT("payload size reads"), Packed->GetPayloadBytes(Kind, SourceId, Variant, PayloadBytes, Error));
+		TestEqual(TEXT("payload size is the unpacked size"), PayloadBytes, static_cast<uint64>(FromPlain.Num()));
+		if (ReadTestLittle32(Bytes, Entry + 12) == 1)
+		{
+			PackedEntry = Entry;
+		}
+	}
+	if (!TestTrue(TEXT("the fixture holds a packed record"), PackedEntry != INDEX_NONE))
+	{
+		return false;
+	}
+	AddExpectedErrorPlain(TEXT("Failed to uncompress memory"), EAutomationExpectedErrorFlags::Contains, 1);
+	// A block the exporter hashed but wrote wrong: the digest passes, and unpacking must fail without reading outside it.
+	const int32 Payload = static_cast<int32>(ReadTestLittle32(Bytes, PackedEntry + 16));
+	const int32 StoredBytes = static_cast<int32>(ReadTestLittle32(Bytes, PackedEntry + 24));
+	FMemory::Memset(Bytes.GetData() + Payload, 0xff, StoredBytes);
+	uint8 Digest[32]{};
+	TestDigest(Bytes, Payload, StoredBytes, Digest);
+	FMemory::Memcpy(Bytes.GetData() + PackedEntry + 48, Digest, 32);
+	RehashTestIndexAndHeader(Bytes);
+	const FString BrokenPath =
+		FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("packed"), TEXT(".accontent"));
+	if (!TestTrue(TEXT("broken archive writes"), FFileHelper::SaveArrayToFile(Bytes, *BrokenPath)))
+	{
+		return false;
+	}
+	TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Broken = FAcRuntimeContentArchive::Load(BrokenPath, Error);
+	if (TestTrue(TEXT("the index alone cannot tell"), Broken.IsValid()))
+	{
+		TArray<uint8> Unread;
+		TestFalse(TEXT("a broken block does not read"), Broken->Read(
+			static_cast<EAcRuntimeContentKind>(ReadTestLittle32(Bytes, PackedEntry)),
+			ReadTestLittle32(Bytes, PackedEntry + 4), ReadTestLittle32(Bytes, PackedEntry + 8), Unread, Error));
+		TestEqual(TEXT("nothing is handed out"), Unread.Num(), 0);
+	}
+	Broken.Reset();
+	IFileManager::Get().Delete(*BrokenPath);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRuntimeContentSharedArchiveTest,
+	"AcBridge.RuntimeContent.SharedArchive",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** #10448: a further game data folder's archive reads the records it lacks from the default folder's, and does not open without
+ *  it. The fixture is synthetic-packed.accontent as tools/rendition/shared_archives_v1.py rewrites it, all but one record shared. */
+bool FAcRuntimeContentSharedArchiveTest::RunTest(const FString&)
+{
+	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../tests/runtime_content/fixtures"));
+	const FString BasePath = Folder / TEXT("synthetic-packed.accontent");
+	TArray<uint8> SharedBytes;
+	TArray<uint8> BaseBytes;
+	if (!TestTrue(TEXT("shared fixture reads"), FFileHelper::LoadFileToArray(SharedBytes, *(Folder / TEXT("synthetic-shared.accontent")))) ||
+		!TestTrue(TEXT("base fixture reads"), FFileHelper::LoadFileToArray(BaseBytes, *BasePath)))
+	{
+		return false;
+	}
+	const FString Scratch = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("shared"), TEXT(""));
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Scratch, false, true); };
+	const FString Path = Scratch / TEXT("further.accontent");
+	const FString Base = Scratch / TEXT("shared") / BytesToHexLower(BaseBytes.GetData() + 200, 8) + TEXT(".accontent");
+	FString Error;
+	TestTrue(TEXT("shared archive writes"), FFileHelper::SaveArrayToFile(SharedBytes, *Path));
+	TestFalse(TEXT("without its base it does not open"), FAcRuntimeContentArchive::Load(Path, Error).IsValid());
+	TestTrue(TEXT("the missing file is named"), Error.Contains(FPaths::GetCleanFilename(Base)));
+
+	TestTrue(TEXT("base writes"), FFileHelper::SaveArrayToFile(BaseBytes, *Base));
+	{
+		const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Whole = FAcRuntimeContentArchive::Load(BasePath, Error);
+		const TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Shared = FAcRuntimeContentArchive::Load(Path, Error);
+		if (!TestTrue(TEXT("both open"), Whole.IsValid() && Shared.IsValid()))
+		{
+			AddError(Error);
+			return false;
+		}
+		TestEqual(TEXT("the index is complete"), Shared->GetRecordCount(), Whole->GetRecordCount());
+		int32 InBase = 0;
+		for (int32 Entry = 256; Entry < 256 + Shared->GetRecordCount() * 96; Entry += 96)
+		{
+			const EAcRuntimeContentKind Kind = static_cast<EAcRuntimeContentKind>(SharedBytes[Entry]);
+			const uint32 SourceId = ReadTestLittle32(SharedBytes, Entry + 4);
+			const uint32 Variant = ReadTestLittle32(SharedBytes, Entry + 8);
+			TArray<uint8> FromWhole;
+			TArray<uint8> FromShared;
+			TestTrue(TEXT("whole record reads"), Whole->Read(Kind, SourceId, Variant, FromWhole, Error));
+			TestTrue(TEXT("shared record reads"), Shared->Read(Kind, SourceId, Variant, FromShared, Error));
+			TestTrue(TEXT("both give the same bytes"), FromShared == FromWhole);
+			InBase += SharedBytes[Entry + 2];
+		}
+		TestEqual(TEXT("one record is the folder's own"), InBase, Shared->GetRecordCount() - 1);
+	}
+
+	BaseBytes[210] ^= 1;
+	TestTrue(TEXT("damaged base writes"), FFileHelper::SaveArrayToFile(BaseBytes, *Base));
+	TestFalse(TEXT("a damaged base does not open"), FAcRuntimeContentArchive::Load(Path, Error).IsValid());
 	return true;
 }
 

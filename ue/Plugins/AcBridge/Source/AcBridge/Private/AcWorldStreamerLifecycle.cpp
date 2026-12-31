@@ -103,7 +103,7 @@ void UAcWorldStreamer::Initialize(UAcBridgeSubsystem& Owner)
 	State().TerrainMeshRepWaiting = MakeShared<FAcTerrainMeshRepQueue, ESPMode::ThreadSafe>();
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddWeakLambda(this,
 		[this]() { State().RetiredTerrainDistanceFieldBytes = 0; });
-	SurfaceWeather->RegisterPostGarbageCollect();
+	SurfaceWeather->RegisterGarbageCollect();
 }
 
 void UAcWorldStreamer::ReloadLocalWorldData()

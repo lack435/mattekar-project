@@ -8,8 +8,15 @@
 
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
+#include "HAL/FileManager.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "StaticMeshResources.h"
@@ -604,6 +611,119 @@ bool FAcItemReplacementRegionMapTest::RunTest(const FString&)
 		TestEqual(*FString::Printf(TEXT("texel %d takes the index its authored colour shows"), Texel), Region.Indices[Texel],
 			Matched[Texel]);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAcItemReplacementAuthoredRegionMapTest,
+	"AcBridge.Items.ReplacementAuthoredRegionMap",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// An optional palette.json + regions-skin-cloth-metal.png separates regions that share identical default colours,
+// leaves zero-alpha / zero-reach regions unpaletted, and falls back cleanly when absent, malformed, or wrong-sized.
+bool FAcItemReplacementAuthoredRegionMapTest::RunTest(const FString&)
+{
+	const FString Root = FPaths::Combine(FPaths::ProjectSavedDir(),
+		TEXT("Tests"), TEXT("AuthoredRegionMap-") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	IFileManager::Get().MakeDirectory(*Root, true);
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Root, false, true); };
+
+	auto WritePng = [](const FString& Path, int32 W, int32 H, TConstArrayView<FColor> Pixels)
+	{
+		FImage Img(W, H, ERawImageFormat::BGRA8, EGammaSpace::Linear);
+		FMemory::Memcpy(Img.RawData.GetData(), Pixels.GetData(), static_cast<SIZE_T>(W) * H * sizeof(FColor));
+		return FImageUtils::SaveImageByExtension(*Path, Img);
+	};
+
+	// Two regions with identical yellow default colours at indices [2, 4) vs [6, 8).
+	TArray<uint32> Defaults;
+	Defaults.Init(0xFF000000, 10);
+	Defaults[2] = 0xFFD0B010;
+	Defaults[3] = 0xFFE8D020;
+	Defaults[6] = 0xFFD0B010;
+	Defaults[7] = 0xFFE8D020;
+
+	FAcRuntimePaletteIndexMap Indexed;
+	Indexed.BasePaletteId = 0x04000BEF;
+	Indexed.Width = 2;
+	Indexed.Height = 2;
+	Indexed.Indices = {2, 6, 2, 6};
+	const FAcRuntimePaletteIndexMap* Maps[] = {&Indexed};
+
+	TArray<FColor> Authored;
+	Authored.Init(FColor(208, 176, 16, 255), 16);
+	AcItemReplacement::FRegionColors Colors;
+	Colors.BaseColor = Authored;
+	Colors.Width = 4;
+	Colors.Height = 4;
+	Colors.DefaultColors = Defaults;
+
+	// Absent palette.json returns false silently.
+	AcItemReplacement::FRegionMap Region;
+	TestFalse(TEXT("absent palette.json falls back"),
+		AcItemReplacement::LoadAuthoredRegionMap(Root, 0, Maps, 4, Colors, Region));
+
+	// Companion PBR maps required by AcLoadCreaturePilotPalette.
+	TArray<FColor> Dummy;
+	Dummy.Init(FColor(128, 128, 255, 255), 16);
+	for (const TCHAR* Name : {TEXT("normal.png"), TEXT("roughness.png"), TEXT("metallic.png")})
+	{
+		TestTrue(TEXT("wrote companion map"), WritePng(FPaths::Combine(Root, Name), 4, 4, Dummy));
+	}
+
+	// 4x4 region mask: row 0 = skin (R), row 1 = metal (B), row 2 = leather (remainder, reach 0), row 3 = alpha 0.
+	TArray<FColor> Mask;
+	Mask.SetNumZeroed(16);
+	for (int32 X = 0; X < 4; ++X)
+	{
+		Mask[0 * 4 + X] = FColor(255, 0, 0, 255);
+		Mask[1 * 4 + X] = FColor(0, 0, 255, 255);
+		Mask[2 * 4 + X] = FColor(0, 0, 0, 255);
+		Mask[3 * 4 + X] = FColor(255, 0, 0, 0);
+	}
+	TestTrue(TEXT("wrote region mask"), WritePng(FPaths::Combine(Root, TEXT("regions-skin-cloth-metal.png")), 4, 4, Mask));
+
+	const FString ValidJson = TEXT(R"({
+		"format": "mattekar-authored-creature-palette-2",
+		"regions": {
+			"skin": { "reach": 1.0, "reference": [0.5, 0.4, 0.05], "authored": [0.5, 0.4, 0.05], "ranges": [[2, 2]] },
+			"cloth": { "reach": 0.0 },
+			"metal": { "reach": 1.0, "reference": [0.5, 0.4, 0.05], "authored": [0.5, 0.4, 0.05], "ranges": [[6, 2]] },
+			"leather": { "reach": 0.0 }
+		}
+	})");
+	TestTrue(TEXT("wrote valid palette.json"),
+		FFileHelper::SaveStringToFile(ValidJson, *FPaths::Combine(Root, TEXT("palette.json"))));
+
+	if (TestTrue(TEXT("authored region map builds"),
+		AcItemReplacement::LoadAuthoredRegionMap(Root, 0, Maps, 4, Colors, Region)))
+	{
+		TestEqual(TEXT("base palette preserved"), Region.BasePaletteId, 0x04000BEFu);
+		const uint16 None = AcItemReplacement::FRegionMap::NoIndex;
+		for (int32 X = 0; X < 4; ++X)
+		{
+			TestEqual(TEXT("skin stays in [2,4)"), Region.Indices[0 * 4 + X], static_cast<uint16>(2));
+			TestEqual(TEXT("metal stays in [6,8)"), Region.Indices[1 * 4 + X], static_cast<uint16>(6));
+			TestEqual(TEXT("zero-reach leather stays NoIndex"), Region.Indices[2 * 4 + X], None);
+			TestEqual(TEXT("zero-alpha stays NoIndex"), Region.Indices[3 * 4 + X], None);
+		}
+	}
+
+	// Wrong-size / aspect mask falls back cleanly.
+	TArray<FColor> WrongAspect;
+	WrongAspect.Init(FColor(255, 0, 0, 255), 8);
+	TestTrue(TEXT("wrote wrong-aspect mask"),
+		WritePng(FPaths::Combine(Root, TEXT("regions-skin-cloth-metal.png")), 4, 2, WrongAspect));
+	TestFalse(TEXT("wrong-aspect mask falls back"),
+		AcItemReplacement::LoadAuthoredRegionMap(Root, 0, Maps, 4, Colors, Region));
+
+	// Malformed palette.json falls back cleanly.
+	TestTrue(TEXT("wrote valid mask back"),
+		WritePng(FPaths::Combine(Root, TEXT("regions-skin-cloth-metal.png")), 4, 4, Mask));
+	TestTrue(TEXT("wrote malformed palette.json"),
+		FFileHelper::SaveStringToFile(TEXT("{not valid"), *FPaths::Combine(Root, TEXT("palette.json"))));
+	TestFalse(TEXT("malformed palette.json falls back"),
+		AcItemReplacement::LoadAuthoredRegionMap(Root, 0, Maps, 4, Colors, Region));
 	return true;
 }
 

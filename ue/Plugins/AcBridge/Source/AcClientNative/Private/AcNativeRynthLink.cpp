@@ -252,6 +252,7 @@ void FAcNativeRynthLink::Close(const TCHAR* Reason, double Now, FAcRynthLinkRequ
 	CommandPrefixes.clear();
 	Plugins.Reset();
 	OptionalPlugins.Reset();
+	bTakesCoordinateClicks = false;
 }
 
 void FAcNativeRynthLink::Flush(double Now, FAcRynthLinkRequests& OutRequests)
@@ -390,7 +391,9 @@ void FAcNativeRynthLink::Dispatch(const RynthFrames::FFrame& Frame, FAcRynthLink
 		OptionalPlugins = ReadAckStrings(*Ack, TEXT("optionalPlugins"));
 		UE_LOG(LogAcRynthLink, Log, TEXT("RynthLink: Rynth accepted the hello with %d command prefixes; running [%s], could also run [%s]."),
 			static_cast<int32>(CommandPrefixes.size()), *FString::Join(Plugins, TEXT(", ")), *FString::Join(OptionalPlugins, TEXT(", ")));
-		const bool bRynthReplays = ReadAckStrings(*Ack, TEXT("features")).Contains(TEXT("replay"));
+		const TArray<FString> Features = ReadAckStrings(*Ack, TEXT("features"));
+		const bool bRynthReplays = Features.Contains(TEXT("replay"));
+		bTakesCoordinateClicks = Features.Contains(TEXT("coordinate_click"));
 		if (State != EState::Ready)
 		{
 			State = EState::Ready;

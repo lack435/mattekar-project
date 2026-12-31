@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -132,7 +133,7 @@ public class CodexDialog : Window
         CodexDialog dialog = new("Terms and licences", "Terms and licences", null, width: 700);
         dialog.AddContent(new TextBox
         {
-            Text = Embedded("TERMS.md").TrimEnd() + "\n\n" + new string('=', 60) + "\n\n" + LicenceText(),
+            Text = WithoutMarkdown(Embedded("TERMS.md")).TrimEnd() + "\n\n" + new string('=', 60) + "\n\n" + LicenceText(),
             IsReadOnly = true,
             Height = 340,
             // Most texts are wrapped at 80 to 88 columns already, which fit; the .NET notices have
@@ -145,6 +146,10 @@ public class CodexDialog : Window
         dialog.AddButton("Close", "close", primary: true, isDefault: true, isCancel: true);
         return dialog;
     }
+
+    /// <summary>The terms' Markdown as plain text: headings, bold and code lose their marks; bullets keep theirs.</summary>
+    internal static string WithoutMarkdown(string text) =>
+        Regex.Replace(text, @"^#+ +|\*\*|`", "", RegexOptions.Multiline);
 
     internal static string LicenceText()
     {

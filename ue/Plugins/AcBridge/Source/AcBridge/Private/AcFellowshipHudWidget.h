@@ -85,6 +85,7 @@ public:
 	void OpenMemberActions(int32 Index);
 
 protected:
+	virtual bool PaintsFromCache() const override { return true; }
 	TSharedRef<SWidget> RebuildWidget() override;
 	void NativeConstruct() override;
 	void NativeDestruct() override;

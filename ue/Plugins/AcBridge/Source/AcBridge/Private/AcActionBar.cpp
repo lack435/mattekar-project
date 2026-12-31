@@ -65,6 +65,11 @@ UAcActionBarWidget::UAcActionBarWidget(const FObjectInitializer& ObjectInitializ
 	HudPanelId = TEXT("ActionBar");
 }
 
+UWidget* UAcActionBarWidget::GetSpellCells() const
+{
+	return SpellSlots;
+}
+
 void UAcActionBarWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -328,6 +333,9 @@ void UAcActionBarWidget::HandleActionBarChanged(const FAcUiActionBarState& Actio
 void UAcActionBarWidget::ApplyActionBar(const FAcUiActionBarState& NewActionBar)
 {
 	const FAcUiActionBarState& ActionBar = ActionBarDomain ? ActionBarDomain->AsShown(NewActionBar) : NewActionBar;
+	bNoTabHasSpells = ActionBar.bValid && ActionBar.bSpellsValid && !ActionBar.Tabs.ContainsByPredicate(
+		[](const FAcUiActionBarTab& Tab) { return !Tab.Spells.IsEmpty(); });
+	RefreshSpellTip();
 	if (!IsSplitView())
 	{
 		bSplitViewShown = false;
@@ -749,6 +757,7 @@ TSharedRef<SWidget> UAcActionBarWidget::RebuildWidget()
 			AreaSlot->SetHorizontalAlignment(HAlign_Left);
 			AreaSlot->SetVerticalAlignment(VAlign_Top);
 		}
+		BuildSpellTip(*SpellBody);
 		// #2412, #2536: an arrow at each end of the bar selects the previous or next spell. On a classic row they sit
 		// level with the slots, outside the scroll box, so they stay put while a long tab scrolls; otherwise they flank
 		// the strip in the header, or on a compact bar take the line under its stepper (ArrangeTabControls).

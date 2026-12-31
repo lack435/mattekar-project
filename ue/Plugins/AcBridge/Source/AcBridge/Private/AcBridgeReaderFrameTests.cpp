@@ -1,4 +1,5 @@
 #include "AcBridgeReader.h"
+#include "AcNativePaletteStamps.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "HAL/UnrealMemory.h"
@@ -172,6 +173,43 @@ bool FAcBridgeReaderFrameCopyRejectsAndClampsTest::RunTest(const FString&)
 		TestTrue(TEXT("Empty frame copies no palettes"),
 			PrefixDiffers(F.Out->palettes, F.Source->palettes, 1));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcBridgeReaderHeldPalettesTest,
+	"Mattekar.Bridge.Reader.HeldPalettes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcBridgeReaderHeldPalettesTest::RunTest(const FString&)
+{
+	using namespace AcBridgeFrameCopyTestPrivate;
+	FFixture F;
+	FAcNativePaletteStamps SourceStamps;
+	FAcNativePaletteStamps OutStamps;
+	SourceStamps.Slots[0] = 1;
+	SourceStamps.Slots[1] = 2; // Slot 2 is not numbered.
+	const auto Copy = [&F, &SourceStamps, &OutStamps]()
+	{
+		return FAcBridgeReader::CopyPublishedFrame(*F.Source, *F.Out, nullptr, nullptr, nullptr, nullptr, nullptr,
+			nullptr, &SourceStamps, &OutStamps);
+	};
+	TestTrue(TEXT("The first copy"), Copy());
+	TestTrue(TEXT("Every palette arrives"), PrefixEqual(F.Out->palettes, F.Source->palettes, 3));
+
+	const uint32 Held = F.Out->palettes[0].colors[5];
+	for (uint32 Slot = 0; Slot < 3; ++Slot)
+	{
+		F.Source->palettes[Slot].colors[5] ^= 0xFFu;
+	}
+	SourceStamps.Slots[1] = 3;
+	TestTrue(TEXT("The next copy"), Copy());
+	TestEqual(TEXT("A palette Out holds is not copied"), F.Out->palettes[0].colors[5], Held);
+	TestEqual(TEXT("A new one is"), F.Out->palettes[1].colors[5], F.Source->palettes[1].colors[5]);
+	TestEqual(TEXT("One without a number is"), F.Out->palettes[2].colors[5], F.Source->palettes[2].colors[5]);
+
+	OutStamps = {};
+	TestTrue(TEXT("A copy into a buffer nothing is known of"), Copy());
+	TestTrue(TEXT("Every palette arrives again"), PrefixEqual(F.Out->palettes, F.Source->palettes, 3));
 	return true;
 }
 

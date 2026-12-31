@@ -272,7 +272,7 @@ namespace
 	}
 }
 
-// The frame generators the last Apply chose, and whether a caller holds them off for now
+// The frame generators the last Apply chose, and the callers that hold them off for now
 // (AcUpscalerPolicy::SetFrameGenerationSuspended). Zero frames means that generator is off.
 namespace
 {
@@ -284,7 +284,7 @@ struct FFrameGenerators
 };
 }
 static FFrameGenerators ChosenFrameGenerators;
-static bool bFrameGenerationSuspended = false;
+static uint8 FrameGenerationHolders = 0;
 
 static void DisableFrameGenerators(const FFrameGenerators& Keep)
 {
@@ -732,7 +732,7 @@ namespace AcUpscalerPolicy
 		ChosenFrameGenerators.bFsr = bFsrFgActive;
 		ChosenFrameGenerators.XessFrames = bXessFgActive ? XessGeneratedFrames(R.XessFrameGeneration) : 0;
 		// While suspended every generator stays off; the choice above comes back on resume.
-		const FFrameGenerators Running = bFrameGenerationSuspended ? FFrameGenerators{} : ChosenFrameGenerators;
+		const FFrameGenerators Running = FrameGenerationHolders ? FFrameGenerators{} : ChosenFrameGenerators;
 		// Frame generators off BEFORE the upscalers move, so no frame runs a generator whose
 		// reconstructor has just been switched away; the winner comes back on at the end.
 		DisableFrameGenerators(Running);
@@ -890,13 +890,24 @@ namespace AcUpscalerPolicy
 		return NotRunning && NotRunning->GetInt() != 0;
 	}
 
-	void SetFrameGenerationSuspended(bool bSuspended)
+#if WITH_DEV_AUTOMATION_TESTS
+	bool IsFrameGenerationSuspendedForTests()
 	{
-		if (bFrameGenerationSuspended == bSuspended)
+		return FrameGenerationHolders != 0;
+	}
+#endif
+
+	void SetFrameGenerationSuspended(EFrameGenerationHolder Holder, bool bHolds)
+	{
+		const uint8 Bit = static_cast<uint8>(Holder);
+		const uint8 Holders = bHolds ? FrameGenerationHolders | Bit : FrameGenerationHolders & ~Bit;
+		const bool bSuspended = Holders != 0;
+		const bool bChanged = bSuspended != (FrameGenerationHolders != 0);
+		FrameGenerationHolders = Holders;
+		if (!bChanged)
 		{
 			return;
 		}
-		bFrameGenerationSuspended = bSuspended;
 		if (bSuspended)
 		{
 			DisableFrameGenerators(FFrameGenerators{});

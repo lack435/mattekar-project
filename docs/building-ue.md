@@ -456,6 +456,18 @@ written.
     ready, 2 wears the fallback material. Procedural meshes never ask for their own pipelines; ask
     ahead for them as `AcRegionalScenery.cpp` does. All inside `WITH_EDITOR`, `.cpp`-only
     (`RHI`, `Engine`).
+  - `keep-amd-pipelines-10379` -- AMD keeps prepared pipelines in memory while a loaded material
+    uses them, as NVIDIA and Qualcomm do in stock UE. Its driver cache can miss at the first draw
+    and compile all over again, up to 1.7 s (#10366). A render-state recreate, such as the first
+    frame with FSR, holds the old pipelines for 30 s so that the same ones are not compiled twice.
+    The same branch (#10109) gives a custom render pass a velocity target of its own, because the
+    prepared pipelines have one, and prepares the pipeline that lays an after-motion-blur effect
+    over the finished picture. Not measured: 8 GB AMD, NVIDIA, Intel. `.cpp`-only (`RHI`,
+    `Engine`, `Renderer`).
+  - `fix/preprocessor-edit-distance-10527` -- an unknown directive in a custom material expression
+    reports an error instead of closing the editor: the shader preprocessor's search for the closest
+    known directive failed its own assertion (#10527). Epic's `ue5-main` still has it (2026-12). One
+    `.c` file (`ShaderPreprocessor`, editor only).
 
   **Upgrading to a new upstream tag:** in `engine/` (Git Bash), with `release` checked
   out and fast-forwarded, fetch the tag and take the patched files from git. `<cur>` is

@@ -10,7 +10,6 @@
 #include "RHIGlobals.h"
 #include "StaticParameterSet.h"
 #include "Util/AcMeshPipelines.h"
-#include "Util/AcRendererPipelines.h"
 
 static void LoadRegionVariants(UMaterialInterface* SplatMaterial, const TCHAR* Region,
 bool bRegionalLayers, TArray<TObjectPtr<UMaterialInterface>>& Variants)
@@ -119,25 +118,9 @@ void UAcAssetLibrary::RequestEntryPipelines(uint8 Tier)
 	{
 		return;
 	}
-	const bool bFirst = RequestedEntryTier == INDEX_NONE;
 	RequestedEntryTier = Tier;
 	// NonVolcanicTerrainVariants is requested on demand by areas that actually show obsidian ground (#9798).
 	RequestPlainGround(Tier);
-	if (!FApp::CanEverRender() || !PipelineStateCache::IsPSOPrecachingEnabled())
-	{
-		return;
-	}
-	if (bFirst)
-	{
-		const FSoftObjectPath CloudPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcVolumetricCloud.M_AcVolumetricCloud"));
-		UAssetManager::GetStreamableManager().RequestAsyncLoad(CloudPath, FStreamableDelegate::CreateWeakLambda(this, [CloudPath]()
-		{
-			if (const UMaterialInterface* Clouds = Cast<UMaterialInterface>(CloudPath.ResolveObject()))
-			{
-				AcRendererPipelines::RequestClouds(*Clouds);
-			}
-		}));
-	}
 }
 
 void UAcAssetLibrary::RequestTownInteriorPipelines()

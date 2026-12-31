@@ -15,17 +15,18 @@ public readonly record struct DownloadProgress(long Done, long Total, string Lab
     internal double Percent => Download is > 0 ? 100.0 * Math.Min(Received, Download.Value) / Download.Value
         : Total > 0 ? 100.0 * Done / Total : 0;
 
-    /// <summary>The progress line's text: the megabytes still to come, or none when nothing is downloaded.</summary>
+    /// <summary>The progress line's text: the megabytes first, as the largest files finish last and most of the
+    /// files are done long before most of the download is. No megabytes when nothing is downloaded.</summary>
     internal string Describe()
     {
         // Rounded as the prompt rounds, so the two show the same total.
         static string MegaBytes(long bytes) => Math.Round(bytes / (double)(1 << 20)).ToString("N0");
         return Download switch
         {
-            null => $"{Label} ({Done >> 20:N0} of {Total >> 20:N0} MB)",
+            null => $"{Done >> 20:N0} of {Total >> 20:N0} MB ({Label})",
             0 => Label,
-            < 1 << 20 => $"{Label} (under 1 MB)",
-            long download => $"{Label} ({MegaBytes(Math.Min(Received, download))} of {MegaBytes(download)} MB)",
+            < 1 << 20 => $"under 1 MB ({Label})",
+            long download => $"{MegaBytes(Math.Min(Received, download))} of {MegaBytes(download)} MB ({Label})",
         };
     }
 }
@@ -70,6 +71,7 @@ public sealed partial class ChannelInstaller
         string destination, int workers, CancellationToken ct, InstallSeed? seed,
         BandwidthThrottle? throttle = null, int? pieceWorkers = null, BlockFetch? blocks = null, bool countDownload = false)
     {
+        throttle ??= Throttle;
         Directory.CreateDirectory(destination);
         RequireNoReparsePoint(destination);
         RemoveTemporaryFiles(destination, files);
@@ -273,8 +275,8 @@ public sealed partial class ChannelInstaller
             long bytes = meter.Received;
             TimeSpan now = clock.Elapsed;
             Note?.Invoke(
-                $"download: {completed():N0} of {objectCount:N0} objects, {bytes / 1e6:N0} MB received in "
-                + $"{now.TotalSeconds:N0} s: {DescribeRate(bytes - lastBytes, now - lastTime)} over the last "
+                $"download: {bytes / 1e6:N0} MB received in {now.TotalSeconds:N0} s ({completed():N0} of "
+                + $"{objectCount:N0} objects done): {DescribeRate(bytes - lastBytes, now - lastTime)} over the last "
                 + $"{(now - lastTime).TotalSeconds:N0} s, {DescribeRate(bytes, now)} overall");
             lastBytes = bytes;
             lastTime = now;

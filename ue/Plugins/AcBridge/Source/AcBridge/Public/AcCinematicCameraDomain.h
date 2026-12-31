@@ -44,6 +44,12 @@ public:
 	 */
 	bool StartFreeCamera(FString& OutError);
 	void StopFreeCamera();
+	/** Start or land the free camera (F8 during Play in the editor). False when it could not start. */
+	bool ToggleFreeCamera(FString& OutError);
+	/** The free camera drives the view. It draws as the follow camera does, with no lens of its own, unlike a path. */
+	bool IsFreeCamera() const { return bFreeCamera; }
+	/** The free camera took off from Original View's lens, whose field of view holds the width of the picture. */
+	bool UsesOriginalViewLens() const { return bFreeCamera && bFreeOriginalViewLens; }
 	/**
 	 * Clean feed for capture: 1 hides the HUD panels, nameplates, selection markers, damage numbers and the
 	 * cursor; 2 the same but keeps damage numbers; 0 restores everything exactly as it was. Refused out of
@@ -59,6 +65,7 @@ public:
 
 private:
 	friend class FAcCinematicCleanFeedTest;
+	friend class FAcFreeCameraPictureTest;
 
 	void StopPath();
 	void TickFreeCamera(const FAcFrameContextV2& Ctx, float Dt);
@@ -103,6 +110,7 @@ private:
 
 	/** The free camera's pose in absolute world cm (independent of origin rebasing). */
 	bool bFreeCamera = false;
+	bool bFreeOriginalViewLens = false;
 	FAcCinematicPose FreePoseAbsolute;
 	/** The mouse wheel's flight-speed scale; kept between flights, as the editor keeps its camera speed. */
 	double FreeSpeedScale = 1.0;

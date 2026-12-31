@@ -1,27 +1,29 @@
 {
-    "asset_id":  "spring-flowers",
-    "authors":  [
-                    "Mattekar project contributors"
-                ],
-    "spdx_license":  "MIT",
-    "provenance":  "ProjectAuthored",
-    "source_files":  [
-                         "scripts/blender/generate_spring_ground.py"
-                     ],
-    "payloads":  {
-                     "ButtercupBud.json":  "6fdc095275491fab21c8a1cf41d8dbb99534fd3261657669c2b11cd089d06ea1",
-                     "ButtercupCore.json":  "90b77ff8a885c92d17ecfe48d0aa1db8c5fcf52ca2f6d6004e22f02a85f635b7",
-                     "ButtercupEdge.json":  "c6ad0627a628506c12dc7e74afd9410a883329938214a6c41d554246ae973a10",
-                     "PoppyBud.json":  "dc5520863da3eca1c5d4542bf70179fe15e938e4293306a7a7fe07ec7887a829",
-                     "PoppyCore.json":  "40a457ed375af19fc8ee6fc119c78182f9b0abf63678c5b9924ed06d381d21e8",
-                     "PoppyEdge.json":  "cf67fe3e1995a6a87c67460f11202a8b1ce21dccdb415dc0fbeb35943092f5e5",
-                     "RiverBlueBud.json":  "ab3036f5c07e464c920565e0d3141c46f88608bf7c2220ef1159b8cd1ff761f5",
-                     "RiverBlueCore.json":  "67d03d040ed062fd89a52c2890ce461e92ba249c13041d43361bee8a76545889",
-                     "RiverBlueEdge.json":  "e2b26880c9601e6888a9331b045e8a019f6d30d81a086e6693de67f2769877bf",
-                     "Sage.json":  "544081bd37f4cd15e299928a4a64eea4c4fdbd28252225a5f10c759af8859133",
-                     "StitchwortBud.json":  "235a4e495513fbd2d123ecfb7fab316d712b52e879153db7379fff621062c49d",
-                     "StitchwortCore.json":  "826d9f6f73d3fdab574f84619d475a6b5cca87c3d8e2725f2b98bf9ed9fb275f",
-                     "StitchwortEdge.json":  "b0b2af5e29802cd8580e9362fed4009185ca28a93946734ab77ae7d903c7646e",
-                     "T_SpringFlowers.tga":  "f5c3567e83417e80cfef741cac341711ce0b8880ef732a2d255a4e607f9f54c8"
-                 }
+    "asset_id": "spring-flowers",
+    "authors": [
+        "Mattekar project contributors"
+    ],
+    "spdx_license": "MIT",
+    "provenance": "ProjectAuthored",
+    "source_files": [
+        "scripts/blender/generate_spring_flowers.py",
+        "scripts/blender/generate_spring_ground.py",
+        "scripts/blender/spring_botanical_atlas.py"
+    ],
+    "payloads": {
+        "ButtercupBud.json": "29375eed120a345c3ce3429a95ec1dfa8da0bbc0998bd7b7434287c46c47e012",
+        "ButtercupCore.json": "bf46e733bc4a6b6ceb66931e65f2225d6f1d0961c6dbf0c7281cb14df911959a",
+        "ButtercupEdge.json": "ac4da6978ebef0fe6918783ca7b08fdf4576f9f531089cf5c7749b7ddadb00a0",
+        "PoppyBud.json": "7dfd77787861961b04e5e05324b4c8403a915de74e50d9957ca15e21fed7e35f",
+        "PoppyCore.json": "592715b2b2d174c4a61fe7a6e6afb0cdc0b0a02cc154279ebc5e845a501f86f5",
+        "PoppyEdge.json": "607a2d781d168d41072150bb948b795a909e4c8192da87b9d47fe69dc318b202",
+        "RiverBlueBud.json": "32377f38eb2f4c9e8d59726468698d9fd283443f31c411f509cb78a1953b462b",
+        "RiverBlueCore.json": "d7f4c80d6d2083ca4cc1b7c070d5632d511001c48487d5736c769c5b1f091e9c",
+        "RiverBlueEdge.json": "2e932439e3e92a7f3aa2ad3d46ae1d4102adee7e1a9f19173af93c5ac9298d88",
+        "Sage.json": "e77e633115011ae0e09e42a8adeb4798c9db943502e75db8da180be828f35d88",
+        "StitchwortBud.json": "d682bedf464a5fbfb816e88a195fbf5c36d84ef29a944eaa03add2f4188cd440",
+        "StitchwortCore.json": "3e4eea771739826a4e3d980283021d63d8c512800b618a6c3dfdde6b43109d97",
+        "StitchwortEdge.json": "bc22bfaebd215e182278ae340ec8f72a6b8ab4917e7bbecd11433a3ccf535027",
+        "T_SpringFlowers.tga": "03c638852c66b83c97b2fb079289a8e01fa2b71779f27b8437234fe3f243496c"
+    }
 }

@@ -52,6 +52,8 @@ namespace
 	// The level a click on a region's name zooms to: the closest overview, where no region is named
 	// and the region's towns and landmarks take over (#2592).
 	constexpr int32 RegionZoomLevel = 4;
+	/** How far out the Map stands at most when it shows a place (ShowPlace): the land around it is still known. */
+	constexpr int32 PlaceZoomLevel = 2;
 
 
 	TAutoConsoleVariable<FString> CVarMapPackPath(
@@ -317,7 +319,8 @@ void UMattekarMapSubsystem::ActivatePoiFeature(const FMattekarMapPoiFeature& Fea
 
 void UMattekarMapSubsystem::ClearPoiSelection()
 {
-	if (FocusedPoiId.IsEmpty() && PinnedPoiId.IsEmpty()) return;
+	if (FocusedPoiId.IsEmpty() && PinnedPoiId.IsEmpty() && !PlaceMark) return;
+	PlaceMark.Reset();
 	FocusedPoiId.Reset();
 	PinnedPoiId.Reset();
 	if (Model != nullptr) Model->OnChanged.Broadcast();
@@ -823,9 +826,40 @@ bool UMattekarMapSubsystem::OpenMap()
 	return true;
 }
 
+bool UMattekarMapSubsystem::ShowPlace(double EastWest, double NorthSouth)
+{
+	FMattekarMapPlaceMark Mark;
+	Mark.EastWest = EastWest;
+	Mark.NorthSouth = NorthSouth;
+	if (!Model || !AcMapCoordinates::IsWithinContentExtent(EastWest, NorthSouth) ||
+		!AcMapCoordinates::ToNormalized(EastWest, NorthSouth, Mark.Normalized))
+	{
+		return false;
+	}
+	// Set before the window opens, so that it opens on Dereth, not on the dungeon the player stands in.
+	PlaceMark = Mark;
+	if (!OpenMap())
+	{
+		PlaceMark.Reset();
+		return false;
+	}
+	MapWindow->ShowMapTab(false);
+	if (UAcUiWindowManager* WindowManager = UAcUiWindowManager::Get(GetWorld()))
+	{
+		WindowManager->BringForward(MapWindow->GetHudPanelId());
+	}
+	Model->SetFollowPlayer(false);
+	Model->SetCenterNormalized(Mark.Normalized);
+	bFlyToRequested = true;
+	Model->SetZoomLevel(FMath::Min(Model->GetZoomLevel(), PlaceZoomLevel));
+	Model->OnChanged.Broadcast();
+	return true;
+}
+
 void UMattekarMapSubsystem::CloseMap()
 {
 	bOpenRequested = false;
+	PlaceMark.Reset();
 	// The status line reports what was just done in the window: a reopened Map starts without it.
 	SetMarkerPlayerMessage(TEXT(""), false);
 	SetHoveredPoi(FString());

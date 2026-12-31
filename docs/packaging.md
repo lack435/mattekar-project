@@ -326,7 +326,10 @@ the Shipping build, the publish of what changed, the install, the launch smoke a
   installer would (must be refused). Before that run it writes a `MattekarHost.cfg` at the
   install root with one harmless setting whose effect the host logs; the new version's
   `MattekarHost.log` must name that file as read and show the effect. The report lists each
-  run's config lines from `MattekarHost.log`.
+  run's config lines from `MattekarHost.log`. Last it moves the install (`--move-to`, into
+  `moved` beside it), plays it once from there and closes it: the old copy must be gone within
+  two and a half minutes and `move.log` must say so (#10464; `tools/rehearsal_move.py`). The
+  install the phase started from is then gone, so run it again with `--from install`.
 
 A rehearsal bundle is built from whatever clean commit is checked out:
 `make_product_bundle.py --rehearsal` skips the public source proof and
@@ -527,7 +530,9 @@ versions\<v>\python\python.exe versions\<v>\tools\rendition\cookless_content_pac
   Base fails with nothing changed.
 - **Shared cache:** `--cache` keeps the DAT-export corpora (`AcAssets\`), export manifests
   (`export-source\`), the export cache (`export-cache-v1.json`), the scoped Base and the
-  Local work area (`local-work\`) in one folder every installed version shares.
+  Local work area (`local-work\`) in one folder every installed version shares, one such folder
+  for each DAT source (`dat-sources\<slot>\`). The same names directly in `--cache` are from
+  before the slots; the first source that finishes deletes them (#10448).
 - **Portable fingerprints:** export steps are fingerprinted with the version folder, its
   Python, the cache and the DAT folder replaced by placeholders, so a second version
   reuses every export step unless the DATs, datpipe or a producer input changed. A Python

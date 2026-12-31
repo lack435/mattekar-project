@@ -2,6 +2,7 @@
 
 #include "AcBridgeSubsystem.h"
 #include "AcFrameContext.h"
+#include "AcInventoryDomain.h"
 #include "AcLegacyViewDomain.h"
 #include "AcNotificationsWidget.h"
 #include "AcOriginalViewUiAppearance.h"
@@ -9,10 +10,13 @@
 #include "AcUiModel.h"
 #include "AcUiWindowManager.h"
 #include "AcUiZBands.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "Kit/AcUiContextMenu.h"
+#include "Layout/SlateRect.h"
 
 void UAcNotificationsDomain::Initialize(UAcBridgeSubsystem& Owner)
 {
@@ -63,9 +67,26 @@ void UAcNotificationsDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	if (Widget != nullptr)
 	{
 		// Outside the world the character list or the lobby fills the screen.
-		const int32 ZOrder = Ctx.bInWorld ? AcUiZBands::Notifications : AcUiZBands::NotificationsOverShells;
+		const int32 ZOrder = Ctx.bInWorld ? AcUiZBands::GameMessages : AcUiZBands::NotificationsOverShells;
 		Widget->ConfigureHudViewportZOrders(ZOrder, ZOrder);
 		Widget->ShowLines(Stack.GetLines());
+		TArray<FBox2D> Behind;
+		if (const UAcUiWindowManager* Manager = Ctx.bInWorld && !Stack.IsEmpty()
+			? Subsystem->GetDomain<UAcUiWindowManager>() : nullptr)
+		{
+			TArray<FBox2D> Windows;
+			UAcNotificationsWidget::GatherWindows(Manager->GetStack(), Windows);
+			Manager->GatherOtherHudFrames(*Widget, Behind);
+			Behind.Append(Windows);
+			FSlateRect Menu;
+			if (const UAcUiContextMenu* Open = UAcUiContextMenu::GetOpenMenu(); Open && Open->GetOpenRect(Menu))
+			{
+				Behind.Add(Widget->ToLayoutUnits(Menu));
+			}
+		}
+		const float Scale = UWidgetLayoutLibrary::GetViewportScale(Widget);
+		Widget->PlateOver(Behind,
+			Scale > 0.0f ? UWidgetLayoutLibrary::GetViewportSize(Widget) / Scale : FVector2D::ZeroVector);
 	}
 }
 
@@ -95,29 +116,32 @@ void UAcNotificationsDomain::ShowChatRefusal(const FString& Text)
 	Stack.PushChatRefusal(MoveTemp(Line));
 }
 
-bool UAcNotificationsDomain::ShapeGameLine(const FAcUiSystemMessage& Message, FText& OutText)
+bool UAcNotificationsDomain::ShapeGameLine(const FAcUiSystemMessage& Message, bool bInventoryOpen, FText& OutText)
 {
 	// The game's own words, unchanged (F6b Q2). A later filter or reword goes here.
 	OutText = FText::FromString(Message.Text);
-	return !Message.Text.IsEmpty();
+	return !Message.Text.IsEmpty() && !(Message.bGiftRefusal && bInventoryOpen);
 }
 
 void UAcNotificationsDomain::AddGameLine(const FAcUiSystemMessage& Message)
 {
-	FText Text;
-	if (!Message.bScreen || !ShapeGameLine(Message, Text))
+	if (!Message.bScreen || Message.Text.IsEmpty())
 	{
 		return;
 	}
+	const UAcInventoryDomain* Inventory = Subsystem ? Subsystem->GetDomain<UAcInventoryDomain>() : nullptr;
 	FAcNotificationLine Line;
-	Line.Text = MoveTemp(Text);
+	const bool bShown = ShapeGameLine(Message, Inventory && Inventory->IsInventoryVisible(), Line.Text);
 	Line.Source = EAcNotificationSource::Game;
 	Line.ChatType = Message.ChatType;
 	if (Message.ChatType == 0x1A)
 	{
 		RetailStack.Push(Line);
 	}
-	Stack.Push(MoveTemp(Line));
+	if (bShown)
+	{
+		Stack.Push(MoveTemp(Line));
+	}
 }
 
 void UAcNotificationsDomain::HandleSystemMessage(const FAcUiSystemMessage& Message)

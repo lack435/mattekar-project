@@ -167,7 +167,10 @@ but 300 drawn frames of the game world in a row were not interpolated. A third p
 `FFXFrameInterpolationCustomPresent.{h,cpp}` (#10107): without AMD's swapchain override, the calls
 that switch interpolation off lacked the flag the switch-on call sets
 (`FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY`), so `ffxConfigure` failed and a check
-stopped the game on the first frame that was not interpolated. Apart from those,
+stopped the game on the first frame that was not interpolated. A fourth patch, in
+`FFXFrameInterpolation.{h,cpp}` (#10491): frames drawn while the game window is minimized do not count
+as not interpolated, and the first generated frame after a window changes size, which still has the old
+size, is copied only where both overlap (upstream asserts that the sizes are equal). Apart from those,
 a byte-for-byte copy is always one `vendor-fsr` away from the pinned package.
 
 Both vendors ship their features ENABLED by default. `ue/Config/DefaultEngine.ini` pins the

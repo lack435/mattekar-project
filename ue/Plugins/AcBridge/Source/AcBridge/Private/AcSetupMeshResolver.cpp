@@ -212,6 +212,10 @@ bool UAcSetupMeshResolver::BuildSetupMeshPlan(
 	if (OutRuntimeRouteId) { OutRuntimeRouteId->Reset(); }
 	if (OutRepresentationResolution) { *OutRepresentationResolution = {}; }
 	const FString SemanticKey = AcAssetLibraryPrivate::SetupMeshSemanticKey(SetupId, PlacementVariant);
+	// The corpus holds a held item's wield poses, but not the further shapes Remastered gives a tree (#10550).
+	const bool bCorpusLacksVariant = PlacementVariant.IsSet() && Owner->RuntimeContentCache &&
+		Owner->bRuntimeContentReady &&
+		!Owner->RuntimeContentCache->ContainsBoundStaticMesh(SetupId, PlacementVariant.GetValue());
 	if (FailedSetupMeshCache.Epoch() != OutCatalogEpoch)
 	{
 		ResetFailedSetupMeshRepresentations(OutCatalogEpoch);
@@ -276,10 +280,11 @@ bool UAcSetupMeshResolver::BuildSetupMeshPlan(
 		FMattekarExactArchiveArtifactV1 CorpusArtifact;
 		// The runtime corpus carries the canonical mesh and, for a wielded item, a per-placement wield
 		// variant (issue #1515). ResolveMirroredMesh already normalized a placement the corpus does not
-		// carry back to canonical, so a still-set PlacementVariant here names a variant record that
-		// exists; either way the self-contained corpus route serves it (the imported cooked variant is
-		// retired for every cookless session -- ADR 0033).
-		const bool bAllowRuntimeCorpusRoute = !PlacementVariant.IsSet() || bCooklessRuntime;
+		// carry back to canonical, but a streamed tree's variant names a shape only its Remastered model
+		// has. The self-contained corpus route serves the variants that exist (the imported cooked
+		// variant is retired for every cookless session -- ADR 0033).
+		const bool bAllowRuntimeCorpusRoute =
+			!PlacementVariant.IsSet() || (bCooklessRuntime && !bCorpusLacksVariant);
 		if (Owner->RuntimeContentCache && Owner->bRuntimeContentReady && bAllowRuntimeCorpusRoute &&
 			AcAssetLibraryPrivate::BuildSetupMeshCorpusArtifact(CorpusArtifact))
 		{
@@ -309,6 +314,13 @@ bool UAcSetupMeshResolver::BuildSetupMeshPlan(
 				return Owner->RuntimeContentCache != nullptr && Owner->bRuntimeContentReady;
 			}
 		}
+	}
+	// A shape that only Remastered has is no missing art below it: the streamer places the canonical
+	// mesh there (GetStreamedSetupMeshVariantCount).
+	if (bCorpusLacksVariant &&
+		RequestedRendition < static_cast<uint8>(EMattekarRenditionChoiceV1::Remastered))
+	{
+		return false;
 	}
 	// No authored catalog candidate and no runtime corpus route: the plan is refused. DAT-derived
 	// Classic world art is runtime-only for every session kind, so there is no imported Classic
@@ -813,9 +825,10 @@ void UAcSetupMeshResolver::EndStreamedSetupMeshResidencyFrame(bool bRetainPrevio
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
-void UAcSetupMeshResolver::SetSetupMeshProofResidency(uint32 SetupId, bool bResident)
+void UAcSetupMeshResolver::SetSetupMeshProofResidency(
+	uint32 SetupId, bool bResident, TOptional<uint32> PlacementVariant)
 {
-	const uint64 ResidentKey = AcAssetLibraryPrivate::SetupMeshResidentKey(SetupId, {});
+	const uint64 ResidentKey = AcAssetLibraryPrivate::SetupMeshResidentKey(SetupId, PlacementVariant);
 	if (bResident)
 	{
 		SetupMeshProofResidentKeys.Add(ResidentKey);

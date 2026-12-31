@@ -79,7 +79,9 @@ internal static partial class Program
     {
         private readonly TestDirectory _programs = new();
 
-        public string Parent { get; } = $@"Software\Mattekar\WizardTests\{Guid.NewGuid():N}";
+        private const string ScratchKeys = @"Software\Mattekar\WizardTests";
+
+        public string Parent { get; } = $@"{ScratchKeys}\{Environment.ProcessId}-{Guid.NewGuid():N}";
         public UninstallEntry Entry => new(Parent);
         public StartMenuShortcut Shortcut => new(_programs.Path);
 
@@ -87,10 +89,59 @@ internal static partial class Program
         {
             _programs.Dispose();
             Registry.CurrentUser.DeleteSubKeyTree(Parent, throwOnMissingSubKey: false);
-            using RegistryKey? tests = Registry.CurrentUser.OpenSubKey(@"Software\Mattekar\WizardTests");
-            if (tests is not null && tests.SubKeyCount == 0 && tests.ValueCount == 0)
+            DeleteIfEmpty(ScratchKeys);
+        }
+
+        /// <summary>The entries of runs that were cut short: in the scratch keys, and in Windows' own list, where
+        /// runs from before #10399 wrote them.</summary>
+        public static void RemoveDead()
+        {
+            RemoveDead(UninstallEntry.WindowsParent);
+            using RegistryKey? tests = Registry.CurrentUser.OpenSubKey(ScratchKeys);
+            foreach (string name in tests?.GetSubKeyNames() ?? [])
             {
-                Registry.CurrentUser.DeleteSubKey(@"Software\Mattekar\WizardTests", throwOnMissingSubKey: false);
+                // Another run's entries can be between two steps of a test.
+                if (!int.TryParse(name.Split('-')[0], out int owner) || !IsRunning(owner))
+                {
+                    RemoveDead($@"{ScratchKeys}\{name}");
+                    DeleteIfEmpty($@"{ScratchKeys}\{name}");
+                }
+            }
+        }
+
+        /// <summary>Only an entry whose install was inside the tests' own folder and is gone: never a player's.</summary>
+        public static void RemoveDead(string parent)
+        {
+            UninstallEntry entries = new(parent);
+            string tests = Path.GetFullPath(TestDirectory.Root) + Path.DirectorySeparatorChar;
+            foreach (string root in entries.InstallLocations())
+            {
+                if (Path.GetFullPath(root).StartsWith(tests, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(root))
+                {
+                    entries.Remove(root);
+                }
+            }
+        }
+
+        private static bool IsRunning(int id)
+        {
+            try
+            {
+                using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById(id);
+                return true;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        private static void DeleteIfEmpty(string path)
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(path);
+            if (key is not null && key.SubKeyCount == 0 && key.ValueCount == 0)
+            {
+                Registry.CurrentUser.DeleteSubKey(path, throwOnMissingSubKey: false);
             }
         }
     }
@@ -100,6 +151,23 @@ internal static partial class Program
         {
             RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint,
         }).Select(path => Path.GetRelativePath(root, path)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    private static Task DeadTestEntriesAreRemoved()
+    {
+        using TestRegistry registry = new();
+        using TestDirectory there = new();
+        string gone = Path.Combine(TestDirectory.Root, "gone", "install");
+        string players = Path.Combine(Path.GetTempPath(), "Games", "Mattekar");   // gone too, but not a test's
+        string sibling = TestDirectory.Root + "-mine";
+        foreach (string root in new[] { gone, there.Path, players, sibling })
+        {
+            registry.Entry.Write(root, NewVersion, Path.Combine(root, "MattekarSetup.exe"), 0);
+        }
+        TestRegistry.RemoveDead(registry.Parent);
+        Equal(string.Join("|", new[] { there.Path, players, sibling }.Order()),
+              string.Join("|", registry.Entry.InstallLocations().Order()), "only the entry whose test folder is gone is removed");
+        return Task.CompletedTask;
+    }
 
     private static Task ChannelShellEntriesStaySeparate() => OnUiThread(() =>
     {
@@ -168,6 +236,11 @@ internal static partial class Program
             oldEntry.SetValue("NoModify", 1, RegistryValueKind.DWord);
         }
 
+        // Another folder's cache links the default folder's archive (SharedArchives): one file on the disk.
+        string archive = Path.Combine(PlayerLayout.CacheDirectory(root.Path), "a.accontent");
+        File.WriteAllBytes(archive, new byte[8192]);
+        ChannelInstaller.LinkOrCopy(archive, Path.Combine(PlayerLayout.CacheDirectory(root.Path), "b.accontent"));
+
         Equal(null, entry.TryRegister(root.Path, OldVersion, 1 << 20), "registered");
         string setup = Path.Combine(PlayerLayout.VersionDirectory(root.Path, OldVersion), "setup", "MattekarSetup.exe");
         Equal($"\"{setup}\" --uninstall --root \"{root.Path}\"", entry.Read(root.Path, "UninstallString"),
@@ -177,7 +250,7 @@ internal static partial class Program
         Equal(OldVersion, entry.Read(root.Path, "DisplayVersion"), "version");
         Equal(root.Path, entry.Read(root.Path, "InstallLocation"), "install location");
         Equal(Path.Combine(root.Path, PlayerLayout.FrontDoorName), entry.Read(root.Path, "DisplayIcon"), "the front door's icon");
-        Equal(((1 << 20) + 4096) / 1024, entry.Read(root.Path, "EstimatedSize"), "release plus cache, in KiB");
+        Equal(((1 << 20) + 4096 + 8192) / 1024, entry.Read(root.Path, "EstimatedSize"), "release plus cache, in KiB");
         string modify = $"\"{Path.Combine(root.Path, PlayerLayout.FrontDoorName)}\" --setup";
         Equal(modify, entry.Read(root.Path, "ModifyPath"), "Modify starts the front door in Setup mode");
         Equal(null, entry.Read(root.Path, "NoModify"), "the old Modify suppression is cleared");
@@ -312,6 +385,38 @@ internal static partial class Program
             False(Directory.Exists(root.Path), "the root itself is gone");
         }
         True(File.Exists(Path.Combine(outside.Path, "sentinel.txt")), "still not followed");
+        return Task.CompletedTask;
+    }
+
+    // #10468: the passwords Windows keeps for this install stay with the settings, and the player is told; they go
+    // with the settings when asked, and another install's never do.
+    private static Task UninstallSettlesTheSavedPasswords()
+    {
+        using TestDirectory outside = new();
+        using TestDirectory root = new();
+        using TestDirectory other = new();
+        using TestRegistry registry = new();
+        const string account = "tester";
+        try
+        {
+            byte[] secret = SaveTestCredential(root.Path, account);
+            byte[] others = SaveTestCredential(other.Path, account);
+            FakeInstall(root.Path, outside.Path);
+            UninstallResult kept = Uninstaller.Remove(root.Path, false, registry.Entry, registry.Shortcut, null, _ => { });
+            True(kept.Complete && kept.PasswordsKept, "the uninstall says the password is kept");
+            True(ReadTestCredential(root.Path, account)?.SequenceEqual(secret) == true, "and it is");
+
+            FakeInstall(root.Path, outside.Path);
+            UninstallResult all = Uninstaller.Remove(root.Path, true, registry.Entry, registry.Shortcut, null, _ => { });
+            True(all.Complete && !all.PasswordsKept, "removed with the settings");
+            Equal(null, ReadTestCredential(root.Path, account), "the password is gone");
+            True(ReadTestCredential(other.Path, account)?.SequenceEqual(others) == true, "another install's stays");
+        }
+        finally
+        {
+            CredDeleteW(LoginCredentials.PrefixFor(root.Path) + account, 1, 0);
+            CredDeleteW(LoginCredentials.PrefixFor(other.Path) + account, 1, 0);
+        }
         return Task.CompletedTask;
     }
 

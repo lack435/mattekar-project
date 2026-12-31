@@ -35,7 +35,7 @@ static USkeletalMeshComponent* FigureMesh(AActor* Actor)
 	return Mesh != nullptr && Mesh->GetSkeletalMeshAsset() != nullptr ? Mesh : nullptr;
 }
 
-/** The part a mesh bone moves: a Restored outfit's seam ghosts move cloth of the part they serve (FAcGarmentSeams). */
+/** The part a mesh bone moves: a Restored outfit's hinges move plates on the pelvis, its seam ghosts cloth of the part they serve (FAcGarmentSeams). */
 static int32 FindBonePart(const USkeletalMesh& Mesh, int32 Bone)
 {
 	const int32 Rig = AcRigBoneCount(Mesh);
@@ -45,7 +45,12 @@ static int32 FindBonePart(const USkeletalMesh& Mesh, int32 Bone)
 	}
 	const UAcGarmentSeamData* Data = const_cast<USkeletalMesh&>(Mesh).GetAssetUserData<UAcGarmentSeamData>();
 	const TSharedPtr<const FAcGarmentSeams> Seams = Data ? Data->GetSeams() : nullptr;
-	return Seams && Seams->Ghosts.IsValidIndex(Bone - Rig) ? Seams->Ghosts[Bone - Rig].Island - 1 : INDEX_NONE;
+	if (Seams && Seams->Hinges.IsValidIndex(Bone - Rig))
+	{
+		return Seams->Hinges[Bone - Rig].PelvisBone - 1;
+	}
+	const int32 Ghost = Seams ? Bone - Rig - Seams->Hinges.Num() : INDEX_NONE;
+	return Seams && Seams->Ghosts.IsValidIndex(Ghost) ? Seams->Ghosts[Ghost].Island - 1 : INDEX_NONE;
 }
 
 /** Where each part's box lives: a Classic rig's in the skeletal cache, an outfit's with the outfits. */

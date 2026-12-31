@@ -649,7 +649,7 @@ void UAcLobbyScreen::BuildServersPage()
 	AcLobbyAddLabeled(*WidgetTree, *Right, TEXT("LobbyServerHostCaption"),
 		NSLOCTEXT("MattekarLobby", "ServerHostCaption", "Address"), *ServerHostField);
 	ServerPortField = AcLobbyField(*WidgetTree, TEXT("LobbyServerPort"),
-		NSLOCTEXT("MattekarLobby", "ServerPortPlaceholder", "9000"), EAcUiTextFieldRole::Numeric);
+		FText::GetEmpty(), EAcUiTextFieldRole::Numeric);
 	AcLobbyAddLabeled(*WidgetTree, *Right, TEXT("LobbyServerPortCaption"),
 		NSLOCTEXT("MattekarLobby", "ServerPortCaption", "Port"), *ServerPortField);
 	ServerEmulator = WidgetTree->ConstructWidget<UAcUiDropdown>(UAcUiDropdown::StaticClass(), TEXT("LobbyServerEmulator"));

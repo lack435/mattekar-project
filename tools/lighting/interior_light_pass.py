@@ -46,10 +46,11 @@ from tools.lighting import prefab_light_slots as slots  # noqa: E402
 from tools.lighting import prefab_markup as markup  # noqa: E402
 # Re-exported: callers and tests read these off interior_light_pass.
 from tools.lighting.interior_light_rooms import (  # noqa: E402,F401
-    CEILING_MAX_NZ, Copy, HEADROOM_FLOOR_CM, LEDGE_MIN_NZ, ROOF_MIN_ABS_NZ, ROOF_MIN_NZ, Room,
+    CEILING_MAX_NZ, Copy, DOORWAY_MAX_CM, HEADROOM_FLOOR_CM, LEDGE_MIN_NZ, LIT_CHAMBER_SHARE, ROOF_MIN_ABS_NZ,
+    ROOF_MIN_NZ, Room,
     SHELL_FRAME_M, SKY_SAMPLE_CM, TERRAIN_CELL_M, Terrain, _clear_share, _height_at, _kit_flame,
-    _main_floor, _triangle_contains, below_grade, ceiling_above, floor_samples, group_rooms,
-    headroom_share, holders, kit_lights, landblock_point, load_copies, measure_room, natural,
+    _main_floor, _triangle_contains, below_grade, ceiling_above, chambers, floor_samples, group_rooms,
+    headroom_share, holders, in_cells, kit_lights, landblock_point, lit_share, load_copies, measure_room, natural,
     open_above, read_cells, room_items, room_openings, server_lights, shell_underside, shells_of,
     sky_share,
 )
@@ -666,6 +667,51 @@ def add_fallbacks(room: Room, entry: dict, stations: list[dict], recipe: dict, k
                 break
 
 
+def dark_chambers(room: Room, entry: dict, resolutions: list, inputs: dict, recipe: dict) -> list[tuple]:
+    """The parts of a joined room behind a doorway (chambers) that some copy leaves without a light of its
+    own or one shining in (lit_share). The joined room counts its lights as one, so its count can be reached
+    with every one of them on the other side of a wall (#10452). resolutions are its copies as (copy, lights,
+    props, mood). A chamber is parted only when no slot of the entry lights in it in any copy, and every slot
+    keeps its state in every copy without the chamber's cells, so no lamp the room already has is moved,
+    added, doubled or put out."""
+    parts = chambers(room, [copy for copy, *_ in resolutions], inputs["cell_records"], inputs["triangles"], recipe)
+    if len(parts) < 2:
+        return []
+    slot_room = to_slot_room(entry)
+    dark, used = [], set()
+    for copy, lights, props, mood in resolutions:
+        states, _count = slots.resolve(slot_room, lights, props, mood == "gloomy")
+        lit = [slot.light_location() for slot in slot_room.slots if states[slot.id] == "lit"]
+        for part in parts:
+            if any(in_cells(part, inputs["triangles"], light) for light in lit):
+                used.add(part)
+            elif (part not in dark and any(shape in part for shape in copy.cells.values())
+                    and not room_facts(Room(room.family, part), copy, inputs, recipe)[0]
+                    and lit_share(part, room, inputs["triangles"], [*lights, *lit]) < LIT_CHAMBER_SHARE):
+                dark.append(part)
+    kept = []
+    for part in dark:
+        if part in used:
+            continue
+        gone = {shape for other in kept + [part] for shape in other}
+        rest = Room(room.family, tuple(shape for shape in room.shapes if shape not in gone))
+        if rest.shapes and all(
+                slots.resolve(slot_room, lights, props, mood == "gloomy")[0] ==
+                slots.resolve(slot_room, *room_facts(rest, copy, inputs, recipe), mood == "gloomy")[0]
+                for copy, lights, props, mood in resolutions):
+            kept.append(part)
+    return kept
+
+
+def room_facts(room: Room, copy: Copy, inputs: dict, recipe: dict) -> tuple[list, list]:
+    """The lights a copy already has in the room and its furniture's boxes, prefab-local."""
+    items = room_items(room, copy, inputs["lit_models"], inputs["bounds"])
+    lights = [item.origin for item in items if item.lit]
+    lights += server_lights(room, copy, inputs["contents"], inputs["setup_lights"])
+    lights += kit_lights(room, copy, recipe)
+    return lights, [(i.low, i.high) for i in items]
+
+
 def light_family(family: int, copies: list[Copy], inputs: dict, recipe: dict, report: dict) -> list[dict]:
     """The family's generated rooms; tallies what it did into report."""
     triangles = inputs["triangles"]
@@ -679,7 +725,10 @@ def light_family(family: int, copies: list[Copy], inputs: dict, recipe: dict, re
     heritage = None if rule == "torches" else heritage_of(copies, recipe)
     report["heritages"][heritage or "none (torches only)"] += 1
     entries = []
-    for room in rooms:
+    # A room, then its dark chambers, each with the index of the entry it was parted from.
+    pending = [(room, None) for room in rooms]
+    while pending:
+        room, parent = pending.pop(0)
         mine = holders(room, copies)
         overhead = [t for shape in open_above(room, copies, inputs["cell_records"], triangles) for t in triangles(shape)]
         fullest = max(mine, key=lambda c: len(c.cells))
@@ -719,20 +768,27 @@ def light_family(family: int, copies: list[Copy], inputs: dict, recipe: dict, re
                 stations, entry = wider, retry
         if entry is None:
             report["rooms_skipped" if small else "rooms_no_mount"] += 1
+            if parent is not None:
+                # A chamber no light fits stays a part of its room.
+                entries[parent]["cells"] = sorted(entries[parent]["cells"] + [f"0x{shape:08X}" for shape in room.shapes])
             continue
         resolutions = []
         for copy in sorted(mine, key=lambda c: min(c.cells)):
-            items = room_items(room, copy, inputs["lit_models"], inputs["bounds"])
-            lights = [item.origin for item in items if item.lit]
-            lights += server_lights(room, copy, inputs["contents"], inputs["setup_lights"])
-            lights += kit_lights(room, copy, recipe)
             mood = moods.mood_of(inputs["moods"], copy.word, copy.cells)
-            resolutions.append((copy, lights, [(i.low, i.high) for i in items], mood))
+            resolutions.append((copy, *room_facts(room, copy, inputs, recipe), mood))
         kits = {} if gloomy_room or heritage is None else recipe["heritages"][heritage]
         add_fallbacks(room, entry, stations, recipe, kits,
                       [(lights, props, mood, lit_by_copy[copy.word, copy.position, copy.rotation]) for copy, lights, props, mood in resolutions])
+        if (parent is None and rule != "caves" and room_lights(room, recipe) is None
+                and not natural(room, mine, inputs["cavern"], recipe["natural_surface_share"])):
+            dark = dark_chambers(room, entry, resolutions, inputs, recipe)
+            pending[:0] = [(Room(family, chamber, part="chamber"), len(entries)) for chamber in dark]
+            parted = {shape for chamber in dark for shape in chamber}
+            entry["cells"] = [cell for cell in entry["cells"] if int(cell, 16) not in parted]
         entries.append(entry)
         report["rooms"] += 1
+        if parent is not None:
+            report["chambers"].append({"family": f"0x{family:04X}", "room": room.name, "of": entries[parent]["name"]})
         report["gloomy_rooms"] += gloomy_room
         for slot in entry["slots"]:
             report["slots"][slot.get("setup") or slot["kind"]] += 1
@@ -812,7 +868,7 @@ def run(assets: Path, dat: Path, art_lab: Path | None, recipe: dict,
         "model_triangles": model_triangles,
     }
     report = {"families": 0, "rooms": 0, "rooms_skipped": 0, "gloomy_rooms": 0, "copies_resolved": 0,
-              "blocked_slots": 0, "fallback_slots": 0, "families_unlit": 0, "rooms_no_mount": 0, "slots": collections.Counter(), "heritages": collections.Counter(), "short": []}
+              "blocked_slots": 0, "fallback_slots": 0, "families_unlit": 0, "rooms_no_mount": 0, "chambers": [], "slots": collections.Counter(), "heritages": collections.Counter(), "short": []}
     by_family: dict[int, list[Copy]] = collections.defaultdict(list)
     for copy in copies:
         if copy.family not in hand_families:
@@ -840,6 +896,7 @@ def report_markdown(report: dict) -> str:
              f"{report['families_unlit']} left unlit by hand rule",
              f"- Rooms: {report['rooms']} ({report['gloomy_rooms']} below grade or natural); "
              f"{report['rooms_skipped']} skipped (too small or open to the sky), {report['rooms_no_mount']} with nowhere a light fits",
+             f"- Chambers behind a doorway given lights of their own: {len(report['chambers'])}",
              f"- Heritages: " + ", ".join(f"{name} {count}" for name, count in sorted(report["heritages"].items())),
              f"- Slots: " + ", ".join(f"{kind} {count}" for kind, count in sorted(report["slots"].items())),
              f"- Fallback slots (a copy's furniture blocks a wall slot): {report['fallback_slots']}",

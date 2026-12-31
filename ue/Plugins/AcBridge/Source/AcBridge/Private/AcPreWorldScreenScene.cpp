@@ -10,6 +10,7 @@
 #include "AcCharacterLeaveQuestion.h"
 #include "AcCharacterLookDomain.h"
 #include "AcCharacterSceneDomain.h"
+#include "AcCharacterSceneFraming.h"
 #include "AcCharacterScreens.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcCharacterSelectStage.h"
@@ -326,6 +327,16 @@ void UAcPreWorldScreen::TickScene(float DeltaSeconds)
 		(Scene->IsFigureLeaving() || Scene->IsShowingLook() != CreateStage->IsShown());
 	SelectStage->GetPresence().SetHeld(bHeld);
 	CreateStage->GetPresence().SetHeld(bHeld);
+	const UAcPreWorldModel* Model = Domain ? Domain->GetModel() : nullptr;
+	if (Model && Model->GetMode() == EAcPreWorldPresentationMode::Creating)
+	{
+		// The creator's zoom is its own; the list opens anew after it.
+		SelectCloseness = AcCharacterSceneFraming::FullFigure;
+	}
+	else if (Scene && Model && Model->GetMode() == EAcPreWorldPresentationMode::CharacterList)
+	{
+		Scene->SetCloseUp(SelectCloseness);
+	}
 	const float EnteringBefore = EnteringSeconds;
 	EnteringSeconds = Domain && Domain->IsEntering() ? EnteringSeconds + DeltaSeconds : 0.0f;
 	const auto Passed = [EnteringBefore, this](float Seconds) { return EnteringBefore < Seconds && EnteringSeconds >= Seconds; };

@@ -31,6 +31,7 @@
 #include "AcScreenshot.h"
 #include "AcSeasonDomain.h"
 #include "AcShadowCasterRefresh.h"
+#include "AcWornGarments.h"
 #include "AcDistanceFieldRebuild.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
@@ -87,6 +88,7 @@ public:
 		AcLobbyServerData::ApplyStartupDefault();
 		AcInstancedLod::ApplyLodFadeStartupDefault();
 		AcGamepad::ApplyStartupDefault();
+		AcWornGarments::ApplyPreviewStartupDefault();
 		FAcDryGround::ApplyStartupDefaults();
 		AcShadowCasterRefresh::Startup();
 		AcAutomationWorldReclaim::Startup();

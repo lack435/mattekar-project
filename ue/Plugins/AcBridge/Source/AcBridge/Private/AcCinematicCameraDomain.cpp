@@ -568,11 +568,14 @@ bool UAcCinematicCameraDomain::StartFreeCamera(FString& OutError)
 	StopPath();
 	// Start exactly where the view is now, in absolute cm so an origin rebase mid-flight does not move it.
 	FreePoseAbsolute = FAcCinematicPose();
-	FreePoseAbsolute.Location = Camera->GetActorLocation() + FVector(World->OriginLocation);
+	// A portal landing's drop, roll and zoom stay out: the camera adds them to the flight's own pose too.
+	FVector Location = FVector::ZeroVector;
+	CameraDomain->GetViewWithoutLanding(Location, FreePoseAbsolute.FovDeg);
+	FreePoseAbsolute.Location = Location + FVector(World->OriginLocation);
 	FreePoseAbsolute.Rotation = Camera->GetActorRotation().GetNormalized();
 	FreePoseAbsolute.Rotation.Roll = 0.0;
 	const UCameraComponent* CameraComponent = Camera->GetCameraComponent();
-	FreePoseAbsolute.FovDeg = CameraComponent ? CameraComponent->FieldOfView : 90.0f;
+	bFreeOriginalViewLens = CameraComponent && CameraComponent->bOverrideAspectRatioAxisConstraint;
 	bFreeCamera = true;
 	if (UAcBridgeInput* Input = Subsystem->GetInputSource())
 	{
@@ -581,6 +584,16 @@ bool UAcCinematicCameraDomain::StartFreeCamera(FString& OutError)
 	}
 	UE_LOG(LogAcCamera, Log, TEXT("cinematic free camera on at %s"), *FreePoseAbsolute.Location.ToString());
 	return true;
+}
+
+bool UAcCinematicCameraDomain::ToggleFreeCamera(FString& OutError)
+{
+	if (bFreeCamera)
+	{
+		StopFreeCamera();
+		return true;
+	}
+	return StartFreeCamera(OutError);
 }
 
 void UAcCinematicCameraDomain::StopFreeCamera()

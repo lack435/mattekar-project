@@ -70,6 +70,15 @@ bool FAcGarmentSeamsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("the joint sits where the garment blends"), Seams->Joints[0].Anchor.Equals(FVector(0.5, 0, 5), 0.001));
+	// A joint's cap carries what lies well off the joint: only the joint itself tells a hard turn from a part thrown loose.
+	FAcGarmentHinge Cap;
+	Cap.PelvisBone = 1;
+	Cap.ThighBone = 2;
+	Cap.JointShare = 0.5;
+	Cap.Anchor = FVector(0, 9, 5);
+	const TSharedPtr<const FAcGarmentSeams> Capped = FAcGarmentSeams::Build(Outfit, Split, MakeArrayView(&Cap, 1));
+	TestTrue(TEXT("a cap's joint opens at its own pivot"), Capped.IsValid() && Capped->Joints.Num() == 1 &&
+		Capped->Joints[0].Anchor.Equals(Cap.Anchor, 0.001));
 
 	// Part counts read off the presented mesh skip its ghosts: retained parts and attachments index the rig's parts.
 	USkeleton* Skeleton = nullptr;
@@ -139,6 +148,138 @@ bool FAcGarmentSeamsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("with the switch off the garment stretches"), WorstStretch() > 10.0);
 		SeamsSwitch->Set(Was, ECVF_SetByCode);
 	}
+	return true;
+}
+
+// A plate 5 cm in front of a pelvis at the origin, hinged 10 cm above the hip joint of a thigh that hangs straight down.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGarmentHingeTest, "AcBridge.WornGarments.Hinge",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAcGarmentHingeTest::RunTest(const FString& Parameters)
+{
+	FAcGarmentHinge Hinge;
+	Hinge.Shaft = FVector(0, 0, -40);
+	Hinge.Anchor = FVector(0, 5, 10);
+	Hinge.SlackDegrees = 20.0;
+	Hinge.Gain = 1.0;
+	const FTransform Rest(FVector(8, 0, 0));
+	auto Lift = [&](const FQuat& Swing, const FTransform& Body)
+	{
+		const FTransform Thigh = FTransform(Swing) * Rest * Body;
+		return Hinge.Pose(FTransform::Identity, Rest, Body, Thigh);
+	};
+	const FVector Hem(0, 5, -10);
+	auto Forward = [](double Degrees) { return FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Degrees)); };
+	const FVector Still = Lift(FQuat::Identity, FTransform::Identity).TransformPosition(Hem);
+	TestTrue(TEXT("a plate hangs still over a standing leg"), Still.Equals(Hem, 0.2));
+	TestTrue(TEXT("a leg turned out does not move it"),
+		Lift(FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(25.0)), FTransform::Identity).TransformPosition(Hem).Equals(Still, 0.001));
+	TestTrue(TEXT("a leg swung back does not move it"), Lift(Forward(-30.0), FTransform::Identity).TransformPosition(Hem).Equals(Hem, 0.2));
+	const FTransform Raised = Lift(Forward(60.0), FTransform::Identity);
+	TestTrue(TEXT("a raised leg lifts its hem forward and up"), Raised.TransformPosition(Hem).Y > 15.0 && Raised.TransformPosition(Hem).Z > -8.0);
+	TestTrue(TEXT("its hinge line stays at the belt"), Raised.TransformPosition(Hinge.Anchor).Equals(Hinge.Anchor, 0.001));
+	const FTransform Body(FQuat(FVector::ZAxisVector, 1.0), FVector(30, -4, 90));
+	TestTrue(TEXT("it rides the body wherever that goes"),
+		Lift(Forward(60.0), Body).TransformPosition(Hem).Equals(Body.TransformPosition(Raised.TransformPosition(Hem)), 0.001));
+	const FQuat Aside(FVector::YAxisVector, FMath::DegreesToRadians(-35.0));   // the thigh, at +X, spreads toward +X
+	TestTrue(TEXT("a leg spread sideways does not move a plate without a spread"), Lift(Aside, FTransform::Identity).TransformPosition(Hem).Equals(Still, 0.2));
+	Hinge.SpreadOutCm = 10.0;
+	Hinge.SpreadGain = 1.0;
+	const FVector Leaned = Lift(Aside, FTransform::Identity).TransformPosition(FVector(10, 5, -10));
+	TestTrue(TEXT("with one its hem goes out with the leg"), Leaned.X > 19.0 && FMath::IsNearlyEqual(Leaned.Y, 5.0, 0.2));
+
+	// Mail that hangs from the plate, over a leg raised for a second and then dropped at once.
+	FAcGarmentSeams Skirt;
+	Skirt.Reference = {FTransform::Identity, Rest};
+	Hinge.PelvisBone = 0;
+	Hinge.ThighBone = 1;
+	Hinge.SpreadGain = 0.0;
+	FAcGarmentHinge Mail = Hinge;
+	Mail.Hangs = 0;
+	Mail.Anchor = FVector(0, 5, -5);
+	Mail.SwingHertz = 2.5;
+	Mail.SwingDamping = 0.5;
+	Mail.SwingLimitDegrees = 14.0;
+	Skirt.Hinges = {Hinge, Mail};
+	TArray<FAcGarmentHingeMotion> Motions;
+	TArray<FTransform> Posed;
+	const FVector MailHem(0, 5, -15);
+	double Leg = 0.0;
+	bool bMoving = false;
+	auto Step = [&]()
+	{
+		const FTransform Thigh = FTransform(Forward(Leg)) * Rest;
+		bMoving = Skirt.PoseHinges([&](int32 Bone) { return Bone == 1 ? Thigh : FTransform::Identity; }, 1.0 / 60.0, Motions, Posed);
+		return Posed[1].TransformPosition(MailHem);
+	};
+	const FVector Hangs = Step();
+	TestFalse(TEXT("a skirt at rest asks for no more poses"), bMoving);
+	TestTrue(TEXT("mail starts in its plate's line"), Hangs.Equals(Posed[0].TransformPosition(MailHem), 0.001));
+	Leg = 60.0;
+	double Furthest = 0.0, Inward = 0.0, Jump = 0.0;
+	FVector Was = Hangs;
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		Was = Step();
+		Furthest = FMath::Max(Furthest, FVector::Distance(Was, Posed[0].TransformPosition(MailHem)));
+	}
+	TestTrue(TEXT("mail thrown up swings on past its plate"), Furthest > 0.3);
+	TestTrue(TEXT("and settles in its line"), Was.Equals(Posed[0].TransformPosition(MailHem), 0.05));
+	Leg = 0.0;
+	for (int32 Frame = 0; Frame < 90; ++Frame)
+	{
+		const FVector Now = Step();
+		Jump = FMath::Max(Jump, FVector::Distance(Now, Was));
+		Inward = FMath::Max(Inward, Posed[0].TransformPosition(MailHem).Z - 0.001 - Now.Z);
+		Was = Now;
+		TestTrue(TEXT("a falling skirt asks to be posed again"), bMoving || Frame > 5);
+	}
+	TestFalse(TEXT("a settled one does not"), bMoving);
+	TestTrue(TEXT("a leg dropped at once lets the mail down over several frames"), Jump < 6.0);
+	TestTrue(TEXT("never through its plate's line"), Inward <= 0.0);
+	TestTrue(TEXT("back to where it hung"), Was.Equals(Hangs, 0.1));
+
+	// Mail behind the split of two plates, one leg raised: it stays with the plate that is down.
+	FAcGarmentHinge Other = Hinge;
+	Other.ThighBone = 2;
+	FAcGarmentHinge Middle = Hinge;
+	Middle.BetweenA = 0;
+	Middle.BetweenB = 1;
+	Skirt.Reference = {FTransform::Identity, Rest, FTransform(FVector(-8, 0, 0))};
+	Skirt.Hinges = {Hinge, Other, Middle};
+	Motions.Reset();
+	const FTransform Up = FTransform(Forward(60.0)) * Rest;
+	Skirt.PoseHinges([&](int32 Bone) { return Bone == 1 ? Up : Skirt.Reference[Bone]; }, 1.0 / 60.0, Motions, Posed);
+	TestTrue(TEXT("a raised plate leaves it behind"), Posed[0].TransformPosition(MailHem).Y > 15.0);
+	// A knee's cap: half the bend, about the pivot, wherever the body goes.
+	FAcGarmentHinge Cap;
+	Cap.JointShare = 0.5;
+	Cap.Anchor = FVector(0, 0, 50);
+	const FTransform UpperRest(FVector(0, 0, 90)), LowerRest(FVector(0, 0, 50));
+	const FTransform Bend = FTransform(-Cap.Anchor) * FTransform(Forward(100.0)) * FTransform(Cap.Anchor);
+	const FVector Front(0, 10, 50);
+	const FVector Halfway = Cap.Anchor + Forward(50.0).RotateVector(FVector(0, 10, 0));
+	const FTransform Bent = Cap.PoseJoint(UpperRest, LowerRest, UpperRest * Body, LowerRest * Bend * Body);
+	TestTrue(TEXT("a joint's cap turns half as far as the lower part"),
+		(UpperRest.Inverse() * Bent).TransformPosition(Front).Equals(Body.TransformPosition(Halfway), 0.001));
+	TestTrue(TEXT("and stays on its pivot"),
+		(UpperRest.Inverse() * Bent).TransformPosition(Cap.Anchor).Equals(Body.TransformPosition(Cap.Anchor), 0.001));
+	// A pauldron, between an arm (the upper part) and the chest: it swings up with the arm and takes only a share of its twist.
+	FAcGarmentHinge Pauldron;
+	Pauldron.JointShare = 0.001;
+	Pauldron.JointTwistShare = 0.5;
+	Pauldron.Shaft = FVector(0, 0, -40);
+	const FQuat Raise(FVector::XAxisVector, FMath::DegreesToRadians(90.0));
+	const FQuat Roll(FVector::ZAxisVector, FMath::DegreesToRadians(100.0));
+	const FQuat Worn = Pauldron.PoseJoint(FTransform::Identity, FTransform::Identity, FTransform(Raise * Roll), FTransform::Identity).GetRotation();
+	TestTrue(TEXT("a pauldron swings with its arm and turns over half as far"),
+		Worn.AngularDistance(Raise * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(50.0))) < 0.01);
+	const FTransform Moved = Pauldron.PoseJoint(FTransform::Identity, FTransform::Identity, FTransform(Raise * Roll, FVector(0, 9, 3)),
+		FTransform::Identity);
+	TestTrue(TEXT("and goes where its arm's end of the joint goes"), Moved.GetTranslation().Equals(FVector(0, 9, 3), 0.001));
+	Pauldron.JointLagShare = 1.0 / 3.0;
+	TestTrue(TEXT("less its lag"), Pauldron.PoseJoint(FTransform::Identity, FTransform::Identity, FTransform(Raise * Roll, FVector(0, 9, 3)),
+		FTransform::Identity).GetTranslation().Equals(FVector(0, 6, 2), 0.001));
+	TestTrue(TEXT("mail between plates stays with the lower"), Posed[2].TransformPosition(MailHem).Equals(Posed[1].TransformPosition(MailHem), 0.001));
 	return true;
 }
 

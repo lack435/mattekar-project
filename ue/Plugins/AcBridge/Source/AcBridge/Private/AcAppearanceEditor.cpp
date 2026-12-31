@@ -9,6 +9,7 @@
 #include "AcPreWorldCreationAppearance.h"
 #include "AcPreWorldCreationStep.h"
 #include "AcTextStyle.h"
+#include "AcTooltipWidget.h"
 #include "AcUiPresentation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
@@ -28,6 +29,7 @@
 #include "Kit/AcUiChevron.h"
 #include "Kit/AcUiKitMetrics.h"
 #include "Kit/AcUiKitTypes.h"
+#include "Kit/AcUiRichTooltip.h"
 #include "Kit/AcUiSlider.h"
 #include "Kit/AcUiStepper.h"
 #include "Rendering/SlateRenderer.h"
@@ -170,6 +172,7 @@ void UAcAppearanceEditor::ShowRows(const TArray<FAcPreWorldCreationChoiceRow>& R
 			Label->SetText(FText::FromString(Row.Label));
 		}
 		Stepper->SetValueName(FText::FromString(Row.Label.ToLower()));
+		ShowHelp(Row);
 		if (bCompact && !Row.bNumeric)
 		{
 			// Its swatches in the stepper's place, where it has them.
@@ -404,6 +407,48 @@ void UAcAppearanceEditor::RememberFocus()
 void UAcAppearanceEditor::ForgetFocus()
 {
 	bHasPendingFocus = false;
+}
+
+void UAcAppearanceEditor::ShowHelp(const FAcPreWorldCreationChoiceRow& Row)
+{
+	const int32 Key = AcAppearanceEditorRows::RowKey(Row.Field, Row.Index);
+	UWidget* const RowWidget = StepperRows.FindRef(Key);
+	if (!RowWidget || RowHelp.FindRef(Key) == Row.Help)
+	{
+		return;
+	}
+	RowHelp.Add(Key, Row.Help);
+	if (Row.Help.IsEmpty())
+	{
+		UAcTooltipWidget::Apply(RowWidget, FText::GetEmpty());
+		return;
+	}
+	// The whole row takes the pointer: its name does not by itself.
+	RowWidget->SetVisibility(ESlateVisibility::Visible);
+	UAcTooltipWidget::ApplyRichBeside(RowWidget, FAcUiRichTooltipProvider::CreateLambda(
+		[Title = Row.Label, Help = Row.Help]()
+		{
+			FAcUiRichTooltipContent Content;
+			Content.AddTitle(FText::FromString(Title));
+			Content.AddNote(FText::FromString(Help));
+			return Content;
+		}));
+}
+
+UWidget* UAcAppearanceEditor::FindFocusedHelp() const
+{
+	int32 Direction = 0;
+	const UAcUiStepper* const Stepper = FindFocusedStepper(Direction);
+	const int32* const Key = Steppers.FindKey(const_cast<UAcUiStepper*>(Stepper));
+	if (!Stepper || !Key || RowHelp.FindRef(*Key).IsEmpty())
+	{
+		return nullptr;
+	}
+	const UWidget* const Control = Direction < 0 ? static_cast<const UWidget*>(Stepper->GetDecreaseButton())
+		: Direction > 0 ? Stepper->GetIncreaseButton() : static_cast<const UWidget*>(PadRows.FindRef(*Key).Get());
+	const TSharedPtr<SWidget> Focused = Control ? Control->GetCachedWidget() : nullptr;
+	const TOptional<EFocusCause> Cause = Focused ? Focused->HasAnyUserFocus() : TOptional<EFocusCause>();
+	return Cause && *Cause != EFocusCause::Mouse ? StepperRows.FindRef(*Key).Get() : nullptr;
 }
 
 UAcUiStepper* UAcAppearanceEditor::FindFocusedStepper(int32& OutDirection) const

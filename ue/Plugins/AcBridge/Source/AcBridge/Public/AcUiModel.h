@@ -78,8 +78,9 @@ struct FAcUiSelection
 /**
  * UE-native mirror of one semantic combat event (protocol v28 AcUiEvents, AC_UI_EVENT_COMBAT):
  * the structured { source/target, magnitude, damage-type } tuple decoded upstream of the client's
- * combat-log string. bOutgoing = you hit them; bEvasion = evaded (no damage). OtherIid is 0 (the
- * client's notification handlers carry a NAME, not an iid -- pair with the selection for the iid).
+ * combat-log string. bOutgoing = you hit them; bEvasion = evaded (no damage). OtherIid is the creature
+ * you hit or killed when the source knows which one it was, else 0 (the wire carries only a NAME: pair
+ * it with the selection).
  */
 USTRUCT(BlueprintType)
 struct FAcUiCombatHit
@@ -397,6 +398,8 @@ struct FAcUiSystemMessage
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|UI") bool bLocal = false;
 	/** #10364: why the player's own item action did not go through; centre-screen too while Chat does not show it. */
 	bool bRefusal = false;
+	/** #10470: a gift of the player's own did not go through; the Inventory's footer says why while it is open. */
+	bool bGiftRefusal = false;
 	/** Decal's chat target. Zero uses the Original View text-type filters. */
 	uint32 DecalChatTarget = 0;
 	/**

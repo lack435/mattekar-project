@@ -5,6 +5,7 @@
 #include "AcLobbyNativeSession.h"
 #include "AcLobbyScreen.h"
 #include "AcPreWorldScreenTestFixture.h"
+#include "AcQuietWorkPace.h"
 #include "AcServerDataTestWorld.h"
 #include "AcUiPresentation.h"
 #include "AcUiSlateTestHost.h"
@@ -18,10 +19,15 @@
 #include "Components/TextBlock.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 // #10296: the game's side of the folders Setup prepares after the player is let in.
 
@@ -120,6 +126,122 @@ bool FAcWaitingFoldersReaderTest::RunTest(const FString&)
 	// The same value as in Setup's own tests.
 	TestEqual(TEXT("Setup listens under this name"), FAcWaitingFolders::FindEventSuffix(TEXT("C:/Test/Mattekar-test/")),
 		FString(TEXT("be4a8c1d1ec98700")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcQuietWorkPaceTest, "Mattekar.Lobby.Folders.PaceBesidePlay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcQuietWorkPaceTest::RunTest(const FString&)
+{
+	FAcQuietWorkPace Pace;
+	double Now = 1000.0;
+	double BusyShare = 0.5;
+	// Frames of a length with Setup's work and another without; returns how long Setup could work.
+	const auto Play = [&](double Seconds, double FrameWithWork, double FrameWithout, bool bCalm = true, bool bWorking = true)
+	{
+		double Worked = 0.0;
+		for (const double End = Now + Seconds; Now < End;)
+		{
+			const double Frame = Pace.MayWork() ? FrameWithWork : FrameWithout;
+			Worked += Pace.MayWork() ? Frame : 0.0;
+			Now += Frame;
+			Pace.Tick(Now, bCalm, bWorking, Frame * BusyShare);
+		}
+		return Worked;
+	};
+	const double Frame = 1.0 / 60.0;
+	TestEqual(TEXT("no work at a login or in portal space"), Play(300.0, Frame, Frame, false), 0.0);
+	TestEqual(TEXT("nor in the first minutes at a place"), Play(FAcQuietWorkPace::SettleSeconds - 1.0, Frame, Frame), 0.0);
+	Play(2.0, Frame, Frame);
+	TestTrue(TEXT("then Setup may work"), Pace.MayWork());
+	const double Free = Play(600.0, Frame, Frame);
+	TestTrue(FString::Printf(TEXT("most of the time while it costs nothing (%.0f of 600 s)"), Free), Free > 450.0 && Free < 540.0);
+	BusyShare = 0.99;
+	const double Bound = Play(600.0, Frame, Frame);
+	TestTrue(FString::Printf(TEXT("a fifth of it where each frame waits for the game's threads (%.0f of 600 s)"), Bound), Bound > 90.0 && Bound < 150.0);
+	BusyShare = 0.5;
+	Play(30.0, Frame, Frame);
+	Play(0.1, Frame, Frame, false);
+	TestFalse(TEXT("a portal ends it at once"), Pace.MayWork());
+	TestEqual(TEXT("and the place after it is a new one"), Play(FAcQuietWorkPace::SettleSeconds - 1.0, Frame, Frame), 0.0);
+
+	Pace.Reset();
+	Play(FAcQuietWorkPace::SettleSeconds + 1.0, Frame, Frame);
+	const double Cost = Play(300.0, Frame * 1.2, Frame);
+	TestTrue(FString::Printf(TEXT("work that costs frames ends (%.0f s)"), Cost), Cost > 40.0 && Cost < 120.0);
+	TestFalse(TEXT("for a while"), Pace.MayWork());
+	Play(FAcQuietWorkPace::RestSeconds, Frame, Frame);
+	TestTrue(TEXT("then it is tried again"), Pace.MayWork());
+	Play(300.0, Frame * 1.2, Frame);
+	TestEqual(TEXT("still costly: no more until the player was at the server list"), Play(3600.0, Frame, Frame), 0.0);
+	Pace.Reset();
+	Play(FAcQuietWorkPace::SettleSeconds + 1.0, Frame, Frame);
+	TestTrue(TEXT("which starts anew"), Pace.MayWork());
+
+	// The player walks from a light place to a heavy one and back, whatever Setup does.
+	double Worked = 0.0;
+	for (int32 Scene = 0; Scene < 20; ++Scene)
+	{
+		const double Length = (Scene % 2) != 0 ? Frame * 1.5 : Frame;
+		Worked += Play(37.0, Length, Length);
+	}
+	TestTrue(FString::Printf(TEXT("a change of scene is not its cost (%.0f of 740 s)"), Worked), Worked > 500.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWaitingFoldersSignTest, "Mattekar.Lobby.Folders.TellsSetup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWaitingFoldersSignTest::RunTest(const FString&)
+{
+#if PLATFORM_WINDOWS
+	const FAcFolderWaitTestInstall Install;
+	Install.WriteState(TEXT("waiting"));
+	const auto Shown = [&Install]
+	{
+		FString Names;
+		for (const TCHAR* const Name : {TEXT("LoginWaits"), TEXT("Hold"), TEXT("Playing")})
+		{
+			// As Setup looks (QuietWork.cs).
+			const FString Full = FString::Printf(TEXT("Local\\MattekarBg%s-%s"), Name, *FAcWaitingFolders::FindEventSuffix(Install.Root));
+			if (const HANDLE Event = ::OpenEventW(SYNCHRONIZE, 0, *Full))
+			{
+				::CloseHandle(Event);
+				Names += FString(Names.IsEmpty() ? TEXT("") : TEXT(" ")) + Name;
+			}
+		}
+		return Names;
+	};
+	UAcLobbyDomain* Lobby = NewObject<UAcLobbyDomain>();
+	Lobby->Folders = MakeShared<FAcLobbyFolders>();
+	Lobby->Folders->Setup = Install.MakeReader();
+	Lobby->Folders->HasSlot = [](const FString&) { return false; };
+	Lobby->Folders->FindConfigured = [&Install] { return TArray<FString>{Install.Folder}; };
+	Lobby->Phase = EAcLobbyPhase::Idle;
+	Lobby->TickFolders();
+	TestEqual(TEXT("at the server list Setup hears nothing"), Shown(), FString());
+	Lobby->Phase = EAcLobbyPhase::LoggingIn;
+	Lobby->TickFolders();
+	TestEqual(TEXT("from the login on it stands still"), Shown(), FString(TEXT("Hold Playing")));
+	FAcFolderWait& Wait = Lobby->Folders->Wait.Emplace();
+	Wait.Directory = Install.Folder;
+	Wait.LastSignSeconds = FPlatformTime::Seconds();
+	Lobby->TickFolders();
+	TestEqual(TEXT("unless the login waits for it"), Shown(), FString(TEXT("LoginWaits")));
+	Lobby->Folders->Wait.Reset();
+	Lobby->Phase = EAcLobbyPhase::Ready;
+	Lobby->TickFolders(true);
+	{
+		// A second game of the same install.
+		const TUniquePtr<FAcWaitingFolders> Second = Install.MakeReader();
+		Second->Say(FAcWaitingFolders::ESays::Playing);
+		Lobby->Phase = EAcLobbyPhase::Idle;
+		Lobby->TickFolders();
+		TestEqual(TEXT("one game back at its list, the other one plays"), Shown(), FString(TEXT("Playing")));
+	}
+	TestEqual(TEXT("a closed game says nothing any more"), Shown(), FString());
+#endif
 	return true;
 }
 

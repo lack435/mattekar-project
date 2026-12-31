@@ -44,7 +44,11 @@ enum class EAcRuntimeContentKind : uint16
  *  verifies each record against its index digest, so a corrupt record fails when it is first used.
  *  Load never reads the data region (a Local set's artifacts are whole-file validated when the
  *  set is activated). Opening an archive that is already open reuses its verified index (57,000 records took
- *  5-14 ms per open, #9400) but takes a file handle of its own, so its readers never queue behind another's. */
+ *  5-14 ms per open, #9400) but takes a file handle of its own, so its readers never queue behind another's.
+ *
+ *  An archive of a further game data folder (format 1.2) leaves out the records its base, the default folder's archive,
+ *  holds too (#10448). Its index is complete; the base is linked beside it as shared/<id>.accontent, and Load fails
+ *  without it. */
 class FAcRuntimeContentArchive final
 	: public TSharedFromThis<FAcRuntimeContentArchive, ESPMode::ThreadSafe>
 {
@@ -70,9 +74,10 @@ public:
 	const FString* FindRecordArchivePath(EAcRuntimeContentKind Kind, uint32 SourceId, uint32 Variant) const;
 	bool SharesIndexWith(const FAcRuntimeContentArchive& Other) const { return SharedIndex == Other.SharedIndex; }
 #endif
-	bool GetStoredBytes(
+	/** The size Read gives back, which a packed record takes less than in the file. */
+	bool GetPayloadBytes(
 		EAcRuntimeContentKind Kind, uint32 SourceId, uint32 Variant,
-		uint64& OutStoredBytes, FString& OutError) const;
+		uint64& OutPayloadBytes, FString& OutError) const;
 	/** Collect the Variants of every record sharing this (Kind, SourceId), ascending. The index is sorted
 	 *  (Kind, SourceId, Variant), so this is a lower-bound binary search + forward scan. Used to preload a
 	 *  Setup's whole animation set -- every (Animation, SetupId, *) record -- ahead of first playback. */
@@ -93,10 +98,15 @@ private:
 		uint32 SourceId = 0;
 		uint32 Variant = 0;
 		uint64 Offset = 0;
+		/** In the file. Fewer than PayloadBytes when the record is an LZ4 block. */
 		uint64 StoredBytes = 0;
+		uint64 PayloadBytes = 0;
+		/** Of the stored bytes. */
 		TStaticArray<uint8, 32> Digest;
 		/** For a layered view, the index into Layers that holds the record; INDEX_NONE reads File. */
 		int32 Layer = INDEX_NONE;
+		/** Offset is in BaseFile, not in File. */
+		bool bIsInBase = false;
 	};
 	using FIndex = TArray<FEntry>;
 	struct FOpenIndexes;
@@ -106,6 +116,8 @@ private:
 
 	FString ArchivePath;
 	TUniquePtr<IFileHandle> File;
+	/** The archive a format 1.2 archive shares records with; null for a full archive. */
+	TUniquePtr<IFileHandle> BaseFile;
 	mutable FCriticalSection FileMutex;
 	/** Immutable once loaded, and shared by every open reader of the same archive. Never null. */
 	TSharedPtr<const FIndex, ESPMode::ThreadSafe> SharedIndex = MakeShared<const FIndex, ESPMode::ThreadSafe>();

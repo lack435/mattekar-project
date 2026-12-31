@@ -20,30 +20,33 @@ asset=globals().get('TREE_ASSET','temperate-wind-conifer')
 folder=globals().get('TREE_FOLDER','TemperateWind')
 material_name=globals().get('TREE_MATERIAL','M_TemperateWindTree')
 source=Path(unreal.Paths.project_dir())/'SourceArt/Mattekar/Rendition/WorldArt'/folder
+material_only=globals().get('TREE_MATERIAL_ONLY',False)
 def source_record(asset):
     record=json.loads((source/(asset+'.provenance.json')).read_text())
     glb=source/(asset+'.glb')
     assert record['provenance']=='ProjectAuthored' and record['spdx_license']=='MIT'
-    assert hashlib.sha256(glb.read_bytes()).hexdigest()==record['export']['sha256']
-    assert hashlib.sha256((source/(asset+'.mesh.json')).read_bytes()).hexdigest()==record['promotion']['sha256']
     glb_bytes=glb.read_bytes()
+    assert hashlib.sha256(glb_bytes).hexdigest()==record['export']['sha256']
+    assert hashlib.sha256((source/(asset+'.mesh.json')).read_bytes()).hexdigest()==record['promotion']['sha256']
     json_size=struct.unpack_from('<I',glb_bytes,12)[0]
     glb_doc=json.loads(glb_bytes[20:20+json_size])
     for primitive in glb_doc['meshes'][0]['primitives']:
         colors=glb_doc['accessors'][primitive['attributes']['COLOR_0']]
         if colors['type']!='VEC4':
             raise RuntimeError('Conifer GLB must preserve vertex alpha for anchored trunk motion')
+    if 'crown_atlas' in record and not material_only:
+        from painted_broadleaf import COMPACT_TREES, prepare_elder_glb
+        if asset in COMPACT_TREES:
+            glb=prepare_elder_glb(glb,glb_bytes,glb_doc,28+json_size)
     return record,glb
 
 
 record,glb=source_record(asset)
 root='/Game/Mattekar/Rendition/WorldArt/'+folder
 tools=unreal.AssetToolsHelpers.get_asset_tools()
-# TREE_MATERIAL_ONLY rebuilds the saved material alone (#2770): no GLB, mesh, LOD or impostor work.
-material_only=globals().get('TREE_MATERIAL_ONLY',False)
 
 
-from tree_mesh_import import import_mesh
+from tree_mesh_import import import_mesh, warn_mesh_budget
 mesh=None if material_only else import_mesh(root, asset, glb, nanite_enabled=globals().get('TREE_NANITE', False),
                                             nanite_shape=globals().get('TREE_NANITE_SHAPE', 'preserve_area'))
 mel=unreal.MaterialEditingLibrary
@@ -143,6 +146,8 @@ return R*(C-1)+cross(Axis,R)*S+Axis*dot(Axis,R)*(1-C);
        ('Mask',color,'A'),('Position',world,'')],200,700)
 assert mel.connect_material_property(rotate,'',unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
 surface_color=color
+young_fir=asset in ('temperate-perky-sapling','temperate-perky-large-sapling')
+snowy_young_fir=asset in ('snow-laden-sapling','snow-laden-large-sapling')
 if 'needle_atlas' in record:
     atlas_record=record['needle_atlas']
     atlas_file=source/atlas_record['file']
@@ -172,6 +177,17 @@ if 'needle_atlas' in record:
         leaf=('Atlas.rgb*lerp(float3('+low+'),float3('+high+'),'
               'saturate(Color.r*2.5))*saturate(Color.b*2.0)')
     cutout='return lerp(1.0,Atlas.a,step(Color.r,Color.g));'
+    if snowy_young_fir:
+        # Round off the squared base of each woody shoot on the shared
+        # five-strip atlas. Keep the opacity and length of the needles.
+        cutout='''
+float2 Texel = Parameters.TexCoords[0].xy * 1024.0;
+float Stem = Texel.x < 392 ? (Texel.x < 196 ? 98 : 294) :
+             (Texel.x < 596 ? 494 : (Texel.x < 740 ? 668 : 882));
+float Edge = abs(Texel.x - Stem);
+float Tip = saturate((999.0 - Texel.y) - 0.42 * Edge * Edge);
+return lerp(1.0, Atlas.a * lerp(1.0, Tip, smoothstep(984,993,Texel.y)), step(Color.r,Color.g));
+'''
     if asset=='temperate-fine-sapling':
         leaf='lerp('+leaf+',float3(.025,.065,.018),step(.75,Color.g))'
         cutout='return lerp(lerp(1.0,Atlas.a,step(Color.r,Color.g)),1.0,step(.75,Color.g));'
@@ -211,9 +227,22 @@ if 'needle_atlas' in record:
 if 'crown_atlas' in record:
     from painted_broadleaf import surface
     surface(material, color, record['crown_atlas'], source, root, asset)
+elif young_fir or snowy_young_fir:
+    from young_fir_bark import add_bark
+    add_bark(tools,root,source,record,material,surface_color,color)
 elif globals().get('TREE_BARK',True):
-    from temperate_tree_bark_material import add_bark
-    add_bark(material,surface_color,mask_color=color)
+    if 'bark_textures' in record:
+        from tiered_fir_bark_material import add_textured_bark
+        add_textured_bark(tools,root,source,record,material,surface_color,mask_color=color)
+    else:
+        from conifer_cylindrical_bark import CYLINDRICAL_BARK_CONIFERS, add_cylindrical_fir_bark
+        if asset in CYLINDRICAL_BARK_CONIFERS:
+            wraps, v_cm = CYLINDRICAL_BARK_CONIFERS[asset]
+            add_cylindrical_fir_bark(tools,root,material,surface_color,mask_color=color,
+                                     trunk_wraps=wraps,trunk_v_cm=v_cm)
+        else:
+            from temperate_tree_bark_material import add_bark
+            add_bark(material,surface_color,mask_color=color)
 if asset=='temperate-wind-broadleaf':
     from temperate_broadleaf_material import apply
     apply(material)
@@ -225,8 +254,8 @@ if record.get('needle_atlas',{}).get('palette') in ('weathered','healthy'):
     from weathered_fir_material import apply as apply_weathered_fir
     apply_weathered_fir(material, sky='sky_visibility' in record)
 if record.get('needle_atlas',{}).get('snow'):
-    from conifer_snow_material import apply as apply_snow
-    apply_snow(material, record['needle_atlas']['snow'])
+    from conifer_snow_material import FOOT_DRIFT_CONIFERS, apply as apply_snow
+    apply_snow(material, record['needle_atlas']['snow'], foot_drift=asset in FOOT_DRIFT_CONIFERS)
 if asset=='temperate-weathered-great-fir':
     from temperate_tree_bark_material import darken_great_fir_bark
     darken_great_fir_bark(material)
@@ -250,6 +279,13 @@ if material_only:
 
 def finish_mesh(mesh, asset, record):
     """Bind the material, build the LOD chain and save both assets."""
+    if asset == 'temperate-woodland-broadleaf-tree' and 'crown_atlas' in record:
+        # Interchange retains the former separate leaf slot on reimport.
+        # Each new level uses a single masked bark-and-shoots section.
+        slots = mesh.get_editor_property('static_materials')
+        if len(slots) > 1:
+            assert mesh.get_num_sections(0) == 1
+            mesh.set_editor_property('static_materials', [slots[0]])
     mesh.set_material(0,material)
     if 'needle_atlas' in record:
         for index in range(len(mesh.get_editor_property('static_materials'))):
@@ -267,6 +303,10 @@ def finish_mesh(mesh, asset, record):
     # when the bake predates this LOD0 (bake_tree_impostors.py refreshes it).
     from tree_impostor import reattach as reattach_impostor
     reattach_impostor(mesh, record)
+    if 'crown_atlas' in record:
+        from painted_broadleaf import compact_near_uvs
+        compact_near_uvs(mesh)
+    warn_mesh_budget(mesh)
     for saved_asset in (material,mesh):
         if not unreal.EditorAssetLibrary.save_loaded_asset(saved_asset,only_if_is_dirty=False):
             raise RuntimeError('Tree asset save failed')
@@ -282,9 +322,20 @@ if not material_only:
         variant_record, variant_glb = source_record(variant)
         variant_mesh = import_mesh(root, variant, variant_glb, nanite_enabled=False)
         finish_mesh(variant_mesh, variant, variant_record)
+    elif young_fir:
+        variant = asset + '-v1'
+        variant_record, variant_glb = source_record(variant)
+        variant_mesh = import_mesh(root, variant, variant_glb, nanite_enabled=False)
+        finish_mesh(variant_mesh, variant, variant_record)
     elif asset == 'temperate-wind-broadleaf':
         # Both forms share their seasonal response, atlas and wind graph.
         variant = asset + '-west'
+        variant_record, variant_glb = source_record(variant)
+        variant_mesh = import_mesh(root, variant, variant_glb, nanite_enabled=False)
+        finish_mesh(variant_mesh, variant, variant_record)
+    elif asset in ('temperate-perky-tiered-fir', 'snow-laden-tiered-fir'):
+        # Both placement variants share the master, needle atlas and vertical pine bark.
+        variant = asset + '-v1'
         variant_record, variant_glb = source_record(variant)
         variant_mesh = import_mesh(root, variant, variant_glb, nanite_enabled=False)
         finish_mesh(variant_mesh, variant, variant_record)

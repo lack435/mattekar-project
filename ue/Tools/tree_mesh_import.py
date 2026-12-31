@@ -2,6 +2,23 @@
 import unreal
 
 
+def warn_mesh_budget(mesh):
+    """Estimate render buffers after the complete LOD chain has been installed."""
+    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    size = 0
+    for level in range(mesh.get_num_lods()):
+        settings = editor.get_lod_build_settings(mesh, level)
+        vertices = editor.get_number_verts(mesh, level)
+        # Float positions, packed tangent basis, vertex colour and semantic UVs.
+        stride = 16 + (16 if settings.use_high_precision_tangent_basis else 8)
+        stride += editor.get_num_uv_channels(mesh, level) * (8 if settings.use_full_precision_u_vs else 4)
+        size += vertices * stride
+        size += mesh.get_num_triangles(level) * 3 * (4 if vertices > 65536 else 2)
+    if size > 32 * 1024**2:
+        unreal.log_warning(f'{mesh.get_name()}: estimated tree buffers {size / 1024**2:.1f} MiB. '
+                           'Check the 32 MiB cooked package budget.')
+
+
 def import_mesh(root, asset, glb, *, nanite_enabled=False, nanite_shape='preserve_area'):
     # Explicit import settings protect the UV channels carrying branch pivots. Tangents stay
     # standard: high precision doubles the tangent stream for a difference the bark and leaf

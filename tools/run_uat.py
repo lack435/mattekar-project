@@ -15,15 +15,20 @@ import subprocess
 import sys
 from typing import Mapping, Sequence
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
+                os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ue", "Tools")]
 import commit_charge  # noqa: E402
 import uba_workspace  # noqa: E402
 import ue_engine  # noqa: E402
 import windows_batch  # noqa: E402
+from manifest_io import write_json_atomic  # noqa: E402
 
 
 REPO = Path(__file__).resolve().parents[1]
 _INTERNAL = "--mattekar-run-uat-worker"
+# Beside a stage made directly under dist/ (docs/release-runbook.md "What stands in the package"): whose it is and
+# from which commit, so tools/release_disk.py can remove it once that release is superseded.
+STAGE_MARKER = ".mattekar-stage.json"
 
 
 def runuat_path(repo: os.PathLike[str] | str) -> Path:
@@ -76,6 +81,35 @@ def run(args: Sequence[str], repo: os.PathLike[str] | str = REPO,
                           check=False).returncode
 
 
+def _stage_marker(args: Sequence[str], repo: Path) -> Path | None:
+    """Where the marker of the stage these arguments make goes, or None when it is not directly under dist/."""
+    for arg in args:
+        name, _, value = str(arg).partition("=")
+        if name.lower() == "-stagingdirectory" and value:
+            folder = Path(os.path.abspath(value.strip('"')))
+            return folder / STAGE_MARKER if folder.parent == repo.resolve() / "dist" else None
+    return None
+
+
+def run_marked(args: Sequence[str], repo: Path = REPO) -> int:
+    marker = _stage_marker(args, repo)
+    if marker is None:
+        return run(args, repo)
+    if marker.exists():
+        # The clean-up lists and removes marked stages under this lock. Without the marker it leaves the stage alone.
+        import release_disk
+        with release_disk.rehearsal_lock(repo / "dist/rehearsal") as locked:
+            if not locked:
+                raise OSError(f"a rehearsal or cleanup is running; stage into {marker.parent} again when it is done")
+            marker.unlink()
+    commit = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True,
+                            check=False).stdout.strip()
+    code = run(args, repo)
+    if code == 0 and commit and marker.parent.is_dir():
+        write_json_atomic(str(marker), {"checkout": str(repo.resolve()), "commit": commit})
+    return code
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == _INTERNAL:
@@ -91,7 +125,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("usage: py tools/run_uat.py <RunUAT arguments...>", file=sys.stderr)
         return 2
     try:
-        return run(args)
+        return run_marked(args)
     except (OSError, ValueError) as exc:
         print(f"run_uat: {exc}", file=sys.stderr)
         return 2

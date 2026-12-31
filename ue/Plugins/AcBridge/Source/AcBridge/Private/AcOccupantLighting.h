@@ -23,6 +23,8 @@ namespace AcOccupantLighting
 		/** Whether its pieces take the occupant channel set (AcDungeonAmbientChannels): their own dungeon
 		 *  ambient underground, their own share of the traced ambient everywhere else. */
 		bool bOccupantChannels = false;
+		/** How strongly its worn metal reflects varied surroundings (custom primitive data WornReflection). */
+		float WornReflection = 0.0f;
 	};
 
 	inline bool IsOccupant(const AcObject& Object)
@@ -33,8 +35,9 @@ namespace AcOccupantLighting
 
 	/** A building lights every object as retail did; outdoors only occupants take the night glow;
 	 *  a dungeon gives occupants their own flat ambient instead of the room's. Wherever its cell is
-	 *  known, an occupant takes the occupant channel set. */
-	inline FTarget Resolve(ECell Cell, bool bOccupant, float InteriorObjectGlow, float NightCharacterGlow)
+	 *  known, an occupant takes the occupant channel set and its worn metal reflects its
+	 *  surroundings, a room's less than the open sky's. */
+	inline FTarget Resolve(ECell Cell, bool bOccupant, float InteriorObjectGlow, float NightCharacterGlow, float WornReflection = 0.0f)
 	{
 		FTarget Target;
 		switch (Cell)
@@ -45,6 +48,8 @@ namespace AcOccupantLighting
 		case ECell::Unknown: return Target;
 		}
 		Target.bOccupantChannels = bOccupant;
+		constexpr float RoomShare = 0.6f;
+		Target.WornReflection = bOccupant ? WornReflection * (Cell == ECell::Outdoor ? 1.0f : RoomShare) : 0.0f;
 		return Target;
 	}
 }

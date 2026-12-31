@@ -65,7 +65,7 @@ static FAutoConsoleCommandWithWorldAndArgs GAcCharacterSceneGestureCommand(TEXT(
 	}));
 
 static FAutoConsoleCommandWithWorldAndArgs GAcCharacterSceneCloseUpCommand(TEXT("ac.CharacterScene.CloseUp"),
-	TEXT("How near the character scene's camera stands: ac.CharacterScene.CloseUp <0 whole figure, 0.4 as a scene opens, 1 face>."),
+	TEXT("How near the character scene's camera stands: ac.CharacterScene.CloseUp <0 whole figure, 0.4 cut around the knees, 1 face>."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		UAcBridgeSubsystem* Bridge = World ? World->GetSubsystem<UAcBridgeSubsystem>() : nullptr;

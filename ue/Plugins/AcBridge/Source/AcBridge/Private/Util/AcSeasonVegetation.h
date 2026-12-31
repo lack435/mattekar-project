@@ -21,7 +21,7 @@ namespace AcSeasonVegetation
 	 * Scenery HISM custom float 2 on the winter-responsive models below (the conifers' needle dusting, the
 	 * broadleaf trees' bare crowns, the flowering bushes' bloom cull, the fern's dieback). Float 2 is otherwise only the
 	 * sandstone placement seed (AcSandstoneVariation), a disjoint model set; floats 0/1 stay the snow history and
-	 * mode. The snow-laden firs already carry resting snow and stay out.
+	 * mode. The snow-laden young firs add a winter dusting to their permanent snow.
 	 */
 	inline constexpr int32 SceneryWinterCoverCustomData = 2;
 	/** Minimum root winter cover for a broadleaf batch to swap to its reduced bare mesh in settled Winter. */
@@ -107,6 +107,7 @@ namespace AcSeasonVegetation
 		// Conifers (needle dusting), with the perky green fir's alias 0x02000F06 and the bent evergreens.
 		case 0x02000256: case 0x02000257: case 0x02000258: case 0x020002D3: case 0x02000F06:
 		case 0x020002D8: case 0x020002D9: case 0x020002DA: case 0x020002DB: case 0x020003A1:
+		case 0x020003A2: case 0x020003A3:
 		case 0x020003EA: case 0x020003EB: case 0x02000C65:
 		case 0x02001C39: case 0x02001C3A: // Three-fir stands with a fern understory.
 		// Red giants and the seven surviving boughs of the thinning snag.

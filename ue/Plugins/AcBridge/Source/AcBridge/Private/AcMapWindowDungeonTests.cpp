@@ -1151,4 +1151,34 @@ bool FAcMapDungeonMarkersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #10473: coordinates clicked in chat while the player is in a dungeon show on Dereth, whether the Map just opened (it
+// opens on the dungeon otherwise) or was open on the dungeon's page; the dungeon's tab stays one click away.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcMapPlaceMarkInDungeonTest, "Mattekar.UI.Map.PlaceMark.InDungeon",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMapPlaceMarkInDungeonTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcMapWindowTests;
+	FOpenMap Open;
+	if (!Open.Open(*this))
+	{
+		return false;
+	}
+	const UWidget* DungeonView = Open.Find<UWidget>(TEXT("MapDungeonView"));
+	if (!TestNotNull(TEXT("the dungeon page"), DungeonView))
+	{
+		return false;
+	}
+	FAcDungeonMapServiceTestAccess::Enter(*Open.Map->GetDungeonMaps(), MakeTwoLevelArea(), FVector(5.0, 5.0, 0.0));
+	TestTrue(TEXT("a place is shown"), Open.Map->ShowPlace(82.5, -61.4));
+	FAcUiModelTestAccess::SyncMapDungeon(*Open.Window);
+	TestFalse(TEXT("the Map opened for it stays on Dereth"), DungeonView->IsVisible());
+	Open.Window->ShowMapTab(true);
+	TestTrue(TEXT("the dungeon's tab still shows it"), DungeonView->IsVisible());
+	TestTrue(TEXT("another place is shown"), Open.Map->ShowPlace(12.0, 34.0));
+	TestFalse(TEXT("and turns back to Dereth"), DungeonView->IsVisible());
+	return true;
+}
+
 #endif

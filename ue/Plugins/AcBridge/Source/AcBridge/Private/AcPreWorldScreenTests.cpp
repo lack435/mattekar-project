@@ -4,6 +4,7 @@
 
 #include "AcPreWorldScreenTestFixture.h"
 #include "Kit/AcUiSection.h"
+#include "AcCharacterSceneFraming.h"
 #include "AcPreWorldDomain.h"
 #include "AcHudPanel.h"
 #include "AcPreWorldPresentationPolicy.h"
@@ -1273,6 +1274,45 @@ bool FAcPreWorldLeftDragReachesPreviewAndLoreTest::RunTest(const FString& Parame
 
 	Screen->RemoveFromParent();
 	TestFalse(TEXT("gone, the screen no longer blocks the world"), UAcHudPanel::IsPointerOverHud(FVector2D(960.0, 540.0)));
+	return true;
+}
+
+// #10495: character select opens on the whole figure, and the player's own zoom goes with them from one character to
+// the next.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPreWorldSelectZoomTest,
+	"Mattekar.UI.PreWorld.SelectOpensOnTheWholeFigure",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcPreWorldSelectZoomTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcPreWorldScreenTests;
+	using namespace AcCharacterSceneFraming;
+	ExpectNoPlayerFocus(*this);
+	FHudLayoutTestViewport Viewport;
+	UAcPreWorldScreen* Screen = MakeScreen(*this, Viewport);
+	if (!Screen)
+	{
+		return false;
+	}
+	UAcPreWorldDomain* Domain = FAcUiModelTestAccess::MakePreWorldDomain();
+	UAcPreWorldModel& Model = *Domain->GetModel();
+	const auto ShowRoster = [&Model, Screen](uint32 Selected)
+	{
+		FAcUiModelTestAccess::SetPreWorldRoster(Model, AC_PREWORLD_MODE_CHARACTER_LIST, Selected, 5u,
+			{MakeIdentity(AldricGid, TEXT("Aldric"), 0, false), MakeIdentity(BrennaGid, TEXT("Brenna"), 1, false)});
+		FAcPreWorldScreenTestAccess::Tick(*Screen);
+		return FAcPreWorldScreenTestAccess::SelectCloseness(*Screen);
+	};
+	Screen->SetPreWorldDomain(Domain);
+	TestEqual(TEXT("the list opens on the whole figure"), ShowRoster(AldricGid), FullFigure);
+	FAcPreWorldScreenTestAccess::ZoomSelected(*Screen, 2.0f * ZoomNotch);
+	TestEqual(TEXT("the wheel brings the camera in"), ShowRoster(AldricGid), 2.0f * ZoomNotch);
+	TestEqual(TEXT("the next character is seen from as near"), ShowRoster(BrennaGid), 2.0f * ZoomNotch);
+	OpenCreation(Model);
+	FAcPreWorldScreenTestAccess::Tick(*Screen);
+	TestEqual(TEXT("after the creator the list opens anew"), ShowRoster(AldricGid), FullFigure);
+	Screen->RemoveFromParent();
 	return true;
 }
 

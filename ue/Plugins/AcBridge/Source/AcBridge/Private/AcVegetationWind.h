@@ -82,6 +82,8 @@ namespace AcVegetationWind
 
 	/** The most a spell's wake raises a component's wind radius, cm: High's ground-cover radius. */
 	inline constexpr float WakeRadiusLimitCm = 8000.0f;
+	/** Whether Bounds, from above, reach the one circle round every wake: most components do not, so they need no more. */
+	bool IsNearWakes(const FBox2D& Bounds, const AcWindWake::FState& Wakes);
 	/**
 	 * The wind radius a component whose bounds are Bounds needs for the spell wakes passing through it to show (#4951):
 	 * 0 when none reaches it. Otherwise far enough that MF_AcBiomeMotion's camera fade (from 0.55 of the radius) leaves

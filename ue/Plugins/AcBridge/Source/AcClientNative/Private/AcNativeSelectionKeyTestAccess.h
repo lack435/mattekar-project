@@ -12,6 +12,9 @@
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 
+#include <string_view>
+#include <vector>
+
 THIRD_PARTY_INCLUDES_START
 #include "ac_bridge_protocol.h"
 THIRD_PARTY_INCLUDES_END
@@ -221,6 +224,23 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSelectionKeyTestAccessTag>
 	static bool QuerySelectionHealth(FAcNativeSessionWorker& Worker)
 	{
 		return !Worker.SelectionQueries.TakeAction(1, 0.0, 0.0).empty();
+	}
+
+	/** The server's line to the killer, as it comes on the wire. */
+	static void DeliverKillerLine(FAcNativeSessionWorker& Worker, uint32 Sequence, std::string_view Line, double Now)
+	{
+		constexpr size_t HeaderWords = 4;
+		const size_t TextBytes = sizeof(uint16) + Line.size();
+		std::vector<uint32> Words(HeaderWords + (TextBytes + sizeof(uint32) - 1) / sizeof(uint32), 0u);
+		Words[0] = 0xF7B0;
+		Words[1] = Player;
+		Words[2] = Sequence;
+		Words[3] = 0x01AD;
+		uint8* Text = reinterpret_cast<uint8*>(Words.data() + HeaderWords);
+		const uint16 Length = static_cast<uint16>(Line.size());
+		FMemory::Memcpy(Text, &Length, sizeof(Length));
+		FMemory::Memcpy(Text + sizeof(Length), Line.data(), Line.size());
+		Worker.HandleMessage(reinterpret_cast<const uint8*>(Words.data()), Words.size() * sizeof(uint32), 0, Now);
 	}
 
 	static void NotifyCombatKill(FAcNativeSessionWorker& Worker, std::string Text)

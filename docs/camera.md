@@ -92,6 +92,15 @@ Console (through `AcBridgeToolset.ExecConsole` during PIE; a refusal fails the c
   of the review panel's), so the keys move only the camera. `ac.Cine.Free 0` or `ac.Cine.Stop`
   hands the view back and releases input (keys still held must be released first); leaving the
   world or losing the bridge does the same. Status reports `state=free`.
+  **F8 toggles it during Play in the editor** (`AcFreeCameraCommand.cpp`; Unreal's Possess or Eject
+  Player is on Shift+F8, `ue/Config/DefaultEditorSettings.ini`; both can be rebound in Editor
+  Preferences). F8 does nothing before the character is in the world or while a text field has the
+  keyboard; in a packaged game it stays the Attributes key. The picture is the follow camera's at
+  that place: the same field of view and no depth of field (a playing path keeps its lens). The
+  character does not fade near this camera, so its armour can be looked at closely; after a take-off
+  from first person it stays hidden until the camera has left the head. Two things follow the camera
+  instead of the character: the rain or snow around it, and whether the view counts as indoors for
+  exposure.
 - `ac.Cine.CleanFeed 1` hides the HUD panels (`AHUD::bShowHUD`, which `AcHudVisibility` honours),
   nameplates (`ac.Nameplates 0`), the selection markers and off-screen arrow
   (`ac.SelectionIndicator 0`), damage numbers (`ac.FloatingCombatText 0`) and the cursor (a hidden

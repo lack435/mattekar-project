@@ -251,6 +251,7 @@ public:
 	static constexpr float ExaminePreviewEdge = 192.0f;
 
 protected:
+	virtual bool PaintsFromCache() const override { return true; }
 	/** Build a functional default tree (target summary + Examine + appraisal) without an asset. */
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 

@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -25,6 +26,7 @@ def load_module():
 class Texture2D:
     def __init__(self, scale_mips=True, thresholds=(0.0, 0.0, 0.0, 0.333)):
         self.properties = {
+            "max_texture_size": 0,
             "do_scale_mips_for_alpha_coverage": scale_mips,
             # Stored as float32 by the engine.
             "alpha_coverage_thresholds": SimpleNamespace(
@@ -46,9 +48,10 @@ class TreeNeedleAtlasTests(unittest.TestCase):
         self.module = load_module()
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
+        self.header = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", 4096, 4096)
         self.png = Path(self.dir.name) / "needle-atlas.png"
-        self.png.write_bytes(b"atlas pixels")
-        self.md5 = hashlib.md5(b"atlas pixels").hexdigest()
+        self.png.write_bytes(self.header)
+        self.md5 = hashlib.md5(self.header).hexdigest()
 
     def run_import(self, recorded_md5, texture):
         library = Mock()
@@ -58,7 +61,7 @@ class TreeNeedleAtlasTests(unittest.TestCase):
         tools = Mock()
         self.module.unreal = SimpleNamespace(
             EditorAssetLibrary=library, Texture2D=Texture2D, AssetImportTask=SimpleNamespace,
-            Vector4=lambda *v: v, load_asset=Mock(return_value=texture))
+            log_warning=Mock(), Vector4=lambda *v: v, load_asset=Mock(return_value=texture))
         result = self.module.import_needle_atlas(tools, "/Game/Trees", self.png)
         self.assertIs(result, texture)
         return tools, library
@@ -69,6 +72,11 @@ class TreeNeedleAtlasTests(unittest.TestCase):
         tools.import_asset_tasks.assert_not_called()
         texture.set_editor_property.assert_not_called()
         library.save_loaded_asset.assert_called_once_with(texture, only_if_is_dirty=True)
+
+    def test_oversize_png_warns_but_imports(self):
+        self.png.write_bytes(self.header[:16] + struct.pack(">II", 8192, 8192))
+        self.run_import(self.md5, Texture2D())
+        self.module.unreal.log_warning.assert_called_once()
 
     def test_changed_source_is_reimported_to_its_own_texture(self):
         tools, _ = self.run_import("0" * 32, Texture2D())
@@ -91,14 +99,14 @@ class TreeNeedleAtlasTests(unittest.TestCase):
 
     def test_columnar_leaf_import_does_not_overwrite_shared_conifer_texture(self):
         self.png = self.png.with_name("columnar-leaf-atlas.png")
-        self.png.write_bytes(b"atlas pixels")
+        self.png.write_bytes(self.header)
         tools, _ = self.run_import("0" * 32, Texture2D())
         task = tools.import_asset_tasks.call_args.args[0][0]
         self.assertEqual(task.destination_name, "T_ColumnarBroadleafLeafAtlas")
 
     def test_academy_leaf_import_keeps_its_own_texture(self):
         self.png = self.png.with_name("academy-leaf-atlas.png")
-        self.png.write_bytes(b"atlas pixels")
+        self.png.write_bytes(self.header)
         tools, _ = self.run_import("0" * 32, Texture2D())
         task = tools.import_asset_tasks.call_args.args[0][0]
         self.assertEqual(task.destination_name, "T_AcademyUprightLeafAtlas")

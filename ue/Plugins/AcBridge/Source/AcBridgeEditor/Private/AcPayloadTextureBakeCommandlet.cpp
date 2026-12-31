@@ -76,6 +76,8 @@ static bool AcBakePayloadMap(const FString& PngPath, const FPayloadMapKind& Kind
 	Texture->CompressionSettings = Kind.Compression;
 	Texture->MipGenSettings = TMGS_FromTextureGroup;
 	Texture->LODGroup = TEXTUREGROUP_World;
+	// The project's cooked textures give up some quality for size (DefaultEngine.ini); creatures and items do not (#10448).
+	Texture->LossyCompressionAmount = TLCA_None;
 	// Every mip inline in the platform data, none left to stream from the derived data cache.
 	Texture->NeverStream = true;
 	Texture->PostEditChange();

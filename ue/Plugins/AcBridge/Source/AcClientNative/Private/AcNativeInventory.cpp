@@ -172,7 +172,10 @@ static FString AcNativeInventoryFailureNotice(const AcCore::FInventoryDecision& 
 	const auto Item = World.GetObjects().find(ItemId);
 	const FString Name = Item == World.GetObjects().end() ? FString(TEXT("item")) :
 		AcDecodeNativeWireText(AcCore::FormatItemDisplayName(Item->second.Description.Weenie));
-	return FString::Printf(TEXT("The %s can't be %s"), Name.IsEmpty() ? TEXT("item") : *Name, Action);
+	// #10470: "A List of Items" has its article already.
+	const bool bHasArticle = Name.StartsWith(TEXT("A ")) || Name.StartsWith(TEXT("An ")) || Name.StartsWith(TEXT("The "));
+	return FString::Printf(TEXT("%s%s can't be %s"), bHasArticle ? TEXT("") : TEXT("The "),
+		Name.IsEmpty() ? TEXT("item") : *Name, Action);
 }
 
 bool AcChangesNativeInventory(const AcCore::FInboundMessage& Message)
@@ -459,6 +462,8 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 		PendingInventoryItem : 0;
 	const uint32 ToolbarPickupId = PendingToolbarSelectionRevision && ResultState == AC_INVENTORY_OPERATION_SUCCEEDED ?
 		PendingInventoryItem : 0;
+	const bool bGiftRefusal = PendingInventory.Type == AcCore::EInventoryActionType::Give && PendingInventoryRequestId &&
+		ResultState == AC_INVENTORY_OPERATION_FAILED;
 	bCreateShortcutAfterPickup = false;
 	PendingInventoryWield.Reset();
 	PendingGroundMerge.Reset();
@@ -523,7 +528,7 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 	}
 	if (Text)
 	{
-		PostGameplayNotice(Text);
+		PostGameplayNotice(Text, true, bGiftRefusal);
 	}
 	if (ShortcutItemId)
 	{

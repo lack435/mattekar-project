@@ -12,6 +12,9 @@ internal static class BoundedProcessRunner
 {
     private static readonly TimeSpan TerminationGrace = TimeSpan.FromSeconds(5);
 
+    /// <summary>How many times longer a child may take: more than 1 beside a game, where it runs slowly and is held still at times.</summary>
+    internal static int Patience { get; set; } = 1;
+
     public static async Task<BoundedProcessResult> RunAsync(
         ProcessStartInfo start,
         int maximumStandardOutputCharacters,
@@ -42,6 +45,7 @@ internal static class BoundedProcessRunner
         }
         ProcessSpeed.RunAtFullSpeed(process);
 
+        maximumDuration *= Patience;
         using CancellationTokenSource bounded =
             CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         bounded.CancelAfter(maximumDuration);

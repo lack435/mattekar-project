@@ -142,7 +142,7 @@ void UAcKeybindPresetLayer::Build(UUserWidget& InOwner, UWidgetTree& Tree, UOver
 		return Row;
 	};
 	AddChoice(TEXT("Modern"), NSLOCTEXT("MattekarPreWorld", "KeybindModern", "Modern"),
-		NSLOCTEXT("MattekarPreWorld", "KeybindModernLine", "WASD to move, the right mouse button to look, B for the inventory and M for the map."),
+		NSLOCTEXT("MattekarPreWorld", "KeybindModernLine", "WASD to move, the right mouse button to look, T to examine, B for the inventory and M for the map."),
 		EAcUiButtonRole::Primary, ModernButton, true);
 	AddChoice(TEXT("Classic"), NSLOCTEXT("MattekarPreWorld", "KeybindClassic", "Classic"),
 		NSLOCTEXT("MattekarPreWorld", "KeybindClassicLine", "Asheron's Call's original keys, with the middle mouse button to look."),

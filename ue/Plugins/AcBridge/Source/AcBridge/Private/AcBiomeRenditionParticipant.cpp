@@ -225,6 +225,10 @@ namespace
 				return false;
 			}
 			OutPaths.AddUnique(FSoftObjectPath(Species.MeshPath));
+			for (const FString& Alternate : Species.AlternateMeshPaths)
+			{
+				OutPaths.AddUnique(FSoftObjectPath(Alternate));
+			}
 			OutPaths.AddUnique(FSoftObjectPath(Species.MaterialPath));
 		}
 		return true;
@@ -1149,6 +1153,16 @@ private:
 				Binding.Mesh = Mesh;
 				Binding.Material = Material;
 				Binding.MeshCandidateIdentity = Species.CandidateIdentity + TEXT(":mesh");
+				for (const FString& Path : Species.AlternateMeshPaths)
+				{
+					UStaticMesh* const Alternate = Cast<UStaticMesh>(FSoftObjectPath(Path).ResolveObject());
+					if (!Alternate || Alternate->GetMaterial(0) != Material)
+					{
+						Operation->Failed(TEXT("BiomeBundleObjectInvalid"));
+						return;
+					}
+					Binding.AlternateMeshes.Add(Alternate);
+				}
 				Binding.MaterialCandidateIdentity = Species.CandidateIdentity + TEXT(":material");
 				Binding.LodPolicy = Profile->LodPolicy;
 				Binding.bCastShadow = Profile->bCastShadow;

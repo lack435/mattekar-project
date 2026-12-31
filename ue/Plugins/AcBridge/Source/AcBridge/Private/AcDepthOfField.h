@@ -8,13 +8,13 @@ class UObject;
 /** What the follow camera is showing this frame, for its depth of field. */
 enum class EAcDepthOfFieldShot : uint8
 {
-	Off,        // the player's Depth of field setting is off, or the view is first person
+	Off,        // the player's Depth of field setting is off, or the view is first person or the free camera's
 	Gameplay,   // the third-person follow view
 	Cinematic,  // a playing cinematic camera path
 };
 
 /**
- * Depth of field on the follow camera's own post-process, so the editor's F8 spectator view stays
+ * Depth of field on the follow camera's own post-process, so the editor's ejected (Shift+F8) view stays
  * sharp. Gameplay softens only the distance: at the follow camera's 105 deg FOV a physical lens
  * barely blurs anything, and one stopped down far enough to show would blur a creature 30 m away
  * almost as much as the horizon. So gameplay leans on the renderer's depth blur, which grows with

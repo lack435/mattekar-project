@@ -2,6 +2,7 @@
 
 #include "AcCreaturePilotFit.h"
 #include "AcCreaturePilotPayload.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
@@ -58,28 +59,73 @@ static bool AcWornReadMoved(const FJsonObject& Shape, const TCHAR* Field, const 
 	return true;
 }
 
-bool FAcWornShape::IsFor(uint32 SetupId, TConstArrayView<uint32> PartGfx) const
+// Coarser levels a garment may carry, as many as the comfort thresholds step through (AcCharacterLod::ScreenSizes).
+static constexpr int32 AcWornCoarserLevels = 3;
+
+static bool AcWornDrawsAny(TConstArrayView<TPair<int32, uint32>> Pairs, TConstArrayView<uint32> PartGfx)
 {
-	return Setups.Contains(SetupId) && !Unless.ContainsByPredicate([PartGfx](const TPair<int32, uint32>& Entry)
+	return Algo::AnyOf(Pairs, [PartGfx](const TPair<int32, uint32>& Entry)
 	{
 		return PartGfx.IsValidIndex(Entry.Key) && PartGfx[Entry.Key] == Entry.Value;
 	});
 }
 
+bool FAcWornShape::IsFor(uint32 SetupId, TConstArrayView<uint32> PartGfx) const
+{
+	return (Setups.Contains(SetupId) || AcWornDrawsAny(Cuts, PartGfx)) && !AcWornDrawsAny(Unless, PartGfx);
+}
+
+// [[part, "0x01xxxxxx"], ...]
+static bool AcWornReadPairs(const TArray<TSharedPtr<FJsonValue>>& Values, TArray<TPair<int32, uint32>>& Out)
+{
+	for (const TSharedPtr<FJsonValue>& Value : Values)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Pair = nullptr;
+		int32 Part = INDEX_NONE;
+		FString Text;
+		uint32 GfxObj = 0;
+		if (!Value || !Value->TryGetArray(Pair) || Pair->Num() != 2 || !(*Pair)[0]->TryGetNumber(Part) || Part < 0 ||
+			!(*Pair)[1]->TryGetString(Text) || !AcWornGarments::ParseId(Text, 0x01, GfxObj))
+		{
+			return false;
+		}
+		Out.Add({Part, GfxObj});
+	}
+	return true;
+}
+
+bool AcWornGarments::ReadMail(const FString& Json, float& OutUvCm, FString& OutError)
+{
+	OutUvCm = 0.0f;
+	TSharedPtr<FJsonObject> Root;
+	double Version = 0, UvCm = 0;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root ||
+		!Root->TryGetNumberField(TEXT("version"), Version) || Version != 1 ||
+		!Root->TryGetNumberField(TEXT("uv_cm"), UvCm) || !(UvCm > 1.0 && UvCm < 10000.0))
+	{
+		OutError = TEXT("needs version 1 and uv_cm, the unwrap's size in cm");
+		return false;
+	}
+	OutUvCm = static_cast<float>(UvCm);
+	return true;
+}
+
 bool AcWornGarments::ReadShape(const FString& Json, const FAcRuntimeSkeletalMeshData& Mesh,
-	const FAcRuntimeSkeletalMeshData* Coarse, FAcWornShape& Out, FString& OutError)
+	TConstArrayView<FAcRuntimeSkeletalMeshData> Coarser, FAcWornShape& Out, FString& OutError)
 {
 	Out = FAcWornShape();
 	TSharedPtr<FJsonObject> Root;
 	const TArray<TSharedPtr<FJsonValue>>* Setups = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* Unless = nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* Cuts = nullptr;
 	double Version = 0;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root ||
 		!Root->TryGetNumberField(TEXT("version"), Version) || Version != 1 ||
-		!Root->TryGetArrayField(TEXT("setups"), Setups) || Setups->IsEmpty() ||
-		!Root->TryGetArrayField(TEXT("unless"), Unless))
+		!Root->TryGetArrayField(TEXT("setups"), Setups) || !Root->TryGetArrayField(TEXT("unless"), Unless) ||
+		(Root->HasField(TEXT("cuts")) && !Root->TryGetArrayField(TEXT("cuts"), Cuts)) ||
+		(Setups->IsEmpty() && (!Cuts || Cuts->IsEmpty())))
 	{
-		OutError = TEXT("needs version 1, a setups array and an unless array");
+		OutError = TEXT("needs version 1, a setups array and an unless array, and a body named by setups or cuts");
 		return false;
 	}
 	for (const TSharedPtr<FJsonValue>& Value : *Setups)
@@ -93,22 +139,40 @@ bool AcWornGarments::ReadShape(const FString& Json, const FAcRuntimeSkeletalMesh
 		}
 		Out.Setups.Add(SetupId);
 	}
-	for (const TSharedPtr<FJsonValue>& Value : *Unless)
+	if (!AcWornReadPairs(*Unless, Out.Unless) || (Cuts && !AcWornReadPairs(*Cuts, Out.Cuts)))
 	{
-		const TArray<TSharedPtr<FJsonValue>>* Pair = nullptr;
-		int32 Part = INDEX_NONE;
-		FString Text;
-		uint32 GfxObj = 0;
-		if (!Value || !Value->TryGetArray(Pair) || Pair->Num() != 2 || !(*Pair)[0]->TryGetNumber(Part) || Part < 0 ||
-			!(*Pair)[1]->TryGetString(Text) || !ParseId(Text, 0x01, GfxObj))
-		{
-			OutError = TEXT("each unless entry must be [part, \"0x01xxxxxx\"]");
-			return false;
-		}
-		Out.Unless.Add({Part, GfxObj});
+		OutError = TEXT("each unless and cuts entry must be [part, \"0x01xxxxxx\"]");
+		return false;
 	}
-	if (!AcWornReadMoved(*Root, TEXT("mesh"), Mesh, Out.Mesh) ||
-		(Coarse && !AcWornReadMoved(*Root, TEXT("coarse"), *Coarse, Out.Coarse.Emplace())))
+	const TSharedPtr<FJsonObject>* HingeAt = nullptr;
+	bool bHingeAt = !Root->HasField(TEXT("at")) || Root->TryGetObjectField(TEXT("at"), HingeAt);
+	if (HingeAt)
+	{
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Entry : (*HingeAt)->Values)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Row = nullptr;
+			FVector At = FVector::ZeroVector;
+			bHingeAt = bHingeAt && Entry.Value && Entry.Value->TryGetArray(Row) && Row->Num() == 3 && (*Row)[0]->TryGetNumber(At.X) &&
+				(*Row)[1]->TryGetNumber(At.Y) && (*Row)[2]->TryGetNumber(At.Z);
+			Out.HingeAt.Add(FName(*Entry.Key), At);
+		}
+	}
+	if (!bHingeAt)
+	{
+		OutError = TEXT("each entry of at must be a hinge bone's [x, y, z]");
+		return false;
+	}
+	bool bMatches = AcWornReadMoved(*Root, TEXT("mesh"), Mesh, Out.Mesh);
+	for (int32 Level = 0; bMatches && Level < Coarser.Num(); ++Level)
+	{
+		const FString Field = Level == 0 ? FString(TEXT("coarse")) : FString::Printf(TEXT("lod%d"), Level + 1);
+		if (Level > 0 && !Root->HasField(Field))
+		{
+			break;
+		}
+		bMatches = AcWornReadMoved(*Root, *Field, Coarser[Level], Out.Coarser.AddDefaulted_GetRef());
+	}
+	if (!bMatches)
 	{
 		OutError = TEXT("does not match its mesh.json levels");
 		return false;
@@ -136,27 +200,29 @@ void UAcWornGarments::ReadPayload(const FString& Directory, FPayloadRead& Out)
 	{
 		Payload.Rest.Add(Bone.ParentIndex >= 0 ? Bone.Pose * Payload.Rest[Bone.ParentIndex] : Bone.Pose);
 	}
-	// An optional coarser level, drawn far away: the same bones, unwrap and maps with fewer triangles.
-	const FString CoarsePath = FPaths::Combine(Directory, TEXT("lod1"), TEXT("mesh.json"));
-	FAcRuntimeSkeletalMeshData Coarse;
+	// Optional coarser levels, drawn far away: the same bones, unwrap and maps with fewer triangles.
 	FString Error;
-	if (FPaths::FileExists(CoarsePath))
+	for (int32 Level = 1; Level <= AcWornCoarserLevels; ++Level)
 	{
-		const bool bRead = FFileHelper::LoadFileToString(Json, *CoarsePath) && AcReadCreaturePilotPayload(Json, Coarse, Error);
+		const FString LevelPath = FPaths::Combine(Directory, FString::Printf(TEXT("lod%d"), Level), TEXT("mesh.json"));
+		if (!FPaths::FileExists(LevelPath))
+		{
+			break;
+		}
+		FAcRuntimeSkeletalMeshData Coarse;
+		const bool bRead = FFileHelper::LoadFileToString(Json, *LevelPath) && AcReadCreaturePilotPayload(Json, Coarse, Error);
 		const bool bSameBones = bRead && Coarse.Bones.Num() == Payload.Mesh.Bones.Num() &&
 			Algo::Compare(Coarse.Bones, Payload.Mesh.Bones, [](const FAcRuntimeSkeletalBone& Left, const FAcRuntimeSkeletalBone& Right)
 			{
 				return Left.Name == Right.Name && Left.ParentIndex == Right.ParentIndex;
 			});
-		if (bSameBones)
+		if (!bSameBones)
 		{
-			Payload.Coarse = MoveTemp(Coarse);
+			Out.Warnings.Add(FString::Printf(TEXT("AC_WORN garment %s draws its level %d from there on: lod%d %s"),
+				*Directory, Level - 1, Level, bRead ? TEXT("has other bones") : *Error));
+			break;
 		}
-		else
-		{
-			Out.Warnings.Add(FString::Printf(TEXT("AC_WORN garment %s draws its detail level everywhere: lod1 %s"),
-				*Directory, bRead ? TEXT("has other bones") : *Error));
-		}
+		Payload.Coarser.Add(MoveTemp(Coarse));
 	}
 	// Optional: the retail part widths of the body it was made on, which widening on other bodies compares to (#4892).
 	const FString WidthsPath = FPaths::Combine(Directory, TEXT("widths.json"));
@@ -168,21 +234,41 @@ void UAcWornGarments::ReadPayload(const FString& Directory, FPayloadRead& Out)
 			*Directory, *Error));
 		Payload.ReferenceWidths.Reset();
 	}
-	// Optional: the shape a man's body wears it in (#4940).
-	const FString MalePath = FPaths::Combine(Directory, TEXT("male.json"));
+	// Optional: the stiff plates that hang from hinges at the belt (#4486).
+	const FString HingesPath = FPaths::Combine(Directory, TEXT("hinges.json"));
 	Error = TEXT("cannot be read");
-	FAcWornShape Male;
-	if (FPaths::FileExists(MalePath))
+	if (FPaths::FileExists(HingesPath) &&
+		!(FFileHelper::LoadFileToString(Json, *HingesPath) && AcWornGarments::ReadHinges(Json, Payload.Mesh, Payload.Hinges, Error)))
 	{
-		if (FFileHelper::LoadFileToString(Json, *MalePath) &&
-			AcWornGarments::ReadShape(Json, Payload.Mesh, Payload.Coarse.GetPtrOrNull(), Male, Error))
+		Out.Warnings.Add(FString::Printf(TEXT("AC_WORN garment %s draws its plates without hinges: hinges.json %s"), *Directory, *Error));
+	}
+	// Optional: how the shared mail lies along its unwrap (#4485).
+	const FString MailPath = FPaths::Combine(Directory, TEXT("mail.json"));
+	Error = TEXT("cannot be read");
+	if (FPaths::FileExists(MailPath) &&
+		!(FFileHelper::LoadFileToString(Json, *MailPath) && AcWornGarments::ReadMail(Json, Payload.MailUvCm, Error)))
+	{
+		Out.Warnings.Add(FString::Printf(TEXT("AC_WORN garment %s has its mail projected: mail.json %s"), *Directory, *Error));
+	}
+	// Optional: the shapes other bodies wear it in (#4940), the other sex's and a broad heritage's (a Lugian).
+	for (const TCHAR* Name : {TEXT("male.json"), TEXT("broad.json")})
+	{
+		const FString ShapePath = FPaths::Combine(Directory, Name);
+		if (!FPaths::FileExists(ShapePath))
 		{
-			Payload.Male = MoveTemp(Male);
+			continue;
+		}
+		Error = TEXT("cannot be read");
+		FAcWornShape Shape;
+		if (FFileHelper::LoadFileToString(Json, *ShapePath) &&
+			AcWornGarments::ReadShape(Json, Payload.Mesh, Payload.Coarser, Shape, Error))
+		{
+			Payload.Shapes.Add(MoveTemp(Shape));
 		}
 		else
 		{
-			Out.Warnings.Add(FString::Printf(TEXT("AC_WORN garment %s has one shape for every body: male.json %s"),
-				*Directory, *Error));
+			Out.Warnings.Add(FString::Printf(TEXT("AC_WORN garment %s has no shape of its own for the bodies %s is for: it %s"),
+				*Directory, Name, *Error));
 		}
 	}
 }

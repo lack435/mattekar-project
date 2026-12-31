@@ -5,32 +5,32 @@
     {
       "id": 1,
       "name": "Strength",
-      "description": "Physical power and carrying capacity."
+      "description": "How strong you are. More melee damage, and you can carry more."
     },
     {
       "id": 2,
       "name": "Endurance",
-      "description": "Health, stamina, and physical resilience."
+      "description": "How tough you are. More health and stamina."
     },
     {
       "id": 3,
       "name": "Quickness",
-      "description": "Speed and quickness-governed skills."
+      "description": "How fast you are. You run and attack faster."
     },
     {
       "id": 4,
       "name": "Coordination",
-      "description": "Accuracy and coordination-governed skills."
+      "description": "Your reflexes and precision. Helps you fight and do other skilled work."
     },
     {
       "id": 5,
       "name": "Focus",
-      "description": "Mental aptitude and focus-governed skills."
+      "description": "How sharp your mind is. Helps with magic and other mental skills."
     },
     {
       "id": 6,
       "name": "Self",
-      "description": "Willpower, mana, and self-governed skills."
+      "description": "How strong your will is. More mana, and helps with magic."
     }
   ],
   "vitals": [

@@ -275,6 +275,9 @@ ROW_CALLS = {
     # #2528 S2: the bar at other shapes and scrolls (session only, put back by clear).
     ("ActionBar", "vertical_column"): _spell_bar_shape_call("1 5 vertical"),
     ("ActionBar", "grid_block"): _spell_bar_shape_call("4 3 horizontal"),
+    # #10473: no spell on any tab, with its tip.
+    ("ActionBar", "empty"): RowCall("call_tool", _console("ac.ActionBar.Preview empty"), "ok",
+                                    (_console("ac.ActionBar.Preview clear"),), "ok"),
     # #2655: Show tabs: Only in Edit HUD, outside Edit HUD (no strip, its room gone) and in it (the strip back).
     ("ActionBar", "tabs_hidden"): _spell_bar_tabs_row(False),
     ("ActionBar", "tabs_edit_hud"): _spell_bar_tabs_row(True),

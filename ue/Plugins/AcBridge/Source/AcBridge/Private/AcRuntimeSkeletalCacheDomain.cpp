@@ -276,11 +276,11 @@ bool UAcRuntimeSkeletalCacheDomain::ContainsSkeletalRig(uint32 SetupId) const
 	{
 		return false;
 	}
-	// A rig is present iff the archive carries the Setup's ACRG Skeleton record; GetStoredBytes is an
+	// A rig is present iff the archive carries the Setup's ACRG Skeleton record; GetPayloadBytes is an
 	// index lookup that reports the stored size without reading the payload.
 	uint64 StoredBytes = 0;
 	FString Error;
-	return Archive->GetStoredBytes(
+	return Archive->GetPayloadBytes(
 		EAcRuntimeContentKind::Skeleton, SetupId, 0, StoredBytes, Error);
 }
 
@@ -310,7 +310,7 @@ bool UAcRuntimeSkeletalCacheDomain::ContainsMotion(uint32 SetupId, uint32 Motion
 	// keyed like every other record by (Kind, SourceId, Variant) = (Animation, SetupId, MotionKey).
 	uint64 StoredBytes = 0;
 	FString Error;
-	return Archive->GetStoredBytes(
+	return Archive->GetPayloadBytes(
 		EAcRuntimeContentKind::Animation, SetupId, MotionKey, StoredBytes, Error);
 }
 

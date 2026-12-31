@@ -598,8 +598,17 @@ void UAcSurfaceResponseDomain::UpdatePlayerSnowContacts(
 	PlayerSnowTrailEndL = FLinearColor::Transparent;
 	PlayerSnowTrailStartR = FLinearColor::Transparent;
 	PlayerSnowTrailEndR = FLinearColor::Transparent;
+	const FAcEnvironmentContactFrame* ContactFrame = EnvironmentInteraction
+		? &EnvironmentInteraction->GetContactFrame() : nullptr;
+	const bool bTakesContacts = bUltra && bSnowSimulationActive && Ctx.PresentationFrame().bHavePlayerPose &&
+		ContactFrame && ContactFrame->bValid &&
+		ContactFrame->SourceFrameIndex == Ctx.PresentationFrame().SourceFrameIndex &&
+		ContactFrame->PlayerFeet.Num() == 2;
+	// The room search reads every built room (half a millisecond in a town), so only when its answer is used:
+	// for contacts to take, or a track that going indoors ends.
 	const bool bPlayerIndoors = Ctx.WorldPresentation().bInEnvCell ||
-		(Streamer && Ctx.PresentationFrame().bHavePlayerPose &&
+		((bTakesContacts || bHaveLastCommittedTrackL || bHaveLastCommittedTrackR) &&
+		 Streamer && Ctx.PresentationFrame().bHavePlayerPose &&
 		 Streamer->IsInAnyEnvCell(Ctx.PresentationFrame().PlayerUeLocation));
 	if (bPlayerIndoors)
 	{
@@ -610,12 +619,7 @@ void UAcSurfaceResponseDomain::UpdatePlayerSnowContacts(
 		bHaveLastCommittedTrackR = false;
 		return;
 	}
-	const FAcEnvironmentContactFrame* ContactFrame = EnvironmentInteraction
-		? &EnvironmentInteraction->GetContactFrame() : nullptr;
-	if (bUltra && bSnowSimulationActive && Ctx.PresentationFrame().bHavePlayerPose &&
-		ContactFrame && ContactFrame->bValid &&
-		ContactFrame->SourceFrameIndex == Ctx.PresentationFrame().SourceFrameIndex &&
-		ContactFrame->PlayerFeet.Num() == 2)
+	if (bTakesContacts)
 	{
 		const FIntVector Origin = Ctx.World->OriginLocation;
 		const FVector2D Center(

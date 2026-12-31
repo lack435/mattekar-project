@@ -96,6 +96,9 @@ struct FAcGroundLight
 		return FMath::SmoothStep(0.0f, 1.0f, Fade);
 	}
 
+	/** Whether the wanted body is being turned round, and the light waits where it stands. */
+	bool IsTurning() const { return bTurning; }
+
 private:
 	/** The client's light data turns the sun's azimuth from west to east in the last 7.6 s before midnight, 23
 	 *  degrees a second. The sun and the moons themselves never move faster than 0.2. */

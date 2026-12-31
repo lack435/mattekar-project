@@ -53,9 +53,41 @@ def graph_fingerprint():
     return hashlib.sha256(src.encode('utf-8')).hexdigest()
 
 
-def import_micro_detail_texture(tools, root, path):
-    """Import a linear RGBA micro-detail map (sRGB=False, BC7) and save only if dirty."""
-    texture = import_needle_atlas(tools, root, path)
+def _default_micro_asset_name(filename):
+    stem = filename.rsplit('.', 1)[0]
+    parts = [p for p in stem.replace('-', '_').split('_') if p]
+    return 'T_' + ''.join(p[0].upper() + p[1:] for p in parts)
+
+
+def import_micro_detail_texture(tools, root, path, asset_name=None):
+    """Import a linear RGBA micro-detail map (sRGB=False, BC7) under its own asset name and save only if dirty."""
+    from tree_needle_atlas import ATLAS_NAMES, imported_source_md5
+    if asset_name is None and path.name in ATLAS_NAMES:
+        texture = import_needle_atlas(tools, root, path)
+    else:
+        name = asset_name or _default_micro_asset_name(path.name)
+        assert name != 'T_ConiferNeedleAtlas', 'Micro-detail texture must not overwrite T_ConiferNeedleAtlas'
+        library = unreal.EditorAssetLibrary
+        obj_path = root + '/' + name
+        texture = None
+        if library.does_asset_exist(obj_path):
+            recorded = imported_source_md5(library.find_asset_data(obj_path).get_tag_value('AssetImportData'))
+            if recorded == hashlib.md5(path.read_bytes()).hexdigest():
+                texture = unreal.load_asset(obj_path)
+        if texture is None:
+            task = unreal.AssetImportTask()
+            task.filename = str(path)
+            task.destination_path = root
+            task.destination_name = name
+            task.automated = True
+            task.replace_existing = True
+            task.save = True
+            tools.import_asset_tasks([task])
+            texture = unreal.load_asset(obj_path)
+        if not isinstance(texture, unreal.Texture2D):
+            raise RuntimeError('Bark micro-detail texture import failed: ' + obj_path)
+        if texture.get_editor_property('do_scale_mips_for_alpha_coverage'):
+            texture.set_editor_property('do_scale_mips_for_alpha_coverage', False)
     if texture.get_editor_property('compression_settings') != unreal.TextureCompressionSettings.TC_BC7:
         texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
     if texture.get_editor_property('srgb'):

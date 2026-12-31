@@ -99,10 +99,15 @@ public:
 	bool IsSpeakerNearby(uint32 Iid) const;
 	/** Select the speaker Iid (the client's own selection); false (nothing sent) unless IsSpeakerNearby. */
 	bool SelectSpeaker(uint32 Iid);
-	/** A click on a chat link (#5489), for the Decal plugins that wrote it; false when nothing takes it. */
+	/**
+	 * A click on a chat link (#5489), for the Decal plugins that wrote it; false when nothing takes it. Coordinates
+	 * that no plugin host takes open the Map there (#10473), so a click never does both.
+	 */
 	bool ClickLink(const FAcChatLink& Link);
 	/** Tests: where a link's click goes, in place of the session (unset: the session again). */
 	void SetLinkClickForTests(TFunction<bool(const FAcChatLink&)> Handler) { LinkClickForTests = MoveTemp(Handler); }
+	/** Tests: whether a plugin host takes a click on coordinates (north-south, east-west), and the Map, in place of the game's. */
+	void SetCoordinateClickForTests(TFunction<bool(double, double)> Handler, class UMattekarMapSubsystem* Map);
 	/** Tests: who is nearby, in place of the object mirror (empty: the mirror again). */
 	void SetNearbyForTesting(TFunction<bool(uint32)> InIsNearby) { NearbyForTesting = MoveTemp(InIsNearby); }
 	/**
@@ -575,6 +580,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcChatSettingsWidget> SettingsWindow = nullptr;
 	TFunction<bool(uint32)> NearbyForTesting;
 	TFunction<bool(const FAcChatLink&)> LinkClickForTests;
+	TFunction<bool(double, double)> CoordinateClickForTests;
+	UPROPERTY(Transient) TObjectPtr<UMattekarMapSubsystem> TestMap = nullptr;
 	/** The /log file and the name it was opened by (as the player typed it, with retail's ".txt"). */
 	FAcChatLogFile LogFile;
 	FString LogFileName;

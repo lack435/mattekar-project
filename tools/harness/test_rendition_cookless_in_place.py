@@ -127,6 +127,58 @@ class InPlaceTests(unittest.TestCase):
                                                        "overlay": None, "dat_files": {}, "overlay_files": {}},
                                         make_default=True)
 
+    def test_the_cache_from_before_the_slots_goes_once_a_source_is_prepared(self):
+        # #10448: it kept 1.4 GB that nothing read, beside names the slots link.
+        def old_cache():
+            for name in ("AcAssets/payload", "export-source/textures", "local-work", "scoped-base"):
+                (self.cache / name).mkdir(parents=True, exist_ok=True)
+                (self.cache / name / "old.bin").write_bytes(b"old")
+            for name in ("export-cache-v1.json", "input-hash-cache-v1.json"):
+                (self.cache / name).write_bytes(b"{}")
+
+        def left():
+            return {path.name for path in self.cache.iterdir()} - {
+                dat_source.SOURCE_CACHE_DIRECTORY, dat_source.SLOT_LOCKS_DIRECTORY}
+
+        old_cache()
+        for name in ("retail-map-source-v1.json", "player.txt"):  # still used, or not Setup's
+            (self.cache / name).write_bytes(b"kept")
+        shared = self.cache / "AcAssets" / "corpus.bin"
+        shared.write_bytes(b"corpus")
+        slot = dat_source.prepare_cache(self.cache, self.SOURCE_KEY, adopt_legacy=False)
+        (slot / "AcAssets").mkdir()
+        os.link(shared, slot / "AcAssets" / "corpus.bin")
+        activation._seal(shared)
+        before = left()
+
+        code, output, _prepare, _copier = self.run_main(prepare_effect=OSError("disk full"))
+        self.assertEqual(code, 1, output)
+        self.assertEqual(left(), before, "a source that failed proves nothing")
+
+        with dat_source.slot_work_lock(self.cache, "2072-982-994-" + "2" * 64):
+            code, output, _prepare, _copier = self.run_main()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(left(), before, "another source is being prepared")
+
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(tempfile, "tempdir", temporary):
+            name = dat_source._cache_slot_name("2072-982-994-" + "3" * 64)
+            fallback = Path(temporary) / f"{dat_source._FALLBACK_LOCK_PREFIX}{name}.lock"
+            with dat_source._file_lock(fallback, timeout=0):
+                self.run_main()
+            self.assertEqual(left(), before, "another source is being prepared under the fallback lock")
+
+        with mock.patch.object(dat_source, "remove_tree", side_effect=PermissionError("in use")):
+            code, output, _prepare, _copier = self.run_main()
+        self.assertEqual(code, 0, output)
+        self.assertIn("AcAssets", left())
+        self.assertNotIn("export-cache-v1.json", left(), "no slot may adopt a part of it")
+
+        code, output, _prepare, _copier = self.run_main()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(left(), {"retail-map-source-v1.json", "player.txt"})
+        self.assertEqual((slot / "AcAssets" / "corpus.bin").read_bytes(), b"corpus")
+        self.assertNotIn("old export cache", self.run_main()[1])
+
     def test_fails_if_a_release_file_changed_anyway(self):
         def rewrite_base(*_args, **_kwargs):
             (self.base / "rendition_manifest.json").write_text('{"changed": 1}\n', encoding="ascii")

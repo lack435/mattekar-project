@@ -162,6 +162,7 @@ internal static partial class Program
         (string Name, Func<Task> Run)[] tests =
         [
             ("strong ETag resumes with If-Range", StrongEtagResumeAsync),
+            ("a folder that shares records needs their archive", SharedArchivesNeedTheirBase),
             ("changed ETag restarts a cancelled transfer", ChangedEtagRestartsAsync),
             ("range refusal restarts instead of appending", RangeRefusalRestartsAsync),
             ("416 resume refusal clears state and restarts", RangeNotSatisfiableRestartsAsync),
@@ -201,7 +202,9 @@ internal static partial class Program
             ("the launch-time check waits for a slow pointer", LaunchTimeCheckWaitsForSlowPointer),
             ("the channel choice resolves", ChannelChoiceResolves),
             ("setup's screens lay out in the brand theme", SetupScreensLayOut),
-            ("installed setup opens game data folders", InstalledSetupOpensGameDataFolders),
+            ("installed setup opens at the page with every choice", InstalledSetupOpensAtEveryChoice),
+            ("the terms read as plain text", TermsReadAsPlainText),
+            ("showing the details shows the newest lines", DetailsShowTheNewestLines),
             ("a server folder with two DATs takes the rest from the normal one", TwoDatFolderIsCompleted),
             ("a changed DAT folder offers Prepare now", ChangedDatFolderOffersPrepareNow),
             ("the lobby's Prepare now hands back to the game", LobbyPrepareHandsBackToTheGame),
@@ -211,6 +214,7 @@ internal static partial class Program
             ("channels own their roots", ChannelsOwnTheirRoots),
             ("legacy updates follow the installed channel", LegacyUpdateFollowsInstalledChannel),
             ("channel shell entries stay separate", ChannelShellEntriesStaySeparate),
+            ("dead entries of cut-short test runs are removed", DeadTestEntriesAreRemoved),
             ("a channel with nothing published is not offered", UnpublishedChannelIsNotOffered),
             ("a version's setup finds its root", VersionSetupFindsItsRoot),
             ("a newer release links from the installed one", NewerReleaseLinksFromTheInstalledOne),
@@ -231,6 +235,7 @@ internal static partial class Program
             ("world staging follows compatible endpoint patches", WorldInputsFollowDatAssignments),
             ("joined servers' changes are prepared after the game closes", ServerPatchesArePreparedAfterTheGameClosesAsync),
             ("waiting folders are prepared one by one and survive interruptions", WaitingFoldersArePreparedAsync),
+            ("folders are prepared quietly beside a game", FoldersArePreparedQuietlyBesideAGameAsync),
             ("a memory shortage has its own title", AMemoryShortageHasItsOwnTitleAsync),
             ("a waiting folder keeps the version it is ready in", WaitingFolderKeepsItsLastReadyVersionAsync),
             ("an install lets the player in after the first waiting folder", InstallLetsThePlayerInAfterTheFirstFolderAsync),
@@ -250,6 +255,7 @@ internal static partial class Program
             ("uninstall refuses while the install is in use", UninstallRefusesWhileInUse),
             ("uninstall removes the install and keeps settings when asked", UninstallRemovesTheInstall),
             ("uninstall removes its own folder after it exits", UninstallRemovesItsOwnFolderAfterExit),
+            ("uninstall settles the saved passwords", UninstallSettlesTheSavedPasswords),
             ("uninstall removes only its own Start-menu shortcut", UninstallRemovesOnlyItsOwnShortcut),
             ("folders Setup refuses to install into, and why", InstallFolderRefusals),
             ("Setup finds an install in another folder", SetupFindsAnInstallElsewhere),
@@ -324,6 +330,7 @@ internal static partial class Program
         // Every install a test commits is listed under a scratch key: never in Windows' installed apps, and so never in
         // the Start menu either (#10399).
         using TestRegistry installedApps = new();
+        TestRegistry.RemoveDead();
         Environment.SetEnvironmentVariable(UninstallEntry.ParentVariable, installedApps.Parent);
         foreach ((string name, Func<Task> run) in tests)
         {

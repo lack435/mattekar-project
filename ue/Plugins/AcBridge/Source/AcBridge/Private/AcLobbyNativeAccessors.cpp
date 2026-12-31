@@ -345,6 +345,11 @@ bool UAcLobbyDomain::IsNativeGiveTarget(uint32 TargetId) const
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld && Native->Session->IsGiveTarget(TargetId);
 }
 
+bool UAcLobbyDomain::CanNativeBeOfferedItems(uint32 TargetId) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld && Native->Session->CanBeOfferedItems(TargetId);
+}
+
 uint32 UAcLobbyDomain::GetNativePlayerObjectId() const
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld ? Native->Session->GetPlayerObjectId() : 0u;

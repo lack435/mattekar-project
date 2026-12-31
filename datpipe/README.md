@@ -50,7 +50,8 @@ Command families:
 - **Runtime archives:** the `export-runtime-*` commands write the editorless `.accontent`
   records (ACTX textures, ACSM meshes, ACMB material bindings, ACRG rigs with ACAN
   animation, ACWV sounds, cursors, icons, pre-world and celestial art) that the cookless
-  content workflow installs.
+  content workflow installs. Records are LZ4 blocks where that saves space (`Lz4Block`,
+  ADR 0033 section 5).
 - **Data manifests:** `export-weather`, `export-sky-objects`, `export-surface-response`,
   `export-sounds`, `export-sound-tables`, `export-ambient`, `export-particle-programs`
   ([format](particle-programs-v1.md)), `export-preworld-art`, `export-character-definitions`,

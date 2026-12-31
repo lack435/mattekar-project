@@ -267,7 +267,6 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	ON_SCOPE_EXIT { State().bTickStartingCoveringHold = false; };
 	const bool bHolding = TeleportGate && TeleportGate->IsHolding();
 	if (bHolding && !State().bTickStartingCoveringHold) { DrainRetirement(Tick.bProfile); }
-	{ TRACE_CPUPROFILER_EVENT_SCOPE(AcStream_WeatherRoots); SurfaceWeather->RebuildSurfaceWeatherSourceRootsIfDirty(); }
 	Tick.EndStage(EStg::Retirement);
 	// Maintain existing terrain DF/cards, interior overrides and animation during
 	// incoherent frames too. Powder can retire then, but needs a fresh frame to spawn.

@@ -34,26 +34,55 @@ bool AcWornGarments::ParseId(const FString& Text, uint32 Kind, uint32& OutId)
 	return AcWornParseHex(Text, OutId) && (OutId >> 24) == Kind;
 }
 
-// Two garments could both match one body when every part they share draws the same GfxObj in both.
+// How many parts a garment says something of: of two that match a body, the one that says more goes first.
+static int32 AcWornNamedParts(const FAcWornGarmentRegistration& Garment)
+{
+	return Garment.Entries.Num() + Garment.Beside.Num();
+}
+
+static bool AcWornDrawDifferently(TConstArrayView<TPair<int32, uint32>> First, TConstArrayView<TPair<int32, uint32>> Second)
+{
+	return Algo::AnyOf(First, [Second](const TPair<int32, uint32>& Entry)
+	{
+		return Algo::AnyOf(Second, [&Entry](const TPair<int32, uint32>& Other) { return Entry.Key == Other.Key && Entry.Value != Other.Value; });
+	});
+}
+
+// Two garments could both match one body when every part both of them name draws the same GfxObj in both.
 static bool AcWornCouldMatchTogether(const FAcWornGarmentRegistration& First, const FAcWornGarmentRegistration& Second,
 	bool& bOutSharePart)
 {
-	bOutSharePart = false;
-	for (const TPair<int32, uint32>& Entry : First.Entries)
+	bOutSharePart = Algo::AnyOf(First.Entries, [&Second](const TPair<int32, uint32>& Entry)
 	{
-		for (const TPair<int32, uint32>& Other : Second.Entries)
-		{
-			if (Entry.Key == Other.Key)
-			{
-				bOutSharePart = true;
-				if (Entry.Value != Other.Value)
-				{
-					return false;
-				}
-			}
-		}
+		return Second.Entries.ContainsByPredicate([&Entry](const TPair<int32, uint32>& Other) { return Entry.Key == Other.Key; });
+	});
+	return !AcWornDrawDifferently(First.Entries, Second.Entries) && !AcWornDrawDifferently(First.Entries, Second.Beside) &&
+		!AcWornDrawDifferently(First.Beside, Second.Entries) && !AcWornDrawDifferently(First.Beside, Second.Beside);
+}
+
+/** Whether two garments on the very same parts can never draw on one wearer, because every look of one paints a texture
+ *  those parts draw otherwise than every look of the other (Prismatic Celdon beside the dyed one). */
+static bool AcWornLooksExclude(const FAcWornGarmentRegistration& First, const FAcWornGarmentRegistration& Second)
+{
+	const bool bSameParts = Algo::AllOf(First.Entries, [&Second](const TPair<int32, uint32>& Entry)
+	{
+		return Second.Entries.Contains(Entry);
+	});
+	if (!First.Looks || !Second.Looks || !bSameParts)
+	{
+		return false;
 	}
-	return true;
+	return Algo::AllOf(*First.Looks, [&Second](const FAcWornGarmentLook& Look)
+	{
+		return Algo::AllOf(*Second.Looks, [&Look](const FAcWornGarmentLook& Other)
+		{
+			return Algo::AnyOf(Look.Textures, [&Other](const TPair<uint32, uint32>& Texture)
+			{
+				const uint32* const OtherTarget = Other.Textures.Find(Texture.Key);
+				return OtherTarget && *OtherTarget != Texture.Value;
+			});
+		});
+	});
 }
 
 static bool AcWornReadDirectory(const FJsonObject& Row, const FString& Root, bool bLocal, FString& OutDirectory,
@@ -180,6 +209,34 @@ static bool AcWornReadPieces(const TArray<TSharedPtr<FJsonValue>>& Rows, const F
 	return true;
 }
 
+// [[part, "0x01xxxxxx"], ...] into Out, one of Garment's lists; a garment names a part once over both.
+static bool AcWornReadEntries(const TArray<TSharedPtr<FJsonValue>>& Values, const FAcWornGarmentRegistration& Garment,
+	TArray<TPair<int32, uint32>>& Out, FString& OutError)
+{
+	for (const TSharedPtr<FJsonValue>& Value : Values)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Pair = nullptr;
+		double Part = -1;
+		FString GfxText;
+		uint32 GfxObj = 0;
+		if (!Value || !Value->TryGetArray(Pair) || Pair->Num() != 2 || !(*Pair)[0]->TryGetNumber(Part) ||
+			Part < 0 || Part > 255 || Part != FMath::FloorToDouble(Part) || !(*Pair)[1]->TryGetString(GfxText) ||
+			!AcWornGarments::ParseId(GfxText, 0x01, GfxObj))
+		{
+			OutError = TEXT("each entry must be [part, \"0x01xxxxxx\"]");
+			return false;
+		}
+		const auto IsPart = [Part](const TPair<int32, uint32>& Seen) { return Seen.Key == static_cast<int32>(Part); };
+		if (Garment.Entries.ContainsByPredicate(IsPart) || Garment.Beside.ContainsByPredicate(IsPart))
+		{
+			OutError = FString::Printf(TEXT("a garment names part %d twice"), static_cast<int32>(Part));
+			return false;
+		}
+		Out.Add({static_cast<int32>(Part), GfxObj});
+	}
+	return true;
+}
+
 bool AcWornGarments::ReadRegistrations(const FString& Json, const FString& Root, bool bLocal, FAcWornCatalog& OutCatalog,
 	FString& OutError)
 {
@@ -222,12 +279,15 @@ bool AcWornGarments::ReadRegistrations(const FString& Json, const FString& Root,
 		const TSharedPtr<FJsonObject>* Row = nullptr;
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
 		const TArray<TSharedPtr<FJsonValue>>* Looks = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* Beside = nullptr;
 		FAcWornGarmentRegistration Garment;
 		if (!Value || !Value->TryGetObject(Row) || !Row ||
 			!(*Row)->TryGetArrayField(TEXT("entries"), Entries) || Entries->IsEmpty() ||
-			(*Row)->Values.Num() != ((*Row)->TryGetArrayField(TEXT("looks"), Looks) ? 3 : 2))
+			(*Row)->Values.Num() != 2 + ((*Row)->TryGetArrayField(TEXT("looks"), Looks) ? 1 : 0) +
+				((*Row)->TryGetArrayField(TEXT("beside"), Beside) ? 1 : 0) +
+				((*Row)->TryGetBoolField(TEXT("preview"), Garment.bPreview) ? 1 : 0))
 		{
-			OutError = TEXT("each garment needs a directory and a non-empty entries array, and may have a looks array");
+			OutError = TEXT("each garment needs a directory and a non-empty entries array, and may have looks and beside arrays and a preview flag");
 			return false;
 		}
 		if (Looks && !AcWornReadLooks(*Looks, Colors, Garment.Looks.Emplace()))
@@ -239,25 +299,10 @@ bool AcWornGarments::ReadRegistrations(const FString& Json, const FString& Root,
 		{
 			return false;
 		}
-		for (const TSharedPtr<FJsonValue>& EntryValue : *Entries)
+		if (!AcWornReadEntries(*Entries, Garment, Garment.Entries, OutError) ||
+			(Beside && !AcWornReadEntries(*Beside, Garment, Garment.Beside, OutError)))
 		{
-			const TArray<TSharedPtr<FJsonValue>>* Pair = nullptr;
-			double Part = -1;
-			FString GfxText;
-			uint32 GfxObj = 0;
-			if (!EntryValue || !EntryValue->TryGetArray(Pair) || Pair->Num() != 2 || !(*Pair)[0]->TryGetNumber(Part) ||
-				Part < 0 || Part > 255 || Part != FMath::FloorToDouble(Part) || !(*Pair)[1]->TryGetString(GfxText) ||
-				!AcWornGarments::ParseId(GfxText, 0x01, GfxObj))
-			{
-				OutError = TEXT("each entry must be [part, \"0x01xxxxxx\"]");
-				return false;
-			}
-			if (Garment.Entries.ContainsByPredicate([Part](const TPair<int32, uint32>& Seen) { return Seen.Key == static_cast<int32>(Part); }))
-			{
-				OutError = FString::Printf(TEXT("a garment names part %d twice"), static_cast<int32>(Part));
-				return false;
-			}
-			Garment.Entries.Add({static_cast<int32>(Part), GfxObj});
+			return false;
 		}
 		Out.Add(MoveTemp(Garment));
 	}
@@ -271,8 +316,9 @@ bool AcWornGarments::FindTie(TConstArrayView<FAcWornGarmentRegistration> Garment
 		for (int32 Second = First + 1; Second < Garments.Num(); ++Second)
 		{
 			bool bSharePart = false;
-			if (Garments[First].Entries.Num() == Garments[Second].Entries.Num() &&
-				AcWornCouldMatchTogether(Garments[First], Garments[Second], bSharePart) && bSharePart)
+			if (AcWornNamedParts(Garments[First]) == AcWornNamedParts(Garments[Second]) &&
+				AcWornCouldMatchTogether(Garments[First], Garments[Second], bSharePart) && bSharePart &&
+				!AcWornLooksExclude(Garments[First], Garments[Second]))
 			{
 				OutError = FString::Printf(TEXT("garments %s and %s are the same size, share a part and could match together"),
 					*Garments[First].Directory, *Garments[Second].Directory);
@@ -350,10 +396,11 @@ TArray<int32> AcWornGarments::Match(TConstArrayView<FAcWornGarmentRegistration> 
 	TArray<int32> Candidates;
 	for (int32 Index = 0; Index < Garments.Num(); ++Index)
 	{
-		const bool bComplete = Algo::AllOf(Garments[Index].Entries, [PartGfx](const TPair<int32, uint32>& Entry)
+		const auto IsDrawn = [PartGfx](const TPair<int32, uint32>& Entry)
 		{
 			return PartGfx.IsValidIndex(Entry.Key) && PartGfx[Entry.Key] == Entry.Value;
-		});
+		};
+		const bool bComplete = Algo::AllOf(Garments[Index].Entries, IsDrawn) && Algo::AllOf(Garments[Index].Beside, IsDrawn);
 		const TOptional<TArray<FAcWornGarmentLook>>& Looks = Garments[Index].Looks;
 		if (bComplete && (!Looks || (Wearer.Textures && Algo::AnyOf(*Looks, [&](const FAcWornGarmentLook& Look)
 			{
@@ -363,7 +410,7 @@ TArray<int32> AcWornGarments::Match(TConstArrayView<FAcWornGarmentRegistration> 
 			Candidates.Add(Index);
 		}
 	}
-	Candidates.StableSort([&Garments](int32 Left, int32 Right) { return Garments[Left].Entries.Num() > Garments[Right].Entries.Num(); });
+	Candidates.StableSort([&Garments](int32 Left, int32 Right) { return AcWornNamedParts(Garments[Left]) > AcWornNamedParts(Garments[Right]); });
 	TArray<int32> Chosen;
 	TSet<int32> Reserved;
 	for (const int32 Index : Candidates)

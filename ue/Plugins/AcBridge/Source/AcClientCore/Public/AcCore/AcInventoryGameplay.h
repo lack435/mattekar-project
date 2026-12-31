@@ -135,6 +135,9 @@ namespace AcCore
 	// game itself lets any creature be offered an item, and says why one won't have it.
 	AC_CORE_API bool IsGiveTarget(const FShadowState& State, uint32_t TargetId);
 
+	// #10470: whether Target can be offered an item at all: a creature or person other than the player, never an item.
+	AC_CORE_API bool CanBeOfferedItems(const FShadowState& State, uint32_t TargetId);
+
 	// Select a retail wire request using the latest server-confirmed model.
 	AC_CORE_API FInventoryDecision PlanInventoryAction(const FShadowState& State,
 		const FInventoryIntent& Intent, uint32_t ExternalContainerId,

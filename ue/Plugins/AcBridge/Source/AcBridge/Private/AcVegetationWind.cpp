@@ -60,6 +60,8 @@ static const FWindFamily WindFamilies[] = {
 	{TEXT("/Game/Mattekar/Rendition/WorldArt/SceneryAssemblies/bound-monument/")},
 	{TEXT("/Game/Mattekar/Rendition/WorldArt/TemperateCorner/")},
 	{TEXT("/Game/Mattekar/Rendition/WorldArt/BankPlants/")},
+	{TEXT("/Game/Mattekar/Rendition/WorldArt/DesertPans/SM_DesertCushion_")},
+	{TEXT("/Game/Mattekar/Rendition/WorldArt/DesertPans/SM_DesertSucculent_")},
 	{TEXT("/Game/Mattekar/Rendition/WorldArt/CloudScenery/Plants/")},
 	{TEXT("/Game/Mattekar/Rendition/WorldArt/SpottedFans/Plants/")},
 	{TEXT("/Game/Mattekar/Rendition/WorldArt/MossBlooms/Plants/")},
@@ -266,16 +268,20 @@ static bool ClipToBox(const FBox& Box, const FVector& Start, const FVector& End,
 	return true;
 }
 
+bool IsNearWakes(const FBox2D& Bounds, const AcWindWake::FState& Wakes)
+{
+	const FVector2D Center(FMath::Clamp(Wakes.BoundsCenter.X, Bounds.Min.X, Bounds.Max.X),
+		FMath::Clamp(Wakes.BoundsCenter.Y, Bounds.Min.Y, Bounds.Max.Y));
+	return FVector2D::DistSquared(Center, Wakes.BoundsCenter) <= FMath::Square(static_cast<double>(Wakes.BoundsRadius));
+}
+
 float WakeRadiusCm(const FBox& Bounds, const FVector& Camera, const AcWindWake::FState& Wakes)
 {
 	if (!Bounds.IsValid || Wakes.Slots.IsEmpty() || Camera.ContainsNaN())
 	{
 		return 0.0f;
 	}
-	// Most components lie outside the one circle round every wake: one check each.
-	const FVector2D Center(FMath::Clamp(Wakes.BoundsCenter.X, Bounds.Min.X, Bounds.Max.X),
-		FMath::Clamp(Wakes.BoundsCenter.Y, Bounds.Min.Y, Bounds.Max.Y));
-	if (FVector2D::DistSquared(Center, Wakes.BoundsCenter) > FMath::Square(static_cast<double>(Wakes.BoundsRadius)))
+	if (!IsNearWakes(FBox2D(FVector2D(Bounds.Min), FVector2D(Bounds.Max)), Wakes))
 	{
 		return 0.0f;
 	}
@@ -506,7 +512,7 @@ bool FAcVegetationWindTest::RunTest(const FString&)
 		Resolve(GiantShrub, true, 15000.0f, 8000.0f, 20000.0, true).bEvaluate);
 
 	// Ground cover and flowers stay on the ground-cover budget, the tallest of them included.
-	for (const TCHAR* Name : {TEXT("temperate-woodland-shrub"), TEXT("temperate-fern-stones"),
+	for (const TCHAR* Name : {TEXT("temperate-low-bush"), TEXT("temperate-fern-stones"),
 		TEXT("academy-yellow-wildflower"), TEXT("giant-mushroom-parasol")})
 	{
 		TestTrue(FString::Printf(TEXT("%s uses the ground-cover wind budget"), Name),
@@ -618,6 +624,10 @@ bool FAcVegetationWindTest::RunTest(const FString&)
 	Bolt.ReachCm = 400.0f;
 	AcWindWake::UpdateBounds(Wakes);
 	const float Raised = WakeRadiusCm(Cell, Camera, Wakes);
+	TestTrue(TEXT("the first check keeps a cell the wake reaches"),
+		IsNearWakes(FBox2D(FVector2D(Cell.Min), FVector2D(Cell.Max)), Wakes));
+	TestFalse(TEXT("and drops one far from every wake"),
+		IsNearWakes(FBox2D(FVector2D(20000.0, 0.0), FVector2D(24800.0, 4800.0)), Wakes));
 	TestTrue(TEXT("the grass under the bolt's far end is inside the unfaded radius"),
 		Raised * 0.55f >= FVector::Dist(Camera, Bolt.End) + Bolt.ReachCm - 1.0f && Raised <= WakeRadiusLimitCm);
 	TestEqual(TEXT("a cell the wake misses asks for nothing"),

@@ -5,6 +5,7 @@
 #include "Animation/AnimSingleNodeInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 
 struct FAcRetainedPartAnimProxy : FAnimSingleNodeInstanceProxy
 {
@@ -14,6 +15,13 @@ struct FAcRetainedPartAnimProxy : FAnimSingleNodeInstanceProxy
 	/** The presented mesh's garment seams (a Restored outfit's, #4520), read on the game thread each update. */
 	TSharedPtr<const FAcGarmentSeams> Seams;
 	TArray<FTransform> Ghosts;
+	TArray<FTransform> Hinges;
+	/** Where the hinged plates and mail are, and the world's clock now and when they were last posed (s). */
+	TArray<FAcGarmentHingeMotion> HingeMotions;
+	const FAcGarmentSeams* MotionSeams = nullptr;
+	double NowSeconds = 0;
+	double PosedSeconds = 0;
+	bool bSwinging = false;
 	TArray<FTransform> BlendFrom;
 	float BlendWeight = 0.0f;
 	TArray<FTransform> Legs;
@@ -37,6 +45,9 @@ struct FAcRetainedPartAnimProxy : FAnimSingleNodeInstanceProxy
 	{
 		FAnimSingleNodeInstanceProxy::PreUpdate(InAnimInstance, DeltaSeconds);
 		Seams.Reset();
+		bSwinging = false;
+		const UWorld* World = InAnimInstance ? InAnimInstance->GetWorld() : nullptr;
+		NowSeconds = World ? World->GetTimeSeconds() : 0.0;
 		if (const USkeletalMeshComponent* Component = InAnimInstance ? InAnimInstance->GetSkelMeshComponent() : nullptr)
 		{
 			if (USkeletalMesh* Mesh = Component->GetSkeletalMeshAsset())
@@ -112,12 +123,12 @@ struct FAcRetainedPartAnimProxy : FAnimSingleNodeInstanceProxy
 		}
 	}
 
-	/** Each seam ghost from the evaluated parts: on its source part while their joint holds, riding its island's once
+	/** Each hinged plate, then each seam ghost, from the evaluated parts: a ghost stands on its source part while their joint holds, riding its island's once
 	 *  retail carries them apart. A part the current level of detail drops stands at its reference pose. */
 	void PoseSeams(const FAcGarmentSeams& GarmentSeams, FPoseContext& Output)
 	{
 		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
-		GarmentSeams.Pose([&](int32 Bone)
+		auto PoseOf = [&](int32 Bone)
 		{
 			const FCompactPoseBoneIndex Compact = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Bone));
 			if (Compact.GetInt() != INDEX_NONE)
@@ -125,7 +136,23 @@ struct FAcRetainedPartAnimProxy : FAnimSingleNodeInstanceProxy
 				return Output.Pose[Compact];
 			}
 			return GarmentSeams.Reference.IsValidIndex(Bone) ? GarmentSeams.Reference[Bone] : FTransform::Identity;
-		}, Ghosts);
+		};
+		if (MotionSeams != &GarmentSeams)
+		{
+			HingeMotions.Reset();   // another outfit: its plates start at rest
+			MotionSeams = &GarmentSeams;
+		}
+		bSwinging = GarmentSeams.PoseHinges(PoseOf, FMath::Max(NowSeconds - PosedSeconds, 0.0), HingeMotions, Hinges);
+		PosedSeconds = NowSeconds;
+		for (int32 Index = 0; Index < Hinges.Num(); ++Index)
+		{
+			const FCompactPoseBoneIndex Bone = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(GarmentSeams.Hinges[Index].Bone));
+			if (Bone.GetInt() != INDEX_NONE)
+			{
+				Output.Pose[Bone] = Hinges[Index];
+			}
+		}
+		GarmentSeams.Pose(PoseOf, Ghosts);
 		for (int32 Index = 0; Index < Ghosts.Num(); ++Index)
 		{
 			const FCompactPoseBoneIndex Bone = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(GarmentSeams.Ghosts[Index].Bone));
@@ -140,6 +167,11 @@ struct FAcRetainedPartAnimProxy : FAnimSingleNodeInstanceProxy
 FAnimInstanceProxy* UAcRetainedPartAnimInstance::CreateAnimInstanceProxy()
 {
 	return new FAcRetainedPartAnimProxy(this);
+}
+
+bool UAcRetainedPartAnimInstance::IsSwinging()
+{
+	return GetProxyOnGameThread<FAcRetainedPartAnimProxy>().bSwinging;
 }
 
 bool UAcRetainedPartAnimInstance::SetRetainedParts(int32 FirstPart, const TArray<FTransform>& LocalParts)

@@ -19,6 +19,7 @@ struct FAcInventoryOrderChange;
 struct FAcMiniGameSessionState;
 struct FAcNativeCharacterData;
 struct FAcNativeOriginalViewFrame;
+struct FAcNativePaletteStamps;
 struct FAcNativeParticleEvent;
 struct FAcNativeUiEvent;
 class FAcNativePresentationAudit;
@@ -59,21 +60,25 @@ public:
 	 * every consumer bounds its reads by the same counts, and the writer never zeroed that
 	 * tail either. A frame already delivered (same buffer, seq and Out) is not copied again.
 	 * Native callers may ask for translucency (#5673) and part poses (#5715), not attachments.
+	 * OutPalettes describes Out's palette slots: a native palette they already hold is not copied again.
 	 */
 	bool ReadFrame(AcBridgeFrame& Out, AcAnimationPartFrame* OutParts = nullptr,
-		AcTranslucencyFrame* OutTranslucency = nullptr, AcAttachmentFrame* OutAttachments = nullptr) const;
+		AcTranslucencyFrame* OutTranslucency = nullptr, AcAttachmentFrame* OutAttachments = nullptr,
+		FAcNativePaletteStamps* OutPalettes = nullptr) const;
 	/** One seqlock-protected bounded copy of a single published buffer (see ReadFrame); static
 	 *  so the copy contract is unit-testable without a section. False (Out possibly partially
 	 *  written) when the writer was mid-update or lapped the copy; the caller retries. The
 	 *  optional v91 part-pose, v92 translucency and v95 attachment frames are copied inside
 	 *  the same window and must carry the frame's frame_index; each is all-or-nothing (source
-	 *  and out both set, or both null). */
+	 *  and out both set, or both null). With both palette stamps, a slot both number alike is not copied. */
 	static ACBRIDGE_API bool CopyPublishedFrame(const AcBridgeFrame& Source, AcBridgeFrame& Out,
 		const AcAnimationPartFrame* SourceParts = nullptr, AcAnimationPartFrame* OutParts = nullptr,
 		const AcTranslucencyFrame* SourceTranslucency = nullptr,
 		AcTranslucencyFrame* OutTranslucency = nullptr,
 		const AcAttachmentFrame* SourceAttachments = nullptr,
-		AcAttachmentFrame* OutAttachments = nullptr);
+		AcAttachmentFrame* OutAttachments = nullptr,
+		const FAcNativePaletteStamps* SourcePalettes = nullptr,
+		FAcNativePaletteStamps* OutPalettes = nullptr);
 	/**
 	 * v128 nameplate roster (#2340) paired with the world frame FrameIndex (the header ReadFrame
 	 * delivered): a seqlock-validated copy of the active buffer's roster, bounded by its count.

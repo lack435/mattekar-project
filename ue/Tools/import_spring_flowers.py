@@ -59,7 +59,7 @@ return ground*gain;"""),
             pins.append(pin)
         finish.set_editor_property("inputs", pins)
         finish.set_editor_property("code", """
-float Head = step(.66667,Tex.y);
+float Head = step(.75,Tex.y);
 bool Cup = Head>0 && Tex.x<.25;
 """ + body)
         for name, src, pin in bindings:
@@ -105,7 +105,10 @@ def main():
         task.set_editor_property(key, value)
     ue.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     atlas = ue.load_asset(BASE + "/T_SpringFlowers")
-    atlas.set_editor_property("never_stream", True)
+    atlas.set_editor_property("mip_gen_settings", ue.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
+    atlas.set_editor_property("never_stream", False)
+    atlas.set_editor_property("do_scale_mips_for_alpha_coverage", True)
+    atlas.set_editor_property("alpha_coverage_thresholds", ue.Vector4(0.0, 0.0, 0.0, 0.3333))
     save(atlas)
     material = ue.AcSurfaceMaterialGeneratorLibrary.build_spring_flowers(atlas)
     if not material:

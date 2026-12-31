@@ -135,6 +135,8 @@ public:
 	 * asks as it draws: the Character domain registers after this one.
 	 */
 	const FAcCharacterCatalogEntry* FindSkillDefinition(uint32 SkillId) const;
+	/** An attribute's name and description, the Character window's own (#10473), by its id (1 Strength .. 6 Self); null when unknown. */
+	const FAcCharacterCatalogEntry* FindAttributeDefinition(uint32 AttributeId) const;
 	/**
 	 * Randomize, Create and Create with unused attributes act on the settled echo (ADR 0020). Asked while the
 	 * draft settles (#2248), Randomize discards the unsent draft (it replaces every choice) and Create keeps it;
@@ -460,4 +462,6 @@ private:
 	static constexpr int32 MaxCreationDraftSubmitFailures = 10;
 	/** Tests only (no subsystem there): the skill definitions FindSkillDefinition answers with. */
 	TMap<uint32, FAcCharacterCatalogEntry> SkillDefinitionsForTests;
+	/** Tests only: what FindAttributeDefinition answers with. */
+	TMap<uint32, FAcCharacterCatalogEntry> AttributeDefinitionsForTests;
 };

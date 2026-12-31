@@ -1236,6 +1236,16 @@ const FAcCharacterCatalogEntry* UAcPreWorldDomain::FindSkillDefinition(uint32 Sk
 	return Character ? Character->FindSkillDefinition(SkillId) : nullptr;
 }
 
+const FAcCharacterCatalogEntry* UAcPreWorldDomain::FindAttributeDefinition(uint32 AttributeId) const
+{
+	if (const FAcCharacterCatalogEntry* Override = AttributeDefinitionsForTests.Find(AttributeId))
+	{
+		return Override;
+	}
+	const UAcCharacterDomain* Character = Subsystem ? Subsystem->GetDomain<UAcCharacterDomain>() : nullptr;
+	return Character ? Character->FindAttributeDefinition(AttributeId) : nullptr;
+}
+
 bool UAcPreWorldDomain::ActivateScreenStartArea(int32 StartArea)
 {
 	if (!Screen)

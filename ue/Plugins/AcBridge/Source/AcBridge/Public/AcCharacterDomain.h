@@ -171,6 +171,11 @@ public:
 	{
 		return bCatalogValid ? SkillDefinitions.Find(SkillId) : nullptr;
 	}
+	/** An attribute's name and description by its id (1 Strength .. 6 Self); null when unknown. */
+	const FAcCharacterCatalogEntry* FindAttributeDefinition(uint32 AttributeId) const
+	{
+		return bCatalogValid ? PrimaryDefinitions.Find(AttributeId) : nullptr;
+	}
 
 private:
 	friend class UAcCharacterSheetWidget;

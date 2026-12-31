@@ -23,6 +23,7 @@ class UAcUiTextField;
 class UBorder;
 class UOverlay;
 class UScrollBox;
+class SAcHudPanelCache;
 class UInvalidationBox;
 struct FAcUiPayload;
 class UAcUiWindowFrame;
@@ -779,6 +780,11 @@ protected:
 	virtual bool TakesHudLayout() const { return true; }
 	/** False: the panel shows at once however the HUD comes in with the world a character enters (AcHudVisibility::GetShare). */
 	virtual bool ComesInWithWorld() const { return true; }
+	/**
+	 * #10450: true for a HUD element that is always on screen: nothing in it is laid out or painted again until it
+	 * changes. Its widgets must invalidate themselves on a change, or be volatile when they paint what moves every frame.
+	 */
+	virtual bool PaintsFromCache() const { return false; }
 	/** #2402: the profile's option values changed (ApplyElementLook): restyle for GetElementOptionChoice. */
 	virtual void OnElementOptionsChanged() {}
 	/** #2402: the frame sizes its width to its zone's reserved width for the canvas (the layout check models it so). */
@@ -848,6 +854,11 @@ private:
 	EVisibility GetShowHudVisibility() const;
 	/** The box that gate is on, which also fades the panel in with the world a character enters. */
 	TWeakPtr<SWidget> ShowHudBox;
+	/** #10450: the panel's content, painted from Slate's cache while MayPaintFromCache. Weak: its content keeps the panel. */
+	TWeakPtr<SAcHudPanelCache> ContentCache;
+	/** PaintsFromCache, and nobody is using the panel now or a moment ago. */
+	bool MayPaintFromCache();
+	double LastUsedSeconds = 0.0;
 	bool bIsLookedPast = false;
 	void ApplyHudLayoutMode(bool bUnlocked);
 	/** Register the frame and drag handle as pointer blockers while shown; drop them otherwise. */

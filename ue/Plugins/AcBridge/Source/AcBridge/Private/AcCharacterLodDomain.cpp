@@ -145,9 +145,11 @@ void UAcCharacterLodDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		const USkinnedMeshComponent& Component = *Entry.Component;
 		FAcCharacterLodCandidate& Candidate = Candidates.AddDefaulted_GetRef();
 		Candidate.Previous = Entry.Level;
-		// A remastered creature carries its payload's measured floors and rest radius; a player or NPC has neither.
+		// A remastered creature carries its payload's measured floors and rest radius. An outfit is put together from many
+		// payloads and has neither: the crowd budget takes it one level past the one its size asks for, no further.
 		const FAcCharacterLodRule* Rule = Entry.Pilot.IsValid() ? &Entry.Pilot->GetLodRule() : nullptr;
 		if (Rule) { Candidate.Floors.Append(Rule->MinScreenSizes); }
+		else { Candidate.Floors = {TNumericLimits<double>::Max(), AcCharacterLod::ScreenSizes[0], AcCharacterLod::ScreenSizes[1]}; }
 		const USkinnedAsset* Mesh = Component.GetSkinnedAsset();
 		const FSkeletalMeshRenderData* RenderData = Mesh ? Mesh->GetResourceForRendering() : nullptr;
 		if (RenderData)
@@ -165,7 +167,11 @@ void UAcCharacterLodDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			Candidate.ScreenSize = 2.0 * ScreenMultiple * Radius / FMath::Max(1.0, Distance);
 		}
 		// Its payload's residency follows the same measure (ADR 0057).
-		if (Rule) { Entry.Pilot->NoteDetailScreenSize(Candidate.ScreenSize, AcCharacterLod::CoarsestScreenSize(*Rule, Tier), Now); }
+		if (Rule)
+		{
+			Entry.Pilot->NoteDetailScreenSize(Candidate.ScreenSize, AcCharacterLod::CoarsestScreenSize(*Rule, Tier), Now);
+			Entry.Pilot->NotePoseLevel(AcCharacterLod::ComfortLevel(Candidate.ScreenSize * Tier.DistanceScale));
+		}
 	}
 	TArray<int32> Levels = AcCharacterLod::Choose(Candidates, Tier);
 	if (const int32 Forced = CVarCharacterLodForce.GetValueOnGameThread(); Forced >= 0)

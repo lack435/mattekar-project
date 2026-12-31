@@ -13,6 +13,8 @@ internal sealed record RuntimeContentRecord
     // A smaller payload costs less in memory than a file read does.
     private const int SpoolThresholdBytes = 1024;
     private const int ReadChunkBytes = 256 * 1024;
+    // More attempts than this save little for the time they take (#10448).
+    private const int PackAttempts = 4;
 
     private readonly ReadOnlyMemory<byte> Inline;
     private readonly RuntimeContentSpool? Spool;
@@ -24,14 +26,27 @@ internal sealed record RuntimeContentRecord
         SourceId = sourceId;
         Variant = variant;
         PayloadLength = payload.Length;
-        PayloadSha256 = SHA256.HashData(payload.Span);
-        if (payload.Length < SpoolThresholdBytes)
+        // Not worth unpacking for less than 1 part in 32.
+        var buffer = ArrayPool<byte>.Shared.Rent(payload.Length);
+        try
         {
-            Inline = payload;
-            return;
+            var packed = Lz4Block.Compress(payload.Span, buffer.AsSpan(0, payload.Length - payload.Length / 32), PackAttempts);
+            IsPacked = packed > 0;
+            var stored = IsPacked ? buffer.AsSpan(0, packed) : payload.Span;
+            StoredLength = stored.Length;
+            StoredSha256 = SHA256.HashData(stored);
+            if (StoredLength < SpoolThresholdBytes)
+            {
+                Inline = IsPacked ? stored.ToArray() : payload;
+                return;
+            }
+            Spool = RuntimeContentSpool.Shared;
+            SpoolOffset = Spool.Append(stored);
         }
-        Spool = RuntimeContentSpool.Shared;
-        SpoolOffset = Spool.Append(payload.Span);
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     internal RuntimeContentKind Kind { get; }
@@ -42,20 +57,33 @@ internal sealed record RuntimeContentRecord
 
     internal int PayloadLength { get; }
 
-    internal byte[] PayloadSha256 { get; }
+    /// <summary>Whether the stored bytes are an LZ4 block of the payload (<see cref="Lz4Block"/>), or the payload itself.</summary>
+    internal bool IsPacked { get; }
 
-    /// <summary>The whole payload, read back into memory; <see cref="ReadPayload"/> passes it on in pieces.</summary>
+    internal int StoredLength { get; }
+
+    /// <summary>Of the stored bytes. Equal payloads have equal stored bytes.</summary>
+    internal byte[] StoredSha256 { get; }
+
+    /// <summary>The whole payload, read back into memory.</summary>
     internal ReadOnlyMemory<byte> Payload
     {
         get
         {
-            if (Spool is null)
+            var stored = Inline;
+            if (Spool is not null)
             {
-                return Inline;
+                var bytes = new byte[StoredLength];
+                Spool.Read(SpoolOffset, bytes);
+                stored = bytes;
             }
-            var bytes = new byte[PayloadLength];
-            Spool.Read(SpoolOffset, bytes);
-            return bytes;
+            if (!IsPacked)
+            {
+                return stored;
+            }
+            var payload = new byte[PayloadLength];
+            Lz4Block.Decompress(stored.Span, payload);
+            return payload;
         }
     }
 
@@ -63,7 +91,11 @@ internal sealed record RuntimeContentRecord
     internal ReadOnlySpan<byte> PayloadStart(Span<byte> start)
     {
         start = start[..Math.Min(start.Length, PayloadLength)];
-        if (Spool is null)
+        if (IsPacked)
+        {
+            Payload.Span[..start.Length].CopyTo(start);
+        }
+        else if (Spool is null)
         {
             Inline.Span[..start.Length].CopyTo(start);
         }
@@ -74,20 +106,20 @@ internal sealed record RuntimeContentRecord
         return start;
     }
 
-    /// <summary>Hand the payload to <paramref name="consume"/> in order, a piece at a time.</summary>
-    internal void ReadPayload(ReadOnlySpanAction<byte, object?> consume)
+    /// <summary>Hand the stored bytes to <paramref name="consume"/> in order, a piece at a time.</summary>
+    internal void ReadStored(ReadOnlySpanAction<byte, object?> consume)
     {
         if (Spool is null)
         {
             consume(Inline.Span, null);
             return;
         }
-        var buffer = ArrayPool<byte>.Shared.Rent(Math.Min(PayloadLength, ReadChunkBytes));
+        var buffer = ArrayPool<byte>.Shared.Rent(Math.Min(StoredLength, ReadChunkBytes));
         try
         {
-            for (var done = 0; done < PayloadLength;)
+            for (var done = 0; done < StoredLength;)
             {
-                var piece = buffer.AsSpan(0, Math.Min(buffer.Length, PayloadLength - done));
+                var piece = buffer.AsSpan(0, Math.Min(buffer.Length, StoredLength - done));
                 Spool.Read(SpoolOffset + done, piece);
                 consume(piece, null);
                 done += piece.Length;
@@ -99,17 +131,49 @@ internal sealed record RuntimeContentRecord
         }
     }
 
-    internal void AppendPayloadTo(IncrementalHash hash) => ReadPayload((piece, _) => hash.AppendData(piece));
+    /// <summary>
+    /// Add the payload to an archive's content id. Never the stored bytes: the id names what the archive holds,
+    /// however it is packed, and the game folds the cursors' id again from the payloads it reads.
+    /// </summary>
+    internal void AppendPayloadTo(IncrementalHash hash)
+    {
+        if (!IsPacked)
+        {
+            ReadStored((piece, _) => hash.AppendData(piece));
+            return;
+        }
+        var stored = ArrayPool<byte>.Shared.Rent(StoredLength);
+        var payload = ArrayPool<byte>.Shared.Rent(PayloadLength);
+        try
+        {
+            if (Spool is null)
+            {
+                Inline.Span.CopyTo(stored);
+            }
+            else
+            {
+                Spool.Read(SpoolOffset, stored.AsSpan(0, StoredLength));
+            }
+            Lz4Block.Decompress(stored.AsSpan(0, StoredLength), payload.AsSpan(0, PayloadLength));
+            hash.AppendData(payload, 0, PayloadLength);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(payload);
+            ArrayPool<byte>.Shared.Return(stored);
+        }
+    }
 
     // Part of runtime-content-archive-self-test: payloads kept in memory and in the file, written from
     // several threads at once, read back as they were, whole and in pieces.
     internal static void SelfTest()
     {
-        int[] lengths = [0, 1, SpoolThresholdBytes - 1, SpoolThresholdBytes, ReadChunkBytes, 3 * ReadChunkBytes + 17];
+        int[] lengths = [0, 1, 12, 13, 64, SpoolThresholdBytes - 1, SpoolThresholdBytes, ReadChunkBytes, 3 * ReadChunkBytes + 17];
         byte[] Payload(int index)
         {
             var bytes = new byte[lengths[index % lengths.Length]];
-            new Random(index).NextBytes(bytes);
+            // Half of them with nothing to pack, half with runs and repeats.
+            new Random(index).NextBytes(index % 2 == 0 ? bytes : bytes.AsSpan(0, bytes.Length / 3));
             return bytes;
         }
         var records = ParallelExport.Map(Enumerable.Range(0, 48).ToArray(),
@@ -119,9 +183,12 @@ internal sealed record RuntimeContentRecord
             var expected = Payload((int)record.SourceId);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             record.AppendPayloadTo(hash);
+            var payloadSha256 = hash.GetHashAndReset();
+            record.ReadStored((piece, _) => hash.AppendData(piece));
             if (!record.PayloadStart(new byte[64]).SequenceEqual(expected.AsSpan(0, Math.Min(64, expected.Length)))
-                || !record.Payload.Span.SequenceEqual(expected) || !record.PayloadSha256.AsSpan().SequenceEqual(SHA256.HashData(expected))
-                || !hash.GetHashAndReset().AsSpan().SequenceEqual(record.PayloadSha256))
+                || !record.Payload.Span.SequenceEqual(expected) || !payloadSha256.AsSpan().SequenceEqual(SHA256.HashData(expected))
+                || !hash.GetHashAndReset().AsSpan().SequenceEqual(record.StoredSha256)
+                || record.IsPacked != (record.SourceId % 2 == 1 && expected.Length >= 64))
             {
                 throw new InvalidOperationException($"runtime content record {record.SourceId} did not read back as written");
             }

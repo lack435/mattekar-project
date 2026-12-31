@@ -402,7 +402,7 @@ public:
 	/** Independent presentation-exclusive suppression; never clears a settings modal. */
 	void SetLegacyViewInputBlocked(bool bBlocked);
 	/**
-	 * #2808: the PIE viewport is ejected (F8), so the editor camera owns the mouse and keyboard. The ejected
+	 * #2808: the PIE viewport is ejected (Shift+F8), so the editor camera owns the mouse and keyboard. The ejected
 	 * editor viewport reuses the game's SViewport widget, so without this the world-pointer gestures (LMB orbit,
 	 * RMB look cursor, select/examine) and the shell chords would still claim input meant for the editor camera.
 	 */

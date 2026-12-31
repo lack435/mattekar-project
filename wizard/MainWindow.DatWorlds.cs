@@ -129,6 +129,9 @@ public partial class MainWindow
                 sharedSlotGates[knownKey] = new SemaphoreSlim(1, 1);
             }
         }
+        // The other folders wait for the default one, whose records they share: it must not queue behind them.
+        string? defaultDat = passes.FirstOrDefault(pass => pass.IsDefault)?.DatPath;
+        TaskCompletionSource defaultStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int activePasses = 0;
         int completedPasses = 0;
         var results = new FolderPassResult[passes.Count];
@@ -160,6 +163,10 @@ public partial class MainWindow
                     bool acquiredSameSource = false;
                     try
                     {
+                        if (defaultDat is not null && !pass.IsDefault)
+                        {
+                            await defaultStarted.Task.WaitAsync(linked.Token);
+                        }
                         if (sameSourceGate is not null)
                         {
                             await sameSourceGate.WaitAsync(linked.Token);
@@ -167,6 +174,10 @@ public partial class MainWindow
                         }
                         await slotGate.WaitAsync(linked.Token);
                         acquiredSlot = true;
+                        if (pass.IsDefault)
+                        {
+                            defaultStarted.TrySetResult();
+                        }
                         watch = Stopwatch.StartNew();
                         Interlocked.Increment(ref activePasses);
                         bool? incompleteAccepted = null;
@@ -197,7 +208,8 @@ public partial class MainWindow
                         PackRunner runner = new();
                         runner.Line += RecordLine;
                         DatSlotRequest request = new(
-                            pass.IsDefault, pass.Overlay, previousLocal, isRepair, budget.ExportWorkersPerFolder, lowPriority);
+                            pass.IsDefault, pass.Overlay, previousLocal, isRepair, budget.ExportWorkersPerFolder, lowPriority,
+                            DefaultDatBeside: pass.IsDefault ? null : defaultDat);
                         int code = -1;
                         bool retriedSiblingLock = false;
                         for (int attempt = 1; ; attempt++)
@@ -389,7 +401,9 @@ public partial class MainWindow
         _isMissingExtras |= exitCodes.Any(code => code != 0);
     }
 
-    private static FolderParallelBudget PassBudget(int passes, bool lowPriority, bool noSeekPenalty) => lowPriority
+    private FolderParallelBudget PassBudget(int passes, bool lowPriority, bool noSeekPenalty) => _isBesideGame
+        ? new(MaxParallelFolders: 1, ExportWorkersPerFolder: 1)
+        : lowPriority
         ? BackgroundEnvironment.BackgroundPrepareBudget(
             passes, Environment.ProcessorCount, ParallelFolderBudget.AvailableMemoryBytes(), noSeekPenalty)
         : ParallelFolderBudget.Compute(
@@ -496,7 +510,7 @@ public partial class MainWindow
         {
             Uri baseUri = new(settings.BaseUrl, UriKind.Absolute);
             using HttpClient http = ChannelInstaller.CreateHttpClient();
-            ChannelInstaller installer = new(http);
+            ChannelInstaller installer = new(http) { Throttle = FolderThrottle() };
             IReadOnlyList<WorldComponentEntry> catalog = [];
             try
             {

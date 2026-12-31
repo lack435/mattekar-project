@@ -282,8 +282,6 @@ def bind_debris_profile(master):
     mineral_species = {
         "species/desert-pebble",
         "species/sandstone-shard",
-        "species/desert-weathered-slab",
-        "species/desert-quartz-cluster",
     }
     for row in bindings:
         if row.get_editor_property("species_key") in mineral_species:

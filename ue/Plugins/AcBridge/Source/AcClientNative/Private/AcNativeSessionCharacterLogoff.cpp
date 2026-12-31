@@ -478,6 +478,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	bCombatAutoTargetPending = false;
 	bEarlyAutoTargetPending = false;
 	ConfirmedCombatDeaths.Reset();
+	CombatVictims.Reset();
 	StackSelection = {};
 	UnresolvedGroundSplit = {};
 	PendingSplitPlacement = {};

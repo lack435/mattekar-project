@@ -73,6 +73,8 @@ public:
 	virtual void OnBridgeLost() override;
 
 	AActor* GetCameraActor() const;
+	/** The camera's present location and field of view without a portal landing's drop and zoom, which UpdateCamera adds itself. */
+	bool GetViewWithoutLanding(FVector& OutLocation, float& OutFovDeg) const;
 	/** Retail physics cell paired with this tick's interactive Original View pose, or zero. */
 	uint32 GetNativeViewerCell() const { return NativeViewerCell; }
 	bool IsNativeMapView() const { return bNativeMapView; }
@@ -80,7 +82,8 @@ public:
 	/**
 	 * #2341: whether the view is first person -- the first-person view (#3713), or the follow camera sits
 	 * inside the player's fade zone (within ac.CameraFadeEndCm of its pivot: a wall pushing it in), where
-	 * the player's own character is faded out. False on the client's own camera and out of world.
+	 * the player's own character is faded out. In the free camera only until it has left the head after a
+	 * take-off from such a view (#10532). False on the client's own camera and out of world.
 	 */
 	bool IsFirstPersonView() const { return bFirstPersonView; }
 
@@ -104,6 +107,7 @@ public:
 
 private:
 	friend class FAcCameraEntryPoseTest;
+	friend class FAcFreeCameraPictureTest;
 	friend class FAcWallClothCameraTest;
 
 	struct FAppliedPose
@@ -125,6 +129,8 @@ private:
 	bool ResolveCollision(UWorld* World, const FVector& Pivot, const FVector& Desired,
 		AActor* PlayerActor, FVector& OutLocation, float Radius, float SkinCm, float Dt);
 	void UpdatePlayerFade(uint32 PlayerGuid, float TargetDissolve, float Dt);
+	/** Fade the player for a camera this far from the pivot; true when that is inside the fade zone's end. */
+	bool ApplyProximityFade(uint32 PlayerGuid, float PivotDistanceCm, bool bHidePlayer, float Dt);
 	void StopNativeViewer() const;
 
 	UPROPERTY(Transient)

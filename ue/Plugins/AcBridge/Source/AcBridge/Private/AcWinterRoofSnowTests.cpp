@@ -4,15 +4,19 @@
 
 #include "AcGroundWindow.h"
 #include "AcWinterRoofSnow.h"
+#include "AcWinterRoofSnowMild.h"
 #include "AcWorldStreamer.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ProceduralMeshComponent.h"
+#include "UObject/Package.h"
 
 // ADR 0062 / #7940: winter's lying snow slab, built on a gable roof over a floor, with a chimney on the south
 // pitch and a steep panel beside it.

@@ -251,6 +251,9 @@ public:
 	/** Broadleaves eligible for autumn colour, or just the oasis orchard. Standalone trees use INDEX_NONE. */
 	void VisitSeasonCrowns(uint32 Word, const FBox& Search, bool bOasisOrchard,
 		TFunctionRef<void(UStaticMeshComponent&, const FTransform&, int32)> Visit) const;
+	/** Every visible yaraq-apple-tree in Word eligible for Spring blossom (both instanced scenery and static 0x02000322). */
+	void VisitOrchardBlossomHosts(uint32 Word,
+		TFunctionRef<void(const UStaticMeshComponent&, const FTransform&, int32)> Visit) const;
 	/** Remastered DarkMoss leafy mounds overlapping Search, with each placement's winter cover (0..1). */
 	void VisitLeafyMounds(uint32 Word, const FBox& Search,
 		TFunctionRef<void(const UStaticMeshComponent&, const FTransform&, int32, float, float)> Visit) const;

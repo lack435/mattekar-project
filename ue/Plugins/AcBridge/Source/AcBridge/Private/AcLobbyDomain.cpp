@@ -7,6 +7,7 @@
 #include "AcBridgeReader.h"
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterScreens.h"
+#include "AcInstallMove.h"
 #include "AcLobbyLink.h"
 #include "AcLobbyNativeStatus.h"
 #include "AcLobbyScreen.h"
@@ -15,6 +16,7 @@
 #include "AcNativeDecalSidecar.h"
 #include "AcNativeSessionTypes.h"
 #include "AcPresentationFrame.h"
+#include "AcTeleportGate.h"
 #include "AcUiZBands.h"
 #include "AcWaitingFolders.h"
 #include "Async/Async.h"
@@ -176,7 +178,9 @@ void UAcLobbyDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		return;
 	}
 	TickPrepareDatFolder();
-	TickFolders();
+	const UAcTeleportGate* const Gate = Subsystem ? Subsystem->GetTeleportGate() : nullptr;
+	// This tick runs before the frame is read: Ctx does not know yet whether the player is in the world.
+	TickFolders(Subsystem && Subsystem->WasLastFrameInWorld() && !(Gate && Gate->IsHolding()));
 	TickUpdateCheck();
 	if (IsNativeBackend())
 	{
@@ -482,6 +486,7 @@ void UAcLobbyDomain::EnsureScreen()
 		Viewport.SetHideCursorDuringCapture(false);
 	}
 	Screen->AddToViewport(AcUiZBands::Lobby);
+	AcInstallMove::RecordAtNormalClose();
 	if (UGameInstance* GameInstance = World->GetGameInstance())
 	{
 		if (UMattekarCursorSubsystem* Cursor = GameInstance->GetSubsystem<UMattekarCursorSubsystem>())

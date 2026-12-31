@@ -228,9 +228,18 @@ void UAcActionBarDomain::SetShownForPlacing(bool bShown)
 	}
 }
 
+void UAcActionBarDomain::PreviewEmptyForTooling(bool bEmpty)
+{
+	bShownEmpty = bEmpty;
+	if (ActionBarWidget)
+	{
+		ActionBarWidget->RefreshSplitView();
+	}
+}
+
 const FAcUiActionBarState& UAcActionBarDomain::AsShown(const FAcUiActionBarState& Bar) const
 {
-	if (!bShownForPlacing || Bar.Presentation == EAcUiActionBarPresentation::Spell)
+	if (!bShownEmpty && (!bShownForPlacing || Bar.Presentation == EAcUiActionBarPresentation::Spell))
 	{
 		return Bar;
 	}
@@ -240,6 +249,13 @@ const FAcUiActionBarState& UAcActionBarDomain::AsShown(const FAcUiActionBarState
 	}
 	*PlacingBar = Bar;
 	PlacingBar->Presentation = EAcUiActionBarPresentation::Spell;
+	if (bShownEmpty)
+	{
+		for (FAcUiActionBarTab& Tab : PlacingBar->Tabs)
+		{
+			Tab = FAcUiActionBarTab();
+		}
+	}
 	PlacingFrame = GFrameCounter;
 	return *PlacingBar;
 }

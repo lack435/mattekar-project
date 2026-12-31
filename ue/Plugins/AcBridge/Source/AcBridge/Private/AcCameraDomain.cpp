@@ -107,6 +107,8 @@ namespace
 	// #3713: retail's map mode looks down along (0, 0.5, -1.8); its in-head camera sits 0.18 m ahead of the pivot.
 	constexpr float MapPitchDeg = -74.5f;
 	constexpr float FirstPersonArmCm = -18.0f;
+	// A free camera this near the pivot is still inside the character's head.
+	constexpr float InsideHeadCm = 35.0f;
 	constexpr float FallbackHumanEyeHeightCm = 155.0f;
 	constexpr float MinEyeHeightCm = 85.0f;
 	constexpr float MaxEyeHeightCm = 310.0f;
@@ -492,6 +494,15 @@ void UAcCameraDomain::UpdatePlayerFade(uint32 PlayerGuid, float TargetDissolve, 
 	Effects->SetCameraDissolve(PlayerGuid, PlayerDissolve);
 }
 
+bool UAcCameraDomain::ApplyProximityFade(uint32 PlayerGuid, float PivotDistanceCm, bool bHidePlayer, float Dt)
+{
+	const float FadeStart = FMath::Max(CVarCameraFadeStartCm.GetValueOnGameThread(), 1.0f);
+	const float FadeEnd = FMath::Clamp(CVarCameraFadeEndCm.GetValueOnGameThread(), 0.0f, FadeStart - 1.0f);
+	UpdatePlayerFade(PlayerGuid, bHidePlayer ? 1.0f : FAcCameraProximityFade::Dissolve(PivotDistanceCm, FadeStart,
+		FadeEnd, CVarCameraFadeMax.GetValueOnGameThread()), Dt);
+	return PivotDistanceCm <= FadeEnd;
+}
+
 void UAcCameraDomain::StopNativeViewer() const
 {
 	if (!Subsystem)
@@ -515,6 +526,7 @@ void UAcCameraDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// update is skipped (out of world, invalid camera data) must die with that frame, never be
 	// applied to a later ordinary or Classic update.
 	GFrameImpulse = AcCameraArrival::Consume(Ctx.World);
+	const bool bWasFirstPersonView = bFirstPersonView;
 	bFirstPersonView = false;
 	const TOptional<EAcCameraView> PreviousViewerMode = NativeViewerMode;
 	if (!PreviousViewerMode.IsSet())
@@ -546,21 +558,33 @@ void UAcCameraDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		{
 			StopNativeViewer();
 		}
-		if (FadedPlayerGuid != 0)
-		{
-			UpdatePlayerFade(FadedPlayerGuid, 0.0f, Dt);
-		}
 		bCinematicLastFrame = true;
 		// Focus on the player's head when the player is in the scene; otherwise only the
 		// distance blur applies.
 		float CinematicFocusCm = 0.0f;
-		if (const AActor* Player = Mirror ? Mirror->FindMirroredActor(Ctx.PlayerGuid) : nullptr)
+		const AActor* Player = Mirror ? Mirror->FindMirroredActor(Ctx.PlayerGuid) : nullptr;
+		if (Player)
 		{
 			CinematicFocusCm = FVector::Distance(CinematicPose.Location,
 				Player->GetActorLocation() + FVector(0.0f, 0.0f, bHavePivotHeight ? PivotHeightCm : 0.0f));
 		}
+		// The free camera is for looking around, the character up close included: everything sharp, and the
+		// character solid at any distance (#10532). Only a take-off from first person starts inside its head,
+		// which stays hidden until the camera has left it. A path is a shot: a real lens and no fade.
+		const bool bFreeCamera = Cinematic->IsFreeCamera();
+		bFirstPersonView = bFreeCamera && Player && bWasFirstPersonView && CinematicFocusCm <= InsideHeadCm;
+		if (bFirstPersonView)
+		{
+			UpdatePlayerFade(Ctx.PlayerGuid, 1.0f, Dt);
+		}
+		else if (FadedPlayerGuid != 0)
+		{
+			UpdatePlayerFade(FadedPlayerGuid, 0.0f, Dt);
+		}
 		UpdateCamera(CinematicPose.Location, CinematicPose.Rotation, Ctx.WorldPresentation().bSuppressOverworld,
-			FMath::Clamp(CinematicPose.FovDeg, 5.0f, 170.0f), EAcDepthOfFieldShot::Cinematic, CinematicFocusCm);
+			FMath::Clamp(CinematicPose.FovDeg, 5.0f, 170.0f),
+			bFreeCamera ? EAcDepthOfFieldShot::Off : EAcDepthOfFieldShot::Cinematic, CinematicFocusCm,
+			Cinematic->UsesOriginalViewLens());
 		return;
 	}
 	if (bCinematicLastFrame)
@@ -801,14 +825,11 @@ void UAcCameraDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		{
 			Resolved = Pivot + (Resolved - Pivot).GetSafeNormal() * ResolvedCameraDistanceCm;
 		}
-		const float FadeStart = FMath::Max(CVarCameraFadeStartCm.GetValueOnGameThread(), 1.0f);
-		const float FadeEnd = FMath::Clamp(CVarCameraFadeEndCm.GetValueOnGameThread(), 0.0f, FadeStart - 1.0f);
-		bFirstPersonView = bFirstPersonMode || FVector::Distance(Pivot, Resolved) <= FadeEnd;
 		// The first-person view hides the character, as retail's does; a camera pushed in close fades it,
 		// and one pushed into the head hides it.
-		UpdatePlayerFade(Ctx.PlayerGuid, bFirstPersonMode ? 1.0f
-			: FAcCameraProximityFade::Dissolve(FVector::Distance(Pivot, Resolved), FadeStart, FadeEnd,
-				CVarCameraFadeMax.GetValueOnGameThread()), Dt);
+		const bool bInFadeZone = ApplyProximityFade(Ctx.PlayerGuid, FVector::Distance(Pivot, Resolved),
+			bFirstPersonMode, Dt);
+		bFirstPersonView = bFirstPersonMode || bInFadeZone;
 		// First person has no subject to hold in focus, and the near walls it sees are the view.
 		UpdateCamera(Resolved, OrbitRig.GetRotation(), bDungeon, FollowFovDeg,
 			bFirstPersonView ? EAcDepthOfFieldShot::Off : EAcDepthOfFieldShot::Gameplay,
@@ -935,7 +956,7 @@ void UAcCameraDomain::UpdateCamera(const FVector& InLocation, const FRotator& In
 		CC->PostProcessBlendWeight = 1.0f;
 		// Scene exposure + the filmic tone curve, bloom and vignette are owned by the lighting
 		// controller's unbound ExposureGradeVolume so they grade EVERY view -- the follow camera
-		// AND the editor's F8 spectator/debug camera (a camera-component post-process applies only
+		// AND the editor's ejected (Shift+F8) camera (a camera-component post-process applies only
 		// while that camera is the view target, which is why ejecting used to blow the scene out).
 		// In the ordinary case the follow view reads exposure STRAIGHT from that volume, so it
 		// cannot drift from the ejected view during weather transitions or lightning flashes: the
@@ -962,7 +983,7 @@ void UAcCameraDomain::UpdateCamera(const FVector& InLocation, const FRotator& In
 			PP.bOverride_SceneColorTint = false;
 		}
 		// Depth of field belongs to this camera, not the scene-wide grade volume: its focus is
-		// this view's subject, and the F8 spectator view should stay sharp.
+		// this view's subject, and the ejected spectator view should stay sharp.
 		const EAcDepthOfFieldShot Shot = PlayerSettings->GetDepthOfFieldEnabled() ? DepthOfFieldShot : EAcDepthOfFieldShot::Off;
 		AcDepthOfField::Apply(PP, Shot, FocusDistanceCm, Scalability::GetQualityLevels().PostProcessQuality,
 			AcGroundWindow::GetRadius());
@@ -977,6 +998,22 @@ void UAcCameraDomain::UpdateCamera(const FVector& InLocation, const FRotator& In
 		bViewTargetSet = true;
 		UE_LOG(LogAcCamera, Log, TEXT("adaptive third-person camera attached"));
 	}
+}
+
+bool UAcCameraDomain::GetViewWithoutLanding(FVector& OutLocation, float& OutFovDeg) const
+{
+	const ACameraActor* CameraActor = Camera.Get();
+	if (!CameraActor)
+	{
+		return false;
+	}
+	OutLocation = CameraActor->GetActorLocation();
+	if (!LastAppliedPose.bUseOriginalViewLens)
+	{
+		OutLocation.Z += GFrameImpulse.DropCm;
+	}
+	OutFovDeg = LastAppliedPose.FovDeg;
+	return true;
 }
 
 void UAcCameraDomain::ApplyPose(const FAppliedPose& Pose)

@@ -299,7 +299,7 @@ it, and in which mode.
 | `move.autorun` | Gameplay/digital, retail | Num Lock | None | Yes |
 | `move.stop` | Gameplay/digital, retail | None | None | Yes |
 | `selected.use` | Gameplay/digital, retail | R | None | Yes |
-| `selected.examine` | Gameplay/digital, retail | None | None | Yes |
+| `selected.examine` | Gameplay/digital, retail | T | None | Yes |
 | `selected.pick_up` | Gameplay/digital, retail | None | None | Yes |
 | `select.previous_selection` | Gameplay/digital, retail | None | None | Yes |
 | `select.closest_monster` | Gameplay/digital, retail | Apostrophe | None | Yes |
@@ -514,7 +514,8 @@ Social is left visibly unbound for the player to reassign. Binding schema 4 (#36
 gets each where that slot is still empty and no binding of the player's conflicts with it.
 Binding schema 7 (#8410) gives `move.run` Right Shift as its second key in the same way, so
 either Shift walks (retail's factory map bound only Left Shift). Original View keeps the
-retail keymap's own walk keys.
+retail keymap's own walk keys. Binding schema 8 (#10473) gives `selected.examine` T in the same way,
+only where it has no key at all (Classic has retail's E).
 
 `combat.attack_low`, `.attack_medium` and `.attack_high` are retail's melee attack keys
 (CombatLow/Medium/HighAttack) and missile aim keys (CombatAimLow/Medium/High), one action each

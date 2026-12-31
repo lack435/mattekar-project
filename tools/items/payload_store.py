@@ -28,11 +28,11 @@ RELEASE = Path("release") / "items"
 # The maps of each level (the payload directory and its budget LOD's lod1/), baked to <map>.dds beside each PNG; an
 # optional mail.png (the shared mail mask, ADR 0056) ships when the level has one, and ao.png, the level's baked
 # occlusion (tools/payload_ao.py, #8962).
-MAPS = ("base-color.png", "normal.png", "roughness.png", "metallic.png", "mail.png", "ao.png")
+MAPS = ("base-color.png", "normal.png", "roughness.png", "metallic.png", "regions-skin-cloth-metal.png", "mail.png", "ao.png")
 LEVELS = ("", "lod1/")
 # The released files of each registered directory: what AcBridge.Build.cs stages from it (a game build only the .dds
 # of a baked map), with textures.json, which pins each level's PNG/DDS pairs.
-FILES = ("mesh.json",) + tuple(level + name for level in LEVELS
+FILES = ("mesh.json", "palette.json") + tuple(level + name for level in LEVELS
                                for name in MAPS + tuple(textures.dds_name(png) for png in MAPS) + (textures.MANIFEST,))
 SLUG = re.compile(r"\A[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 

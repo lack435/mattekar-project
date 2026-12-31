@@ -37,7 +37,7 @@ void UAcTeleportGate::SetFrameGenerationSuspended(bool bSuspend)
 	if (bFrameGenerationSuspended != bSuspend)
 	{
 		bFrameGenerationSuspended = bSuspend;
-		AcUpscalerPolicy::SetFrameGenerationSuspended(bSuspend);
+		AcUpscalerPolicy::SetFrameGenerationSuspended(AcUpscalerPolicy::EFrameGenerationHolder::PortalSpace, bSuspend);
 	}
 }
 

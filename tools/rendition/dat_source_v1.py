@@ -11,18 +11,22 @@ import tempfile
 import time
 from pathlib import Path
 
+from tools.rendition import shared_archives_v1 as shared_archives
 from tools.rendition import strict_json
 from tools.rendition.activation_v1 import (
-    EDITOR_SOURCES_NAME, LOCK_NAME, ActivationError, exclusive_install_lock, remove_name, remove_tree,
+    ACTIVE_NAME, EDITOR_SOURCES_NAME, LOCK_NAME, ActivationError, _load_pointer, exclusive_install_lock,
+    remove_name, remove_tree, resolve_local_root,
 )
 from tools.rendition.cookless_export_cache_v1 import (
-    _hash_paths, _load_export_cache, _output_stats, _write_export_cache,
+    INPUT_HASH_CACHE_NAME, _hash_paths, _load_export_cache, _output_stats, _write_export_cache,
 )
 
 
 SOURCE_CACHE_DIRECTORY = "dat-sources"
 DAT_OBSERVATIONS_DIRECTORY = "dat-observations"
 SLOT_LOCKS_DIRECTORY = "slot-locks"
+# A slot's lock in the temporary folder, where the cache's own lock folder cannot be used.
+_FALLBACK_LOCK_PREFIX = "mattekar-slot-lock-"
 # Shorter than SOURCE_CACHE_DIRECTORY, so an alternate fits the wizard's install path budget
 # (wizard/InstallPathLimit.cs).
 _ALTERNATE_CACHE_PREFIX = "dat-src-"
@@ -36,6 +40,12 @@ _SET_ASIDE_PREFIX = "unusable-"
 EXPORT_CACHE_NAME = "export-cache-v1.json"
 LOCAL_SOURCES_NAME = "sources.json"
 SOURCES_LOCK_NAME = "sources.lock"
+# How long a further folder waits for the default one that is prepared beside it, whose records it shares.
+DEFAULT_FOLDER_WAIT_SECONDS = 30 * 60
+# What the cache folder held itself before each DAT source had a slot of its own (#7670). The export
+# cache comes first: without it no slot adopts what is left of the rest.
+_PRE_SLOT_CACHE_NAMES = (EXPORT_CACHE_NAME, INPUT_HASH_CACHE_NAME, "AcAssets", "export-source", "local-work",
+                         "scoped-base")
 DAT_OVERLAY_MARKER = "last-server"
 DAT_OVERLAY_HEADER = b"MKDO\x01\x00\x00\x00"
 
@@ -200,21 +210,37 @@ def slot_work_lock(shared_cache: Path, key: str, *, timeout: float = 1800.0):
             lock_dir.mkdir(parents=True, exist_ok=True)
             lock_path = lock_dir / f"{slot_name}.lock"
         except OSError:
-            lock_path = Path(tempfile.gettempdir()) / f"mattekar-slot-lock-{slot_name}.lock"
+            lock_path = Path(tempfile.gettempdir()) / f"{_FALLBACK_LOCK_PREFIX}{slot_name}.lock"
     with _file_lock(lock_path, timeout=timeout):
         yield
 
 
-def cleanup_legacy_scoped_base(shared_cache: Path | None, active_cache: Path | None) -> None:
-    """Remove the pre-slot ``<cache>/scoped-base`` directory once per-slot caches own it."""
-    if shared_cache is None or active_cache is None or shared_cache == active_cache:
+def remove_pre_slot_cache(shared_cache: Path, key: str) -> None:
+    """Delete the export cache from before each DAT source had its own slot, up to 4.6 GB of which
+    nothing reads a byte once a slot exists (#10448).
+
+    The caller has prepared source ``key`` and holds its slot lock. While another process prepares a
+    source, or for a file in use, the rest stays for the next time."""
+    names = [name for name in _PRE_SLOT_CACHE_NAMES if os.path.lexists(shared_cache / name)]
+    if not names:
         return
-    legacy = shared_cache / "scoped-base"
+    started = time.monotonic()
+    own_lock = f"{_cache_slot_name(require_slot_key(key))}.lock"
     try:
-        if _reject_redirect(legacy):
-            shutil.rmtree(legacy, ignore_errors=True)
-    except (OSError, ValueError):
-        pass
+        with contextlib.ExitStack() as others:
+            for lock_path in (*(shared_cache / SLOT_LOCKS_DIRECTORY).glob("*.lock"),
+                              *Path(tempfile.gettempdir()).glob(f"{_FALLBACK_LOCK_PREFIX}*.lock")):
+                if lock_path.name.removeprefix(_FALLBACK_LOCK_PREFIX) != own_lock:
+                    others.enter_context(_file_lock(lock_path, timeout=0))
+            for name in names:
+                path = shared_cache / name
+                if _reject_redirect(path) and path.is_dir():
+                    remove_tree(path)
+                else:
+                    remove_name(path)
+        print(f"[cookless] removed the old export cache in {time.monotonic() - started:.1f}s", flush=True)
+    except (OSError, ValueError) as error:
+        print(f"[cookless] the rest of the old export cache stays for now ({error})", flush=True)
 
 
 def _dat_observation_path(shared_cache: Path, dat: str, overlay: str | None) -> Path:
@@ -307,6 +333,8 @@ def refresh_slot_stamps(local_root: Path, dat: Path, names) -> bool:
         if source is None:
             return False
         key = require_slot_key(source["key"])
+        if not _shared_bases_usable(local_root / key):
+            return False
         paths = [dat / name for name in names]
         recorded = source["dat_files"]
         current = file_stamps(paths)
@@ -346,6 +374,83 @@ def register_slot(local_root: Path, source: dict, *, make_default: bool,
         elif make_default or state["default"] is None:
             state["default"] = source["key"]
         strict_json.publish(index, state, label="Local DAT sources")
+
+
+def active_set_root(slot_root: Path) -> Path:
+    """The folder of a slot's active Local set. Its artifacts are not checked."""
+    root = resolve_local_root(slot_root)
+    pointer, _record = _load_pointer(root, root / ACTIVE_NAME, validate_artifacts=False)
+    return root / pointer.value["set_relative_path"]
+
+
+def _shared_bases_usable(slot_root: Path) -> bool:
+    """False when an archive of the slot's active set shares records with one that is missing or damaged."""
+    if not (slot_root / ACTIVE_NAME).is_file():
+        return True  # whether a slot is there at all is not decided here
+    try:
+        return shared_archives.bases_usable(active_set_root(slot_root) / "AcAssets")
+    except (OSError, ValueError, ActivationError):
+        return False
+
+
+def default_slot_key(local_root: Path, dat: str | None = None) -> str | None:
+    """The default DAT folder's slot once it is complete; with `dat`, only if that is its folder."""
+    try:
+        state = strict_json.loads((local_root / LOCAL_SOURCES_NAME).read_bytes())
+        key = require_slot_key(state["default"])
+        folders = {os.path.normcase(os.path.abspath(slot["dat"])) for slot in state["slots"] if slot["key"] == key}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return key if dat is None or os.path.normcase(os.path.abspath(dat)) in folders else None
+
+
+def _default_loose_root(local_root: Path, source: dict, shared_cache: Path, beside: str | None,
+                        previous_local: Path | None) -> Path | None:
+    """The archives of the default DAT folder in this version's Local content, or None when there are none that
+    `source` can share. `beside` is that folder when another pass prepares it now: then this waits for it. In the
+    background a further folder can come before the default one: then the version before has its archives."""
+    def sizes(folder):
+        return [os.path.getsize(os.path.join(folder, name)) for name in sorted(source["dat_files"])]
+
+    if beside is not None and sizes(beside) == sizes(source["dat"]):
+        beside = None  # perhaps the same bytes: that pass would wait for this one's slot
+    deadline = time.monotonic() + DEFAULT_FOLDER_WAIT_SECONDS
+    while (key := default_slot_key(local_root, beside)) is None and beside is not None:
+        if time.monotonic() > deadline:
+            break
+        time.sleep(0.2)
+    if key is None and previous_local is not None:
+        local_root, beside = previous_local, None
+        key = default_slot_key(local_root)
+    if key is None or key == source["key"]:
+        return None
+    if beside is not None:
+        # In a repair it was complete before, and its pass may still be replacing it.
+        with slot_work_lock(shared_cache, key):
+            pass
+    return active_set_root(local_root / key) / "AcAssets"
+
+
+def share_records(local_root: Path, source: dict, shared_cache: Path, source_cache: Path,
+                  may_share: bool, *, beside: str | None = None, previous_local: Path | None = None,
+                  verify: bool = False) -> None:
+    """Keep only the records of a further folder that the default folder's archives lack (#10448). Optional: a
+    folder that cannot share stays complete by itself."""
+    started = time.monotonic()
+    cache_path, loose_root = source_cache / EXPORT_CACHE_NAME, source_cache / "AcAssets"
+    entries = _load_export_cache(cache_path)
+    try:
+        default_root = (_default_loose_root(local_root, source, shared_cache, beside, previous_local)
+                        if may_share else None)
+        if default_root is not None:
+            waited = time.monotonic() - started
+            count = shared_archives.share_outputs(
+                entries, loose_root, default_root, lambda: _write_export_cache(cache_path, entries), verify=verify)
+            print(f"[cookless] shared {count} archive(s) with the default folder: "
+                  f"{time.monotonic() - started - waited:.1f}s, after waiting {waited:.1f}s", flush=True)
+    except (OSError, ValueError, KeyError, ActivationError) as error:
+        print(f"[cookless] sharing with the default folder stopped: {type(error).__name__}: {error}", flush=True)
+    shared_archives.remove_unused(entries, loose_root)
 
 
 def register_held_slot(local_root: Path, source: dict, *, make_default: bool) -> bool:

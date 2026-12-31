@@ -182,7 +182,12 @@ bool FAcSeasonVegetationResponseTest::RunTest(const FString&)
 	TestFalse(TEXT("Moss blooms retain their stems under snow"), AcSeasonVegetation::IsGroundFlower(0x02000A37));
 	TestFalse(TEXT("Spotted fan rosettes retain their paddles"), AcSeasonVegetation::IsGroundFlower(0x020014AF));
 	TestFalse(TEXT("Spotted fan giants retain their crowns"), AcSeasonVegetation::IsWinterBroadleaf(0x020014A8));
-	TestFalse(TEXT("a snow-laden fir keeps its authored snow"),
+	for (const uint32 YoungFir : {0x020003A2u, 0x020003A3u})
+	{
+		TestTrue(TEXT("young firs add local winter load over their permanent snow"),
+			AcSeasonVegetation::IsWinterResponsiveScenery(YoungFir) && AcSeasonVegetation::IsDustedConifer(YoungFir));
+	}
+	TestFalse(TEXT("the snow-laden tiered fir keeps its authored snow"),
 		AcSeasonVegetation::IsWinterResponsiveScenery(0x020003A4));
 	TestFalse(TEXT("a giant mushroom has no winter look"),
 		AcSeasonVegetation::IsWinterResponsiveScenery(0x02000B38));

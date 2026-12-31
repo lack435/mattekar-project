@@ -6,6 +6,7 @@
 
 #include "AcBridgeSubsystem.h"
 #include "AcCharacterSceneDomain.h"
+#include "AcCharacterSceneFraming.h"
 #include "AcCharacterScreenStyle.h"
 #include "AcLobbyDomain.h"
 #include "AcLobbyServerStatus.h"
@@ -820,6 +821,7 @@ void UAcLobbyScreen::TickScene(const FVector2D& ViewSize, float DeltaSeconds)
 	{
 		Scene->SetFigureFraction(Stage->GetFigureFraction());
 		Scene->SetCover(Stage->GetHeadCover(), Stage->GetFootCover());
+		Scene->SetCloseUp(AcCharacterSceneFraming::FullFigure);
 	}
 }
 

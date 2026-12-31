@@ -9,7 +9,7 @@
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 
-// #2808: while the PIE viewport is ejected (F8) the editor camera owns the mouse and keyboard. The ejected editor
+// #2808: while the PIE viewport is ejected (Shift+F8) the editor camera owns the mouse and keyboard. The ejected editor
 // viewport reuses the game's SViewport, so Mattekar's world gestures and shell chords used to keep claiming input
 // there: an LMB drag started the game's camera orbit (high-precision capture, consumed moves) under the editor
 // camera's own drag, and Shift+Esc logged the character out. Ejected, gameplay input stands aside; possessed
@@ -43,7 +43,7 @@ bool FAcEjectedInputTest::RunTest(const FString& Parameters)
 		AddInfo(TEXT("A text box has keyboard focus; the possessed Shift+Esc control is skipped."));
 	}
 
-	// A world LMB drag already orbiting the game camera when F8 lands.
+	// A world LMB drag already orbiting the game camera when the eject lands.
 	const TSet<FKey> LeftHeld{EKeys::LeftMouseButton};
 	const FPointerEvent DragStep(0, FVector2D(140.0, 100.0), FVector2D(100.0, 100.0), LeftHeld,
 		EKeys::Invalid, 0.0f, FModifierKeysState());

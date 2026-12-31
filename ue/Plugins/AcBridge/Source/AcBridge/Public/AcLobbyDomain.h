@@ -196,6 +196,8 @@ public:
 	bool IsNativeAimTarget(uint32 SourceId, uint32 TargetId, bool bAllowCarried = false) const;
 	/** #9506: whether a gamepad offers TargetId, who stands in the world, as someone to give an item to. */
 	bool IsNativeGiveTarget(uint32 TargetId) const;
+	/** #10470: whether TargetId can be offered an item at all: a creature or person, never an item or a door. */
+	bool CanNativeBeOfferedItems(uint32 TargetId) const;
 	/** Whether the object stands or lies in the world, with nobody carrying or wearing it. */
 	bool IsNativePlaced(uint32 ObjectId) const;
 	/** The player's object while in world, else 0. */
@@ -446,6 +448,7 @@ public:
 private:
 	friend class FAcLobbyServerDataLoginTest;
 	friend class FAcLobbyFolderWaitTest;
+	friend class FAcWaitingFoldersSignTest;
 	friend class FAcLobbyFolderDialogTest;
 	friend class FAcLobbyServerStatusLifecycleTest;
 	friend struct FAcLobbySceneTestAccess;
@@ -507,7 +510,7 @@ private:
 	FAcLobbyFolders& UseFolders();
 	/** The login goes no further until this folder is ready; false when it is. */
 	bool BeginFolderWait(const FString& DatDirectory, const FString& ServerName);
-	void TickFolders();
+	void TickFolders(bool bCalm = false);
 	void TickFolderWait(double Now);
 	/** False when nothing a player sees changed. */
 	bool LookAtFolders();

@@ -907,7 +907,7 @@ const TArray<FAcInputActionDefinition>& AcInputActionCatalog::Definitions()
 		AddRetail(Result, TEXT("move.autorun"), NSLOCTEXT("MattekarInput", "Autorun", "Autorun"), EAcInputCategory::Movement, 0x30u, MovementCommands, Chord(EKeys::NumLock));
 		AddRetail(Result, TEXT("move.stop"), NSLOCTEXT("MattekarInput", "Stop", "Stop"), EAcInputCategory::Movement, 0x2Bu, MovementCommands);
 		AddRetail(Result, TEXT("selected.use"), NSLOCTEXT("MattekarInput", "UseSelected", "Use Selected"), EAcInputCategory::Interaction, 0x10000025u, UiCommands, Chord(EKeys::R));
-		AddRetail(Result, TEXT("selected.examine"), NSLOCTEXT("MattekarInput", "ExamineSelected", "Examine Selected"), EAcInputCategory::Interaction, 0x1000002Bu, UiCommands);
+		AddRetail(Result, TEXT("selected.examine"), NSLOCTEXT("MattekarInput", "ExamineSelected", "Examine Selected"), EAcInputCategory::Interaction, 0x1000002Bu, UiCommands, Chord(EKeys::T));
 		AddRetail(Result, TEXT("selected.pick_up"), NSLOCTEXT("MattekarInput", "PickUpSelected", "Pick Up Selected"), EAcInputCategory::Interaction, 0x1000002Cu, ItemSelectionCommands);
 		Add(Result, TEXT("selected.split_stack"), NSLOCTEXT("MattekarInput", "SplitSelectedStack", "Edit Selected Stack Split"), EAcInputCategory::Interaction, EAcInputContext::Gameplay, EAcInputValueType::Digital);
 		AddRetail(Result, TEXT("select.previous_selection"), NSLOCTEXT("MattekarInput", "PreviousSelection", "Previous Selection"), EAcInputCategory::Selection, 0x1000002Eu, ItemSelectionCommands);

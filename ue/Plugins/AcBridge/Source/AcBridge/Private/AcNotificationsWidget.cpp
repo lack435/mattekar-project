@@ -6,17 +6,19 @@
 #include "AcUiSkin.h"
 #include "AcUiThemeFonts.h"
 #include "Blueprint/WidgetTree.h"
-#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Kit/AcUiSkinBorder.h"
+#include "Styling/SlateBrush.h"
 
 /** Retail's spew box is 450 wide on a 800-wide view; ours reads at arm's length on wider screens. */
 static constexpr float NotificationsMaxWidth = 600.0f;
 static constexpr int32 NotificationsTextSize = 15;
+static constexpr float NotificationsOverPanelPadding = 12.0f;
 /**
  * #8689: gvbz's ACUI standard (standards/08_menus_and_tooltips.md "Notices", standards/03_text.md)
  * sets frameless notices in bold 17 design px (12.75 pt at 96 DPI) on a 24-unit line (Quattrocento
@@ -39,7 +41,7 @@ TSharedRef<SWidget> UAcNotificationsWidget::RebuildWidget()
 		UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
 		WidgetTree->RootWidget = Canvas;
 
-		USizeBox* Frame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("NotificationsFrame"));
+		Frame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("NotificationsFrame"));
 		Frame->SetMaxDesiredWidth(NotificationsMaxWidth);
 		if (UCanvasPanelSlot* FrameSlot = Canvas->AddChildToCanvas(Frame))
 		{
@@ -49,7 +51,7 @@ TSharedRef<SWidget> UAcNotificationsWidget::RebuildWidget()
 			FrameSlot->SetAutoSize(true);
 		}
 
-		Plate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("NotificationsPlate"));
+		Plate = WidgetTree->ConstructWidget<UAcUiSkinBorder>(UAcUiSkinBorder::StaticClass(), TEXT("NotificationsPlate"));
 		Plate->SetPadding(FMargin(10.0f, 4.0f));
 		Frame->AddChild(Plate);
 
@@ -110,9 +112,24 @@ void UAcNotificationsWidget::PaintPlate()
 	const bool bAcui = IsAcuiStyled();
 	// Normal contrast: frameless text carried by shadow (plus 1 px dark outline under ACUI so bold
 	// gold text stays crisp over bright ground). High Contrast: a dark plate behind the stack.
+	// Over a window, panel or menu (#10470) they have the plate too: solid, so nothing reads through it, with a
+	// tooltip's thin edge, and with the same room above and below the text, enough to cover a window's title at its
+	// default place. The plate grows up and down around the text, which stays where it is.
 	const bool bHighContrast = AcUiPresentation::IsHighContrast();
-	Plate->SetPadding((bAcui && !bHighContrast) ? FMargin(0.0f) : FMargin(10.0f, 4.0f));
-	Plate->SetBrushColor(AcTextStyle::Color(AcTextStyle::EAcPaletteRole::PanelInset, bHighContrast ? 0.88f : 0.0f));
+	const bool bPlate = bHighContrast || bOverPanel;
+	const float PlainVertical = bAcui && !bHighContrast ? 0.0f : 4.0f;
+	const float Vertical = bOverPanel ? NotificationsOverPanelPadding : PlainVertical;
+	Plate->SetPadding(FMargin(bAcui && !bPlate ? 0.0f : 10.0f, Vertical));
+	Frame->SetRenderTranslation(FVector2D(0.0, PlainVertical - Vertical));
+	const FLinearColor Edge = AcTextStyle::Accent();
+	FSlateBrush Brush;
+	Brush.DrawAs = bOverPanel ? ESlateBrushDrawType::RoundedBox : ESlateBrushDrawType::Image;
+	Brush.OutlineSettings = FSlateBrushOutlineSettings(FVector4(3.0f, 3.0f, 3.0f, 3.0f),
+		FSlateColor(FLinearColor(Edge.R, Edge.G, Edge.B, 0.30f)), 1.0f);
+	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	Plate->SetBrush(Brush);
+	Plate->SetThinBorder(bOverPanel);
+	Plate->SetBrushColor(AcTextStyle::Color(AcTextStyle::EAcPaletteRole::PanelInset, bOverPanel ? 1.0f : bPlate ? 0.88f : 0.0f));
 
 	FSlateFontInfo LineFont = bAcui
 		? AcUiThemeFonts::MakeFont(AcUiThemeFonts::ESlot::Functional, NotificationsAcuiTextPoints,
@@ -184,4 +201,45 @@ void UAcNotificationsWidget::ShowLines(const TArray<FAcNotificationLine>& Lines)
 	}
 	PaintLineColors();
 	SetVisibility(Lines.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
+
+void UAcNotificationsWidget::GatherWindows(const TArray<UAcHudPanel*>& Stack, TArray<FBox2D>& OutWindows)
+{
+	OutWindows.Reset();
+	for (const UAcHudPanel* Panel : Stack)
+	{
+		FBox2D Window(ForceInit);
+		if (Panel && Panel->IsVisible() && Panel->GetFrameCanvasRect(Window))
+		{
+			OutWindows.Add(Window);
+		}
+	}
+}
+
+FBox2D UAcNotificationsWidget::ToLayoutUnits(const FSlateRect& Rect) const
+{
+	const FGeometry& Geometry = GetCachedGeometry();
+	return FBox2D(FVector2D(Geometry.AbsoluteToLocal(Rect.GetTopLeft())),
+		FVector2D(Geometry.AbsoluteToLocal(Rect.GetBottomRight())));
+}
+
+void UAcNotificationsWidget::PlateOver(const TArray<FBox2D>& Behind, const FVector2D& View)
+{
+	const UCanvasPanelSlot* FrameSlot = Frame ? Cast<UCanvasPanelSlot>(Frame->Slot) : nullptr;
+	bool bOver = false;
+	if (FrameSlot && !Behind.IsEmpty() && GetVisibility() != ESlateVisibility::Collapsed)
+	{
+		// The lines as they are about to be laid out: the plate is there in their first frame.
+		Frame->ForceLayoutPrepass();
+		const FVector2D Size = FVector2D(Frame->GetDesiredSize());
+		const FVector2D TopLeft = FrameSlot->GetAnchors().Minimum * View + FrameSlot->GetPosition() -
+			FrameSlot->GetAlignment() * Size;
+		const FBox2D Lines(TopLeft, TopLeft + Size);
+		bOver = Behind.ContainsByPredicate([&Lines](const FBox2D& Rect) { return Lines.Intersect(Rect); });
+	}
+	if (bOverPanel != bOver)
+	{
+		bOverPanel = bOver;
+		PaintPlate();
+	}
 }

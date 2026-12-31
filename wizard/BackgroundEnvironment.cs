@@ -136,6 +136,9 @@ public static class BackgroundEnvironment
         return false;
     }
 
+    /// <summary>Whether the PC runs on its battery; false where Windows does not know.</summary>
+    internal static bool IsOnBattery() => GetSystemPowerStatus(out SystemPowerStatus status) && status.ACLineStatus == 0;
+
     /// <summary>Whether Windows Battery Saver / Energy Saver is currently active.</summary>
     public static bool IsBatterySaverOn()
     {

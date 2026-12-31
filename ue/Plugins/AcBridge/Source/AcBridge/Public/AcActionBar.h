@@ -114,6 +114,11 @@ public:
 	UAcUiButton* GetNextTabButton() const { return NextTabButton; }
 	/** The keys bound to spell_tab.previous and spell_tab.next (empty: unbound), named in the stepper's tooltips. */
 	void SetTabStepKeyLabels(const FText& PreviousKey, const FText& NextKey);
+	/**
+	 * #10473: whether the character knows a spell to put here (asked each frame), and the player's spellbook key (empty:
+	 * none). While they do and no tab holds a spell, the spell bar says where its spells come from.
+	 */
+	void SetSpellTip(bool bKnowsSpells, const FText& SpellbookKey);
 	/** #2536: whether the spell arrows show (the element option `arrows`). */
 	bool AreSpellArrowsShown() const;
 	/**
@@ -189,6 +194,8 @@ public:
 	//~ gaps the player left); a drop lands by cell: into a gap or a well past the last spell, or before a spell's cell.
 	/** The cells the split view shows for its tab (a spell id, or 0 for a gap); empty and false: the dense bar. */
 	const TArray<int32>& GetShownCells() const { return ShownCells; }
+	/** The canvas the slots and the empty wells sit on, which repaints them (UAcUiItemSlot::SetRepaintThrough). */
+	UWidget* GetSpellCells() const;
 	bool AreCellsShown() const { return bShownCellsValid; }
 	/** The cell slot Index sits in (Index itself on the dense bar). */
 	int32 GetSlotCell(int32 Index) const { return SlotCells.IsValidIndex(Index) ? SlotCells[Index] : Index; }
@@ -251,6 +258,7 @@ public:
 	void ClearCombatMeterPreview();
 
 protected:
+	virtual bool PaintsFromCache() const override { return true; }
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual FVector2D SnapResizeSize(const FVector2D& Desired, const FVector2D& Maximum) const override;
 	virtual EAcHudResizeCorner GetResizeCorner() const override { return EAcHudResizeCorner::TopRight; }
@@ -337,6 +345,10 @@ private:
 	/** The arrows' accessible labels (their tooltips): the action, then its bound key when there is one. */
 	void ApplyTabStepLabels();
 	void ApplyActionBar(const FAcUiActionBarState& NewActionBar);
+	/** #10473 (AcActionBarSpellTip.cpp): the tip over the cells, built once; shown or not; fitted to the cells shown. */
+	void BuildSpellTip(class UOverlay& Body);
+	void RefreshSpellTip();
+	void FitSpellTip();
 	/** ApplyActionBar's body: View's ActiveTab is the tab this window shows (retail's open tab in Single mode). */
 	void ApplyActionBarView(const FAcUiActionBarState& View);
 
@@ -448,6 +460,12 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> SpellRowBox = nullptr;
 	/** #2528 S2: the resizable root, the slot area (columns x rows of slots), a spacer the size of the cells shown. */
 	UPROPERTY(Transient) TObjectPtr<USizeBox> SpellSlotArea = nullptr;
+	/** #10473: an empty spell bar's tip (HitTestInvisible: a drop lands on the cells under it), and what decides it. */
+	UPROPERTY(Transient) TObjectPtr<USizeBox> SpellTipBox = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpellTipText = nullptr;
+	FText SpellTipKey;
+	bool bSpellTipKnowsSpells = false;
+	bool bNoTabHasSpells = false;
 	/**
 	 * The spell arrows and their boxes (they move between the row, the header and, on a compact bar, the line under it:
 	 * SpellArrowRow); the compact stepper's arrows' boxes and its number.

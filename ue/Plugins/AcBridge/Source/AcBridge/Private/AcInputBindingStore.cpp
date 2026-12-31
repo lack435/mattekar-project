@@ -3,13 +3,34 @@
 #include "MattekarPlayerSettings.h"
 #include "Misc/ConfigCacheIni.h"
 
-static constexpr int32 CurrentBindingSchema = 7;
+static constexpr int32 CurrentBindingSchema = 8;
 /** #7757: the first schema that saves named keybind profiles; every later one does too. */
 static constexpr int32 NamedProfilesBindingSchema = 6;
+/** The built-in Classic profile's place (FAcInputBindingProfiles: Modern, then Classic). */
+static constexpr int32 ClassicProfileIndex = 1;
 
 static FString ProfilePrefix(int32 Index)
 {
 	return FString::Printf(TEXT("Profile.%d."), Index);
+}
+
+bool FAcInputBindingStore::MigrateExamineKey(int32 FromSchema, FAcInputBindingSet& Bindings)
+{
+	// #10473: schema 8 gave Examine Selected its first Modern key, T. A profile saved before has both slots written as
+	// None: it gets T where Examine still has no key and nothing the player bound conflicts. The built-in
+	// Classic profile is never asked (LoadBindings): its keys are retail's, or what the player made of them.
+	static const FName Examine(TEXT("selected.examine"));
+	if (FromSchema >= 8 || Bindings.HasKeyboardBinding(Examine))
+	{
+		return false;
+	}
+	FAcInputChord ExamineChord;
+	ExamineChord.Key = EKeys::T;
+	FName ConflictAction;
+	EAcInputBindingDevice ConflictDevice = EAcInputBindingDevice::KeyboardMouse;
+	EAcInputBindingSlot ConflictSlot = EAcInputBindingSlot::Primary;
+	return Bindings.TryAssign(Examine, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary, ExamineChord,
+		ConflictAction, ConflictDevice, ConflictSlot);
 }
 
 bool FAcInputBindingStore::MigrateRightShiftGaitModifier(int32 FromSchema, FAcInputBindingSet& Bindings)
@@ -284,6 +305,10 @@ void FAcInputBindingStore::LoadBindings(FConfigCacheIni& Config, const FString& 
 	MigrateItemShortcutNumberKeys(SchemaVersion, OutBindings);
 	MigrateOriginalViewToggleKey(SchemaVersion, OutBindings);
 	MigrateRightShiftGaitModifier(SchemaVersion, OutBindings);
+	if (Prefix != ProfilePrefix(ClassicProfileIndex))
+	{
+		MigrateExamineKey(SchemaVersion, OutBindings);
+	}
 	if (OutBindings.ValidateAndRepair())
 	{
 		OutWarning = TEXT("Some conflicting or malformed bindings were repaired safely");

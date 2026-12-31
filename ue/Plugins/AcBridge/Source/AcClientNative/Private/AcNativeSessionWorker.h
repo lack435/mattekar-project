@@ -18,6 +18,7 @@
 #include "AcCore/AcCharacterAdvancement.h"
 #include "AcNativeChatRooms.h"
 #include "AcNativeCombat.h"
+#include "AcNativeCombatVictims.h"
 #include "AcCore/AcDerivedQualities.h"
 #include "AcNativeCommerce.h"
 #include "AcNativeExternalContainer.h"
@@ -206,6 +207,7 @@ public:
 	std::optional<bool> IsUseTargetCompatible(uint32 SourceId, uint32 TargetId) const;
 	bool IsAimTarget(uint32 SourceId, uint32 TargetId, bool bAllowCarried = false) const;
 	bool IsGiveTarget(uint32 TargetId) const;
+	bool CanBeOfferedItems(uint32 TargetId) const;
 	bool IsPlaced(uint32 ObjectId) const;
 	uint32 GetPlayerObjectId() const;
 	EAcNativeGameplayResult AnswerConfirmation(const FAcNativeConfirmationAnswer& Answer);
@@ -432,7 +434,7 @@ private:
 	void FlushPlayerOptions();
 	/** #5387: the kept windows' visibility the host last showed, stored in the player module (the logoff's write). */
 	void StoreKeptWindowVisibility(double Now);
-	void PostGameplayNotice(const TCHAR* Text, bool bScreen = true);
+	void PostGameplayNotice(const TCHAR* Text, bool bScreen = true, bool bGiftRefusal = false);
 	/** OutTarget, when given, receives the target the cast went to: 0 for an untargeted or refused cast. */
 	AcDecal::EResult SendSpellCast(uint32 SpellId, uint32 Selection, uint32* OutTarget = nullptr,
 		EAcNativePlugin Plugin = EAcNativePlugin::None);
@@ -673,7 +675,9 @@ private:
 	void LoseSelectionLocked();
 	void PumpSelectionRangeLocked(double Now, bool bInPortal);
 	void ObserveCombatAutoTargetLocked(const AcCore::FInboundMessage& Message, double Now);
-	void ConfirmCombatTargetDeathLocked(uint32 ObjectId, const TCHAR* Source);
+	void ConfirmCombatTargetDeathLocked(uint32 ObjectId, const TCHAR* Source, double Now);
+	/** The creature an outgoing hit or a killer's line names, or 0. Call it once for each message. */
+	uint32 FindCombatVictimLocked(const AcCore::FInboundMessage& Message, double Now);
 	void PumpCombatAutoTargetLocked(double Now, bool bInPortal);
 	void TrackStackSelectionLocked(uint32 SourceId, double ResponseDeadline);
 	bool ObserveStackSelectionLocked(const AcCore::FInboundMessage& Message, double Now);
@@ -689,7 +693,7 @@ private:
 	/** What the gamepad's use button uses, pressed (bPressed) or only shown (#10023). */
 	std::optional<uint32> FindUsePickLocked(const TArray<uint32>& BehindWall, uint32 ShownId, bool bPressed, double Now) const;
 	void ApplyFocusAction(const FAcNativeFocusCommand& Command, double Now);
-	void ObserveSelectionQueriesLocked(const AcCore::FInboundMessage& Message);
+	void ObserveSelectionQueriesLocked(const AcCore::FInboundMessage& Message, double Now);
 	void PumpRequests(double Now);
 	void PumpCharacterEntry(double Now);
 	void BeginCharacterLogoff(double Now);
@@ -879,6 +883,8 @@ private:
 	struct FRynthUiShared
 	{
 		bool bReady = false;
+		// This Rynth said that it does something with a clicked coordinate (HELLO_ACK's features).
+		bool bTakesCoordinateClicks = false;
 		// Unique in the process for each connection: 0 until the first one is ready.
 		uint32 Generation = 0;
 		uint32 Revision = 0;
@@ -1225,6 +1231,7 @@ private:
 	std::atomic<bool> bClosestMissileTarget{false};
 	bool bEarlyAutoTargetPending = false; // UpdateMutex
 	TSet<uint32> ConfirmedCombatDeaths; // UpdateMutex, for the current object instances
+	FAcNativeCombatVictims CombatVictims; // UpdateMutex
 	FAcNativeStackSelection StackSelection; // UpdateMutex. A split description can arrive after operation completion.
 	FAcNativeUnresolvedGroundSplit UnresolvedGroundSplit; // UpdateMutex. Survives selection changes.
 	FAcNativePendingSplitPlacement PendingSplitPlacement; // UpdateMutex, until source acknowledgement.

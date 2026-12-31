@@ -565,8 +565,10 @@ private:
 
 	/** The wheel over the open scene moves the camera nearer or back. */
 	bool WheelFigure(const FPointerEvent& MouseEvent);
-	/** Character select's camera nearer to the character chosen, or farther below 0; the next one is met in the usual frame. */
+	/** Character select's camera nearer to the character chosen, or farther below 0; the next one is seen from as near. */
 	void ZoomSelected(float Nearer);
+	/** How near that camera stands (AcCharacterSceneFraming): the whole figure each time the list opens (#10495). */
+	float SelectCloseness = 0.0f;
 	/** The creator's controls that can hold the keyboard now, over the scene. */
 	TArray<UWidget*> GatherCreateControls() const;
 	/** Where the keyboard goes from the step line: the step's current choice, or its first control. */

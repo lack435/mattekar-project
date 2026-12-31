@@ -23,6 +23,16 @@ TERRAIN_CELL_M = 24.0
 LEDGE_MIN_NZ = 0.5
 
 
+# A wall opening this narrow, in a wall, is a doorway: what lies behind it is a room of its own to the eye,
+# though group_rooms joins it (one floor level). A wider one, or one with no wall beside it, is open floor.
+DOORWAY_MAX_CM = 300.0
+DOORWAY_WALL_M2 = 1.0
+# A lamp this near lights the floor it has free sight of (lit_share), and a chamber with this share of its
+# floor lit needs no lamp of its own: an alcove beside a lamp.
+LAMP_REACH_CM = 700.0
+LIT_CHAMBER_SHARE = 0.9
+
+
 # --- inputs ----------------------------------------------------------------------------------------
 
 @dataclass
@@ -143,10 +153,12 @@ class Room:
     headroom_share: float = 1.0
     # A cave (recipe caves): its wall torches are held from the rock (_host_rock).
     rock: bool = False
+    # Its name's first word: "chamber" for a part of a joined room that has its own lights (chambers).
+    part: str = "room"
 
     @property
     def name(self) -> str:
-        return f"room-{min(self.shapes) & 0xFFFF:04X}"
+        return f"{self.part}-{min(self.shapes) & 0xFFFF:04X}"
 
 
 def _main_floor(triangles) -> float | None:
@@ -199,6 +211,101 @@ ROOF_MIN_ABS_NZ = 0.05
 # A shell face facing up at least this much is its outside roof (a steep gable's included).
 ROOF_MIN_NZ = 0.3
 SKY_SAMPLE_CM = 50.0
+
+
+def _wall_beside(points, triangles) -> float:
+    """The area of the cell's own wall standing in an opening's plane."""
+    (ax, ay, _), (bx, by, _) = max(((p, q) for p in points for q in points), key=lambda e: math.dist(e[0][:2], e[1][:2]))
+    length = math.dist((ax, ay), (bx, by))
+    if length <= 0:
+        return 0.0
+    nx, ny = -(by - ay) / length, (bx - ax) / length
+    d = nx * ax + ny * ay
+    return sum(markup._area_m2(face) for face, normal in triangles
+               if abs(normal[2]) <= markup.WALL_MAX_NZ and abs(normal[0] * nx + normal[1] * ny) > 0.95
+               and all(abs(p[0] * nx + p[1] * ny - d) < 8.0 for p in face))
+
+
+def chambers(room: Room, copies: list[Copy], cell_records: dict, shape_triangles, recipe: dict) -> list[tuple]:
+    """The room's shapes parted at its doorways, each part with floor enough for a light of its own
+    (recipe minimum_floor_m2); the parts of a room without a doorway are the room."""
+    parent = {shape: shape for shape in room.shapes}
+
+    def find(shape):
+        while parent[shape] != shape:
+            shape = parent[shape]
+        return shape
+
+    for copy in copies:
+        for cell, shape in copy.cells.items():
+            if shape not in parent:
+                continue
+            for portal in (cell_records.get(cell) or {}).get("portals", ()):
+                if portal["outside"] or "vertices" not in portal:
+                    continue
+                other = copy.cells.get((copy.word << 16) | int(portal["other_cell"], 16))
+                if other not in parent or find(other) == find(shape):
+                    continue
+                opening = markup._opening(portal, "", [])
+                if opening["kind"] == "floor_link":
+                    continue
+                points = [(x * 100.0, -y * 100.0, z * 100.0) for x, y, z in portal["vertices"]]
+                if opening["width_cm"] <= DOORWAY_MAX_CM and max(
+                        _wall_beside(points, shape_triangles(shape)), _wall_beside(points, shape_triangles(other))) >= DOORWAY_WALL_M2:
+                    continue
+                parent[find(shape)] = find(other)
+    parts = collections.defaultdict(list)
+    for shape in room.shapes:
+        parts[find(shape)].append(shape)
+    return sorted(tuple(sorted(part)) for part in parts.values()
+                  if sum(markup._area_m2(face) for shape in part for face, normal in shape_triangles(shape)
+                         if normal[2] >= markup.FLOOR_MIN_NZ) >= recipe["minimum_floor_m2"])
+
+
+def in_cells(shapes, shape_triangles, point) -> bool:
+    """The point stands over one of the shapes' floors, or inside its bounds where it has no floor there."""
+    x, y, z = point
+    for shape in shapes:
+        triangles = shape_triangles(shape)
+        corners = [p for face, _normal in triangles for p in face]
+        if not corners or not min(p[2] for p in corners) - 1.0 <= z <= max(p[2] for p in corners) + 1.0:
+            continue
+        if any(_triangle_contains(face, x, y) for face, normal in triangles if normal[2] >= markup.FLOOR_MIN_NZ):
+            return True
+    return False
+
+
+def _blocks(face, start, end) -> bool:
+    """The face stands between the two points, clear of the end (a lamp's own wall)."""
+    a, b, c = face
+    d = [end[i] - start[i] for i in range(3)]
+    e1, e2, s = ([p[i] - a[i] for i in range(3)] for p in (b, c, start))
+
+    def cross(u, v):
+        return (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+
+    p, q = cross(d, e2), cross(s, e1)
+    determinant = sum(map(lambda x, y: x * y, e1, p))
+    if abs(determinant) < 1e-9:
+        return False
+    u, v, along = (sum(map(lambda x, y: x * y, m, n)) / determinant for m, n in ((s, p), (d, q), (e2, q)))
+    return u >= 0 and v >= 0 and u + v <= 1 and 0 < along * math.dist(start, end) < math.dist(start, end) - 15.0
+
+
+def lit_share(shapes, room: Room, shape_triangles, lights: list) -> float:
+    """The share of the shapes' floor that one of the lights reaches in free sight past the room's own faces."""
+    walls = [face for shape in room.shapes for face, _normal in shape_triangles(shape)]
+    total = lit = 0.0
+    for shape in shapes:
+        for face, normal in shape_triangles(shape):
+            if normal[2] < markup.FLOOR_MIN_NZ:
+                continue
+            area = markup._area_m2(face)
+            eye = tuple(sum(p[i] for p in face) / 3 + (120.0 if i == 2 else 0.0) for i in range(3))
+            total += area
+            lit += area * any(math.dist(eye, light) < LAMP_REACH_CM and not any(_blocks(wall, eye, light) for wall in walls)
+                              for light in lights)
+    return lit / total if total else 1.0
 
 
 def open_above(room: Room, copies: list[Copy], cell_records: dict, shape_triangles) -> list[int]:

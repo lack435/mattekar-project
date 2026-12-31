@@ -1,7 +1,5 @@
 #pragma once
 
-class UMaterialInterface;
-
 namespace AcRendererPipelines
 {
 	// Compile in the background, at start-up, the renderer's own pipelines that a player would otherwise wait for with a
@@ -17,7 +15,4 @@ namespace AcRendererPipelines
 	// cache that queue takes minutes, and the first dungeon froze for 2-3 s on the ones still in it. Adds no pipelines to
 	// the queue. When to call it: AcMegaLightsPolicy::ShouldPreparePipelines. Game thread only.
 	void PutMegaLightsFirst();
-
-	// The same for the pass that draws the sky's clouds with their material (#9471). Game thread only.
-	void RequestClouds(const UMaterialInterface& Material);
 }

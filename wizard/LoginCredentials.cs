@@ -63,6 +63,29 @@ internal static class LoginCredentials
         });
     }
 
+    /// <summary>Whether a password may be saved for the install at root: also true when Windows does not say, so
+    /// that the player is told rather than left with one unawares.</summary>
+    internal static bool MayHaveAny(string root)
+    {
+        try
+        {
+            return ForEach(PrefixFor(root), (_, _) => { }) > 0;
+        }
+        catch (System.IO.IOException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Forget every password saved for the install at root; returns how many.</summary>
+    internal static int RemoveAll(string root) => ForEach(PrefixFor(root), (_, account) =>
+    {
+        if (!CredDeleteW(PrefixFor(root) + account, Generic, 0) && Marshal.GetLastWin32Error() is int error and not NotFound)
+        {
+            throw new System.IO.IOException($"Windows did not remove a saved password: {new Win32Exception(error).Message}");
+        }
+    });
+
     private static int ForEach(string prefix, Action<IntPtr, string> visit)
     {
         if (!CredEnumerateW(prefix + "*", 0, out int count, out IntPtr list))

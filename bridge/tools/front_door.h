@@ -262,12 +262,15 @@ inline std::wstring PrepareStopEventName(const std::wstring& root) {
     return L"Local\\MattekarBgPrepareStop-" + RootEventSuffix(root);
 }
 
-// Setup receives its mode and install root. The launcher's arguments go to the host only.
+// Setup receives its mode (none: it opens at its first page) and install root. The launcher's arguments go to the
+// host only.
 inline std::wstring SetupCommandLine(const std::wstring& setup, const std::wstring& root, const wchar_t* mode) {
     std::wstring command;
     rodat_detail::AppendQuotedArg(command, setup);
-    command += L' ';
-    command += mode;
+    if (mode != nullptr) {
+        command += L' ';
+        command += mode;
+    }
     command += L" --root ";
     rodat_detail::AppendQuotedArg(command, root);
     return command;
@@ -278,10 +281,21 @@ inline std::wstring MoveRecordPath(const std::wstring& root) {
     return root + L"\\move.json";
 }
 
-// Only after a game that closed normally: until then the copy is what the player falls back on.
-inline bool ShouldFinishMove(DWORD hostExitCode, DWORD recordAttributes) {
-    return hostExitCode == 0 && recordAttributes != INVALID_FILE_ATTRIBUTES &&
-           (recordAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+// The game writes this beside the record when a moved install that got as far as its first screen is closed
+// normally (AcInstallMove.cpp).
+inline std::wstring MovePlayedPath(const std::wstring& root) {
+    return root + L"\\move.played";
+}
+
+inline bool IsFile(DWORD attributes) {
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+// Only after a game that was played and closed normally: until then the copy is what the player falls back on. The
+// game's own note says so, not the exit code: the process can fault after the engine is down (#10453), and the host
+// can end with 0 before the game showed anything.
+inline bool ShouldFinishMove(DWORD recordAttributes, DWORD playedAttributes) {
+    return IsFile(recordAttributes) && IsFile(playedAttributes);
 }
 
 inline std::wstring BackgroundUpdateCommandLine(const std::wstring& setup, const std::wstring& root, DWORD hostPid) {

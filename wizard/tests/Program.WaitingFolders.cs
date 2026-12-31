@@ -45,7 +45,7 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(datpipe, "datpipe.exe"), "");
             File.WriteAllText(Path.Combine(tools, "rendition", "dat_source_v1.py"), "# keyed\n");
             File.WriteAllText(PackRunner.ProcessorScript(tools), $$"""
-                import json, sys, time
+                import json, os, sys, time
                 from pathlib import Path
                 argv = sys.argv[1:]
                 marks = Path({{JsonSerializer.Serialize(directory)}})
@@ -58,7 +58,10 @@ internal static partial class Program
                     stream.write(f"{dat.name} from {version}" + (" with patches" if "--server-overlay" in argv else "") + "\n")
                 print("[ACPACK] phase=1/4 step=validate status=start elapsed=0", flush=True)
                 if (marks / f"slow-{dat.name}").exists():
-                    time.sleep(60)
+                    (marks / "exporter.pid").write_text(str(os.getpid()))
+                    for beat in range(600):
+                        (marks / "exporter.beat").write_text(str(beat))
+                        time.sleep(0.1)
                 if (marks / f"memory-{dat.name}").exists():
                     print("[ACPACK] out_of_memory", flush=True)
                     print("[ACPACK] dat_error Your PC ran out of free memory.", flush=True)
@@ -86,6 +89,21 @@ internal static partial class Program
                 Equal(0, prepare.ExitCode, "the folder is prepared for the test");
             }
             File.Delete(Record);
+        }
+
+        /// <summary>A Python in the version's own folder, as a release has: the "py" of a Store install runs its
+        /// programs outside the worker's job. Returns the PYTHONHOME it needs.</summary>
+        internal string BundlePython(string version)
+        {
+            using Process ask = Process.Start(new ProcessStartInfo("py", ["-c", "import sys; print(sys.base_prefix)"])
+                { CreateNoWindow = true, RedirectStandardOutput = true })!;
+            string home = ask.StandardOutput.ReadToEnd().Trim();
+            string bundled = Directory.CreateDirectory(Path.Combine(PlayerLayout.VersionDirectory(Root, version), "python")).FullName;
+            foreach (string file in Directory.GetFiles(home, "*.dll").Append(Path.Combine(home, "python.exe")))
+            {
+                File.Copy(file, Path.Combine(bundled, Path.GetFileName(file)));
+            }
+            return home;
         }
 
         internal Task RunAsync(long? free = null, long? freeAfterwards = null) => OnUiThreadAsync(async () =>
@@ -247,6 +265,134 @@ internal static partial class Program
             await install.RunAsync();
             Equal(before + 3, install.Prepared().Length, $"the list is written anew with every folder on it: {damaged ?? "lost"}");
             Equal("", install.Waiting(), "and worked off");
+        }
+    }
+
+    /// <summary>What a running game holds open to say something to the worker.</summary>
+    private static EventWaitHandle GameSays(string name) => new(false, EventResetMode.ManualReset, name);
+
+    private static async Task FoldersArePreparedQuietlyBesideAGameAsync()
+    {
+        if (BackgroundEnvironment.IsOnBattery() || BackgroundEnvironment.IsBatterySaverOn() || BackgroundEnvironment.IsNetworkMetered())
+        {
+            Console.WriteLine("  (not run: on battery or a metered network nothing is prepared beside a game)");
+            return;
+        }
+        using TestDirectory temp = new();
+        FoldersInstall install = new(temp.Path);
+        install.WriteSettings();
+        await install.AddVersionAsync(FoldersInstall.Newer, 0, 1);
+        PlayerLayout.WriteCurrent(install.Root, "test", FoldersInstall.Newer);
+        install.Mark("slow-third");
+        string beat = Path.Combine(temp.Path, "exporter.beat"), number = Path.Combine(temp.Path, "exporter.pid");
+        string pythonHome = install.BundlePython(FoldersInstall.Newer);
+        // Whatever fails here, no worker stays behind in the test's folder.
+        using CancellationTokenSource over = new();
+        Process Start()
+        {
+            Process worker = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "MattekarSetup.exe"),
+                ["--prepare-folders", "--root", install.Root])
+                { CreateNoWindow = true, Environment = { ["PYTHONHOME"] = pythonHome } })!;
+            over.Token.Register(() =>
+            {
+                using Process left = worker;
+                if (!left.HasExited)
+                {
+                    left.Kill();
+                    left.WaitForExit();
+                }
+            });
+            return worker;
+        }
+        try
+        {
+            await RunBesideAGameAsync();
+        }
+        finally
+        {
+            over.Cancel();
+            await Task.Delay(1000);   // what an ended worker had started ends with it, a moment later
+        }
+
+        async Task RunBesideAGameAsync()
+        {
+            async Task<bool> WorksAsync()
+            {
+                DateTime before = File.GetLastWriteTimeUtc(beat);
+                await Task.Delay(1500);
+                return File.GetLastWriteTimeUtc(beat) != before;
+            }
+            async Task<Process> ExporterAsync(int starts)
+            {
+                await install.UntilAsync(() => install.Prepared().Length == starts && File.Exists(beat), $"exporter {starts} started");
+                await Task.Delay(500);
+                return Process.GetProcessById(int.Parse(File.ReadAllText(number)));
+            }
+            string HoldName = QuietWork.HoldName(install.Root);
+
+            // A login: nothing starts until the game can spare something.
+            EventWaitHandle hold = GameSays(HoldName);
+            EventWaitHandle playing = GameSays(QuietWork.PlayingName(install.Root));
+            {
+                Process worker = Start();
+                await Task.Delay(3000);
+                Equal(0, install.Prepared().Length, "nothing is prepared while the game wants the PC");
+                False(worker.HasExited, "the worker waits for its turn");
+                hold.Dispose();
+                using Process exporter = await ExporterAsync(1);
+                Equal(ProcessPriorityClass.Idle, exporter.PriorityClass, "beside a game the exporter runs at the lowest priority");
+                True(await WorksAsync(), "and works");
+                hold = GameSays(HoldName);
+                await Task.Delay(1000);
+                False(await WorksAsync(), "it stands still while the game wants the PC");
+                hold.Dispose();
+                await Task.Delay(1000);
+                True(await WorksAsync(), "and goes on where it was");
+                Equal(1, install.Prepared().Length, "in the same run");
+
+                // A launch while it stands still.
+                hold = GameSays(HoldName);
+                await Task.Delay(1000);
+                Stopwatch waited = Stopwatch.StartNew();
+                BackgroundEnvironment.SignalPrepareStop(install.Root);
+                await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+                True(waited.Elapsed < TimeSpan.FromSeconds(10), $"a held worker ends at once too ({waited.Elapsed.TotalSeconds:F1} s)");
+                True(exporter.WaitForExit(5000), "with its exporter");
+                Equal(WaitingFolder.Waiting, WaitingFolders.List(install.Root).Single().State, "the folder waits");
+                hold.Dispose();
+            }
+
+            // The worker crashes while its exporter stands still: nothing is left behind.
+            {
+                Process worker = Start();
+                using Process exporter = await ExporterAsync(2);
+                hold = GameSays(HoldName);
+                await Task.Delay(1000);
+                worker.Kill();
+                True(exporter.WaitForExit(5000), "a crashed worker leaves no exporter");
+                hold.Dispose();
+            }
+
+            // The game closes or crashes halfway: the rest is done at full speed.
+            {
+                Process worker = Start();
+                using Process quiet = await ExporterAsync(3);
+                playing.Dispose();
+                True(quiet.WaitForExit(10_000), "the slow run ends");
+                using Process exporter = await ExporterAsync(4);
+                Equal(ProcessPriorityClass.Normal, exporter.PriorityClass, "with no game the exporter runs as ever");
+                playing = GameSays(QuietWork.PlayingName(install.Root));
+                True(exporter.WaitForExit(10_000), "a game that starts to play ends the fast run");
+                using Process again = await ExporterAsync(5);
+                Equal(ProcessPriorityClass.Idle, again.PriorityClass, "and gets the quiet one");
+                // Another game's login waits for the folder: that one goes first, whoever plays.
+                using EventWaitHandle login = GameSays(QuietWork.LoginWaitsName(install.Root));
+                install.Unmark("slow-third");
+                await install.UntilAsync(() => install.Prepared().Length == 6, "a waiting login gets full speed");
+                await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+                Equal("", install.Waiting(), "and its folder");
+            }
+            playing.Dispose();
         }
     }
 

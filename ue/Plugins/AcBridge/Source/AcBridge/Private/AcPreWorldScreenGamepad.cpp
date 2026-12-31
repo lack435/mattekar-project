@@ -166,9 +166,6 @@ public:
 		return Model && Model->GetMode() == EAcPreWorldPresentationMode::Creating;
 	}
 
-	/** Character select's camera, which the stick or the wheel brings nearer, and whose character it is for. */
-	float CloseUp = AcCharacterSceneFraming::Usual;
-	uint64 CloseUpGid = 0;
 	/** Steps one held press has made. */
 	int32 HeldSteps = 0;
 	bool bWasCreating = false;
@@ -210,17 +207,6 @@ void UAcPreWorldScreen::TickPad(float DeltaSeconds)
 	}
 	FAcPreWorldPadShell& Pad = static_cast<FAcPreWorldPadShell&>(*PadShell);
 	const bool bCreating = Pad.IsCreating();
-	UAcCharacterSceneDomain* const Scene = FindScene();
-	const uint64 Gid = bCreating ? 0 : Domain->GetPresentedSelectedGid();
-	if (Pad.CloseUp != AcCharacterSceneFraming::Usual && Gid != Pad.CloseUpGid)
-	{
-		// Each character is met in the usual frame. The creator has its own.
-		Pad.CloseUp = AcCharacterSceneFraming::Usual;
-		if (Scene && !bCreating)
-		{
-			Scene->SetCloseUp(Pad.CloseUp);
-		}
-	}
 	if (AcShellGamepad::IsLeading())
 	{
 		if (bCreating && !Pad.bWasCreating)
@@ -277,6 +263,7 @@ void UAcPreWorldScreen::TickPad(float DeltaSeconds)
 	static constexpr float NotchesPerSecond = 5.0f;
 	const float Degrees = FAcCharacterFigureTurn::FindStickDegrees(static_cast<float>(Stick.X), DeltaSeconds);
 	const float Nearer = static_cast<float>(Stick.Y) * DeltaSeconds;
+	UAcCharacterSceneDomain* const Scene = FindScene();
 	if (Scene && SelectStage)
 	{
 		Scene->TurnFigure(Degrees);
@@ -297,15 +284,7 @@ void UAcPreWorldScreen::TickPad(float DeltaSeconds)
 
 void UAcPreWorldScreen::ZoomSelected(float Nearer)
 {
-	UAcCharacterSceneDomain* const Scene = FindScene();
-	if (!PadShell || !Domain || !Scene)
-	{
-		return;
-	}
-	FAcPreWorldPadShell& Pad = static_cast<FAcPreWorldPadShell&>(*PadShell);
-	Pad.CloseUp = FMath::Clamp(Pad.CloseUp + Nearer, AcCharacterSceneFraming::FullFigure, AcCharacterSceneFraming::Face);
-	Pad.CloseUpGid = Domain->GetPresentedSelectedGid();
-	Scene->SetCloseUp(Pad.CloseUp);
+	SelectCloseness = FMath::Clamp(SelectCloseness + Nearer, AcCharacterSceneFraming::FullFigure, AcCharacterSceneFraming::Face);
 }
 
 void UAcPreWorldScreen::FocusPadStep()

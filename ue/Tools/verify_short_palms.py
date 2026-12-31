@@ -21,8 +21,13 @@ def saved():
         if len(screens)!=5 or any(abs(a-b)>.0001 for a,b in zip(screens,data['screen_sizes'])):
             raise RuntimeError('Short palm LOD thresholds changed')
         if mesh.get_editor_property('nanite_settings').enabled:raise RuntimeError('Unexpected Nanite')
-        if editor.get_simple_collision_count(mesh) or editor.get_convex_collision_count(mesh):
-            raise RuntimeError('Authored palm cannot add gameplay collision')
+        # AcFoliageCameraCore saves convex trunk hulls for camera traces.
+        # Gameplay collision still comes from the native cylinder.
+        body=mesh.get_editor_property('body_setup')
+        if (editor.get_simple_collision_count(mesh) or not editor.get_convex_collision_count(mesh) or not body
+                or body.get_editor_property('collision_trace_flag')!=unreal.CollisionTraceFlag.CTF_USE_SIMPLE_AS_COMPLEX
+                or mesh.get_editor_property('has_navigation_data')):
+            raise RuntimeError('Expected short palm camera core without primitives or navigation data')
         if any(mesh.get_num_sections(i)!=1 for i in range(5)):raise RuntimeError('Short palm draw sections')
         master=palms.material_path(family)
         if not unreal.load_asset(master).get_editor_property('dithered_lod_transition'):

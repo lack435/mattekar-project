@@ -130,8 +130,13 @@ namespace AcBiomeP2AssetGenPrivate
 		{
 			const FString AssetId(AssetIds[Index]);
 			const FString SpeciesKey = TEXT("species/") + AssetId;
-			UStaticMesh* Mesh = BuildAuthoredMesh(MeshNames[Index], Material,
-				TEXT("R3/DesertCorner"), *(AssetId + TEXT(".mesh.json")), *AssetId, 1);
+			const bool bImported = AssetId == TEXT("desert-wind-grass") || AssetId == TEXT("herb-myrrh") ||
+				AssetId == TEXT("desert-mineral-fragments");
+			UStaticMesh* Mesh = bImported
+				? LoadObject<UStaticMesh>(nullptr, *FString::Printf(
+					TEXT("/Game/Mattekar/Rendition/Biome/P2/%s.%s"), MeshNames[Index], MeshNames[Index]))
+				: BuildAuthoredMesh(MeshNames[Index], Material, TEXT("R3/DesertCorner"),
+					*(AssetId + TEXT(".mesh.json")), *AssetId, 1);
 			if (!Mesh) { return false; }
 			Profile.MicroSpeciesKeys.AddUnique(SpeciesKey);
 			Profile.AuthoredSpeciesBindings.RemoveAll([&SpeciesKey](const FAcBiomeAuthoredSpeciesAssetBinding& Binding)
@@ -141,7 +146,7 @@ namespace AcBiomeP2AssetGenPrivate
 			FAcBiomeAuthoredSpeciesAssetBinding& Binding = Profile.AuthoredSpeciesBindings.AddDefaulted_GetRef();
 			Binding.SpeciesKey = SpeciesKey;
 			Binding.Mesh = Mesh;
-			Binding.Material = Material;
+			Binding.Material = bImported ? Mesh->GetMaterial(0) : Material;
 			Binding.bMeso = false;
 		}
 		return true;
@@ -155,8 +160,13 @@ namespace AcBiomeP2AssetGenPrivate
 		{
 			const FString AssetId(BroadAssetIds[Index]);
 			const FString SpeciesKey = TEXT("species/") + AssetId;
-			UStaticMesh* Mesh = BuildAuthoredMesh(MeshNames[Index], Material,
-				TEXT("R3/DesertBroadStrokes"), *(AssetId + TEXT(".mesh.json")), *AssetId, 1);
+			const bool bImported = AssetId == TEXT("desert-dead-scrub") || AssetId == TEXT("desert-palm-frond-litter") ||
+				AssetId == TEXT("desert-weathered-slab") || AssetId == TEXT("desert-quartz-cluster");
+			UStaticMesh* Mesh = bImported
+				? LoadObject<UStaticMesh>(nullptr, *FString::Printf(
+					TEXT("/Game/Mattekar/Rendition/Biome/P2/%s.%s"), MeshNames[Index], MeshNames[Index]))
+				: BuildAuthoredMesh(MeshNames[Index], Material, TEXT("R3/DesertBroadStrokes"),
+					*(AssetId + TEXT(".mesh.json")), *AssetId, 1);
 			if (!Mesh) { return false; }
 			Profile.MicroSpeciesKeys.AddUnique(SpeciesKey);
 			Profile.AuthoredSpeciesBindings.RemoveAll([&SpeciesKey](const FAcBiomeAuthoredSpeciesAssetBinding& Binding)
@@ -166,7 +176,7 @@ namespace AcBiomeP2AssetGenPrivate
 			FAcBiomeAuthoredSpeciesAssetBinding& Binding = Profile.AuthoredSpeciesBindings.AddDefaulted_GetRef();
 			Binding.SpeciesKey = SpeciesKey;
 			Binding.Mesh = Mesh;
-			Binding.Material = Material;
+			Binding.Material = bImported ? Mesh->GetMaterial(0) : Material;
 			Binding.bMeso = false;
 		}
 		return true;
@@ -180,8 +190,12 @@ namespace AcBiomeP2AssetGenPrivate
 		{
 			const FString AssetId(AssetIds[Index]);
 			const FString SpeciesKey = TEXT("species/") + AssetId;
-			UStaticMesh* Mesh = BuildAuthoredMesh(MeshNames[Index], Material,
-				TEXT("R3/DesertUnderstory"), *(AssetId + TEXT(".mesh.json")), *AssetId, 1);
+			const bool bImported = AssetId == TEXT("desert-ironstone-chips") || AssetId == TEXT("desert-wildflowers") ||
+				AssetId == TEXT("desert-spear-rosette") || AssetId == TEXT("desert-curled-leaf-litter");
+			UStaticMesh* Mesh = bImported
+				? LoadObject<UStaticMesh>(nullptr, *FString::Printf(
+					TEXT("/Game/Mattekar/Rendition/Biome/P2/%s.%s"), MeshNames[Index], MeshNames[Index]))
+				: BuildAuthoredMesh(MeshNames[Index], Material, TEXT("R3/DesertUnderstory"), *(AssetId + TEXT(".mesh.json")), *AssetId, 1);
 			if (!Mesh) { return false; }
 			Profile.MicroSpeciesKeys.AddUnique(SpeciesKey);
 			Profile.AuthoredSpeciesBindings.RemoveAll([&SpeciesKey](const FAcBiomeAuthoredSpeciesAssetBinding& Binding)
@@ -191,7 +205,7 @@ namespace AcBiomeP2AssetGenPrivate
 			FAcBiomeAuthoredSpeciesAssetBinding& Binding = Profile.AuthoredSpeciesBindings.AddDefaulted_GetRef();
 			Binding.SpeciesKey = SpeciesKey;
 			Binding.Mesh = Mesh;
-			Binding.Material = Material;
+			Binding.Material = bImported ? Mesh->GetMaterial(0) : Material;
 			Binding.bMeso = false;
 		}
 		return true;
@@ -419,7 +433,7 @@ namespace AcBiomeP2AssetGenPrivate
 		Profile->MesoMesh = MesoMesh;
 		Profile->MesoMaterial = FernMaterial;
 		Profile->AuthoredSpeciesBindings.Reset();
-		auto AddBinding = [Profile, Material](
+		auto AddBinding = [Profile, Material, DesertMicroMesh, DesertShrubMesh, DesertMesoMesh](
 			const TCHAR* SpeciesKey, bool bMeso, UStaticMesh* Mesh)
 		{
 			FAcBiomeAuthoredSpeciesAssetBinding& Binding =
@@ -427,7 +441,7 @@ namespace AcBiomeP2AssetGenPrivate
 			Binding.SpeciesKey = SpeciesKey;
 			Binding.bMeso = bMeso;
 			Binding.Mesh = Mesh;
-			if (FString(SpeciesKey) == TEXT("species/desert-pebble"))
+			if (Mesh == DesertMicroMesh || Mesh == DesertShrubMesh || Mesh == DesertMesoMesh)
 			{
 				Binding.Material = Mesh->GetMaterial(0);
 				return;

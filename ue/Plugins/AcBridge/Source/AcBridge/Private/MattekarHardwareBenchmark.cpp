@@ -1,10 +1,11 @@
 #include "MattekarHardwareBenchmark.h"
 
 #include "AcBridgeLog.h"
-#include "HAL/PlatformTime.h"
+#include "MattekarQuietGpuCheck.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Scalability.h"
+#include "RHIDefinitions.h"
+#include "RHIGlobals.h"
 
 static const TCHAR* const BenchmarkSection = TEXT("Mattekar.Benchmark");
 
@@ -57,27 +58,33 @@ bool MattekarHardwareBenchmark::ParseThresholds(const FString& Row, TArray<float
 
 const TArray<float>& MattekarHardwareBenchmark::DefaultVendorThresholds()
 {
-	static const TArray<float> Values = {111.0f, 228.0f, 346.0f};
+	static const TArray<float> Values = {135.0f, 300.0f, 400.0f};
 	return Values;
 }
 
 const TArray<float>& MattekarHardwareBenchmark::DefaultTsrThresholds()
 {
-	static const TArray<float> Values = {122.0f, 296.0f, 536.0f};
+	static const TArray<float> Values = {149.0f, 398.0f, 614.0f};
 	return Values;
 }
 
-int32 MattekarHardwareBenchmark::RecommendTier(float GpuPerfIndex, bool bVendorUpscaler)
+const TArray<float>& MattekarHardwareBenchmark::DefaultAmdThresholds()
+{
+	static const TArray<float> Values = {135.0f, 300.0f, 540.0f};
+	return Values;
+}
+
+int32 MattekarHardwareBenchmark::RecommendTier(float GpuPerfIndex, bool bVendorUpscaler, bool bAmd)
 {
 	TArray<float> Thresholds;
 	FString Row;
 	if (GConfig == nullptr ||
 		!GConfig->GetString(BenchmarkSection,
-			bVendorUpscaler ? TEXT("VendorGpuThresholds") : TEXT("TsrGpuThresholds"),
+			!bVendorUpscaler ? TEXT("TsrGpuThresholds") : bAmd ? TEXT("AmdGpuThresholds") : TEXT("VendorGpuThresholds"),
 			Row, GScalabilityIni) ||
 		!ParseThresholds(Row, Thresholds))
 	{
-		Thresholds = bVendorUpscaler ? DefaultVendorThresholds() : DefaultTsrThresholds();
+		Thresholds = !bVendorUpscaler ? DefaultTsrThresholds() : bAmd ? DefaultAmdThresholds() : DefaultVendorThresholds();
 	}
 	int32 Tier = 0;
 	for (const float Threshold : Thresholds)
@@ -91,11 +98,57 @@ int32 MattekarHardwareBenchmark::RecommendTier(float GpuPerfIndex, bool bVendorU
 	return Tier;
 }
 
-bool MattekarHardwareBenchmark::NeedsSecondSample(float RawGpuPerfIndex, FIntPoint OutputResolution, bool bVendorUpscaler)
+/** The median is over at least this long and this many rounds. An RX 9070 XT of 1120 reads 1260 for a tenth of a second now and then. */
+static constexpr double MedianSeconds = 0.3;
+static constexpr int32 MedianRounds = 5;
+/** Longer than any step of a card's clock on its way up, and what counts as one. The RX 9070 XT waits half a second at half speed. */
+static constexpr double HoldSeconds = 1.0;
+static constexpr float LeastRise = 1.05f;
+/** A card that never settles, or is too slow to tell, is judged by its best after this long. */
+static constexpr double MostSeconds = 3.0;
+
+void MattekarHardwareBenchmark::FSteadyIndex::Add(double Seconds, float Index)
 {
-	constexpr float MostLost = 1.4f;
-	const float Index = ScaleGpuIndex(RawGpuPerfIndex, OutputResolution);
-	return RecommendTier(Index * MostLost, bVendorUpscaler) != RecommendTier(Index, bVendorUpscaler);
+	Window.Add({Seconds, Index});
+	WindowSeconds += Seconds;
+	BusySeconds += Seconds;
+	while (Window.Num() > MedianRounds && WindowSeconds - Window[0].Seconds >= MedianSeconds)
+	{
+		WindowSeconds -= Window[0].Seconds;
+		Window.RemoveAt(0);
+	}
+	if (Window.Num() < MedianRounds || WindowSeconds < MedianSeconds)
+	{
+		return;
+	}
+	Best = FMath::Max(Best, WindowMedian());
+	if (Best > RoseTo * LeastRise)
+	{
+		RoseTo = Best;
+		RoseSeconds = BusySeconds;
+		Climb += FString::Printf(TEXT("%s%.0f at %.2fs"), Climb.IsEmpty() ? TEXT("") : TEXT(", "), Best, BusySeconds);
+	}
+}
+
+bool MattekarHardwareBenchmark::FSteadyIndex::IsSettled() const
+{
+	return BusySeconds >= MostSeconds || (Best > 0.0f && BusySeconds - RoseSeconds >= HoldSeconds);
+}
+
+float MattekarHardwareBenchmark::FSteadyIndex::GetIndex() const
+{
+	return Best > 0.0f || Window.IsEmpty() ? Best : WindowMedian();
+}
+
+float MattekarHardwareBenchmark::FSteadyIndex::WindowMedian() const
+{
+	TArray<float> Indices;
+	for (const FRound& Round : Window)
+	{
+		Indices.Add(Round.Index);
+	}
+	Indices.Sort();
+	return Indices[Indices.Num() / 2];
 }
 
 int32 MattekarHardwareBenchmark::ChecksLeftAfter(int32 ChecksLeft, int32 Tier)
@@ -110,11 +163,8 @@ MattekarHardwareBenchmark::FResult MattekarHardwareBenchmark::Run(
 	{
 		return Judge(-1.0f, OutputResolution, bVendorUpscaler);
 	}
-	const double StartSeconds = FPlatformTime::Seconds();
-	// Only the raw indices are used; the engine's own per-group mapping is not Mattekar's.
-	const Scalability::FQualityLevels Measured = Scalability::BenchmarkQualityLevels(10);
-	UE_LOG(LogAcUi, Display, TEXT("Hardware benchmark: CPU index %.1f; %.2fs"), Measured.CPUBenchmarkResults, FPlatformTime::Seconds() - StartSeconds);
-	return Judge(Measured.GPUBenchmarkResults, OutputResolution, bVendorUpscaler);
+	// The check of the first start, not the engine's own: that one reads a card's speed before it is up, on another scale (#10513).
+	return Judge(FMattekarQuietGpuCheck::MeasureNow(), OutputResolution, bVendorUpscaler);
 }
 
 MattekarHardwareBenchmark::FResult MattekarHardwareBenchmark::Judge(
@@ -128,14 +178,15 @@ MattekarHardwareBenchmark::FResult MattekarHardwareBenchmark::Judge(
 	Result.bValid = FMath::IsFinite(Result.RawGpuPerfIndex) && Result.RawGpuPerfIndex > 0.0f;
 	Result.GpuMultiplier = GpuMultiplierForResolution(OutputResolution);
 	Result.GpuPerfIndex = ScaleGpuIndex(Result.RawGpuPerfIndex, OutputResolution);
+	const bool bAmd = GRHIVendorId == static_cast<uint32>(EGpuVendorId::Amd);
 	if (Result.bValid)
 	{
-		Result.RecommendedTier = RecommendTier(Result.GpuPerfIndex, bVendorUpscaler);
+		Result.RecommendedTier = RecommendTier(Result.GpuPerfIndex, bVendorUpscaler, bAmd);
 	}
 	UE_LOG(LogAcUi, Display,
 		TEXT("Hardware benchmark: GPU index %.1f (x%.2f for %dx%d) -> %.1f against the %s row, tier %d"),
 		Result.RawGpuPerfIndex, Result.GpuMultiplier, OutputResolution.X, OutputResolution.Y,
-		Result.GpuPerfIndex, bVendorUpscaler ? TEXT("DLSS/FSR") : TEXT("TSR"),
+		Result.GpuPerfIndex, !bVendorUpscaler ? TEXT("TSR") : bAmd ? TEXT("AMD") : TEXT("DLSS/FSR"),
 		Result.RecommendedTier);
 	return Result;
 }

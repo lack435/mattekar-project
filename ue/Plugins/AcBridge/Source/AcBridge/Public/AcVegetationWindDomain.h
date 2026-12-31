@@ -110,7 +110,15 @@ private:
 		int32 MoundWindIndex = INDEX_NONE;
 		/** Its setting cannot change with the camera until PassPathCm gets here (CameraSlackCm). */
 		double DuePathCm = 0.0;
+		/** Its bounds from above when it was last read, and whether they held still over a whole round of slices. While
+		 *  they do, a spell's wake far from them needs no look at the component itself: reading every plant in view
+		 *  for each spell in flight cost 0.6 ms a frame in a fight. */
+		FBox2D RestBounds{EForceInit::ForceInit};
+		bool bBoundsRest = false;
+		bool bBoundsMovedThisRound = false;
 	};
+	/** Take Entry's bounds as they are now; bInSlice ends its round of slices. */
+	static void NoteBounds(FTracked& Entry, const FBox& Bounds, bool bInSlice);
 
 	struct FGroundCoverInstancePose
 	{
@@ -141,6 +149,8 @@ private:
 	/** Components whose wind radius a spell's wake raised (#4951; AcVegetationWind::WakeRadiusCm): each is set
 	 *  every tick while a wake reaches it, and back to the budget's radius the first tick after. */
 	TSet<TWeakObjectPtr<UStaticMeshComponent>> WakeRaised;
+	/** The world origin the resting bounds were read at: moving it moves every component. */
+	FIntVector RestOrigin{FIntVector::ZeroValue};
 	/** The camera, wind radii and engine distance scale of the last full pass. A component's setting turns
 	 *  on its distance to the camera against radii of 100 m and more, so the full pass waits until the camera
 	 *  has moved a metre or a radius or the view distance changed; standing still it cost about 0.6 ms in
@@ -178,5 +188,6 @@ private:
 	friend class FAcCeilingArtTest;
 	friend class FAcWinterPoseSpreadTest;
 	friend class FAcVegetationWindRestTest;
+	friend class FAcVegetationWakeBoundsTest;
 #endif
 };

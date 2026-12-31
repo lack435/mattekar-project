@@ -1768,8 +1768,32 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0012",
+          "cells": ["0x03B10012"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "wall-1", "kind": "fixture", "setup": "0x02000372", "priority": 2, "location": [-910, 220, 555], "yaw": 180},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x02000372", "priority": 3, "location": [-920, -210, 555], "yaw": -90},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [-950, -210, 480], "yaw": -90, "gloomy": true},
+            {"id": "fallback-1", "kind": "fixture", "setup": "0x02000372", "priority": 5, "location": [-920, 90, 555], "yaw": -90}
+          ]
+        },
+        {
+          "name": "chamber-0014",
+          "cells": ["0x03B10014"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "wall-1", "kind": "fixture", "setup": "0x02000372", "priority": 2, "location": [910, -220, 555], "yaw": 0},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x02000372", "priority": 3, "location": [920, 210, 555], "yaw": 90},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [950, 210, 480], "yaw": 90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [860, -250, 480], "yaw": 0, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x03B10000", "0x03B10001", "0x03B10002", "0x03B10003", "0x03B10008", "0x03B10009", "0x03B10012", "0x03B10014", "0x03B1001E"],
+          "cells": ["0x03B10000", "0x03B10001", "0x03B10002", "0x03B10003", "0x03B10008", "0x03B10009", "0x03B1001E"],
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
@@ -3357,8 +3381,17 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0000",
+          "cells": ["0x049D0000"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-140.2, -652.4, 1140], "yaw": -90, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x049D0000", "0x049D0001"],
+          "cells": ["0x049D0001"],
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
@@ -3404,8 +3437,26 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0009",
+          "cells": ["0x049F0009"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-216.7, 360, 1140], "yaw": 90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-000A",
+          "cells": ["0x049F000A"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [196.7, 440, 1140], "yaw": -90, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x049F0000", "0x049F0001", "0x049F0009", "0x049F000A"],
+          "cells": ["0x049F0000", "0x049F0001"],
           "minimum": 3,
           "gloomy_minimum": 2,
           "slots": [
@@ -3819,8 +3870,21 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0008",
+          "cells": ["0x04CF0008"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "lantern", "kind": "fixture", "setup": "0x020001BD", "priority": 1, "location": [464.4, -981.4, 404.3], "yaw": 0, "fixing": "ceiling_chain"},
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [-176.7, -1140, 230], "yaw": -90, "fixing": "bracket"},
+            {"id": "wall-2", "kind": "fixture", "setup": "0x020001BC", "priority": 3, "location": [1113.7, -1132, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 4, "location": [1010.3, -782.9, 160], "yaw": 180, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 5, "location": [-184.7, -782.7, 160], "yaw": 180, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x04CF0000", "0x04CF0001", "0x04CF0008", "0x04CF000D", "0x04CF000E", "0x04CF000F", "0x04CF0010", "0x04CF0011", "0x04CF0012", "0x04CF0013", "0x04CF0014"],
+          "cells": ["0x04CF0000", "0x04CF0001", "0x04CF000D", "0x04CF000E", "0x04CF000F", "0x04CF0010", "0x04CF0011", "0x04CF0012", "0x04CF0013", "0x04CF0014"],
           "minimum": 2,
           "gloomy_minimum": 1,
           "slots": [
@@ -3931,8 +3995,60 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0006",
+          "cells": ["0x04D10006"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [200, 710, 160], "yaw": 90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [-240, 300, 160], "yaw": 0, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0008",
+          "cells": ["0x04D10008"],
+          "minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-550, -210, -120], "yaw": -90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [-510, 250, -120], "yaw": 180, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-000F",
+          "cells": ["0x04D1000F"],
+          "minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-910, 950, -145], "yaw": 180, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [-950, -110, -145], "yaw": -90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0011",
+          "cells": ["0x04D10011"],
+          "minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-160, -700, -150], "yaw": 180, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0012",
+          "cells": ["0x04D10012", "0x04D10016", "0x04D10017"],
+          "minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [364.3, 467.9, -150], "yaw": -26, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0013",
+          "cells": ["0x04D10013", "0x04D10014", "0x04D10015"],
+          "minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-536, -452, -157], "yaw": 126, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x04D10000", "0x04D10008", "0x04D1000A", "0x04D1000C", "0x04D1000E", "0x04D10010", "0x04D10012", "0x04D10016", "0x04D10017"],
+          "cells": ["0x04D10000", "0x04D1000A", "0x04D1000C", "0x04D1000E", "0x04D10010"],
           "minimum": 1,
           "slots": [
             {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-550, 590, -120], "yaw": -90, "gloomy": true},
@@ -3941,7 +4057,7 @@
         },
         {
           "name": "room-0001",
-          "cells": ["0x04D10001", "0x04D10005", "0x04D10006"],
+          "cells": ["0x04D10001", "0x04D10005"],
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
@@ -3951,7 +4067,7 @@
         },
         {
           "name": "room-0004",
-          "cells": ["0x04D10004", "0x04D1000D", "0x04D1000F", "0x04D10011", "0x04D10013", "0x04D10014", "0x04D10015"],
+          "cells": ["0x04D10004", "0x04D1000D"],
           "minimum": 1,
           "slots": [
             {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-910, 950, -120], "yaw": 180, "gloomy": true},
@@ -4008,8 +4124,26 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0003",
+          "cells": ["0x04D40003"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-210, -150, 320], "yaw": 180, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0004",
+          "cells": ["0x04D40004"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-210, 350, 320], "yaw": 180, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x04D40000", "0x04D40001", "0x04D40003", "0x04D40004", "0x04D40005", "0x04D40006", "0x04D40007"],
+          "cells": ["0x04D40000", "0x04D40001", "0x04D40005", "0x04D40006", "0x04D40007"],
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
@@ -4070,8 +4204,27 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0002",
+          "cells": ["0x04D60002"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [60, -600, 410], "yaw": 0, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [-250, -60, 410], "yaw": -90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0004",
+          "cells": ["0x04D60004", "0x04D6000E", "0x04D6000F"],
+          "minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-210, 950, 40], "yaw": 180, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [250, -540, 40], "yaw": 90, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0001",
-          "cells": ["0x04D60001", "0x04D60004", "0x04D60005", "0x04D60006", "0x04D6000D", "0x04D6000E", "0x04D6000F"],
+          "cells": ["0x04D60001", "0x04D60005", "0x04D60006", "0x04D6000D"],
           "minimum": 1,
           "slots": [
             {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [850, -440, 40], "yaw": 90, "gloomy": true},
@@ -4080,7 +4233,7 @@
         },
         {
           "name": "room-0002",
-          "cells": ["0x04D60002", "0x04D60007", "0x04D60008", "0x04D60009", "0x04D6000A", "0x04D6000B", "0x04D6000C"],
+          "cells": ["0x04D60007", "0x04D60008", "0x04D60009", "0x04D6000A", "0x04D6000B", "0x04D6000C"],
           "minimum": 2,
           "gloomy_minimum": 1,
           "slots": [
@@ -5379,6 +5532,33 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-000C",
+          "cells": ["0x0579000C"],
+          "minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [1810, 850, -880], "yaw": 90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [920, 690, -880], "yaw": 0, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-001A",
+          "cells": ["0x0579001A"],
+          "minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [590, 570, -1400], "yaw": 90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [300, 410, -1400], "yaw": 0, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-001C",
+          "cells": ["0x0579001C"],
+          "minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-20, 890, -1920], "yaw": 180, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [110, -490, -1920], "yaw": 0, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
           "cells": ["0x05790000", "0x05790002"],
           "minimum": 3,
@@ -5392,7 +5572,7 @@
         },
         {
           "name": "room-0004",
-          "cells": ["0x05790004", "0x05790005", "0x0579000C", "0x05790014", "0x05790018", "0x05790019", "0x05790023", "0x05790025"],
+          "cells": ["0x05790004", "0x05790005", "0x05790014", "0x05790018", "0x05790019", "0x05790023", "0x05790025"],
           "minimum": 2,
           "slots": [
             {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [1810, 850, -880], "yaw": 90, "gloomy": true},
@@ -5402,7 +5582,7 @@
         },
         {
           "name": "room-0006",
-          "cells": ["0x05790006", "0x05790007", "0x0579000A", "0x0579001A"],
+          "cells": ["0x05790006", "0x05790007", "0x0579000A"],
           "minimum": 1,
           "slots": [
             {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [590, 850, -1400], "yaw": 90, "gloomy": true},
@@ -5465,7 +5645,7 @@
         },
         {
           "name": "room-001B",
-          "cells": ["0x0579001B", "0x0579001C", "0x05790022"],
+          "cells": ["0x0579001B", "0x05790022"],
           "minimum": 2,
           "slots": [
             {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [1810, 850, -1920], "yaw": 90, "gloomy": true},
@@ -5747,8 +5927,17 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0000",
+          "cells": ["0x05BC0000"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-140.2, -652.4, 1140], "yaw": -90, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x05BC0000", "0x05BC0001"],
+          "cells": ["0x05BC0001"],
           "minimum": 2,
           "gloomy_minimum": 2,
           "slots": [
@@ -5794,8 +5983,26 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0007",
+          "cells": ["0x05BE0007"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [196.7, 390, 1140], "yaw": -90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0008",
+          "cells": ["0x05BE0008"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-216.7, 410, 1140], "yaw": 90, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x05BE0000", "0x05BE0005", "0x05BE0007", "0x05BE0008"],
+          "cells": ["0x05BE0000", "0x05BE0005"],
           "minimum": 4,
           "gloomy_minimum": 3,
           "slots": [
@@ -5974,6 +6181,16 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0007",
+          "cells": ["0x05CA0007"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "wall-1", "kind": "fixture", "setup": "0x020001BC", "priority": 2, "location": [270, -922, 230], "yaw": 0, "fixing": "bracket"},
+            {"id": "torch-1", "kind": "wall_torch", "priority": 3, "location": [270, -970, 160], "yaw": 0, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0002",
           "cells": ["0x05CA0002"],
           "minimum": 1,
@@ -6011,7 +6228,7 @@
         },
         {
           "name": "room-0005",
-          "cells": ["0x05CA0005", "0x05CA0007", "0x05CA0009"],
+          "cells": ["0x05CA0005", "0x05CA0009"],
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
@@ -6197,8 +6414,18 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0000",
+          "cells": ["0x05F70000", "0x05F70001", "0x05F70003", "0x05F70005"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-668, 378, 159], "yaw": 180, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [272, -637.6, 159], "yaw": 0, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x05F70000", "0x05F70001", "0x05F70003", "0x05F70004", "0x05F70005"],
+          "cells": ["0x05F70004"],
           "minimum": 1,
           "gloomy_minimum": 1,
           "slots": [
@@ -6223,6 +6450,26 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0003",
+          "cells": ["0x05F90003"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [145, 5, 1160], "yaw": 90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [-305, -122, 1160], "yaw": -90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0009",
+          "cells": ["0x05F90009"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-360, -140, 1160], "yaw": 90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [-399.9, -900, 1160], "yaw": 0, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
           "cells": ["0x05F90000", "0x05F90001", "0x05F90002"],
           "minimum": 4,
@@ -6237,7 +6484,7 @@
         },
         {
           "name": "room-0003",
-          "cells": ["0x05F90003", "0x05F90004", "0x05F90005", "0x05F90006", "0x05F90007", "0x05F90008", "0x05F90009"],
+          "cells": ["0x05F90004", "0x05F90005", "0x05F90006", "0x05F90007", "0x05F90008"],
           "minimum": 4,
           "gloomy_minimum": 3,
           "slots": [
@@ -6255,8 +6502,52 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0000",
+          "cells": ["0x05FA0000"],
+          "minimum": 2,
+          "gloomy_minimum": 2,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 1, "location": [200, 490, 170], "yaw": -90, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 2, "location": [1110, 450, 620], "yaw": 0, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [1150, 1120, 170], "yaw": 90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0005",
+          "cells": ["0x05FA0005"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [105, 455, 1160], "yaw": 0, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [-305, 495, 1160], "yaw": -90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0009",
+          "cells": ["0x05FA0009"],
+          "minimum": 3,
+          "gloomy_minimum": 2,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 1, "location": [-1150, -610, 1160], "yaw": -90, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 2, "location": [954.9, 400, 1610], "yaw": 180, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [1150, -590, 1160], "yaw": 90, "gloomy": true},
+            {"id": "torch-3", "kind": "wall_torch", "priority": 4, "location": [-960, 400, 1160], "yaw": 180, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-000A",
+          "cells": ["0x05FA000A"],
+          "minimum": 2,
+          "gloomy_minimum": 2,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 1, "location": [-1150, 490, 1160], "yaw": -90, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 2, "location": [-400, 450, 1610], "yaw": 0, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [-1150, 1090, 1160], "yaw": -90, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
-          "cells": ["0x05FA0000", "0x05FA0001", "0x05FA0002", "0x05FA0006", "0x05FA0007", "0x05FA0008", "0x05FA000C", "0x05FA000F"],
+          "cells": ["0x05FA0001", "0x05FA0002", "0x05FA0006", "0x05FA0007", "0x05FA0008", "0x05FA000C", "0x05FA000F"],
           "minimum": 4,
           "gloomy_minimum": 3,
           "slots": [
@@ -6269,7 +6560,7 @@
         },
         {
           "name": "room-0003",
-          "cells": ["0x05FA0003", "0x05FA0004", "0x05FA0005", "0x05FA0009", "0x05FA000A", "0x05FA000B", "0x05FA000D", "0x05FA000E"],
+          "cells": ["0x05FA0003", "0x05FA0004", "0x05FA000B", "0x05FA000D", "0x05FA000E"],
           "minimum": 4,
           "gloomy_minimum": 3,
           "slots": [
@@ -6361,6 +6652,39 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0003",
+          "cells": ["0x05FE0003"],
+          "minimum": 2,
+          "gloomy_minimum": 2,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 1, "location": [-1150, 495, 1160], "yaw": -90, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 2, "location": [-240, 455, 1610], "yaw": 0, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [-200, 1120, 1160], "yaw": 90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0005",
+          "cells": ["0x05FE0005"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-145, 495, 1160], "yaw": -90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [305, 522, 1160], "yaw": 90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0009",
+          "cells": ["0x05FE0009"],
+          "minimum": 3,
+          "gloomy_minimum": 2,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 1, "location": [-1150, -610, 1160], "yaw": -90, "gloomy": true},
+            {"id": "tier-1-torch", "kind": "wall_torch", "priority": 2, "location": [965, 400, 1610], "yaw": 180, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [1150, -590, 1160], "yaw": 90, "gloomy": true},
+            {"id": "torch-3", "kind": "wall_torch", "priority": 4, "location": [-960, 400, 1160], "yaw": 180, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
           "cells": ["0x05FE0000", "0x05FE0001", "0x05FE0002", "0x05FE0006", "0x05FE0007", "0x05FE0008", "0x05FE000C", "0x05FE000F"],
           "minimum": 4,
@@ -6375,7 +6699,7 @@
         },
         {
           "name": "room-0003",
-          "cells": ["0x05FE0003", "0x05FE0004", "0x05FE0005", "0x05FE0009", "0x05FE000A", "0x05FE000B", "0x05FE000D", "0x05FE000E"],
+          "cells": ["0x05FE0004", "0x05FE000A", "0x05FE000B", "0x05FE000D", "0x05FE000E"],
           "minimum": 4,
           "gloomy_minimum": 3,
           "slots": [
@@ -6393,6 +6717,26 @@
       "generated": true,
       "rooms": [
         {
+          "name": "chamber-0003",
+          "cells": ["0x05FF0003"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [-105, 45, 1160], "yaw": 180, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [305, -145, 1160], "yaw": 90, "gloomy": true}
+          ]
+        },
+        {
+          "name": "chamber-0009",
+          "cells": ["0x05FF0009"],
+          "minimum": 1,
+          "gloomy_minimum": 1,
+          "slots": [
+            {"id": "torch-1", "kind": "wall_torch", "priority": 2, "location": [360, -860, 1160], "yaw": -90, "gloomy": true},
+            {"id": "torch-2", "kind": "wall_torch", "priority": 3, "location": [399.9, -100, 1160], "yaw": 180, "gloomy": true}
+          ]
+        },
+        {
           "name": "room-0000",
           "cells": ["0x05FF0000", "0x05FF0001", "0x05FF0002"],
           "minimum": 4,
@@ -6407,7 +6751,7 @@
         },
         {
           "name": "room-0003",
-          "cells": ["0x05FF0003", "0x05FF0004", "0x05FF0005", "0x05FF0006", "0x05FF0007", "0x05FF0008", "0x05FF0009"],
+          "cells": ["0x05FF0004", "0x05FF0005", "0x05FF0006", "0x05FF0007", "0x05FF0008"],
           "minimum": 4,
           "gloomy_minimum": 3,
           "slots": [

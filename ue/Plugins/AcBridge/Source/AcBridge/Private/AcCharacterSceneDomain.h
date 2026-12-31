@@ -217,8 +217,8 @@ private:
 	FVector2f CameraCoverRate = FVector2f(0.0f, 0.0f);
 	/** The closeness asked for, how much of each frame the camera is in on its way there
 	 *  (AcCharacterSceneFraming::FindShares), and how fast that changes. */
-	float CloseUp = AcCharacterSceneFraming::Usual;
-	FVector3f CameraShares = AcCharacterSceneFraming::FindShares(AcCharacterSceneFraming::Usual);
+	float CloseUp = AcCharacterSceneFraming::FullFigure;
+	FVector3f CameraShares = AcCharacterSceneFraming::FindShares(AcCharacterSceneFraming::FullFigure);
 	FVector3f CameraSharesRate = FVector3f::ZeroVector;
 	/** 1 as a place comes up, settling to 0: how much farther off the camera still is. */
 	float CameraArrival = 0.0f;

@@ -68,9 +68,14 @@ bool FAcBiomeWindCellTest::RunTest(const FString&)
 		FGroupPlan Group;
 		Group.Binding = &Binding;
 		Group.WindCell = Cell;
-		Keys.Add(UAcBiomeResponsePresentationResolver::MakeResponseGroupKey(0xA9B4, Group));
+		for (int32 Shape = 0; Shape < 3; ++Shape)
+		{
+			Group.ShapeIndex = Shape;
+			Keys.Add(UAcBiomeResponsePresentationResolver::MakeResponseGroupKey(0xA9B4, Group));
+		}
 	}
-	TestEqual(TEXT("wind-cell groups have distinct response keys"), Keys.Num(), 3);
+	TestFalse(TEXT("all shapes have valid response keys"), Keys.Contains(0));
+	TestEqual(TEXT("shapes remain distinct inside and outside wind cells"), Keys.Num(), 9);
 	return true;
 }
 #endif

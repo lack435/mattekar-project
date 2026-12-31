@@ -16,6 +16,7 @@ namespace AcCore
 }
 struct AcBridgeFrame;
 struct FAcNativeObjectAppearance;
+struct FAcNativePaletteStamps;
 struct FAcNativeCharacterLook;
 struct FAcNativeCharacterAppearance;
 
@@ -29,7 +30,9 @@ public:
 	 * this object and is held here only to look at and fill the caches, never across a read.
 	 */
 	void Prepare(const AcCore::FCreateObject& Object, const FString& DatDirectory, FCriticalSection& Mutex);
-	void Apply(const AcCore::FShadowState& World, const FString& DatDirectory, AcBridgeFrame& Frame);
+	/** With Stamps, which describe Frame's palette slots, a slot that already holds its palette is not written again. */
+	void Apply(const AcCore::FShadowState& World, const FString& DatDirectory, AcBridgeFrame& Frame,
+		FAcNativePaletteStamps* Stamps = nullptr);
 	/**
 	 * #8701: Object's model and dress as Apply would publish it for a world row (its part swaps, texture overrides and
 	 * composed palette), for an object the frame need not carry (an item in a pack). False with no model.
@@ -58,6 +61,8 @@ private:
 		uint32 Base = 0;
 		std::vector<AcCore::FSubpalette> Ranges;
 		std::vector<uint32> Colors;
+		/** This composition's number in FAcNativePaletteStamps. */
+		uint64 Stamp = 0;
 		uint64 Seen = 0;
 	};
 	/** What Apply reads out of one object's setup and appearance, kept for its FShadowObject::LookRevision. */
@@ -80,7 +85,8 @@ private:
 	std::vector<uint32> FindDefaultParts(uint32 Model);
 	uint32 FindPartPalette(uint32 GfxObj);
 	const FCachedPartTextures& FindPartTextures(uint32 GfxObj);
-	void AppendPalette(const AcCore::FCreateObject& Object, const FLook& Look, AcBridgeFrame& Frame);
+	void AppendPalette(const AcCore::FCreateObject& Object, const FLook& Look, AcBridgeFrame& Frame,
+		FAcNativePaletteStamps* Stamps);
 	void AppendPlayerSources(const AcCore::FShadowState& World, const std::vector<uint32>& Parts, AcBridgeFrame& Frame) const;
 
 	TSharedPtr<const AcCore::FDatContainer> Portal; // Null until opened, and when it cannot be.

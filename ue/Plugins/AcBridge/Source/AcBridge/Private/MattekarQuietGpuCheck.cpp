@@ -5,7 +5,9 @@
 #include "AcBridgeLog.h"
 #include "CommonRenderResources.h"
 #include "GlobalShader.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "MattekarHardwareBenchmark.h"
 #include "Misc/App.h"
 #include "PipelineStateCache.h"
 #include "PostProcess/DrawRectangle.h"
@@ -15,6 +17,7 @@
 #include "RHIStaticStates.h"
 #include "RenderingThread.h"
 #include "ShaderCore.h"
+#include "TickableObjectRenderThread.h"
 
 namespace
 {
@@ -35,37 +38,76 @@ static constexpr FPass Passes[] = {
 	{TEXT("FPostProcessBenchmarkPS4"), 1.072f, 1.0f}};
 static constexpr int32 PassCount = UE_ARRAY_COUNT(Passes);
 static constexpr int32 TargetSize = 512;
-/** Until the card runs at its full clock (about a quarter of a second on an RTX 5050 Laptop), then the rounds that count. */
-static constexpr int32 RampRounds = 10;
-static constexpr int32 Rounds = 16;
-/** Once the card's speed is known, a sample is sized to last this long, or a fast one is over before its clock is up. */
-static constexpr double FullSampleSeconds = 0.5;
-static constexpr int32 LargestSize = 8;
+/** What a round should take: short enough for a frame to fit in between, long enough for the timer's microseconds. */
+static constexpr double RoundSeconds = 0.01;
+static constexpr int32 FewestQuads = 8;
+static constexpr int32 MostQuads = 160;
+/** The card is handed this much work ahead, so it never idles (and slows down again) while the render thread is busy. */
+static constexpr double LoadingQueueSeconds = 0.12;
+static constexpr double FramesQueueSeconds = 0.02;
+static constexpr int32 FirstRounds = 4;
+/** With frames on the screen the check ends after this long, settled or not. */
+static constexpr double MostFramesSeconds = 1.5;
+static constexpr int32 MostBadRounds = 20;
+/** For a card that answers nothing: the check itself ends after three seconds of the card's time. */
+static constexpr double MostSilentSeconds = 10.0;
 
-struct FMattekarQuietGpuCheck::FShared
+namespace
 {
-	// Render thread only, but for the atomics.
+	struct FGpuCheckRound
+	{
+		/** One before the first pass and one after each. */
+		FRHIPooledRenderQuery Queries[PassCount + 1];
+		int32 Quads = 0;
+	};
+}
+
+// Render thread only, but for the atomics.
+struct FMattekarQuietGpuCheck::FShared final : FTickableObjectRenderThread
+{
 	FRenderQueryPoolRHIRef Pool;
-	TArray<FRHIPooledRenderQuery> Queries;
-	TArray<int32> Quads;
+	FTextureRHIRef Targets[2];
+	TShaderRef<FShader> VertexShader;
+	TShaderRef<FShader> PixelShaders[PassCount];
+	/** On their way through the card, oldest first. */
+	TArray<FGpuCheckRound> Rounds;
+	MattekarHardwareBenchmark::FSteadyIndex Steady;
 	double BeganSeconds = 0.0;
+	/** What a quad of each pass took in the last round read; 0 before the first. */
+	double SecondsPerQuad = 0.0;
+	int32 Quads = FewestQuads;
+	int32 RoundsRead = 0;
+	int32 BadRounds = 0;
+	int32 Destination = 0;
+	/** When the game began to draw frames, 0 before that. */
+	std::atomic<double> FramesSeconds{0.0};
+	/** Written once, before State says Done. */
 	float GpuPerfIndex = -1.0f;
-	/** How long the sample kept the card busy: valid once Done. */
-	double BusySeconds = 0.0;
-	/** Quads for each of the plain sample's, where a plain one is over too soon. */
-	int32 Size = 1;
 	std::atomic<EState> State{EState::Running};
 
-	bool Draw(FRHICommandListImmediate& CommandList);
-	void Read();
+	FShared() : FTickableObjectRenderThread(false) {}
+	virtual void Tick(FRHICommandListImmediate& CommandList, float) override { Pump(CommandList); }
+	virtual bool IsTickable() const override { return State == EState::Running; }
+	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FMattekarQuietGpuCheck, STATGROUP_Tickables); }
+
+	bool Prepare(FRHICommandListImmediate& CommandList);
+	/** Reads the rounds that are done and hands the card more, until the index has settled. */
+	void Pump(FRHICommandListImmediate& CommandList);
+	void Draw(FRHICommandListImmediate& CommandList);
+	/** False for one the timer could not measure. */
+	bool Read(const FGpuCheckRound& Round);
+	void Finish(EState Result);
 	void Release()
 	{
-		Queries.Empty();
+		Unregister();
+		Rounds.Empty();
 		Pool.SafeRelease();
+		Targets[0].SafeRelease();
+		Targets[1].SafeRelease();
 	}
 };
 
-bool FMattekarQuietGpuCheck::FShared::Draw(FRHICommandListImmediate& CommandList)
+bool FMattekarQuietGpuCheck::FShared::Prepare(FRHICommandListImmediate& CommandList)
 {
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	const FShaderType* VertexType = FShaderType::GetShaderTypeByName(TEXT("FPostProcessBenchmarkVS0"));
@@ -73,8 +115,7 @@ bool FMattekarQuietGpuCheck::FShared::Draw(FRHICommandListImmediate& CommandList
 	{
 		return false;
 	}
-	const TShaderRef<FShader> VertexShader = ShaderMap->GetShader(const_cast<FShaderType*>(VertexType));
-	TShaderRef<FShader> PixelShaders[PassCount];
+	VertexShader = ShaderMap->GetShader(const_cast<FShaderType*>(VertexType));
 	for (int32 Pass = 0; Pass < PassCount; ++Pass)
 	{
 		if (FShaderType* Type = FShaderType::GetShaderTypeByName(Passes[Pass].Shader))
@@ -89,7 +130,6 @@ bool FMattekarQuietGpuCheck::FShared::Draw(FRHICommandListImmediate& CommandList
 		}
 	}
 
-	FTextureRHIRef Targets[2];
 	for (FTextureRHIRef& Target : Targets)
 	{
 		Target = CommandList.CreateTexture(FRHITextureCreateDesc::Create2D(TEXT("MattekarQuietGpuCheck"), TargetSize, TargetSize, PF_B8G8R8A8)
@@ -102,164 +142,199 @@ bool FMattekarQuietGpuCheck::FShared::Draw(FRHICommandListImmediate& CommandList
 	}
 
 	Pool = RHICreateRenderQueryPool(RQT_AbsoluteTime);
-	const auto Stamp = [this, &CommandList]
-	{
-		Queries.Add(Pool->AllocateQuery());
-		CommandList.EndRenderQuery(Queries.Last().GetQuery());
-	};
-	Stamp();
-	int32 Destination = 0;
-	for (int32 Round = 0; Round < RampRounds + Rounds; ++Round)
-	{
-		// The engine repeats each pass 10 to 79 times and leaves the first third of its rounds out.
-		const int32 Repeats = Size * (Round < RampRounds ? 80 : 33 + (Round - RampRounds) * 46 / (Rounds - 1));
-		for (int32 Pass = 0; Pass < PassCount; ++Pass)
-		{
-			FRHITexture* Target = Targets[Destination];
-			FRHITexture* Source = Targets[1 - Destination];
-			CommandList.Transition(FRHITransitionInfo(Target, ERHIAccess::SRVMask, ERHIAccess::RTV));
-			CommandList.BeginRenderPass(FRHIRenderPassInfo(Target, ERenderTargetActions::Load_Store), TEXT("QuietGpuCheck"));
-
-			FGraphicsPipelineStateInitializer Pipeline;
-			CommandList.ApplyCachedRenderTargets(Pipeline);
-			Pipeline.BlendState = TStaticBlendState<>::GetRHI();
-			Pipeline.RasterizerState = TStaticRasterizerState<>::GetRHI();
-			Pipeline.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-			Pipeline.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-			Pipeline.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-			Pipeline.BoundShaderState.PixelShaderRHI = PixelShaders[Pass].GetPixelShader();
-			Pipeline.PrimitiveType = PT_TriangleList;
-			SetGraphicsPipelineState(CommandList, Pipeline, 0);
-
-			const FShaderParameterMapInfo& Slots = PixelShaders[Pass]->ParameterMapInfo;
-			FRHIBatchedShaderParameters& Parameters = CommandList.GetScratchShaderParameters();
-			Parameters.SetShaderTexture(Slots.SRVs[0].BaseIndex, Source);
-			Parameters.SetShaderSampler(Slots.TextureSamplers[0].BaseIndex, TStaticSamplerState<>::GetRHI());
-			CommandList.SetBatchedShaderParameters(PixelShaders[Pass].GetPixelShader(), Parameters);
-
-			for (int32 Repeat = 0; Repeat < Repeats; ++Repeat)
-			{
-				UE::Renderer::PostProcess::DrawRectangle(CommandList, VertexShader, 0, 0, TargetSize, TargetSize, 0, 0, TargetSize,
-					TargetSize, FIntPoint(TargetSize), FIntPoint(TargetSize));
-			}
-			CommandList.EndRenderPass();
-			CommandList.Transition(FRHITransitionInfo(Target, ERHIAccess::RTV, ERHIAccess::SRVMask));
-			Stamp();
-			Quads.Add(Repeats);
-			Destination = 1 - Destination;
-		}
-		// One round to a submission, so a slow card never holds one long enough for Windows to reset it.
-		CommandList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::SubmitToGPU);
-	}
 	return true;
 }
 
-void FMattekarQuietGpuCheck::FShared::Read()
+void FMattekarQuietGpuCheck::FShared::Draw(FRHICommandListImmediate& CommandList)
 {
-	uint64 Last = 0;
-	if (State != EState::Running || !RHIGetRenderQueryResult(Queries.Last().GetQuery(), Last, false))
+	FGpuCheckRound& Round = Rounds.AddDefaulted_GetRef();
+	Round.Quads = Quads;
+	const auto Stamp = [this, &Round, &CommandList](int32 Index)
 	{
-		return;
+		Round.Queries[Index] = Pool->AllocateQuery();
+		CommandList.EndRenderQuery(Round.Queries[Index].GetQuery());
+	};
+	Stamp(0);
+	for (int32 Pass = 0; Pass < PassCount; ++Pass)
+	{
+		FRHITexture* Target = Targets[Destination];
+		FRHITexture* Source = Targets[1 - Destination];
+		CommandList.Transition(FRHITransitionInfo(Target, ERHIAccess::SRVMask, ERHIAccess::RTV));
+		CommandList.BeginRenderPass(FRHIRenderPassInfo(Target, ERenderTargetActions::Load_Store), TEXT("QuietGpuCheck"));
+
+		FGraphicsPipelineStateInitializer Pipeline;
+		CommandList.ApplyCachedRenderTargets(Pipeline);
+		Pipeline.BlendState = TStaticBlendState<>::GetRHI();
+		Pipeline.RasterizerState = TStaticRasterizerState<>::GetRHI();
+		Pipeline.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		Pipeline.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
+		Pipeline.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+		Pipeline.BoundShaderState.PixelShaderRHI = PixelShaders[Pass].GetPixelShader();
+		Pipeline.PrimitiveType = PT_TriangleList;
+		SetGraphicsPipelineState(CommandList, Pipeline, 0);
+
+		const FShaderParameterMapInfo& Slots = PixelShaders[Pass]->ParameterMapInfo;
+		FRHIBatchedShaderParameters& Parameters = CommandList.GetScratchShaderParameters();
+		Parameters.SetShaderTexture(Slots.SRVs[0].BaseIndex, Source);
+		Parameters.SetShaderSampler(Slots.TextureSamplers[0].BaseIndex, TStaticSamplerState<>::GetRHI());
+		CommandList.SetBatchedShaderParameters(PixelShaders[Pass].GetPixelShader(), Parameters);
+
+		for (int32 Repeat = 0; Repeat < Quads; ++Repeat)
+		{
+			UE::Renderer::PostProcess::DrawRectangle(CommandList, VertexShader, 0, 0, TargetSize, TargetSize, 0, 0, TargetSize,
+				TargetSize, FIntPoint(TargetSize), FIntPoint(TargetSize));
+		}
+		CommandList.EndRenderPass();
+		CommandList.Transition(FRHITransitionInfo(Target, ERHIAccess::RTV, ERHIAccess::SRVMask));
+		Stamp(Pass + 1);
+		Destination = 1 - Destination;
 	}
-	TArray<float> Rates[PassCount];
-	uint64 First = 0;
-	bool bRead = RHIGetRenderQueryResult(Queries[0].GetQuery(), First, true);
-	uint64 Before = First;
-	uint64 Ramped = First;
-	for (int32 Index = 0; Index < Quads.Num() && bRead; ++Index)
+	// One round to a submission, so a slow card never holds one long enough for Windows to reset it.
+	CommandList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::SubmitToGPU);
+}
+
+bool FMattekarQuietGpuCheck::FShared::Read(const FGpuCheckRound& Round)
+{
+	uint64 Times[PassCount + 1] = {};
+	for (int32 Index = 0; Index <= PassCount; ++Index)
 	{
-		uint64 After = 0;
-		bRead = RHIGetRenderQueryResult(Queries[Index + 1].GetQuery(), After, true) && After > Before;
-		if (Index >= RampRounds * PassCount)
+		if (!RHIGetRenderQueryResult(Round.Queries[Index].GetQuery(), Times[Index], true) || (Index > 0 && Times[Index] <= Times[Index - 1]))
 		{
-			Rates[Index % PassCount].Add(static_cast<float>(Quads[Index]) * TargetSize * TargetSize / 1000.0f / static_cast<float>(After - Before));
+			return false;
 		}
-		else
-		{
-			Ramped = After;
-		}
-		Before = After;
 	}
 	float Sum = 0.0f;
 	float Weights = 0.0f;
-	FString Detail;
-	for (int32 Pass = 0; Pass < PassCount && bRead; ++Pass)
+	for (int32 Pass = 0; Pass < PassCount; ++Pass)
 	{
-		Rates[Pass].Sort();
-		const float Index = 100.0f * Rates[Pass][Rates[Pass].Num() / 2] / Passes[Pass].ReferenceGigaPixels;
-		Detail += FString::Printf(TEXT(" %.1f(%.1f..%.1f)"), Index, 100.0f * Rates[Pass][0] / Passes[Pass].ReferenceGigaPixels,
-			100.0f * Rates[Pass].Last() / Passes[Pass].ReferenceGigaPixels);
-		Sum += Index * Passes[Pass].Weight;
+		const float GigaPixels = static_cast<float>(Round.Quads) * TargetSize * TargetSize / 1000.0f / static_cast<float>(Times[Pass + 1] - Times[Pass]);
+		Sum += 100.0f * GigaPixels / Passes[Pass].ReferenceGigaPixels * Passes[Pass].Weight;
 		Weights += Passes[Pass].Weight;
 	}
+	const double Seconds = static_cast<double>(Times[PassCount] - Times[0]) * 1e-6;
+	Steady.Add(Seconds, Sum / Weights);
+	++RoundsRead;
+	SecondsPerQuad = Seconds / Round.Quads;
+	Quads = FMath::Clamp(FMath::RoundToInt32(RoundSeconds / SecondsPerQuad), FewestQuads, MostQuads);
+	return true;
+}
+
+void FMattekarQuietGpuCheck::FShared::Finish(EState Result)
+{
+	GpuPerfIndex = Result == EState::Done ? Steady.GetIndex() : -1.0f;
+	UE_LOG(LogAcUi, Display, TEXT("Quiet GPU check: index %.1f%s; card busy %.3fs in %d rounds; done %.2fs after its start; rose to %s"), GpuPerfIndex,
+		Steady.IsSettled() ? TEXT("") : TEXT(" (cut short)"), Steady.GetBusySeconds(), RoundsRead, FPlatformTime::Seconds() - BeganSeconds,
+		*Steady.GetClimb());
 	Release();
-	GpuPerfIndex = bRead ? Sum / Weights : -1.0f;
-	BusySeconds = static_cast<double>(Last - First) * 1e-6;
-	UE_LOG(LogAcUi, Display, TEXT("Quiet GPU check: index %.1f; card busy %.3fs, %.3fs of it warming up; read %.2fs after its start; passes%s"),
-		GpuPerfIndex, BusySeconds, static_cast<double>(Ramped - First) * 1e-6,
-		FPlatformTime::Seconds() - BeganSeconds, *Detail);
-	State = bRead ? EState::Done : EState::Unavailable;
+	State = Result;
+}
+
+void FMattekarQuietGpuCheck::FShared::Pump(FRHICommandListImmediate& CommandList)
+{
+	if (State != EState::Running || CommandList.IsInsideRenderPass())
+	{
+		return;
+	}
+	uint64 Last = 0;
+	while (!Rounds.IsEmpty() && RHIGetRenderQueryResult(Rounds[0].Queries[PassCount].GetQuery(), Last, false))
+	{
+		if (!Read(Rounds[0]))
+		{
+			// Perhaps too short for the timer.
+			Quads = FMath::Min(Quads * 2, MostQuads);
+			if (++BadRounds == MostBadRounds)
+			{
+				Finish(RoundsRead > 0 ? EState::Done : EState::Unavailable);
+				return;
+			}
+		}
+		Rounds.RemoveAt(0);
+	}
+	const double Frames = FramesSeconds;
+	const double SecondsOfFrames = Frames > 0.0 ? FPlatformTime::Seconds() - Frames : 0.0;
+	if (Steady.IsSettled() || SecondsOfFrames > (RoundsRead > 0 ? MostFramesSeconds : MostSilentSeconds))
+	{
+		Finish(RoundsRead > 0 ? EState::Done : EState::Unavailable);
+		return;
+	}
+	double Queued = 0.0;
+	for (const FGpuCheckRound& Round : Rounds)
+	{
+		Queued += Round.Quads * SecondsPerQuad;
+	}
+	const double Wanted = Frames > 0.0 ? FramesQueueSeconds : LoadingQueueSeconds;
+	while (SecondsPerQuad > 0.0 ? Queued < Wanted : Rounds.Num() < FirstRounds)
+	{
+		Draw(CommandList);
+		Queued += Quads * SecondsPerQuad;
+	}
 }
 
 FMattekarQuietGpuCheck::~FMattekarQuietGpuCheck()
 {
-	for (TSharedPtr<FShared, ESPMode::ThreadSafe>& Each : Samples)
+	if (Shared)
 	{
-		ENQUEUE_RENDER_COMMAND(MattekarQuietGpuCheckRelease)([Held = MoveTemp(Each)](FRHICommandListImmediate&) { Held->Release(); });
+		ENQUEUE_RENDER_COMMAND(MattekarQuietGpuCheckRelease)([Held = MoveTemp(Shared)](FRHICommandListImmediate&) { Held->Release(); });
 	}
 }
 
-void FMattekarQuietGpuCheck::Sample()
+void FMattekarQuietGpuCheck::Start()
 {
-	if (!FApp::CanEverRender())
+	if (Shared || !FApp::CanEverRender())
 	{
 		return;
 	}
-	const TSharedRef<FShared, ESPMode::ThreadSafe> Shared = MakeShared<FShared, ESPMode::ThreadSafe>();
-	for (const TSharedPtr<FShared, ESPMode::ThreadSafe>& Each : Samples)
-	{
-		if (Each->State == EState::Done && Each->BusySeconds > 0.0)
-		{
-			Shared->Size = FMath::Clamp(FMath::RoundToInt32(FullSampleSeconds * Each->Size / Each->BusySeconds), 1, LargestSize);
-		}
-	}
-	Samples.Add(Shared);
-	ENQUEUE_RENDER_COMMAND(MattekarQuietGpuCheckDraw)(
-		[Held = Shared](FRHICommandListImmediate& CommandList)
+	Shared = MakeShared<FShared, ESPMode::ThreadSafe>();
+	ENQUEUE_RENDER_COMMAND(MattekarQuietGpuCheckStart)([Held = Shared](FRHICommandListImmediate& CommandList)
 	{
 		Held->BeganSeconds = FPlatformTime::Seconds();
-		if (!Held->Draw(CommandList))
+		if (!Held->Prepare(CommandList))
 		{
 			Held->State = EState::Unavailable;
+			return;
 		}
+		Held->Register();
+		Held->Pump(CommandList);
 	});
+}
+
+void FMattekarQuietGpuCheck::MakeRoomForFrames()
+{
+	if (Shared)
+	{
+		Shared->FramesSeconds = FPlatformTime::Seconds();
+	}
 }
 
 FMattekarQuietGpuCheck::EState FMattekarQuietGpuCheck::Poll()
 {
-	EState Result = Samples.IsEmpty() && FApp::CanEverRender() ? EState::Idle : EState::Unavailable;
-	for (const TSharedPtr<FShared, ESPMode::ThreadSafe>& Each : Samples)
+	if (!Shared)
 	{
-		const EState State = Each->State;
-		if (State == EState::Running)
-		{
-			ENQUEUE_RENDER_COMMAND(MattekarQuietGpuCheckRead)([Held = Each](FRHICommandListImmediate&) { Held->Read(); });
-			Result = EState::Running;
-		}
-		else if (State == EState::Done && Result != EState::Running)
-		{
-			Result = EState::Done;
-		}
+		return FApp::CanEverRender() ? EState::Idle : EState::Unavailable;
 	}
-	return Result;
+	const EState State = Shared->State;
+	if (State == EState::Running)
+	{
+		// The engine ticks it only while a render thread runs.
+		ENQUEUE_RENDER_COMMAND(MattekarQuietGpuCheckPump)([Held = Shared](FRHICommandListImmediate& CommandList) { Held->Pump(CommandList); });
+	}
+	return State;
+}
+
+float FMattekarQuietGpuCheck::MeasureNow()
+{
+	FMattekarQuietGpuCheck Check;
+	Check.Start();
+	const double Deadline = FPlatformTime::Seconds() + MostSilentSeconds;
+	while (Check.Poll() == EState::Running && FPlatformTime::Seconds() < Deadline)
+	{
+		FlushRenderingCommands();
+		FPlatformProcess::Sleep(0.005f);
+	}
+	return Check.GetGpuPerfIndex();
 }
 
 float FMattekarQuietGpuCheck::GetGpuPerfIndex() const
 {
-	float Best = -1.0f;
-	for (const TSharedPtr<FShared, ESPMode::ThreadSafe>& Each : Samples)
-	{
-		Best = FMath::Max(Best, Each->State == EState::Done ? Each->GpuPerfIndex : -1.0f);
-	}
-	return Best;
+	return Shared && Shared->State == EState::Done ? Shared->GpuPerfIndex : -1.0f;
 }

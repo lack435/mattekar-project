@@ -15,6 +15,7 @@
 
 #include "AcRestoredOutfits.generated.h"
 
+struct FAcGarmentHinge;
 struct FAcGarmentSeams;
 class FAcRuntimeContentArchive;
 class FAcCharacterTextureRemaps;
@@ -206,17 +207,18 @@ private:
 		int32 FirstGarmentSlot = 0;
 		bool bWiden = true;
 		bool bPlace = true;
-		bool bCoarse = false;
 		bool bKeepGeometry = true;
 
-		/** The outfit to draw, and its coarser level when bCoarse. */
+		/** The outfit to draw, and as many coarser levels as the garment with the most has. */
 		FAcRuntimeSkeletalMeshData Mesh;
-		FAcRuntimeSkeletalMeshData Coarse;
+		TArray<FAcRuntimeSkeletalMeshData> Coarser;
 		/** The outfit before its joints were cut, when they were: what a garment's recolour projects from. */
 		FAcRuntimeSkeletalMeshData Uncut;
 		TSharedPtr<const FAcGarmentSeams> Seams;
+		/** The garments' hinged plates, on bones Mesh and Coarser share. */
+		TArray<FAcGarmentHinge> Hinges;
 		FAcRuntimeSkeletalBoundsBasis BoundsBasis;
-		/** Mesh and Coarse with their render buffers filled. */
+		/** Mesh and Coarser with their render buffers filled. */
 		TSharedPtr<FAcRuntimeSkeletalPrepared> Prepared;
 		/** Per garment. */
 		TArray<TArray<FAcWornPartWidths>> Widths;

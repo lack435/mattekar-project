@@ -21,10 +21,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ue_engine  # noqa: E402
 
-# lack435/UnrealEngine feature/engine-update-9873-9944-9954: volumetric cloud shadow early-out (#9944),
-# stateless GPU-scene instanced dithered LOD cross-fade (#9873), and conservative min/max scaled
-# instance radii for GPU-scene CPU LOD ranges (#9954).
-MINIMUM_ENGINE_COMMIT = "5cc123fefda19d654f2babf53cfbdf0ca1f1e5ca"
+# lack435/UnrealEngine#57 fix/preprocessor-edit-distance-10527: an unknown directive in a custom material expression
+# reports an error instead of closing the editor (#10527).
+MINIMUM_ENGINE_COMMIT = "d7d154281b07dd074c29915b3abae242f28957ea"
 
 UPDATE_HINT = ("update it with `git -C engine pull --ff-only` on the fork's release branch, then "
                "rebuild the engine and editor (`py tools/setup_and_refresh.py`, or the unreal-mcp "

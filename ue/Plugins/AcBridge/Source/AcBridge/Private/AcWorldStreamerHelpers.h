@@ -90,6 +90,18 @@ namespace AcWorldStreamerPrivate
 		uint32 StablePlacementCount = 0;
 	};
 
+	// Scene objects also contain copies of the woodland scenery tree.
+	inline bool IsWoodlandBroadleaf(uint32 ModelId)
+	{
+		return ModelId == 0x02000240u || ModelId == 0x02001C31u;
+	}
+
+	inline float StandaloneWinterCover(const FAcScenePlacement& Placement, float BoundCover,
+		TFunctionRef<float(const FVector&)> SampleRoot)
+	{
+		return IsWoodlandBroadleaf(Placement.ModelId) ? SampleRoot(Placement.AcPos) : BoundCover;
+	}
+
 	/** Deterministic spatial choice of a placement variant (unset for canonical 0, else 1..VariantCount-1).
 	 *  Depends only on landblock, model, and quantized AC position so a tree keeps the same variant at every
 	 *  distance, after world-origin rebasing, and across reloads. Always unset when VariantCount <= 1. */

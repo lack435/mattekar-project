@@ -121,6 +121,11 @@ void UAcVegetationWindDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	SeasonRestTicks = bSeasonRests ? FMath::Min(SeasonRestTicks + 1, Slices) : 0;
 	LastSeasonPhase = SeasonPhase;
 	LastWinterWeight = WinterWeight;
+	if (Ctx.World->OriginLocation != RestOrigin)
+	{
+		RestOrigin = Ctx.World->OriginLocation;
+		for (TPair<TWeakObjectPtr<UStaticMeshComponent>, FTracked>& Pair : Tracked) { Pair.Value.bBoundsRest = false; }
+	}
 	// Returns false for a component that is gone.
 	const auto Visit = [&](const TWeakObjectPtr<UStaticMeshComponent>& Key, FTracked& Entry)
 	{
@@ -139,9 +144,14 @@ void UAcVegetationWindDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		const bool bPoseDue = IsWinterPoseDue(Entry, WinterWeight, Tick);
 		const bool bPassDue = bFullPass && (!bCameraPass || PassPathCm >= Entry.DuePathCm);
 		const bool bInPass = bPassDue || bInSlice || bRestoreTree || bPoseDue;
-		if (!bInPass && !bCheckGroundCover && !bWakes && WakeRaised.IsEmpty())
+		if (!bInPass && !bCheckGroundCover)
 		{
-			return true;
+			const bool bWakeMayReach = bWakes && Entry.bVisibleMotion &&
+				(!Entry.bBoundsRest || AcVegetationWind::IsNearWakes(Entry.RestBounds, Wakes));
+			if (!bWakeMayReach && (WakeRaised.IsEmpty() || !WakeRaised.Contains(Key)))
+			{
+				return true;
+			}
 		}
 		UStaticMeshComponent* Mesh = Key.Get();
 		if (!Mesh)
@@ -154,6 +164,7 @@ void UAcVegetationWindDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		{
 			return true;
 		}
+		NoteBounds(Entry, Mesh->Bounds.GetBox(), bInSlice);
 		if (bPoseDue)
 		{
 			Entry.bWinterPose = WinterWeight > 0.0f;
@@ -679,6 +690,22 @@ void UAcVegetationWindDomain::Track(UStaticMeshComponent& Mesh, const FTracked& 
 	}
 }
 
+void UAcVegetationWindDomain::NoteBounds(FTracked& Entry, const FBox& Bounds, bool bInSlice)
+{
+	const FBox2D Now(FVector2D(Bounds.Min), FVector2D(Bounds.Max));
+	if (!Bounds.IsValid || Now != Entry.RestBounds)
+	{
+		Entry.RestBounds = Now;
+		Entry.bBoundsRest = false;
+		Entry.bBoundsMovedThisRound = true;
+	}
+	if (bInSlice)
+	{
+		Entry.bBoundsRest = !Entry.bBoundsMovedThisRound;
+		Entry.bBoundsMovedThisRound = false;
+	}
+}
+
 double UAcVegetationWindDomain::CameraSlackCm(double DistanceCm, double RadiusCm)
 {
 	return FMath::Min(FMath::Abs(DistanceCm - RadiusCm), FMath::Abs(DistanceCm - RadiusCm - AcVegetationWind::HysteresisCm));
@@ -867,6 +894,29 @@ bool FAcVegetationWindRestTest::RunTest(const FString&)
 	}
 	TestEqual(TEXT("no setting changes within the slack"), Early, 0);
 	TestTrue(TEXT("and it does once the camera is past it"), bChangesPastSlack);
+	return true;
+}
+
+// A spell's wake skips a plant by its last bounds only once those have held still for a round of slices.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcVegetationWakeBoundsTest, "Mattekar.Rendering.VegetationWind.WakeBounds",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcVegetationWakeBoundsTest::RunTest(const FString&)
+{
+	UAcVegetationWindDomain::FTracked Plant;
+	const FBox Staged(FVector(0.0), FVector(100.0));
+	const FBox Grown(FVector(0.0), FVector(4800.0, 4800.0, 100.0));
+	UAcVegetationWindDomain::NoteBounds(Plant, Staged, true);
+	TestFalse(TEXT("bounds seen once are not trusted"), Plant.bBoundsRest);
+	UAcVegetationWindDomain::NoteBounds(Plant, Grown, false);
+	UAcVegetationWindDomain::NoteBounds(Plant, Grown, false);
+	TestFalse(TEXT("nor are bounds that grew within the round"), Plant.bBoundsRest);
+	UAcVegetationWindDomain::NoteBounds(Plant, Grown, true);
+	TestFalse(TEXT("not even at that round's end"), Plant.bBoundsRest);
+	UAcVegetationWindDomain::NoteBounds(Plant, Grown, true);
+	TestTrue(TEXT("bounds unchanged for a whole round are"), Plant.bBoundsRest);
+	UAcVegetationWindDomain::NoteBounds(Plant, FBox(EForceInit::ForceInit), true);
+	TestFalse(TEXT("a component with no bounds is always read"), Plant.bBoundsRest);
 	return true;
 }
 

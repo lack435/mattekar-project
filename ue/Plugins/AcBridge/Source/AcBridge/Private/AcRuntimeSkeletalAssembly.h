@@ -6,6 +6,7 @@
 #include "AcRuntimeSkeletalMesh.h"
 #include "AcRuntimeTexture.h"
 #include "AcTextureBorderClamp.h"
+#include "HAL/CriticalSection.h"
 #include "Templates/Atomic.h"
 
 class FAcRuntimeContentArchive;
@@ -53,7 +54,7 @@ class FAcPaletteIndices final
 public:
 	FAcPaletteIndices() = default;
 	FAcPaletteIndices(TArray<uint16>&& Indices)
-		: Shared(MakeShared<const TArray<uint16>, ESPMode::ThreadSafe>(MoveTemp(Indices)))
+		: Shared(MakeShared<const FBuffer, ESPMode::ThreadSafe>(MoveTemp(Indices)))
 	{
 	}
 	FAcPaletteIndices(std::initializer_list<uint16> Indices)
@@ -61,7 +62,7 @@ public:
 	{
 	}
 	/** Valid while this holds the buffer, so never of a temporary. */
-	TConstArrayView<uint16> View() const& { return Shared ? TConstArrayView<uint16>(*Shared) : TConstArrayView<uint16>(); }
+	TConstArrayView<uint16> View() const& { return Shared ? TConstArrayView<uint16>(Shared->Indices) : TConstArrayView<uint16>(); }
 	TConstArrayView<uint16> View() const&& = delete;
 	operator TConstArrayView<uint16>() const& { return View(); }
 	operator TConstArrayView<uint16>() const&& = delete;
@@ -70,10 +71,21 @@ public:
 	uint16 operator[](int32 Index) const { return View()[Index]; }
 	const uint16* begin() const { return View().GetData(); }
 	const uint16* end() const { return View().GetData() + Num(); }
-	SIZE_T GetAllocatedSize() const { return Shared ? Shared->GetAllocatedSize() : 0; }
+	SIZE_T GetAllocatedSize() const { return Shared ? Shared->Indices.GetAllocatedSize() : 0; }
+	/** How many texels draw each palette entry, by index; one past the largest palette counts as its last entry. Counted
+	 *  the first time it is asked for: a creature's colours are measured again at every animation change. */
+	TConstArrayView<uint32> Counts() const&;
+	TConstArrayView<uint32> Counts() const&& = delete;
 
 private:
-	TSharedPtr<const TArray<uint16>, ESPMode::ThreadSafe> Shared;
+	struct FBuffer
+	{
+		explicit FBuffer(TArray<uint16>&& InIndices) : Indices(MoveTemp(InIndices)) {}
+		const TArray<uint16> Indices;
+		mutable FCriticalSection CountsLock;
+		mutable TArray<uint32> Counts;
+	};
+	TSharedPtr<const FBuffer, ESPMode::ThreadSafe> Shared;
 };
 
 /**

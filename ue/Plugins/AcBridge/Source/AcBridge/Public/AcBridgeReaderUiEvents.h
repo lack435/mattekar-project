@@ -15,8 +15,8 @@ namespace AcCore { struct FComponentRestockRequest; }
 /** A copied-out semantic combat event (one AC_UI_EVENT_COMBAT record from the protocol v28
  * AcUiEvents ring, ADR 0013): the structured { source/target, magnitude, damage-type } tuple the
  * client composes its combat-log line from, decoded upstream of that string. bOutgoing = you hit
- * them (else they hit you); bEvasion = the attack was evaded (no damage). OtherIid is 0 -- the
- * notification handlers carry a NAME, not an iid. */
+ * them (else they hit you); bEvasion = the attack was evaded (no damage). OtherIid is the creature
+ * you hit or killed when the source knows which one it was, else 0: the wire carries only a NAME. */
 struct FAcUiCombatEvent
 {
 	bool    bOutgoing = false;
@@ -131,6 +131,8 @@ struct FAcUiSystemTextEvent
 	bool bScreen = false;
 	/** #10364: why the player's own item action did not go through (the native session knows it by its error code). */
 	bool bRefusal = false;
+	/** #10470: a gift of the player's own did not go through; the Inventory's footer says why while it is open. */
+	bool bGiftRefusal = false;
 	FString Text;
 	/**
 	 * v118 (AC_UI_SYSTEM_TEXT_SPEAKER): the speaker a room line names -- the shown name's span in Text, in

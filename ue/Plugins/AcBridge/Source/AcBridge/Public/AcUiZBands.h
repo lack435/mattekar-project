@@ -59,8 +59,7 @@ namespace AcUiZBands
 	/** Raised Rynth panels (raw Slate, UAcRynthPanelsDomain): over Mattekar HUD and windows, below notifications, Edit HUD, menus and shells. */
 	constexpr int32 RynthPanels = DecalRaised;
 
-	// F6b: the game's messages centre-screen (UAcNotificationsWidget, UMG), above every window so
-	// a result shows over the Inventory that asked for it, under the kit menus and tooltips.
+	// The HUD panels of the notifications zone (invites, the server's dialogs), above every window.
 	constexpr int32 Notifications = 401;
 
 	// ADR 0046 P5 Edit HUD mode (UAcEditHudDomain): while the HUD is being edited its elements leave
@@ -76,6 +75,11 @@ namespace AcUiZBands
 
 	// An open kit context menu (raw Slate, UAcUiContextMenu): over every window, under the raw tools.
 	constexpr int32 KitMenu = 480;
+	/**
+	 * F6b: the game's messages at the top of the screen (UAcNotificationsWidget, UMG): over every window, HUD panel,
+	 * dialog and open menu there (#10470), so they are always read in the same place. They pass every pointer through.
+	 */
+	constexpr int32 GameMessages = 471;
 	/** #9506: the gamepad's window cursor and its button hints (raw Slate), over every window and menu it presses. */
 	constexpr int32 GamepadCursor = 485;
 	/** The ac.PickDebug readout (raw Slate): a dev overlay over every window and menu. */
@@ -215,6 +219,8 @@ namespace AcUiZBands
 	static_assert(HostedUmg(ModHudEdit) < HostedUmg(EditHudToolbar), "the Edit HUD toolbar above the edited HUD");
 	static_assert(EditHudToolbar <= EditHudLast, "the toolbar inside the Edit HUD band");
 	static_assert(HostedUmg(EditHudLast) < KitMenu, "an open kit menu above Edit HUD");
+	static_assert(KitMenu < HostedUmg(GameMessages) && HostedUmg(GameMessages) < GamepadCursor,
+		"the game's messages above an open kit menu, under the gamepad's cursor");
 	static_assert(KitMenu < CreatureReview, "raw tools above an open kit menu");
 	static_assert(CreatureReview < OriginalView, "Original View above creature review");
 	static_assert(OriginalView < HostedUmg(RetailUi), "retail's UI over Original View's frame");

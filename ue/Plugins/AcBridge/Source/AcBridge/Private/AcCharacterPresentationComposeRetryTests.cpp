@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AcObjectMirror.h"
 #include "Misc/AutomationTest.h"
+#include "ac_bridge_protocol.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterComposeRetryTest,
 	"AcBridge.CharacterPresentation.ComposeRetry",
@@ -53,6 +54,34 @@ bool FAcCharacterComposeRetryTest::RunTest(const FString&)
 	Polling.RuntimeComposeContentRevision = 10;
 	Polling.RuntimeComposeSkeletalRevision = 4;
 	TestTrue(TEXT("a polling wait retries though nothing moved"), ShouldRetryIncompleteComposition(Polling, 10, 4, IsPending));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcItemRecolorSignatureTest,
+	"AcBridge.CharacterPresentation.ItemRecolorSignature",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcItemRecolorSignatureTest::RunTest(const FString&)
+{
+	using AcCharacterPresentationPrivate::ItemRecolorSignature;
+	const TUniquePtr<AcBridgeFrame> Frame = MakeUnique<AcBridgeFrame>();
+	Frame->overrides[0].old_tex = 0x05000001u;
+	Frame->overrides[0].new_tex = 0x05000002u;
+	Frame->overrides[7] = Frame->overrides[0];
+	Frame->overrides[8] = Frame->overrides[0];
+	Frame->overrides[8].new_tex = 0x05000003u;
+	const TArray<int32> First{0};
+	const TArray<int32> Moved{7};
+	const TArray<int32> Other{8};
+	const uint32 Worn = ItemRecolorSignature(nullptr, 12u, true, 0x1234u, &First, *Frame);
+	TestEqual(TEXT("an item whose rows moved in the frame is not recolored again"),
+		ItemRecolorSignature(nullptr, 12u, true, 0x1234u, &Moved, *Frame), Worn);
+	TestNotEqual(TEXT("another palette recolors it"),
+		ItemRecolorSignature(nullptr, 12u, true, 0x1235u, &First, *Frame), Worn);
+	TestNotEqual(TEXT("so does losing its palette"),
+		ItemRecolorSignature(nullptr, 12u, false, 0u, &First, *Frame), Worn);
+	TestNotEqual(TEXT("so does another texture"),
+		ItemRecolorSignature(nullptr, 12u, true, 0x1234u, &Other, *Frame), Worn);
 	return true;
 }
 

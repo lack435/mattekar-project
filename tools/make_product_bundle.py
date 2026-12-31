@@ -107,6 +107,7 @@ BUNDLED_TOOL_PACKAGE_FILES = (
     os.path.join("rendition", "cookless_validation_v1.py"),
     os.path.join("rendition", "dat_overlay_v1.py"),
     os.path.join("rendition", "dat_snapshot_v1.py"),
+    os.path.join("rendition", "compact_files_v1.py"),
     os.path.join("rendition", "dat_source_v1.py"),
     os.path.join("rendition", "envelope_v1.py"),
     os.path.join("rendition", "envelope_v2.py"),
@@ -122,6 +123,7 @@ BUNDLED_TOOL_PACKAGE_FILES = (
     os.path.join("rendition", "production_pack_v1.py"),
     os.path.join("rendition", "representation_plan_v1.py"),
     os.path.join("rendition", "step_equivalence_v1.py"),
+    os.path.join("rendition", "shared_archives_v1.py"),
     os.path.join("rendition", "strict_json.py"),
     os.path.join("rendition", "tier_files_v1.py"),
     os.path.join("rendition", "cursor_route_install_v1.py"),
@@ -998,7 +1000,13 @@ def main() -> None:
                           help="reuse a passed Shipping rehearsal of this commit and its inputs")
     args = parser.parse_args()
     lock = nullcontext(True)
-    if not args.rehearsal and (Path(TOOLS_DIR) / "release_disk.py").is_file():
+    # release_rehearsal.py holds the lock already and builds in <its folder>/product-bundle. A bundle built where the
+    # clean-up looks (release_disk_artifacts._bundles: dist/release/* and dist/release/*/bundle) takes it as well.
+    out = Path(args.out or "").resolve()
+    release = (Path(p.DIST) / "release").resolve()
+    in_release = out.name != "product-bundle" and (
+        out.parent == release or (out.name == "bundle" and out.parent.parent == release))
+    if (not args.rehearsal or in_release) and (Path(TOOLS_DIR) / "release_disk.py").is_file():
         import release_disk
 
         lock = release_disk.rehearsal_lock(release_disk.roots()[0])

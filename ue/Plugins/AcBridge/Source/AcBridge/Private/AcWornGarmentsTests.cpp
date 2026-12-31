@@ -19,6 +19,17 @@ bool FAcWornGarmentsCatalogTest::RunTest(const FString& Parameters)
 		FString::Printf(TEXT("{\"version\": 1, \"garments\": [%s]}"), *Robe), TEXT("C:/Payloads"), false, Catalog, Error));
 	TestEqual(TEXT("its entries keep part and GfxObj"), Garments.Num() == 1 ? Garments[0].Entries.Num() : 0, 2);
 	TestEqual(TEXT("the hidden slot is an entry"), Garments.Num() == 1 ? Garments[0].Entries[1].Value : 0u, 0x010001ECu);
+	TestTrue(TEXT("a garment in progress parses beside a finished one"), AcWornGarments::ReadRegistrations(
+		FString::Printf(TEXT("{\"version\": 1, \"garments\": [%s, {\"directory\": \"plate\", \"entries\": [[9, \"0x01001868\"]], ")
+			TEXT("\"preview\": true}]}"), *Robe), TEXT("C:/Payloads"), false, Catalog, Error));
+	TArray<FAcWornGarmentRegistration> Shown = Garments;
+	AcWornGarments::FilterPreviews(Shown, true);
+	TestEqual(TEXT("both draw where previews are on"), Shown.Num(), 2);
+	AcWornGarments::FilterPreviews(Shown, false);
+	TestTrue(TEXT("only the finished one draws where they are off"), Shown.Num() == 1 && Shown[0].Directory.EndsWith(TEXT("robe")));
+	TestFalse(TEXT("a preview flag must be a Boolean"), AcWornGarments::ReadRegistrations(
+		TEXT("{\"version\": 1, \"garments\": [{\"directory\": \"robe\", \"entries\": [[0, \"0x01001A19\"]], \"preview\": [1]}]}"),
+		TEXT("C:/Payloads"), false, Catalog, Error));
 	TestFalse(TEXT("a promoted garment may not name a path"), AcWornGarments::ReadRegistrations(
 		TEXT("{\"version\": 1, \"garments\": [{\"directory\": \"../robe\", \"entries\": [[0, \"0x01001A19\"]]}]}"),
 		TEXT("C:/Payloads"), false, Catalog, Error));
@@ -97,9 +108,36 @@ bool FAcWornGarmentsMatchTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("garments of different sizes are no tie"), AcWornGarments::FindTie(Garments, Error));
 	Garments.Add({TEXT("local"), {{9, 0x01001962}}});
 	TestTrue(TEXT("a tie across two catalogs is found once they are combined"), AcWornGarments::FindTie(Garments, Error));
+	Garments.Last().Looks = TArray<FAcWornGarmentLook>{{{{0x050003D5, 0x05002C4A}}, nullptr}};
+	TestTrue(TEXT("a garment limited to a look still ties with one for any look"), AcWornGarments::FindTie(Garments, Error));
+	Garments[2].Looks = TArray<FAcWornGarmentLook>{{{{0x050003D5, 0x0500009D}}, nullptr}};
+	TestFalse(TEXT("looks that paint one texture differently cannot tie"), AcWornGarments::FindTie(Garments, Error));
+	Garments[2].Looks->Add({{{0x050003D4, 0x0500009E}}, nullptr});
+	TestTrue(TEXT("every look must differ"), AcWornGarments::FindTie(Garments, Error));
+	Garments[2].Looks.Reset();
 	Garments.Pop();
 	Body[1] = 0x01001A11;
 	TestEqual(TEXT("an entry on another GfxObj breaks the group"), AcWornGarments::Match(Garments, Body, NoLook), TArray<int32>{2});
+
+	// Leggings that end at the knee: the same entries, one of them only over a bare shin of the Tumerok's.
+	FAcWornCatalog Legs;
+	const FString LegRows = TEXT("{\"version\": 1, \"garments\": [{\"directory\": \"boots\", \"entries\": [[1, \"0x01001861\"]]}, ")
+		TEXT("{\"directory\": \"long\", \"entries\": [[1, \"0x01001861\"], [2, \"0x0100184A\"]]}, ")
+		TEXT("{\"directory\": \"bare\", \"entries\": [[1, \"0x01001861\"]], \"beside\": [[2, \"0x01004846\"]]}]}");
+	if (!TestTrue(TEXT("a garment beside a bare part ties with none that covers it"),
+		AcWornGarments::ReadRegistrations(LegRows, TEXT("C:/Payloads"), false, Legs, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	Body[1] = 0x01001861;
+	Body[2] = 0x01004846;
+	Body[9] = 0;
+	TestEqual(TEXT("over the bare part it goes first"), AcWornGarments::Match(Legs.Garments, Body, NoLook), TArray<int32>{2});
+	Body[2] = 0x01001A06;
+	TestEqual(TEXT("over anything else the plain one draws"), AcWornGarments::Match(Legs.Garments, Body, NoLook), TArray<int32>{0});
+	TestFalse(TEXT("a part both worn and beside is refused"), AcWornGarments::ReadRegistrations(
+		LegRows.Replace(TEXT("[[2, \"0x01004846\"]]"), TEXT("[[1, \"0x01004846\"]]")), TEXT("C:/Payloads"), false, Legs, Error));
 	return true;
 }
 
@@ -238,6 +276,64 @@ bool FAcWornGarmentsBakeTest::RunTest(const FString& Parameters)
 	FAcRuntimeSkeletalMeshData Empty = MakeOutfit();
 	TestFalse(TEXT("a garment with nothing on its parts is refused"), AcWornGarments::Bake(Authored, Rest, Fitted, BoneParts,
 		HeadNotCovered, {}, FTransform::Identity, 0, Empty, Error));
+
+	// The same shape as a skirt: mostly on a thigh the garment does not cover, with a share left on the pelvis.
+	const TArray<int32> SkirtParts = {0, 5};
+	FAcRuntimeSkeletalMeshData Skirt = Authored;
+	for (int32 Hem = 3; Hem < 6; ++Hem)
+	{
+		Skirt.Vertices[Hem].BoneWeights[0] = 0.05f;
+		Skirt.Vertices[Hem].BoneWeights[1] = 0.95f;
+	}
+	FAcRuntimeSkeletalMeshData Hanging = MakeOutfit();
+	TestTrue(TEXT("a skirt bakes"), AcWornGarments::Bake(Skirt, Rest, Fitted, SkirtParts, PelvisOnly,
+		{}, FTransform::Identity, 0, Hanging, Error));
+	TestEqual(TEXT("a hem that keeps a share on the pelvis stays"), Hanging.Indices.Num(), 9);
+	FAcRuntimeSkeletalMeshData Chain = MakeOutfit();
+	const TArray<FAcWornHingeBone> ChainHinge = {{Chain.Bones.Add({TEXT("Hinge0"), 0, FTransform::Identity}), 0}, {}};
+	TestTrue(TEXT("chain under a plate bakes"), AcWornGarments::Bake(Skirt, Rest, Fitted, SkirtParts, PelvisOnly,
+		{}, FTransform::Identity, 0, Chain, Error, ChainHinge));
+	TestEqual(TEXT("a hem that keeps a share on a hinge stays"), Chain.Indices.Num(), 9);
+	Skirt.Vertices[5].BoneWeights[0] = Skirt.Vertices[4].BoneWeights[0] = Skirt.Vertices[3].BoneWeights[0] = 0.0f;
+	Skirt.Vertices[5].BoneWeights[1] = Skirt.Vertices[4].BoneWeights[1] = Skirt.Vertices[3].BoneWeights[1] = 1.0f;
+	FAcRuntimeSkeletalMeshData Leg = MakeOutfit();
+	TestTrue(TEXT("a leg bakes"), AcWornGarments::Bake(Skirt, Rest, Fitted, SkirtParts, PelvisOnly,
+		{}, FTransform::Identity, 0, Leg, Error));
+	TestEqual(TEXT("a triangle wholly on an uncovered thigh is dropped"), Leg.Indices.Num(), 6);
+
+	// The same triangle on a bone that stands for a hinge: it is posed as the pelvis, stays, and rides the hinge's own bone.
+	FAcRuntimeSkeletalMeshData Plate = MakeOutfit();
+	const int32 HingeBone = Plate.Bones.Add({TEXT("Hinge0"), 0, FTransform::Identity});
+	const TArray<FAcWornHingeBone> HingeOfBone = {{}, {HingeBone, 0}};
+	TestTrue(TEXT("a plate bakes"), AcWornGarments::Bake(Skirt, Rest, Fitted, SkirtParts, PelvisOnly,
+		{}, FTransform::Identity, 0, Plate, Error, HingeOfBone));
+	TestEqual(TEXT("a plate on a hinge stays"), Plate.Indices.Num(), 9);
+	const FAcRuntimeSkinnedVertex& Hung = Plate.Vertices[Plate.Indices[3]];
+	TestEqual(TEXT("a plate rides its hinge's bone"), Hung.BoneIndex, uint16(HingeBone));
+	TestTrue(TEXT("a plate is posed as the pelvis"), Hung.Position.Equals(FVector3f(100, 0, 10), 0.001f));
+	FAcRuntimeSkeletalMeshData Cap = MakeOutfit();
+	const TArray<FAcWornHingeBone> CapHinge = {{}, {Cap.Bones.Add({TEXT("Hinge0"), 0, FTransform::Identity}), 0,
+		FTransform(FVector(0, 7, 0))}};
+	TestTrue(TEXT("a joint's cap bakes"), AcWornGarments::Bake(Skirt, Rest, Fitted, SkirtParts, PelvisOnly,
+		{}, FTransform::Identity, 0, Cap, Error, CapHinge));
+	TestTrue(TEXT("a joint's cap is posed between its parts"),
+		Cap.Vertices[Cap.Indices[3]].Position.Equals(FVector3f(100, 7, 10), 0.001f));
+
+	float MailUvCm = 0.0f;
+	TestTrue(TEXT("mail.json reads"), AcWornGarments::ReadMail(TEXT("{\"version\": 1, \"uv_cm\": 96}"), MailUvCm, Error) && MailUvCm == 96.0f);
+	TestFalse(TEXT("mail without a size is refused"), AcWornGarments::ReadMail(TEXT("{\"version\": 1}"), MailUvCm, Error));
+
+	TArray<FAcWornHinge> Hinges;
+	TestTrue(TEXT("hinges.json reads"), AcWornGarments::ReadHinges(TEXT("{\"version\": 1, \"hinges\": [{\"bone\": \"Head\", ")
+		TEXT("\"thigh\": \"Body\", \"at\": [0, 5, 10], \"slack\": 17, \"gain\": 1.1}]}"), Authored, Hinges, Error) && Hinges.Num() == 1 &&
+		Hinges[0].At == FVector(0, 5, 10));
+	TestTrue(TEXT("a joint's cap reads"), AcWornGarments::ReadHinges(TEXT("{\"version\": 1, \"hinges\": [{\"bone\": \"Head\", ")
+		TEXT("\"joint\": [\"Body\", \"Head\"], \"at\": [0, 5, 10], \"share\": 0.5}]}"), Authored, Hinges, Error) && Hinges.Num() == 1 &&
+		Hinges[0].Share == 0.5);
+	TestFalse(TEXT("a joint's cap with a twist past its whole is refused"), AcWornGarments::ReadHinges(TEXT("{\"version\": 1, \"hinges\": [{\"bone\": \"Head\", ")
+		TEXT("\"joint\": [\"Body\", \"Head\"], \"at\": [0, 5, 10], \"share\": 0.5, \"twist\": 1.5}]}"), Authored, Hinges, Error));
+	TestFalse(TEXT("a hinge on a bone the mesh lacks is refused"), AcWornGarments::ReadHinges(TEXT("{\"version\": 1, \"hinges\": ")
+		TEXT("[{\"bone\": \"Tail\", \"thigh\": \"Body\", \"at\": [0, 5, 10], \"slack\": 17, \"gain\": 1}]}"), Authored, Hinges, Error));
 	return true;
 }
 
@@ -256,8 +352,8 @@ bool FAcWornGarmentsShapeTest::RunTest(const FString& Parameters)
 		TEXT("\"coarse\": {\"vertices\": 2, \"moved\": []}}");
 	FAcWornShape Shape;
 	FString Error;
-	TestTrue(TEXT("a shape reads"), AcWornGarments::ReadShape(Json, Mesh, &Coarse, Shape, Error));
-	if (Shape.Mesh.Vertices.Num() != 3 || !Shape.Coarse)
+	TestTrue(TEXT("a shape reads"), AcWornGarments::ReadShape(Json, Mesh, MakeArrayView(&Coarse, 1), Shape, Error));
+	if (Shape.Mesh.Vertices.Num() != 3 || Shape.Coarser.Num() != 1)
 	{
 		AddError(TEXT("a shape carries both levels"));
 		return false;
@@ -272,9 +368,79 @@ bool FAcWornGarmentsShapeTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("another body does not"), Shape.IsFor(0x0200004E, Man));
 	TestFalse(TEXT("a woman on a shared body does not"), Shape.IsFor(0x02000197, Woman));
 	TestFalse(TEXT("a shape made for another mesh is refused"),
-		AcWornGarments::ReadShape(Json, Coarse, &Coarse, Shape, Error));
+		AcWornGarments::ReadShape(Json, Coarse, MakeArrayView(&Coarse, 1), Shape, Error));
 	TestFalse(TEXT("a level it leaves out is refused"), AcWornGarments::ReadShape(
-		Header + TEXT("\"mesh\": {\"vertices\": 3, \"moved\": []}}"), Mesh, &Coarse, Shape, Error));
+		Header + TEXT("\"mesh\": {\"vertices\": 3, \"moved\": []}}"), Mesh, MakeArrayView(&Coarse, 1), Shape, Error));
+
+	// A shape named by retail's own cut goes to whoever draws it, on any Setup, at every level it holds.
+	const TArray<FAcRuntimeSkeletalMeshData> Levels = {Coarse, Coarse, Coarse};
+	const FString ByCut = TEXT("{\"version\": 1, \"setups\": [], \"unless\": [], \"cuts\": [[2, \"0x01001962\"]], \"at\": {\"Head\": [31, 1, 138]}, ")
+		TEXT("\"mesh\": {\"vertices\": 3, \"moved\": []}, \"coarse\": {\"vertices\": 2, \"moved\": []}, \"lod2\": {\"vertices\": 2, \"moved\": []}}");
+	TestTrue(TEXT("a shape by cut reads"), AcWornGarments::ReadShape(ByCut, Mesh, Levels, Shape, Error));
+	TestEqual(TEXT("it stops at the last level it holds"), Shape.Coarser.Num(), 2);
+	TestTrue(TEXT("it may move a hinge"), Shape.HingeAt.FindRef(TEXT("Head")).Equals(FVector(31, 1, 138)));
+	TestTrue(TEXT("a woman wears it on any body"), Shape.IsFor(0x02001AA0, Woman) && Shape.IsFor(0x02000197, Woman));
+	TestFalse(TEXT("a man does not"), Shape.IsFor(0x02001AA0, Man));
+	TestFalse(TEXT("a shape that names no body is refused"), AcWornGarments::ReadShape(
+		TEXT("{\"version\": 1, \"setups\": [], \"unless\": [], \"mesh\": {\"vertices\": 3, \"moved\": []}}"), Mesh, {}, Shape, Error));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWornGarmentsTurnArmsTest, "AcBridge.WornGarments.TurnArms",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAcWornGarmentsTurnArmsTest::RunTest(const FString& Parameters)
+{
+	// A garment made on the man: one bone on each arm part, at his joints. The other body has the same joints with its
+	// left arm parts turned about the arm's own length.
+	const TArray<FTransform> Man = AcWornGarments::ManArmBinds();
+	const TArray<int32> BoneParts = {10, 11, 12, 13, 14, 15};
+	TArray<FTransform> Rest;
+	for (const int32 Part : BoneParts) { Rest.Add(FTransform(Man[Part].GetLocation())); }
+	TArray<FTransform> Fitted = Rest;
+	AcWornGarments::TurnArms(Rest, BoneParts, Man, Man, Fitted);
+	for (int32 Bone = 0; Bone < Rest.Num(); ++Bone)
+	{
+		TestTrue(TEXT("the man's own fit stays"), Fitted[Bone].Equals(Rest[Bone], 1e-4));
+	}
+
+	TArray<FTransform> Woman = Man;
+	for (const int32 Part : {10, 11})
+	{
+		const FVector Aim = (Man[Part + 1].GetLocation() - Man[Part].GetLocation()).GetSafeNormal();
+		Woman[Part].SetRotation(FQuat(Aim, FMath::DegreesToRadians(27.0)) * Man[Part].GetRotation());
+	}
+	AcWornGarments::TurnArms(Rest, BoneParts, Woman, Man, Fitted);
+	for (int32 Bone = 0; Bone < Rest.Num(); ++Bone)
+	{
+		// A point beside the arm lies where the retail part carries it.
+		const int32 Part = BoneParts[Bone];
+		const FVector Beside = Rest[Bone].GetLocation() + FVector(3.0, -5.0, -20.0);
+		const FVector Expected = Woman[Part].TransformPosition(Man[Part].InverseTransformPosition(Beside));
+		TestTrue(TEXT("the garment turns with the part under it"),
+			Fitted[Bone].TransformPosition(Rest[Bone].InverseTransformPosition(Beside)).Equals(Expected, 1e-3));
+	}
+
+	// A cap over that elbow rests at its share of both parts' turns, about its own pivot, which both parts carry alike.
+	FAcGarmentHinge Elbow;
+	Elbow.JointShare = 0.5;
+	Elbow.Anchor = Man[11].GetLocation();
+	const FTransform Turn = AcWornGarments::CapTurn(Elbow, Rest, BoneParts, 10, 11, [&Woman](int32 Part) { return Woman[Part]; }, Man);
+	const FQuat UpperTurn = Woman[10].GetRotation() * Man[10].GetRotation().Inverse();
+	const FQuat LowerTurn = Woman[11].GetRotation() * Man[11].GetRotation().Inverse();
+	TestTrue(TEXT("a cap turns by its share"),
+		(Turn.GetRotation() * UpperTurn).Equals(FQuat::Slerp(UpperTurn, LowerTurn, 0.5), 1e-4) &&
+		Turn.TransformPosition(Elbow.Anchor).Equals(Elbow.Anchor, 1e-2));
+	TestTrue(TEXT("a cap on the man's own body stays"), AcWornGarments::CapTurn(Elbow, Rest, BoneParts, 13, 14,
+		[&Man](int32 Part) { return Man[Part]; }, Man).Equals(FTransform::Identity, 1e-3));
+
+	// A garment with joints of its own keeps its fit on the same body.
+	for (FTransform& Joint : Rest) { Joint.AddToTranslation(FVector(0.0, -2.0, 0.0)); }
+	Fitted = Rest;
+	AcWornGarments::TurnArms(Rest, BoneParts, Woman, Man, Fitted);
+	for (int32 Bone = 0; Bone < Rest.Num(); ++Bone)
+	{
+		TestTrue(TEXT("a garment on its own joints is not turned"), Fitted[Bone].Equals(Rest[Bone], 1e-4));
+	}
 	return true;
 }
 

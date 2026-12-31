@@ -362,9 +362,9 @@ public class AcBridge : ModuleRules
 				ExternalDependencies.Add(Path.Combine(ItemSource, Directory, "textures.json"));
 				if (System.IO.Directory.Exists(Path.Combine(ItemSource, Directory, "lod1")))
 					ExternalDependencies.Add(Path.Combine(ItemSource, Directory, "lod1", "textures.json"));
-				foreach (string File in new string[] { "mesh.json", "base-color.png", "normal.png", "roughness.png", "metallic.png",
-					"mail.png", "ao.png", "lod1/base-color.png", "lod1/normal.png", "lod1/roughness.png", "lod1/metallic.png",
-					"lod1/mail.png", "lod1/ao.png" })
+				foreach (string File in new string[] { "mesh.json", "palette.json", "base-color.png", "normal.png", "roughness.png", "metallic.png",
+					"regions-skin-cloth-metal.png", "mail.png", "ao.png", "lod1/base-color.png", "lod1/normal.png", "lod1/roughness.png", "lod1/metallic.png",
+					"lod1/regions-skin-cloth-metal.png", "lod1/mail.png", "lod1/ao.png" })
 				{
 					string Source = Path.Combine(ItemSource, Directory, File);
 					string Baked = File.EndsWith(".png") ? File.Substring(0, File.Length - 4) + ".dds" : null;
@@ -385,8 +385,8 @@ public class AcBridge : ModuleRules
 		// Promoted worn garments and pieces (ADR 0056 section 7) stage the same way, from their home in
 		// SourceArt/Mattekar/Worn (fetched by tools/garments/fetch_payloads.py, ADR 0052) into
 		// Content/Mattekar/WornPayloads, which UAcWornGarments reads. The allowlist mirrors
-		// tools/garments/payload_store.py FILES: a garment's meshes, palette.json, widths.json, male.json and maps (with
-		// the region mask), a piece's maps per level.
+		// tools/garments/payload_store.py FILES: a garment's meshes, palette.json, widths.json, hinges.json, mail.json, male.json, broad.json and
+		// maps (with the region mask), a piece's maps per level.
 		string WornSource = Path.GetFullPath(Path.Combine(ModuleDirectory,
 			"..", "..", "..", "..", "SourceArt", "Mattekar", "Worn"));
 		string WornCatalog = Path.Combine(WornSource, "registrations.json");
@@ -420,8 +420,8 @@ public class AcBridge : ModuleRules
 					throw new BuildException("Invalid worn payload directory: " + Directory);
 				if (!WornDirectories.Add(Directory))
 					continue;
-				List<string> WornFiles = new List<string> { "mesh.json", "palette.json", "widths.json", "male.json",
-					"lod1/mesh.json" };
+				List<string> WornFiles = new List<string> { "mesh.json", "palette.json", "widths.json", "hinges.json", "mail.json", "male.json", "broad.json",
+					"lod1/mesh.json", "lod2/mesh.json", "lod3/mesh.json" };
 				foreach (string Level in new string[] { "", "lod1/" })
 				{
 					if (System.IO.File.Exists(Path.Combine(WornSource, Directory, Level + "textures.json")))

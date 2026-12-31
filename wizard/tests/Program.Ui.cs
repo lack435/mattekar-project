@@ -36,7 +36,7 @@ internal static partial class Program
         @"D:\Users\player\Documents\My Games\Asheron's Call community builds\Mattekar test installs\September 2026\Mattekar",
         FsrVersion, [FsrPath], longPathsEnabled: false)!;
 
-    private static Task InstalledSetupOpensGameDataFolders() => OnUiThread(() =>
+    private static Task InstalledSetupOpensAtEveryChoice() => OnUiThread(() =>
     {
         using TestDirectory root = new();
         PlayerLayout.WriteCurrent(root.Path, "test", NewVersion, OldVersion);
@@ -46,11 +46,36 @@ internal static partial class Program
         PlayerLayout.WriteUpdateSettings(root.Path, new("https://example.test/", "test", true,
             null, null, null, true, [new("retail", "Retail", @"C:\Turbine\Asheron's Call")]));
 
-        MainWindow window = new(new StartOptions { Root = root.Path, GameDataFolders = true });
-        Equal(Visibility.Visible, window.StepDatFolders.Visibility, "installed Setup opens Game data folders");
-        Equal(Visibility.Collapsed, window.StepWelcome.Visibility, "the welcome page is bypassed");
+        // As the front door's --setup starts it (#10469).
+        MainWindow window = new(new StartOptions { Root = root.Path });
+        Equal(Visibility.Visible, window.StepWelcome.Visibility, "installed Setup opens at its first page");
+        Equal(Visibility.Visible, window.ChangeFolderLink.Visibility, "which offers moving the install");
+        Equal(Visibility.Visible, window.WelcomeDatFoldersLink.Visibility, "and its game data folders");
+        window.ShowDatFolders();
+        Equal(Visibility.Visible, window.StepDatFolders.Visibility, "Game data folders opens");
         True(window.AddDatFolderBtn.IsEnabled, "the current version can add folders");
         Equal("retail", (window.DatFolderList.Items[0] as PlayerDatFolder)?.Id, "shows this install's saved DAT folder");
+    });
+
+    private static Task TermsReadAsPlainText()
+    {
+        Equal("Terms\n\n1. Files\n\n- The runtime (a_*.dll, FSR\n  and more), #1",
+              CodexDialog.WithoutMarkdown("# Terms\n\n## 1. Files\n\n- **The runtime** (`a_*.dll`, **FSR\n  and more**), #1"),
+              "headings, bold and code lose their marks");
+        return Task.CompletedTask;
+    }
+
+    private static Task DetailsShowTheNewestLines() => OnUiThread(() =>
+    {
+        MainWindow window = new(new StartOptions());
+        window.Show(2);
+        window.LogBox.Text = string.Join("\n", Enumerable.Range(1, 400).Select(index => $"line {index}"));
+        LayOut(window);
+        window.DetailsBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        LayOut(window);
+        True(window.LogBox.ViewportHeight > 0, "the details have a size");
+        True(window.LogBox.VerticalOffset + window.LogBox.ViewportHeight >= window.LogBox.ExtentHeight - 1,
+             "the details open at the newest lines");
     });
 
     /// <summary>An install whose retail folder is prepared and whose custom folder changed since; returns the
@@ -143,7 +168,7 @@ internal static partial class Program
         using TestDirectory root = new();
         SavedFoldersWithAChangedOne(root.Path);
 
-        MainWindow window = new(new StartOptions { Root = root.Path, GameDataFolders = true });
+        MainWindow window = new(new StartOptions { Root = root.Path });
         window.ShowDatFolders(selected: "custom");
         True(window.PrepareDatFolderBtn.IsEnabled, "a saved folder can be prepared again");
         Contains("Prepare now", window.DatFolderNote.Text, "a changed folder says it needs preparing");
@@ -347,12 +372,12 @@ internal static partial class Program
         yield return ("04-installing", running);
         MainWindow details = Page();
         details.Show(2);
-        details.PhaseText.Text = "Downloading Mattekar: 8,112 of 19,080 files (905 of 2,081 MB)";
+        details.PhaseText.Text = "Downloading Mattekar: 905 of 2,081 MB (8,112 of 19,080 files)";
         details.Bar.Value = 43;
         details.DetailsBtn.Content = "Hide details";
         details.LogBox.Visibility = Visibility.Visible;
         details.LogBox.Text = string.Join("\n", Enumerable.Range(1, 12).Select(
-            index => $"[wizard] download: {index * 700:N0} of 19,080 files ({index * 76}/2081 MB)"));
+            index => $"[wizard] download: {index * 76:N0} of 2,081 MB ({index * 700:N0} of 19,080 files)"));
         yield return ("05-installing-details", details);
         MainWindow worldUpdate = Page();
         worldUpdate.ShowWorldComponentUpdate();
@@ -446,10 +471,12 @@ internal static partial class Program
         yield return ("15-terms-and-licences", CodexDialog.TermsAndLicences());
         yield return ("16-uninstall-prompt", new UninstallPrompt(PlayerLayout.DefaultRoot, hasSettings: true));
         yield return ("17-uninstalling", new UninstallProgress());
-        yield return ("18-uninstalled", UninstallCommand.ResultDialog(PlayerLayout.DefaultRoot, [], [], settingsKept: true));
+        yield return ("18-uninstalled", UninstallCommand.ResultDialog(PlayerLayout.DefaultRoot, [], [], settingsKept: true,
+            passwordsKept: true));
         yield return ("19-uninstalled-with-leftovers", UninstallCommand.ResultDialog(
             PlayerLayout.DefaultRoot, [Path.Combine(PlayerLayout.DefaultRoot, "versions", "2026.09.29.1", "game", "install.lock")],
-            [Path.Combine(PlayerLayout.DefaultRoot, "notes.txt")], settingsKept: false));
+            [Path.Combine(PlayerLayout.DefaultRoot, "notes.txt")], settingsKept: false,
+            passwordsKept: false));
     }
 
     /// <summary>Lays a window's content out at the size the window would give it; returns that size.</summary>

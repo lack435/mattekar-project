@@ -1,6 +1,8 @@
 #include "Util/AcRendererPipelines.h"
 
 #include "AcBridgeLog.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "GlobalShader.h"
 #include "LocalVertexFactory.h"
 #include "MaterialShared.h"
@@ -63,9 +65,64 @@ static FPSOPrecacheRequestResult RequestComputePipeline(const TShaderRef<FShader
 	return {};
 }
 
+// The pass that draws the sky's clouds with their material (#9471).
+static void RequestClouds(const UMaterialInterface& Material)
+{
+	const FMaterialRenderProxy* Proxy = FApp::CanEverRender() && PipelineStateCache::IsPSOPrecachingEnabled()
+		? Material.GetRenderProxy() : nullptr;
+	FShaderType* Type = FShaderType::GetShaderTypeByName(TEXT("FRenderVolumetricCloudRenderViewCS"));
+	if (!Proxy || !Type)
+	{
+		return;
+	}
+	if (Type->GetPermutationCount() != FCloudViewPermutation::PermutationCount)
+	{
+		UE_LOG(LogAcBridge, Warning, TEXT("Clouds: the renderer's permutations changed (%d, %d expected); not compiled ahead"),
+			Type->GetPermutationCount(), FCloudViewPermutation::PermutationCount);
+		return;
+	}
+	ENQUEUE_RENDER_COMMAND(AcRequestCloudPipelines)([Proxy, Type](FRHICommandListImmediate&)
+	{
+		const FMaterial* Resource = Proxy->GetMaterialNoFallback(GMaxRHIFeatureLevel);
+		if (!Resource || !Resource->GetRenderingThreadShaderMap())
+		{
+			return;
+		}
+		// The scene behind the server list has local fog (AcCharacterSceneLights.cpp) and draws first (#10109). In the
+		// world there is none; the second moon's light is on the clouds or not.
+		FCloudViewPermutation LocalFog;
+		LocalFog.Set<FCloudLocalFogVolume>(true);
+		FCloudViewPermutation SecondLight;
+		SecondLight.Set<FCloudSecondLight>(true);
+		for (FCloudViewPermutation Permutation : {LocalFog, FCloudViewPermutation(), SecondLight})
+		{
+			Permutation.Set<FCloudPerSampleTransmittance>(true); // ac.weather.CloudPerSampleTransmittance
+			FMaterialShaderTypes Types;
+			Types.AddShaderType(Type, Permutation.ToDimensionValueId());
+			FMaterialShaders Shaders;
+			TShaderRef<FShader> Shader;
+			if (Resource->TryGetShaders(Types, &FLocalVertexFactory::StaticType, Shaders) && Shaders.TryGetComputeShader(Shader))
+			{
+				RequestComputePipeline(Shader);
+			}
+		}
+	});
+}
+
 void AcRendererPipelines::RequestAtStartup()
 {
 	check(IsInGameThread());
+	if (FApp::CanEverRender() && PipelineStateCache::IsPSOPrecachingEnabled())
+	{
+		const FSoftObjectPath CloudPath(TEXT("/Game/Mattekar/Rendition/Sky/M_AcVolumetricCloud.M_AcVolumetricCloud"));
+		UAssetManager::GetStreamableManager().RequestAsyncLoad(CloudPath, FStreamableDelegate::CreateLambda([CloudPath]()
+		{
+			if (const UMaterialInterface* Clouds = Cast<UMaterialInterface>(CloudPath.ResolveObject()))
+			{
+				RequestClouds(*Clouds);
+			}
+		}));
+	}
 	const FGlobalShaderMap* Shaders = FApp::CanEverRender() && PipelineStateCache::IsPSOPrecachingEnabled()
 		? GetGlobalShaderMap(GMaxRHIShaderPlatform) : nullptr;
 	if (!Shaders)
@@ -145,46 +202,5 @@ void AcRendererPipelines::PutMegaLightsFirst()
 			}
 		}
 		UE_LOG(LogAcBridge, Log, TEXT("[megalights] %d pipelines, %d still to compile: before the engine's others"), MegaLights.Num(), Waiting);
-	});
-}
-
-void AcRendererPipelines::RequestClouds(const UMaterialInterface& Material)
-{
-	check(IsInGameThread());
-	const FMaterialRenderProxy* Proxy = FApp::CanEverRender() && PipelineStateCache::IsPSOPrecachingEnabled()
-		? Material.GetRenderProxy() : nullptr;
-	FShaderType* Type = FShaderType::GetShaderTypeByName(TEXT("FRenderVolumetricCloudRenderViewCS"));
-	if (!Proxy || !Type)
-	{
-		return;
-	}
-	if (Type->GetPermutationCount() != FCloudViewPermutation::PermutationCount)
-	{
-		UE_LOG(LogAcBridge, Warning, TEXT("Clouds: the renderer's permutations changed (%d, %d expected); not compiled ahead"),
-			Type->GetPermutationCount(), FCloudViewPermutation::PermutationCount);
-		return;
-	}
-	ENQUEUE_RENDER_COMMAND(AcRequestCloudPipelines)([Proxy, Type](FRHICommandListImmediate&)
-	{
-		const FMaterial* Resource = Proxy->GetMaterialNoFallback(GMaxRHIFeatureLevel);
-		if (!Resource || !Resource->GetRenderingThreadShaderMap())
-		{
-			return;
-		}
-		// With the second moon's light on the clouds and without it.
-		for (const bool bSecondLight : {false, true})
-		{
-			FCloudViewPermutation Permutation;
-			Permutation.Set<FCloudPerSampleTransmittance>(true); // ac.weather.CloudPerSampleTransmittance
-			Permutation.Set<FCloudSecondLight>(bSecondLight);
-			FMaterialShaderTypes Types;
-			Types.AddShaderType(Type, Permutation.ToDimensionValueId());
-			FMaterialShaders Shaders;
-			TShaderRef<FShader> Shader;
-			if (Resource->TryGetShaders(Types, &FLocalVertexFactory::StaticType, Shaders) && Shaders.TryGetComputeShader(Shader))
-			{
-				RequestComputePipeline(Shader);
-			}
-		}
 	});
 }

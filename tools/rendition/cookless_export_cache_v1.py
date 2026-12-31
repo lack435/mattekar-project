@@ -14,9 +14,11 @@ from functools import lru_cache
 from pathlib import Path
 
 from tools.rendition import activation_v1 as activation
+from tools.rendition import shared_archives_v1 as shared_archives
 from tools.rendition import strict_json
 from tools.rendition import tier_files_v1 as tier_files
 from tools.rendition.activation_v1 import remove_name, replace_name
+from tools.rendition.shared_archives_v1 import same_bytes as _same_bytes
 
 EXPORT_CACHE_SCHEMA = 1
 INPUT_HASH_CACHE_NAME = "input-hash-cache-v1.json"
@@ -115,9 +117,12 @@ class SealedInputHashCache:
             pass
 
 
-def _hash_paths(paths, *, root=None, skip_python=False, memo=None, sealed_cache=None, verify=False):
+def _hash_paths(paths, *, root=None, skip_python=False, memo=None, sealed_cache=None, verify=False,
+                shared=None):
     """Hash file contents plus stable names; directories recursively include every regular file
-    (with skip_python, every one but Python source: _python_closure_fingerprint covers that)."""
+    (with skip_python, every one but Python source: _python_closure_fingerprint covers that).
+    `shared` maps an archive that shares records with another folder's to its cache record: it counts as the
+    full archive datpipe wrote (shared_archives_v1)."""
     files = []
     for value in paths:
         path = Path(value)
@@ -162,6 +167,11 @@ def _hash_paths(paths, *, root=None, skip_python=False, memo=None, sealed_cache=
         name_bytes = name.encode("utf-8")
         digest.update(len(name_bytes).to_bytes(4, "little"))
         digest.update(name_bytes)
+        if shared and path in shared:
+            digest.update(shared_archives.full_bytes(shared[path]).to_bytes(8, "little"))
+            for chunk in shared_archives.full_chunks(path, shared[path]):
+                digest.update(chunk)
+            continue
         digest.update(status.st_size.to_bytes(8, "little"))
         with path.open("rb") as handle:
             while chunk := handle.read(1024 * 1024):
@@ -188,7 +198,9 @@ def verify_cached_step_outputs(step, cached_entry, current_stats, *,
       (in O(1) via ``expected_loose`` or ``output_digests``, or by hashing on disk when absent
       or under repair).
     - ``verify_outputs=True`` (Setup repair) -> hashes every cached output with a known digest
-      and rebuilds any step whose file differs."""
+      and rebuilds any step whose file differs.
+    - An archive that shares another folder's records is checked with its base (shared_archives_v1): the
+      digests known for its name are of the full archive, or of another version's."""
     if cached_entry.get("outputs") != current_stats:
         return False
     expected_loose = expected_loose or {}
@@ -200,10 +212,23 @@ def verify_cached_step_outputs(step, cached_entry, current_stats, *,
         declared_names = {output_name_fn(output) for output in step.outputs}
         if declared_names != set(expected_outputs_sha256):
             return False
+    shared = shared_archives.shared_records({step.label: cached_entry})
     for output in step.outputs:
         table_digest = (
             expected_outputs_sha256[output_name_fn(output)]
             if expected_outputs_sha256 is not None else None)
+        if output in shared:
+            try:
+                usable = (shared_archives.is_intact(output, shared[output], verify=verify_outputs)
+                          and (table_digest is None
+                               or shared_archives.full_sha256(output, shared[output]) == table_digest))
+            except (OSError, ValueError):
+                usable = False
+            if not usable:
+                print(f"[cookless] {step.label}: {output.name} or the records it shares cannot be used; rebuilding",
+                      flush=True)
+                return False
+            continue
         expected_digest = table_digest
         need_hash = False
         expected = expected_loose.get(output)
@@ -454,20 +479,6 @@ def _prior_path(output: Path) -> Path:
     return output.with_name(output.name + ".export-prior")
 
 
-def _same_bytes(first: Path, second: Path) -> bool:
-    """Whether two files hold identical bytes: sizes first, then a chunked compare."""
-    if first.stat().st_size != second.stat().st_size:
-        return False
-    chunk = 1024 * 1024
-    with first.open("rb") as left, second.open("rb") as right:
-        while True:
-            block = left.read(chunk)
-            if block != right.read(chunk):
-                return False
-            if not block:
-                return True
-
-
 def _set_aside_outputs(outputs) -> dict[Path, Path]:
     """Move each declared output to its prior name before the producer runs; return the priors.
 
@@ -521,6 +532,9 @@ def _settle_priors(label, priors) -> bool:
             if identical:
                 replace_name(prior, output)
                 kept += 1
+            elif shared_archives.is_shared(prior):
+                # Compared once the new output shares its records too (shared_archives_v1).
+                replace_name(prior, output.with_name(output.name + shared_archives.PRIOR_SUFFIX))
             else:
                 remove_name(prior, missing_ok=True)
         except OSError as exc:

@@ -202,7 +202,7 @@ void UAcPreWorldDomain::LeaveCreationScene()
 	CreationZoom->Close();
 	if (UAcCharacterSceneDomain* Scene = Subsystem ? Subsystem->GetDomain<UAcCharacterSceneDomain>() : nullptr)
 	{
-		Scene->SetCloseUp(AcCharacterSceneFraming::Usual);
+		Scene->SetCloseUp(AcCharacterSceneFraming::FullFigure);
 		Scene->PointAt(0u);
 	}
 }

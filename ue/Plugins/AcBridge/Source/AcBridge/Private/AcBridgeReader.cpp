@@ -340,12 +340,13 @@ bool FAcBridgeReader::GetWriterPid(uint32& OutPid) const
 }
 
 bool FAcBridgeReader::ReadFrame(AcBridgeFrame& Out, AcAnimationPartFrame* OutParts,
-	AcTranslucencyFrame* OutTranslucency, AcAttachmentFrame* OutAttachments) const
+	AcTranslucencyFrame* OutTranslucency, AcAttachmentFrame* OutAttachments, FAcNativePaletteStamps* OutPalettes) const
 {
 	if (IsNative())
 	{
 		if (!NativeFrame || !CopyPublishedFrame(*NativeFrame, Out, OutParts ? NativeParts.Get() : nullptr, OutParts,
-			nullptr, nullptr, OutAttachments ? NativeAttachments.Get() : nullptr, OutAttachments))
+			nullptr, nullptr, OutAttachments ? NativeAttachments.Get() : nullptr, OutAttachments,
+			NativeOriginalView ? &NativeOriginalView->Palettes : nullptr, OutPalettes))
 		{
 			return false;
 		}
@@ -359,6 +360,10 @@ bool FAcBridgeReader::ReadFrame(AcBridgeFrame& Out, AcAnimationPartFrame* OutPar
 			FMemory::Memcpy(OutTranslucency->objects, NativeTranslucency->objects, Count * sizeof(AcObjectTranslucency));
 		}
 		return true;
+	}
+	if (OutPalettes)
+	{
+		*OutPalettes = {}; // The retail client does not number its palettes.
 	}
 	if (Shared == nullptr)
 	{
@@ -416,7 +421,8 @@ bool FAcBridgeReader::ReadFrame(AcBridgeFrame& Out, AcAnimationPartFrame* OutPar
 bool FAcBridgeReader::CopyPublishedFrame(const AcBridgeFrame& Source, AcBridgeFrame& Out,
 	const AcAnimationPartFrame* SourceParts, AcAnimationPartFrame* OutParts,
 	const AcTranslucencyFrame* SourceTranslucency, AcTranslucencyFrame* OutTranslucency,
-	const AcAttachmentFrame* SourceAttachments, AcAttachmentFrame* OutAttachments)
+	const AcAttachmentFrame* SourceAttachments, AcAttachmentFrame* OutAttachments,
+	const FAcNativePaletteStamps* SourcePalettes, FAcNativePaletteStamps* OutPalettes)
 {
 	// Same seqlock contract as AcBridge_TryRead (ac_bridge_protocol.h), copying the published
 	// prefix of every array instead of the whole 6.5 MB struct. Every count is taken from the
@@ -440,7 +446,14 @@ bool FAcBridgeReader::CopyPublishedFrame(const AcBridgeFrame& Source, AcBridgeFr
 	CopyPublished(Out.overrides, Source.overrides, Out.header.override_count);
 	CopyPublished(Out.part_swaps, Source.part_swaps, Out.header.part_swap_count);
 	CopyPublished(Out.pal_shifts, Source.pal_shifts, Out.header.pal_shift_count);
-	CopyPublished(Out.palettes, Source.palettes, Out.header.palette_count);
+	const uint32 PaletteCount = FMath::Min<uint32>(Out.header.palette_count, AC_BRIDGE_MAX_PALETTES);
+	for (uint32 Slot = 0; Slot < PaletteCount; ++Slot)
+	{
+		if (!OutPalettes || !OutPalettes->TakeSlot(Slot, SourcePalettes ? SourcePalettes->Slots[Slot] : 0))
+		{
+			FMemory::Memcpy(&Out.palettes[Slot], &Source.palettes[Slot], sizeof(AcPalette));
+		}
+	}
 	FMemory::Memcpy(&Out.radar, &Source.radar, offsetof(AcRadarFrame, contacts));
 	CopyPublished(Out.radar.contacts, Source.radar.contacts, Out.radar.contact_count);
 	FMemory::Memcpy(&Out.weather, &Source.weather, sizeof(AcWeather));

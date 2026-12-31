@@ -100,7 +100,7 @@ void UAcLightingController::SpawnGradeVolumes(UWorld& World)
 
 	// Scene-wide exposure + tonemap authority (ADR 0041). Unbound so it grades EVERY view, not
 	// just the follow camera's: the follow ACameraActor's component post-process only applies
-	// while it is the view target, so pressing F8 (eject to the editor spectator/debug camera)
+	// while it is the view target, so pressing Shift+F8 (eject to the editor spectator/debug camera)
 	// used to drop the world exposure. Owning the bounded automatic/manual policy and filmic
 	// curve here keeps the ejected view matched to the possessed one. The
 	// constant tonemap block is set once here; UpdateSceneExposure re-applies the live EV + bloom

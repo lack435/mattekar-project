@@ -17,7 +17,7 @@ from runtime_content_archive import (  # noqa: E402
     ALIGNMENT,
     ENTRY,
     ENTRY_BYTES,
-    GENERATOR_CONTRACT,
+    GENERATOR_CONTRACTS,
     HEADER_BYTES,
     MAGIC,
 )
@@ -135,7 +135,7 @@ def _archive_bytes(records: list[tuple[int, int, int, bytes]], source_identity: 
         data_offset, len(output) - data_offset, len(records),
     )
     header[72:104] = source_identity
-    header[104:136] = hashlib.sha256(GENERATOR_CONTRACT).digest()
+    header[104:136] = hashlib.sha256(GENERATOR_CONTRACTS[0]).digest()
     header[136:168] = hashlib.sha256(index).digest()
     header[168:200] = hashlib.sha256(output[data_offset:]).digest()
     header[200:232] = hashlib.sha256(header[:200]).digest()

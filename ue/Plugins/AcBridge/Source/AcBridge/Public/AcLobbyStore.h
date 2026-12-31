@@ -100,6 +100,8 @@ namespace AcLobbyStore
 	/** A host the client can be pointed at: a DNS name or IPv4 address, no port, no spaces. */
 	bool IsValidHost(const FString& Host);
 	bool IsValidPort(int32 Port);
+	/** The port nearly every server uses: what a new server's form starts with. */
+	constexpr int32 DefaultPort = 9000;
 	/** An http or https URL with a host and no spaces (all a link button opens). */
 	bool IsOfferableLink(const FString& Url);
 	/** A new id: a GUID, lower case with hyphens. */

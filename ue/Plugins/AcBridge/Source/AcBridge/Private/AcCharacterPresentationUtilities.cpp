@@ -7,6 +7,22 @@
 namespace AcCharacterPresentationPrivate
 {
 
+	uint32 ItemRecolorSignature(const UStaticMesh* Mesh, uint32 WeenieClassId, bool bHasPalette, uint32 PaletteHash,
+		const TArray<int32>* OverrideIndices, const AcBridgeFrame& Frame)
+	{
+		uint32 Signature = HashCombine(GetTypeHash(Mesh), HashCombine(PaletteHash, bHasPalette ? 1u : 0u));
+		Signature = HashCombine(Signature, WeenieClassId);
+		if (OverrideIndices)
+		{
+			for (const int32 Index : *OverrideIndices)
+			{
+				const AcTextureOverride& Override = Frame.overrides[Index];
+				Signature = HashCombine(Signature, HashCombine(Override.old_tex, Override.new_tex));
+			}
+		}
+		return Signature;
+	}
+
 	uint32 OverrideSetSignature(uint32 SetupId, const TArray<int32>& OverrideIndices,
 		const AcBridgeFrame* Frame)
 	{

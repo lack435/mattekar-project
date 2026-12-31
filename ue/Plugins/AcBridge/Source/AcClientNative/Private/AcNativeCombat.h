@@ -67,6 +67,8 @@ public:
 	AcCombatBar MakeBar(AcCore::ECombatMode Mode, double Now, uint64 PlayerOptionBits,
 		std::optional<float> JumpCharge) const;
 	bool IsAttacking() const { return bAttackInProgress; }
+	/** Whom the player attacks, or did until moments ago; else 0. */
+	uint32 GetRecentAttackTarget(double Now) const { return Now <= LastAttackLiveAt + RecentAttackSeconds ? LastAttack.TargetId : 0u; }
 	/** The attack is to be cancelled at the next Advance. */
 	bool IsCancelPending() const { return bCancelPending; }
 	// How long ago the server started the attack under way; 0 with none.
@@ -159,6 +161,10 @@ private:
 	std::optional<float> PluginPower;
 	float HeldRepeatCharge = 0.0f;
 	AcCore::FTargetedAttack LastAttack{};
+	// When LastAttack was last sent, under way or repeating.
+	double LastAttackLiveAt = 0.0;
+	// An arrow can land this long after its attack is done.
+	static constexpr double RecentAttackSeconds = 5.0;
 	// The melee follow-up waits for the server to start the charged swing.
 	std::optional<FSliderFollowUp> SliderFollowUp;
 	// A charged attack ready to go, kept while the server's pause after a swing lasts.

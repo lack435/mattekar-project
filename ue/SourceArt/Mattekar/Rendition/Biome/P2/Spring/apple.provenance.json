@@ -1,16 +1,16 @@
 {
-    "asset_id":  "apple-blossom",
-    "authors":  [
-                    "Mattekar project contributors"
-                ],
-    "spdx_license":  "MIT",
-    "provenance":  "ProjectAuthored",
-    "source_files":  [
-                         "scripts/blender/generate_orchard_apple.py",
-                         "scripts/blender/generate_spring_crown.py",
-                         "scripts/blender/pack_spring_crown.py"
-                     ],
-    "payloads":  {
-                     "apple-blossom.json":  "c0168a17a409221ee87be59e83ac8f52feb4c55c9e08a0565a053203bc747d43"
-                 }
+    "asset_id": "apple-blossom",
+    "authors": [
+        "Mattekar project contributors"
+    ],
+    "spdx_license": "MIT",
+    "provenance": "ProjectAuthored",
+    "source_files": [
+        "scripts/blender/generate_orchard_apple.py",
+        "scripts/blender/generate_spring_crown.py",
+        "scripts/blender/pack_spring_crown.py"
+    ],
+    "payloads": {
+        "apple-blossom.json": "969846df5ac4020ed98900d30643b08dac6515cf489f9c6d97f5c15fc2360b45"
+    }
 }

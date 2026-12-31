@@ -4,6 +4,17 @@
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/SkeletalMeshComponent.h"
 
+// PartNN, built once per part: every held item asks each frame.
+static FName AcPartBoneName(uint32 Part)
+{
+	static TMap<uint32, FName> Names;
+	if (const FName* Name = Names.Find(Part))
+	{
+		return *Name;
+	}
+	return Names.Add(Part, FName(*FString::Printf(TEXT("Part%02u"), Part)));
+}
+
 void UAcCharacterPresentationDomain::SeatAttachments(const FAcCoherentPresentationFrameV1& Presentation)
 {
 	if (!Mirror)
@@ -42,8 +53,7 @@ void UAcCharacterPresentationDomain::SeatAttachments(const FAcCoherentPresentati
 		FTransform PartWorld = Parent->GetActorTransform();
 		if (Attachment.ParentPart < static_cast<uint32>(AcRigBoneCount(*Mesh) - 1))
 		{
-			const FName BoneName(*FString::Printf(TEXT("Part%02u"), Attachment.ParentPart));
-			const int32 BoneIndex = Component->GetBoneIndex(BoneName);
+			const int32 BoneIndex = Component->GetBoneIndex(AcPartBoneName(Attachment.ParentPart));
 			if (BoneIndex == INDEX_NONE)
 			{
 				continue;

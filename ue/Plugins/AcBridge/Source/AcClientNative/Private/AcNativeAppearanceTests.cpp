@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcNativePaletteStamps.h"
 #include "AcNativeWorldFrame.h"
 #include "AcCore/AcShadowState.h"
 #include "Containers/Map.h"
@@ -353,6 +354,7 @@ bool FAcNativeKeptLooksTest::RunTest(const FString& Parameters)
 	TUniquePtr<FAcNativeAppearance> Kept = MakeUnique<FAcNativeAppearance>();
 	TUniquePtr<AcBridgeFrame> Frame = MakeUnique<AcBridgeFrame>();
 	TUniquePtr<AcBridgeFrame> Expected = MakeUnique<AcBridgeFrame>();
+	FAcNativePaletteStamps Stamps; // Frame's: the kept reader writes only the palettes Frame does not hold.
 	// The one kept reader against one that has never seen the object, in this state of the world.
 	auto PublishesLikeNew = [&](const TCHAR* What)
 	{
@@ -363,7 +365,7 @@ bool FAcNativeKeptLooksTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		Kept->Apply(*World, DatDirectory, *Frame);
+		Kept->Apply(*World, DatDirectory, *Frame, &Stamps);
 		New.Apply(*World, DatDirectory, *Expected);
 		const auto& Header = Expected->header;
 		TestEqual(What, Frame->header.palette_count, Header.palette_count);
@@ -400,6 +402,16 @@ bool FAcNativeKeptLooksTest::RunTest(const FString& Parameters)
 	PublishesLikeNew(TEXT("first sight"));
 	TestEqual(TEXT("the player and one part draw the palette"), Frame->header.pal_shift_count, 2u);
 	PublishesLikeNew(TEXT("nothing changed"));
+	{
+		const uint32 Color = Frame->palettes[1].colors[8];
+		Frame->palettes[1].colors[8] = ~Color;
+		uint16 Teleport = 0;
+		TestTrue(TEXT("world builds"), AcBuildNativeWorldFrame(*World, 100, *Frame, Teleport));
+		Kept->Apply(*World, DatDirectory, *Frame, &Stamps);
+		TestEqual(TEXT("a palette the frame holds is not written again"), Frame->palettes[1].colors[8], ~Color);
+		Kept->Apply(*World, DatDirectory, *Frame);
+		TestEqual(TEXT("one it is not known to hold is"), Frame->palettes[1].colors[8], Color);
+	}
 
 	TestTrue(TEXT("clothes message"), Describe(2, {}, {1, 2, 0}));
 	PublishesLikeNew(TEXT("clothes"));
@@ -414,13 +426,17 @@ bool FAcNativeKeptLooksTest::RunTest(const FString& Parameters)
 	PublishesLikeNew(TEXT("texture"));
 	TestEqual(TEXT("the new texture shows"), Kept->AppliedTextureChanges(World->GetObjects().at(200), DatDirectory).size(), size_t(1));
 
+	TestTrue(TEXT("a creature drawn before it"), ConsumePaletteObject(*World, 150, Gfx, 2));
+	PublishesLikeNew(TEXT("palettes move to other slots"));
+	TestEqual(TEXT("the dyed creature's is in the next slot"), Frame->palettes[2].colors[8], 0xFF030001u);
+
 	TestTrue(TEXT("undressed message"), Describe(3, {}, {}));
 	PublishesLikeNew(TEXT("undressed"));
 	TestEqual(TEXT("the clothes are gone"), Frame->header.part_swap_count, 0u);
 
 	TestTrue(TEXT("another model"), ConsumePaletteObject(*World, 200, Setup + 1, 3));
 	PublishesLikeNew(TEXT("model"));
-	TestEqual(TEXT("all three parts of the new model"), Frame->header.pal_shift_count, 4u);
+	TestEqual(TEXT("all three parts of the new model"), Frame->header.pal_shift_count, 5u);
 
 	// A recall or a new session: the same IDs in a world state of their own, read by the same worker.
 	World.Emplace();

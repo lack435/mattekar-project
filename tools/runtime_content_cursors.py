@@ -36,6 +36,7 @@ from runtime_content_archive import (
     HEADER_BYTES,
     MAGIC,
     ArchiveError,
+    read_payload,
     validate_archive,
 )
 
@@ -106,16 +107,15 @@ def _read_records(path: Path) -> tuple[dict[int, _Record], list[_Record], bytes]
         ordered: list[_Record] = []
         for number in range(record_count):
             fields = ENTRY.unpack_from(index, number * ENTRY_BYTES)
-            kind, _flags, source_id, variant, _codec, offset, stored_bytes = fields[:7]
-            payload_hash = fields[10]
+            kind, _flags, source_id, variant = fields[:4]
             if kind != 1:
                 raise CursorArchiveError(
                     f"record {number} is kind {kind}, not a Texture2D cursor record")
             if variant != 0:
                 raise CursorArchiveError(
                     f"record {number} (ordinal {source_id}) is at archive variant {variant}, not 0")
-            file.seek(offset)
-            payload = file.read(stored_bytes)
+            payload = read_payload(file, fields)
+            payload_hash = hashlib.sha256(payload).digest()
             if len(payload) < 24 or payload[:4] != b"ACTX":
                 raise CursorArchiveError(f"record {number} is not an ACTX payload")
             pixel_format = struct.unpack_from("<I", payload, 12)[0]

@@ -961,13 +961,13 @@ bool UAcInventoryDomain::GiveItemToSelectedTarget(int64 Iid, int32 Quantity,
 	{
 		return false;
 	}
-	const FAcUiSelection& Selection = UiModel->GetSelection();
-	if (!Selection.bValid || !Selection.bHasTarget)
+	const int64 TargetIid = GetSelectedGiveTargetIid();
+	if (TargetIid == 0)
 	{
 		return false;
 	}
 	FAcUiInventoryTransferRequest Request = Model->MakeTransferRequest(
-		EAcInventoryTransferAction::Give, Iid, Selection.SelectedIid, Quantity);
+		EAcInventoryTransferAction::Give, Iid, TargetIid, Quantity);
 	Request.bForceProtected = bForceProtected;
 	Request.bConfirmed = bConfirmed;
 	return SubmitTransferRequest(Request);
@@ -994,8 +994,14 @@ int64 UAcInventoryDomain::GetSelectedGiveTargetIid() const
 		return 0;
 	}
 	const FAcUiSelection& Selection = UiModel->GetSelection();
-	return Selection.bValid && Selection.bHasTarget
-		? Selection.SelectedIid : 0;
+	if (!Selection.bValid || !Selection.bHasTarget)
+	{
+		return 0;
+	}
+	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	const bool bNobody = Lobby && Lobby->IsNativeBackend() &&
+		!Lobby->CanNativeBeOfferedItems(static_cast<uint32>(Selection.SelectedIid));
+	return bNobody ? 0 : Selection.SelectedIid;
 }
 
 UAcBridgeInput* UAcInventoryDomain::GetGamepadInUse() const

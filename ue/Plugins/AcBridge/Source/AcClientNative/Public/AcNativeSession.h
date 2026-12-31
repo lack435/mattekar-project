@@ -107,6 +107,8 @@ public:
 	bool IsAimTarget(uint32 SourceId, uint32 TargetId, bool bAllowCarried = false) const;
 	/** #9506: AcCore::IsGiveTarget for someone who stands in the world. */
 	bool IsGiveTarget(uint32 TargetId) const;
+	/** #10470: AcCore::CanBeOfferedItems. */
+	bool CanBeOfferedItems(uint32 TargetId) const;
 	/** Whether the object stands or lies in the world, with nobody carrying or wearing it. */
 	bool IsPlaced(uint32 ObjectId) const;
 	uint32 GetPlayerObjectId() const;

@@ -142,9 +142,14 @@ public sealed class UninstallEntry
                 AttributesToSkip = FileAttributes.ReparsePoint,
                 IgnoreInaccessible = true,
             };
+            HashSet<(uint, ulong)> counted = [];
             foreach (FileInfo file in new DirectoryInfo(directory).EnumerateFiles("*", walk))
             {
-                cache += file.Length;
+                // A further folder's cache names the default folder's archives too (SharedArchives).
+                if (file.Extension != ".accontent" || SharedArchives.FileIdentity(file.FullName) is not { } identity || counted.Add(identity))
+                {
+                    cache += SharedArchives.BytesOnDisk(file);
+                }
             }
         }
         return releaseBytes + cache;
@@ -175,8 +180,9 @@ public sealed class UninstallEntry
 /// <param name="Foreign">Entries at the root that are not Mattekar's: never touched.</param>
 /// <param name="SettingsKept">Saved\ or MattekarHost.cfg stayed at the root, as asked.</param>
 /// <param name="Pending">The folder this uninstaller runs from, removed once it exits, or null.</param>
+/// <param name="PasswordsKept">Windows still has, or may have, passwords saved for this install.</param>
 public sealed record UninstallResult(string? Refusal, IReadOnlyList<string> Left, IReadOnlyList<string> Foreign,
-                                     bool SettingsKept, string? Pending)
+                                     bool SettingsKept, string? Pending, bool PasswordsKept = false)
 {
     public bool Complete => Refusal is null && Left.Count == 0;
 }
@@ -184,8 +190,8 @@ public sealed record UninstallResult(string? Refusal, IReadOnlyList<string> Left
 /// <summary>
 /// Removes an ADR 0047 install (setup --uninstall). Only what Mattekar puts at the root is
 /// removed -- the front door, current.json, update.json, the logs, versions\ (sealed and
-/// hardlinked Local sets included) and cache\ -- plus, when asked, the player's Saved\ and
-/// MattekarHost.cfg; anything else at the root is left, and the root goes only once it is empty.
+/// hardlinked Local sets included) and cache\ -- plus, when asked, the player's Saved\,
+/// Login\, MattekarHost.cfg and the passwords Windows keeps for this install; anything else at the root is left, and the root goes only once it is empty.
 /// The Apps &amp; Features entry goes too, and the Start-menu shortcut while it still starts this install.
 /// The Asheron's Call install and its DATs are never under the root, so they are never touched.
 /// Nothing is removed while setup, the game, a host or anything else runs from the install.
@@ -203,7 +209,7 @@ public static class Uninstaller
         PlayerLayout.FoldersLogFileName, PlayerLayout.PreviousFoldersLogFileName,
         WaitingFolders.WantedFileName, WaitingFolders.WantedFileName + WaitingFolders.DoneSuffix,
         "update-check.log", "frontdoor.log", SystemCheck.CacheFileName,
-        InstallMove.FileName, InstallMove.FileName + ".tmp", InstallMove.LogFileName,
+        InstallMove.FileName, InstallMove.FileName + ".tmp", InstallMove.LogFileName, InstallMove.PlayedFileName,
         PlayerLayout.FrontDoorName + ".new",
     ];
 
@@ -340,6 +346,19 @@ public static class Uninstaller
         {
             TryDeleteDirectory(root, left);
         }
+        if (removeSettings)
+        {
+            try
+            {
+                int passwords = LoginCredentials.RemoveAll(root);
+                log($"removed {passwords:N0} saved password{(passwords == 1 ? "" : "s")}");
+            }
+            catch (IOException exception)
+            {
+                log(exception.Message);
+                left.Add("your saved passwords (in Windows Credential Manager)");
+            }
+        }
         try
         {
             entry.Remove(root);
@@ -383,7 +402,7 @@ public static class Uninstaller
         {
             log($"left {path}: not Mattekar's");
         }
-        return new UninstallResult(null, left, foreign, settingsKept, running);
+        return new UninstallResult(null, left, foreign, settingsKept, running, !removeSettings && LoginCredentials.MayHaveAny(root));
     }
 
     /// <summary>

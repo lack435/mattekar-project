@@ -2,12 +2,17 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AcSeasonDomain.h"
 #include "AcSpringPetalDomain.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "Containers/Map.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
+#include "Engine/World.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "HAL/PlatformTime.h"
 #include "Util/AcSeasonVegetation.h"
 
@@ -565,6 +570,185 @@ bool FAcMoundLeavesTest::RunTest(const FString&)
 		bSawVioletPetal |= (Bit.MoundLeafKind == 2);
 	}
 	TestTrue(TEXT("violet burst mixes leaves and petals"), bSawVioletLeaf && bSawVioletPetal);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSpringOrchardBlossomDistanceTest,
+	"Mattekar.Seasons.SpringPetals.OrchardBlossomDistance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcSpringOrchardBlossomDistanceTest::RunTest(const FString&)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("transient world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+	};
+
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (!TestNotNull(TEXT("engine sphere"), Sphere))
+	{
+		return false;
+	}
+
+	UAcSpringPetalDomain* Domain = NewObject<UAcSpringPetalDomain>(World);
+	Domain->BlossomMesh = Sphere;
+	const uint32 FarBlock = 0x7D63u;
+	const FTransform FarTreeTransform(FRotator(0.0, 42.0, 0.0), FVector(15000.0, 0.0, 1200.0), FVector(1.25));
+	auto GatherFarTree = [&FarTreeTransform](uint32 Word, TArray<UAcSpringPetalDomain::FBlossomPlacement>& Out)
+	{
+		if (Word == 0x7D63u)
+		{
+			UAcSpringPetalDomain::FBlossomPlacement& Entry = Out.AddDefaulted_GetRef();
+			Entry.Transform = FarTreeTransform;
+			Entry.Window = 1.0f;
+			Entry.HostHash = 0x10459ull;
+		}
+	};
+	auto NoOpStyle = [](UInstancedStaticMeshComponent&, uint32) {};
+
+	// Spring: a tree 150 m away gets a per-landblock blossom instance at its own transform.
+	const TSet<uint32> LoadedBlocks = {FarBlock};
+	Domain->SyncBlossomBlocks(*World, /*bSpring=*/true, LoadedBlocks, GatherFarTree, NoOpStyle);
+	TestEqual(TEXT("spring allocates one blossom block for the 150 m tree"), Domain->BlockBlossoms.Num(), 1);
+	TestEqual(TEXT("spring fits one blossom instance"), Domain->CountFittedBlossoms(), 1);
+	if (const UAcSpringPetalDomain::FBlockBlossom* Slot = Domain->BlockBlossoms.Find(FarBlock);
+		TestNotNull(TEXT("blossom slot exists"), Slot) &&
+		TestNotNull(TEXT("blossom instanced component exists"), Slot->Component.Get()))
+	{
+		TestEqual(TEXT("component holds one instance"), Slot->Component->GetInstanceCount(), 1);
+		FTransform Actual = FTransform::Identity;
+		TestTrue(TEXT("instance transform readable"), Slot->Component->GetInstanceTransform(0, Actual, true));
+		TestTrue(TEXT("instance sits at the 150 m host location"),
+			Actual.GetLocation().Equals(FarTreeTransform.GetLocation(), 0.5));
+		TestTrue(TEXT("instance keeps the host scale"),
+			Actual.GetScale3D().Equals(FarTreeTransform.GetScale3D(), 0.001));
+		TestEqual(TEXT("per-instance bloom window float"), Slot->Component->NumCustomDataFloats, 1);
+		if (TestTrue(TEXT("custom data populated"), Slot->Component->PerInstanceSMCustomData.Num() >= 1))
+		{
+			TestEqual(TEXT("bloom window stored in custom data 0"),
+				Slot->Component->PerInstanceSMCustomData[0], 1.0f);
+		}
+	}
+
+	// Summer: nothing allocated outside Spring.
+	Domain->SyncBlossomBlocks(*World, /*bSpring=*/false, LoadedBlocks, GatherFarTree, NoOpStyle);
+	TestEqual(TEXT("summer clears all blossom blocks"), Domain->BlockBlossoms.Num(), 0);
+	TestEqual(TEXT("summer fits zero blossoms"), Domain->CountFittedBlossoms(), 0);
+	TestNull(TEXT("summer destroys blossom rig"), Domain->BlossomRig.Get());
+
+	// Spring again, rebase world origin, then stream a second block post-rebase:
+	// both pre-rebase and post-rebase blossom instances must sit at their host world transforms.
+	Domain->SyncBlossomBlocks(*World, /*bSpring=*/true, LoadedBlocks, GatherFarTree, NoOpStyle);
+	TestEqual(TEXT("returning to spring restores the 150 m blossom"), Domain->CountFittedBlossoms(), 1);
+	const FIntVector RebaseDelta(800000, -1500000, 0);
+	TestTrue(TEXT("world origin rebases"), World->SetNewWorldOrigin(FIntVector(-RebaseDelta.X, -RebaseDelta.Y, 0)));
+	const uint32 SecondBlock = 0x7D64u;
+	const FTransform PostRebaseTree(FRotator::ZeroRotator, FVector(-12000.0, 5000.0, 1200.0), FVector(1.0));
+	auto GatherBoth = [&FarTreeTransform, &RebaseDelta, &PostRebaseTree](uint32 Word, TArray<UAcSpringPetalDomain::FBlossomPlacement>& Out)
+	{
+		if (Word == 0x7D63u)
+		{
+			UAcSpringPetalDomain::FBlossomPlacement& Entry = Out.AddDefaulted_GetRef();
+			Entry.Transform = FTransform(FarTreeTransform.GetRotation(),
+				FarTreeTransform.GetLocation() + FVector(RebaseDelta), FarTreeTransform.GetScale3D());
+			Entry.Window = 1.0f;
+			Entry.HostHash = 0x10459ull;
+		}
+		else if (Word == 0x7D64u)
+		{
+			UAcSpringPetalDomain::FBlossomPlacement& Entry = Out.AddDefaulted_GetRef();
+			Entry.Transform = PostRebaseTree;
+			Entry.Window = 1.0f;
+			Entry.HostHash = 0x1045Aull;
+		}
+	};
+	const TSet<uint32> TwoBlocks = {FarBlock, SecondBlock};
+	Domain->SyncBlossomBlocks(*World, /*bSpring=*/true, TwoBlocks, GatherBoth, NoOpStyle);
+	TestEqual(TEXT("post-rebase sync holds both blocks"), Domain->BlockBlossoms.Num(), 2);
+	if (const UAcSpringPetalDomain::FBlockBlossom* Slot2 = Domain->BlockBlossoms.Find(SecondBlock);
+		TestNotNull(TEXT("post-rebase block exists"), Slot2) &&
+		TestNotNull(TEXT("post-rebase component exists"), Slot2->Component.Get()))
+	{
+		FTransform Actual2 = FTransform::Identity;
+		TestTrue(TEXT("post-rebase instance readable"), Slot2->Component->GetInstanceTransform(0, Actual2, true));
+		TestTrue(TEXT("post-rebase instance sits at its host location without rebase offset"),
+			Actual2.GetLocation().Equals(PostRebaseTree.GetLocation(), 0.5));
+	}
+
+	// Unload all blocks: unloading removes every blossom instance and destroys the rig.
+	const TSet<uint32> EmptyBlocks;
+	Domain->SyncBlossomBlocks(*World, /*bSpring=*/true, EmptyBlocks, GatherBoth, NoOpStyle);
+	TestEqual(TEXT("unloading the block removes the blossom block"), Domain->BlockBlossoms.Num(), 0);
+	TestEqual(TEXT("unloading the block removes the blossom instance"), Domain->CountFittedBlossoms(), 0);
+	TestNull(TEXT("empty blossom rig is destroyed"), Domain->BlossomRig.Get());
+
+	// Autumn -> Spring transition: Clear() leaves LeafMesh intact on the reused rig, so GatherCrowns
+	// and FindLocalShoots must still gather Spring blossom crowns and blossom shoots independently of LeafMesh.
+	TestTrue(TEXT("restore zero world origin for gather check"), World->SetNewWorldOrigin(FIntVector::ZeroValue));
+	UAcSeasonDomain* Season = NewObject<UAcSeasonDomain>(World);
+	FAcSeasonInputs SeasonInputs;
+	SeasonInputs.bAvailable = true;
+	SeasonInputs.bRemasteredWorldArt = true;
+	SeasonInputs.Setting = EAcSeason::Autumn;
+	Season->PublishInputsForTesting(SeasonInputs);
+	Domain->Season = Season;
+	TestTrue(TEXT("autumn rig creates LeafMesh"), Domain->EnsureRig(*World));
+	TestNotNull(TEXT("autumn rig retains LeafMesh"), Domain->LeafMesh.Get());
+	Domain->Clear();
+	TestNotNull(TEXT("Clear keeps LeafMesh loaded"), Domain->LeafMesh.Get());
+
+	SeasonInputs.Setting = EAcSeason::Spring;
+	Season->PublishInputsForTesting(SeasonInputs);
+	TestTrue(TEXT("spring reuses rig alongside retained LeafMesh"), Domain->EnsureRig(*World));
+	TestNotNull(TEXT("retained LeafMesh still present in spring"), Domain->LeafMesh.Get());
+
+	UStaticMesh* CrownWithSocket = DuplicateObject<UStaticMesh>(Sphere, World);
+	UStaticMeshSocket* ShootSocket = NewObject<UStaticMeshSocket>(CrownWithSocket);
+	ShootSocket->SocketName = TEXT("Shoot_00");
+	ShootSocket->RelativeLocation = FVector(12.0, -8.0, 40.0);
+	ShootSocket->Tag = TEXT("phase=0.25 opening=0.0");
+	CrownWithSocket->AddSocket(ShootSocket);
+	Domain->BlossomMesh = CrownWithSocket;
+
+	// Seed the leaf shoot cache for the same mesh first to verify blossom shoots stay isolated.
+	const TArray<AcSpringPetals::FShoot>& LeafShoots = Domain->FindLocalShoots(*CrownWithSocket, /*bLeafMode=*/true);
+	TestTrue(TEXT("leaf shoot mode computes canopy shoots"), !LeafShoots.IsEmpty());
+
+	const uint32 NearBlock = 0x7D64u;
+	constexpr double BlockSizeCm = 192.0 * 100.0;
+	const FVector NearTreeLoc(0x7D * BlockSizeCm + 5000.0, -(0x64 * BlockSizeCm + 5000.0), 1200.0);
+	const FTransform NearTreeTransform(FRotator::ZeroRotator, NearTreeLoc, FVector(1.0));
+	auto GatherNearTree = [&NearTreeTransform](uint32 Word, TArray<UAcSpringPetalDomain::FBlossomPlacement>& Out)
+	{
+		if (Word == 0x7D64u)
+		{
+			UAcSpringPetalDomain::FBlossomPlacement& Entry = Out.AddDefaulted_GetRef();
+			Entry.Transform = NearTreeTransform;
+			Entry.Window = 1.0f;
+			Entry.HostHash = 0x1045Bull;
+		}
+	};
+	Domain->SyncBlossomBlocks(*World, /*bSpring=*/true, {NearBlock}, GatherNearTree, NoOpStyle);
+	TArray<AcSpringPetals::FCrown> Gathered;
+	Domain->GatherCrowns(*World, NearTreeLoc - FVector(800.0, 0.0, 0.0), FVector(1.0, 0.0, 0.0), Gathered,
+		/*bRequireRecentlyRendered=*/false);
+	TestEqual(TEXT("spring gather finds the orchard crown even with LeafMesh retained"), Gathered.Num(), 1);
+	if (Gathered.Num() == 1)
+	{
+		TestFalse(TEXT("gathered spring crown has no autumn LeafTurn"), Gathered[0].LeafTurn.IsSet());
+		TestTrue(TEXT("gathered spring crown has positive bloom"), Gathered[0].Bloom > 0.0f);
+		TestEqual(TEXT("gathered spring crown uses the authored blossom Shoot_00 socket"), Gathered[0].Shoots.Num(), 1);
+		if (Gathered[0].Shoots.Num() == 1)
+		{
+			TestTrue(TEXT("shoot matches authored socket world location"),
+				Gathered[0].Shoots[0].Location.Equals(NearTreeTransform.TransformPosition(ShootSocket->RelativeLocation), 0.1));
+		}
+	}
 	return true;
 }
 

@@ -83,6 +83,8 @@ public:
 	/** Change presentation and update the preprocessor hit region synchronously. */
 	void SetMapPresentationVisible(bool bVisible);
 	bool IsMapPointerBlockingRegistered() const;
+	/** The dungeon's map, else Dereth's. */
+	void ShowMapTab(bool bDungeon);
 #if WITH_EDITOR
 	/** Run the real Slate surface handlers against this constructed window. */
 	bool RunPointerAcceptanceProbe(FString& OutResult);
@@ -193,8 +195,6 @@ private:
 	FText DungeonTitle() const;
 	UFUNCTION()
 	void HandleMapTabSelected(int32 TabIndex);
-	/** The dungeon's map, else Dereth's. */
-	void ShowMapTab(bool bDungeon);
 	void DescribeDungeonView(FAcGamepadWindow::FView& Out);
 	/** A gamepad's way back to the player, on whichever map shows the player now. */
 	void GoToPlayer();

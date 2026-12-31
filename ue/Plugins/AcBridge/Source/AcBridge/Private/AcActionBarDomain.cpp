@@ -10,6 +10,7 @@
 #include "AcBridgeSubsystem.h"
 #include "AcUiWindowManager.h"
 #include "AcFrameContext.h"
+#include "AcHudVisibility.h"
 #include "AcInventoryDomain.h"
 #include "AcInventoryHelpers.h"
 #include "AcUiInventoryModel.h"
@@ -465,6 +466,12 @@ void UAcActionBarDomain::Deinitialize()
 	Subsystem = nullptr;
 }
 
+void UAcActionBarDomain::RefreshSpellTip(const UAcMagicModel* Magic)
+{
+	ActionBarWidget->SetSpellTip(Magic && Magic->IsValid() && !Magic->GetSpellbookOrder().IsEmpty() &&
+		!AcHudVisibility::IsOriginalViewPresented(ActionBarWidget->GetWorld()), SpellbookKeyLabel);
+}
+
 void UAcActionBarDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 {
 	// #3698: the input layer runs a key's mode-specific bindings in the character's combat mode (Peace out of world).
@@ -532,6 +539,7 @@ void UAcActionBarDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			RefreshActionBarIcons();
 		}
 	}
+	RefreshSpellTip(Subsystem ? Subsystem->GetMagicModel() : nullptr);
 	const FAcUiActionBarState* State = GetActionBarState();
 	const bool bShowSpell = State != nullptr && State->bValid && State->bSpellsValid &&
 		State->Presentation == EAcUiActionBarPresentation::Spell;
@@ -851,6 +859,7 @@ void UAcActionBarDomain::RefreshHotkeyLabels()
 	NextTabKeyLabel = FText::FromString(Input->GetCommittedActionDisplayString(TEXT("spell_tab.next")));
 	PreviousSpellKeyLabel = FText::FromString(Input->GetCommittedActionDisplayString(TEXT("spell.select_previous")));
 	NextSpellKeyLabel = FText::FromString(Input->GetCommittedActionDisplayString(TEXT("spell.select_next")));
+	SpellbookKeyLabel = FText::FromString(Input->GetCommittedActionDisplayString(TEXT("ui.magic")));
 	ApplyKeyLabels(*ActionBarWidget);
 	if (SpellBarWindows != nullptr)
 	{

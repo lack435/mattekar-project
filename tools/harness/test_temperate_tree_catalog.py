@@ -208,9 +208,11 @@ class TreeProvenanceTests(unittest.TestCase):
         self.assertEqual(part_bundle.members, (trees.catalog.BundleMemberSpec(alias.core_id()),))
 
     @requires_authored_art
-    def test_swamp_placement_variants_bind_distinct_qualified_records(self):
+    def test_tree_placement_variants_bind_distinct_qualified_records(self):
         records, bundles = trees.build_specs()
         for setup, base_asset, variant_asset in (
+                (0x02000257, 'temperate-perky-sapling', 'temperate-perky-sapling-v1'),
+                (0x02000256, 'temperate-perky-large-sapling', 'temperate-perky-large-sapling-v1'),
                 (0x020003EE, 'temperate-swamp-large-green-tree', 'temperate-swamp-large-green-tree-v1'),
                 (0x020012FC, 'temperate-compact-yellow-wetland', 'temperate-compact-yellow-wetland-v1')):
             base_key = trees.catalog.AssetKey(trees.catalog.Namespace.AC_PORTAL,

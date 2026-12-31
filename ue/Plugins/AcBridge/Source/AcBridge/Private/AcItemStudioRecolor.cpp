@@ -329,9 +329,14 @@ bool AcApplyRegionMaterials(UWorld& World, uint32 SetupId, const AcItemStudio::F
 				Colors.Height = static_cast<int32>(BaseColor->SizeY);
 				Colors.DefaultColors = Default->Colors;
 			}
-			AcItemReplacement::BuildRegionMap(*Payload, *Classic, SectionMaps,
-				Surfaces ? TConstArrayView<uint32>(*Surfaces) : TConstArrayView<uint32>(), 256, Map,
-				AcItemReplacement::FindSurfaceMap(SetupId), &Colors);
+			const bool bAuthoredMap = !Colors.DefaultColors.IsEmpty() &&
+				AcItemReplacement::LoadAuthoredRegionMap(Directory, Options.Lod, SectionMaps, 256, Colors, Map);
+			if (!bAuthoredMap)
+			{
+				AcItemReplacement::BuildRegionMap(*Payload, *Classic, SectionMaps,
+					Surfaces ? TConstArrayView<uint32>(*Surfaces) : TConstArrayView<uint32>(), 256, Map,
+					AcItemReplacement::FindSurfaceMap(SetupId), &Colors);
+			}
 		}
 		UTexture2D* Texture = Map.Size > 0
 			? AcRegionTexture(Map.Size, Map.Size, [&Map](int32 X, int32 Y) { return Map.Indices[Y * Map.Size + X]; }, Ramps,

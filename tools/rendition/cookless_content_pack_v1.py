@@ -64,6 +64,7 @@ from tools.rendition import biome_town_wear_tier_v1 as biome_town_wear  # noqa: 
 from tools.rendition import meshrep_cache_v1 as meshrep_cache  # noqa: E402
 from tools.rendition import export_memory_v1 as export_memory, process_speed  # noqa: E402
 from tools.rendition import production_pack_v1 as production  # noqa: E402
+from tools.rendition import shared_archives_v1 as shared_archives  # noqa: E402
 from tools.rendition import step_equivalence_v1 as step_equivalence  # noqa: E402
 from tools.rendition.cookless_export_cache_v1 import (  # noqa: E402  (re-exported)
     EXPORT_CACHE_SCHEMA, INPUT_HASH_CACHE_NAME, SealedInputHashCache, _evict_cache_entry,
@@ -542,11 +543,11 @@ def _step_producer_fingerprint(step):
 
 
 def _step_fingerprints(step, dat_fingerprint, datpipe_fingerprint, *, loose_root=None, source_dir=None,
-                       hash_memo=None, sealed_hash_cache=None, verify=False, equivalence_table=None):
+                       hash_memo=None, sealed_hash_cache=None, verify=False, equivalence_table=None, shared=None):
     """Compute ``(step_fingerprint, producer_fingerprint, expected_outputs_sha256)`` in one pass."""
     inputs_fingerprint = (
         _hash_paths(step.inputs, root=REPO, memo=hash_memo,
-                    sealed_cache=sealed_hash_cache, verify=verify)
+                    sealed_cache=sealed_hash_cache, verify=verify, shared=shared)
         if step.inputs else None)
     portable_command = _portable_command(step.command, loose_root=loose_root, source_dir=source_dir)
     standalone_producer = None
@@ -735,15 +736,16 @@ def _run_cached_export_steps(steps, cache_path, dat_fingerprint, datpipe_fingerp
                         fingerprint, producer_fingerprint, expected_outputs_sha256 = _step_fingerprints(
                             step, dat_fingerprint, datpipe_fingerprint,
                             hash_memo=hash_memo, sealed_hash_cache=sealed_hash_cache,
-                            verify=verify_outputs, equivalence_table=equivalence_table)
+                            verify=verify_outputs, equivalence_table=equivalence_table,
+                            shared=shared_archives.shared_records(entries))
                         current_stats = _output_stats(step.outputs)
-                    except OSError as exc:
+                    except (OSError, shared_archives.SharedArchiveError) as exc:
                         failures.append((step.label, f"checking the export cache: {type(exc).__name__}: {exc}"))
                         break
                     cached = entries.get(step.label)
                     output_name_fn = lambda p: step_equivalence.portable_output_name(p, CONTENT_ACASSETS, EXPORT_SOURCE_DIR)
                     if (use_cache and isinstance(cached, dict)
-                            and cached.get("fingerprint") == fingerprint
+                            and cached.get("fingerprint") == shared_archives.entry_fingerprint(cached, fingerprint)
                             and verify_cached_step_outputs(
                                 step, cached, current_stats,
                                 expected_loose=expected_loose, verify_outputs=verify_outputs,
@@ -963,13 +965,6 @@ _installed_tier_matches_bundle = cookless_install_v1.installed_tier_matches_bund
 install_base_game = cookless_install_v1.install_base_game
 
 
-def _base_snapshot(stage: Path) -> dict[str, str]:
-    """Name -> SHA-256 of every file in the installed Base metadata directory."""
-    base = stage / "Mattekar" / "Content" / "Mattekar" / "Rendition" / "Base"
-    return {path.relative_to(base).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-            for path in sorted(base.rglob("*")) if path.is_file()}
-
-
 def base_game_source(repo: Path = REPO) -> Path:
     """Select the shipped bundle payload, or the developer's existing staged Base."""
     candidates = (
@@ -998,7 +993,7 @@ def _tidy_export_loose_root(dat) -> None:
     are freed once the last set linking them retires. Only an older version's processor, if it ever
     ran again, would miss the file, and its export cache then re-runs that step."""
     tidy_loose_root(CONTENT_ACASSETS, cookless_export_steps(dat, CONTENT_ACASSETS, EXPORT_SOURCE_DIR),
-                    prune_editor_sidecars=CACHE_ROOT is not None)
+                    player_cache=CACHE_ROOT is not None)
 
 
 def authored_base_root(stage: Path) -> Path:
@@ -1089,7 +1084,7 @@ def main(argv=None):
         return _main_body(argv, slot_stack)
 
 
-def _main_body(argv, slot_stack):
+def _parse_arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dat", required=True, help="folder holding the client DAT files")
     destination = parser.add_mutually_exclusive_group()
@@ -1113,6 +1108,8 @@ def _main_body(argv, slot_stack):
                         help="prepare a Local slot keyed by the effective DAT input")
     parser.add_argument("--additional-dat-source", action="store_true",
                         help="prepare an additional Local slot without changing the default")
+    parser.add_argument("--default-dat-beside",
+                        help="the default DAT folder, prepared by another pass now: wait for it, to share its records")
     parser.add_argument("--refresh-source-stamps", action="store_true",
                         help="refresh a prepared DAT slot's timestamps if its contents are identical")
     parser.add_argument("--remove-superseded-slots", action="store_true",
@@ -1148,6 +1145,11 @@ def _main_body(argv, slot_stack):
         parser.error("DAT source slots require --in-place and --cache")
     if args.remove_superseded_slots and not (args.in_place and args.cache is not None):
         parser.error("--remove-superseded-slots requires --in-place and --cache")
+    return args
+
+
+def _main_body(argv, slot_stack):
+    args = _parse_arguments(argv)
     process_speed.run_at_full_speed()
     dat = os.path.abspath(args.dat)
     if args.refresh_source_stamps:
@@ -1382,6 +1384,9 @@ def _main_body(argv, slot_stack):
             return 1
         tidy_started = time.monotonic()
         _tidy_export_loose_root(dat)
+        if source_record is not None:
+            dat_source.share_records(local, source_record, shared_cache, CACHE_ROOT, args.additional_dat_source,
+                                     beside=args.default_dat_beside, previous_local=args.previous_local, verify=args.verify_local)
         print(f"[cookless] tidy loose root: {time.monotonic() - tidy_started:.1f}s", flush=True)
 
     phase_number += 1
@@ -1418,8 +1423,6 @@ def _main_body(argv, slot_stack):
         try:
             try:
                 scoped_base = _scope_runtime_base(stage, CACHE_ROOT if source_record else shared_cache)
-                if source_record:
-                    dat_source.cleanup_legacy_scoped_base(shared_cache, CACHE_ROOT)
             except FileNotFoundError as exc:
                 raise production.ProductionPackError(str(exc)) from exc
         finally:
@@ -1428,7 +1431,7 @@ def _main_body(argv, slot_stack):
         print("[cookless] === assemble + activate cookless Local set ===", flush=True)
         step_started = time.monotonic()
         try:
-            release_base = _base_snapshot(stage) if args.in_place else None
+            release_base = cookless_install_v1.base_snapshot(stage) if args.in_place else None
             if args.in_place:
                 # Nothing is published: the release's Base is checked against the scoped Base first
                 # and activated as installed, so no release file is replaced (ADR 0047).
@@ -1461,7 +1464,7 @@ def _main_body(argv, slot_stack):
                     biome_town_wear_source=tier_source(biome_town_wear))
             else:
                 content_id = cookless_install_v1.prepare(REPO, stage, base_source=scoped_base)
-            if release_base is not None and _base_snapshot(stage) != release_base:
+            if release_base is not None and cookless_install_v1.base_snapshot(stage) != release_base:
                 # Defense in depth: activate_in_place never publishes, so this cannot move.
                 raise production.ProductionPackError("the processor changed the release's Base files")
         finally:
@@ -1480,6 +1483,8 @@ def _main_body(argv, slot_stack):
     print(f"[cookless] phase place: {place_elapsed:.1f}s "
           f"(manifests {manifests_s:.1f}s, scope-base {scope_base_s:.1f}s, activate {activate_s:.1f}s)",
           flush=True)
+    if source_record:
+        dat_source.remove_pre_slot_cache(shared_cache, source_record["key"])
     _mark(phase_number, len(phases), "place", "ok", place_elapsed)
     total = time.monotonic() - overall
 

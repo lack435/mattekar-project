@@ -98,13 +98,14 @@ float Exposed=EXPOSED;
 float Bough=frac(sin(dot(floor(Pivot.xy*10.0),float2(12.9898,78.233)))*43758.5453);
 float W=Winter*Needle*Exposed*min(0.78,lerp(0.45,0.78,Bough)*max(1.0,Cover));
 '''
+DUSTING_ALBEDO = 'AcSnowShadeAlbedo(AcSnowAlbedo*1.15,Parameters.TangentToWorld[2],0.6,Parameters.CameraVector)'
 DUSTING_CODE = '''
 [branch] if (Tip.x>0.0)
 {
     float Flush=Tip.y*lerp(0.30,1.0,Exposed)*lerp(0.66,1.0,Bough);
     return AcSpringNeedle(Surface,Tip.x*Needle,Flush,Transmission);
 }
-float3 Snow=AcSnowShadeAlbedo(AcSnowAlbedo*1.15,Parameters.TangentToWorld[2],0.6,Parameters.CameraVector);
+float3 Snow=DUSTING_ALBEDO;
 LEAF_DETAIL
 return lerp(Surface,Snow*Gain,W);
 '''
@@ -716,20 +717,47 @@ def conifer_root_cover(material, instance):
                        unreal.CustomMaterialOutputType.CMOT_FLOAT1, 2800, 900)
 
 
-def dust_conifer(material, sky=True, umbrella_sky=None):
+def dust_conifer(material, sky=True, umbrella_sky=None, young_fir=False):
     """Sky-exposed needle dusting on base and transmission colour. Without a sky bake, the card's world normal
     stands in for its exposure and every texel of the (leaf-only) master is a needle."""
     weight = (DUSTING_WEIGHT.replace('NEEDLE', 'step(Color.r,Color.g)' if sky else '1.0')
               .replace('EXPOSED', SKY_EXPOSURE if sky else NORMAL_EXPOSURE))
-    colour = DUSTING_CODE.replace('LEAF_DETAIL', UMBRELLA_SNOW if umbrella_sky is not None else '')
+    albedo = DUSTING_ALBEDO
+    detail = UMBRELLA_SNOW if umbrella_sky is not None else ''
     if umbrella_sky is not None:
         weight += UMBRELLA_LOAD
+    if young_fir:
+        from conifer_snow_material import SPRAY_FACE, SPRAY_LIGHT
+        # Gather winter load on the exposed shoots instead of tinting every
+        # needle pale blue. Keep the season transition and first spring flush.
+        weight += '''
+float Pad = Sky.x + (Bough-.5)*.32 + (Color.r-.15)*.54;
+W = Winter*Needle*smoothstep(.32,.39,Pad);
+''' + SPRAY_FACE
+        albedo = 'float3(.86,.885,.91)'
+        detail = SPRAY_LIGHT
+    colour = DUSTING_CODE.replace('DUSTING_ALBEDO', albedo).replace('LEAF_DETAIL', detail)
     dust = _dusting_colour(material, sky, weight + colour, umbrella_sky)
     mel = unreal.MaterialEditingLibrary
     # Share the exact mask with colour, without pulling the base colour graph into the normal path.
     inputs = {str(name): source for name, source in zip(mel.get_material_expression_input_names(dust),
                                                        mel.get_inputs_for_material_expression(material, dust))
               if str(name) not in ('Surface', 'Tip')}
+
+    snow_facets(material, weight, inputs)
+
+    # Saved graphs can still read only the scenery instance. Refresh all three
+    # masks together so the snow facets stay on the dusted needles (#10407).
+    cover = conifer_root_cover(material, inputs['Cover'])
+    for node in (dust, find_custom(material, DUSTING + ' transmission'), find_custom(material, SAMPLE_DESCRIPTION)):
+        if pins(material, node)['Cover'] != cover:
+            if not mel.connect_material_expressions(cover, '', node, 'Cover'):
+                raise RuntimeError(material.get_name() + ' cannot bind conifer winter cover')
+
+
+def snow_facets(material, weight, inputs):
+    """Use the same rest-space snow normals for permanent and seasonal cover."""
+    mel = unreal.MaterialEditingLibrary
 
     def rest_position():
         # Sample before wind displacement so the facets stay on the moving needles.
@@ -743,14 +771,6 @@ def dust_conifer(material, sky=True, umbrella_sky=None):
         return precision_field.add_world_position_cm(create, WORLD_MPC, 2600, 1520)
 
     apply_surface_glints(material, rest_position, weight, inputs)
-
-    # Saved graphs can still read only the scenery instance. Refresh all three
-    # masks together so the snow facets stay on the dusted needles (#10407).
-    cover = conifer_root_cover(material, inputs['Cover'])
-    for node in (dust, find_custom(material, DUSTING + ' transmission'), find_custom(material, SAMPLE_DESCRIPTION)):
-        if pins(material, node)['Cover'] != cover:
-            if not mel.connect_material_expressions(cover, '', node, 'Cover'):
-                raise RuntimeError(material.get_name() + ' cannot bind conifer winter cover')
 
 
 def _dry_base_for_transmission(material, tx_source):
@@ -968,8 +988,12 @@ def bare_broadleaf(material, asset, leaf, orchard=False, palette=None, birch=Fal
     normal = helper(unreal.MaterialExpressionVertexNormalWS, 2600, 2180)
     random = helper(unreal.MaterialExpressionPerInstanceRandom, 2600, 2020)
 
+    woodland = asset == 'temperate-woodland-broadleaf-tree'
+
     def fill(code):
         timber = 'Surface' if birch else 'Surface*float3(0.67,0.59,0.53)'
+        if woodland:
+            timber = 'Surface*float3(.91,.80,.67)'
         return code.replace('LEAF', mask_code).replace('TIMBER', timber)
 
     pigment = SPRING_ORCHARD if orchard else SPRING_COLOUR
@@ -1018,6 +1042,14 @@ Surface=AcSpringPalette(Surface,Growth,Local,LEAF,TRANSMISSION,Variant,Variation
             # The blue channel on the wood carries its snow-bearing width.
             # The tips are too fine to support the broad limbs' mantle.
             code = code.replace('Snow*Load', 'Snow*Load*Mask.b')
+        if woodland and transmission == '0.0':
+            # On thin limbs the difference between adjacent positions can
+            # round to zero at arm's length, stippling the snow in 2x2
+            # blocks. Use the smooth branch normal for both slope tests.
+            code = code.replace('cross(ddx(Local),ddy(Local))', 'N')
+            # Use the same anchored 18 cm field as the larger trees. Open
+            # gaps on exposed runs and retain thicker caps in fork pockets.
+            code = code.replace('Snow*Load', 'Snow*Load*smoothstep(.26,.54,Noise+.32*Mask.b)')
         node_pigment = pigment + autumn_code
         if transmission == '1.0' and not orchard:
             dry_base = _dry_base_for_transmission(material, source)
@@ -1435,7 +1467,8 @@ def apply(material, asset):
     key above), if it has one."""
     if asset in DUSTED_CONIFERS:
         umbrella = find_custom(material, UMBRELLA_SKY)
-        dust_conifer(material, umbrella_sky=umbrella)
+        dust_conifer(material, umbrella_sky=umbrella,
+                     young_fir=asset in ('temperate-perky-sapling', 'temperate-perky-large-sapling'))
     elif asset in NORMAL_DUSTED_CONIFERS:
         dust_conifer(material, sky=False)
     elif asset in VERTEX_LEAF_BROADLEAF:

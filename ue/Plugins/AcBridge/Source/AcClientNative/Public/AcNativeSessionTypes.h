@@ -206,6 +206,8 @@ struct FAcNativeGameplayText
 	// #10364: this line says why the player's own item action (a use, a gift, a move) did not go through. Told by the
 	// server's error code, never by the words.
 	bool bRefusal = false;
+	// #10470: a gift of the player's own did not go through; the Inventory's footer says why while it is open.
+	bool bGiftRefusal = false;
 	bool bChannelBroadcast = false;
 	// TextboxString, the server's own text: only the global chat filter hides it (#9655).
 	bool bServerText = false;

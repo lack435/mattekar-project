@@ -1,17 +1,23 @@
 #include "AcWornGarments.h"
 
+#include "AcGarmentSeams.h"
+
 #include "AcBridgeLog.h"
 #include "AcCharacterTextureRemaps.h"
 #include "AcCreaturePilotFit.h"
 #include "AcCreaturePilotPayload.h"
 #include "AcDomainProfile.h"
+#include "AcInstallRelease.h"
 #include "AcItemReplacement.h"
+#include "MattekarGpuCrashDiagnostics.h"
 #include "Engine/StaticMesh.h"
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
 #include "Dom/JsonObject.h"
 #include "Engine/SkeletalMesh.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -21,6 +27,46 @@
 
 // The human-order parts the pilot's fit binds (ADR 0045): every humanoid body's first 17 parts.
 static constexpr int32 AcWornFitParts = 17;
+// The pelvis and the thighs of the human order, and the share of a vertex that keeps a skirt hanging from the pelvis.
+static constexpr int32 AcWornPelvisPart = 0;
+static constexpr int32 AcWornThighParts[] = {1, 5};
+static constexpr int32 AcWornChestPart = 9;
+static constexpr int32 AcWornUpperArmParts[] = {10, 13};
+static constexpr float AcWornSkirtShare = 0.04f;
+
+static TAutoConsoleVariable<int32> CVarWornPreview(
+	TEXT("ac.WornPreview"), 0,
+	TEXT("Remastered worn garments still in progress (#4486); ac.WornReload applies a change.\n")
+	TEXT(" 0: they draw Restored (the default, the editor included)\n")
+	TEXT(" 1: they draw (the test channel's default)"),
+	ECVF_Default);
+
+void AcWornGarments::ApplyPreviewStartupDefault()
+{
+	const TOptional<FAcInstallRelease> Release =
+		AcInstallRelease::Find(FPlatformProcess::ExecutablePath(), GIsEditor);
+	if (!Release.IsSet())
+	{
+		return;
+	}
+	if (MattekarGpuCrashDiagnostics::ApplyTestChannelDefault(*CVarWornPreview.AsVariable(), Release->Channel))
+	{
+		UE_LOG(LogAcCharacter, Log, TEXT("Worn garments in progress are on for the test channel (#4486)"));
+	}
+	// Their plate is made to reflect its surroundings: without that it is a flat dark grey.
+	if (IConsoleVariable* Reflection = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.WornReflection")))
+	{
+		MattekarGpuCrashDiagnostics::ApplyTestChannelDefault(*Reflection, Release->Channel);
+	}
+}
+
+void AcWornGarments::FilterPreviews(TArray<FAcWornGarmentRegistration>& InOutGarments, bool bShowPreviews)
+{
+	if (!bShowPreviews)
+	{
+		InOutGarments.RemoveAll([](const FAcWornGarmentRegistration& Garment) { return Garment.bPreview; });
+	}
+}
 
 // A point on a garment arm segment moved onto the body's own (FAcWornPartWidening FromStart..FromEnd onto
 // ToStart..ToEnd): turned with the segment, stretched along it between its joints, and carried unstretched past them
@@ -487,6 +533,120 @@ bool AcWornGarments::ReadWidths(const FString& Json, TArray<FAcWornPartWidths>& 
 	return true;
 }
 
+bool AcWornGarments::ReadHinges(const FString& Json, const FAcRuntimeSkeletalMeshData& Mesh, TArray<FAcWornHinge>& OutHinges,
+	FString& OutError)
+{
+	OutHinges.Reset();
+	TSharedPtr<FJsonObject> Root;
+	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+	double Version = 0;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root ||
+		!Root->TryGetNumberField(TEXT("version"), Version) || Version != 1 || !Root->TryGetArrayField(TEXT("hinges"), Rows))
+	{
+		OutError = TEXT("expected version 1 and a hinges array");
+		return false;
+	}
+	auto HasBone = [&Mesh](const FString& Name)
+	{
+		return Mesh.Bones.ContainsByPredicate([Bone = FName(*Name)](const FAcRuntimeSkeletalBone& Each) { return Each.Name == Bone; });
+	};
+	for (const TSharedPtr<FJsonValue>& Row : *Rows)
+	{
+		const TSharedPtr<FJsonObject>* Fields = nullptr;
+		FString Bone, Thigh, Hangs;
+		double At[3] = {};
+		FAcWornHinge Hinge;
+		const TArray<TSharedPtr<FJsonValue>>* Joint = nullptr;
+		if (Row && Row->TryGetObject(Fields) && (*Fields)->TryGetArrayField(TEXT("joint"), Joint))
+		{
+			FString Upper, Lower;
+			if (Joint->Num() != 2 || !(*Joint)[0] || !(*Joint)[1] || !(*Joint)[0]->TryGetString(Upper) || !(*Joint)[1]->TryGetString(Lower) ||
+				!HasBone(Upper) || !HasBone(Lower) || !(*Fields)->TryGetStringField(TEXT("bone"), Bone) || !HasBone(Bone) ||
+				!AcWornReadNumbers((*Fields)->TryGetField(TEXT("at")), 3, -TNumericLimits<double>::Max(), At) ||
+				!(*Fields)->TryGetNumberField(TEXT("share"), Hinge.Share) || !(Hinge.Share > 0.0 && Hinge.Share < 1.0) ||
+				((*Fields)->HasField(TEXT("twist")) && (!(*Fields)->TryGetNumberField(TEXT("twist"), Hinge.TwistShare) ||
+					!(Hinge.TwistShare > 0.0 && Hinge.TwistShare < 1.0))) ||
+				((*Fields)->HasField(TEXT("lag")) && (!(*Fields)->TryGetNumberField(TEXT("lag"), Hinge.LagShare) ||
+					!(Hinge.LagShare >= 0.0 && Hinge.LagShare < 1.0))))
+			{
+				OutError = TEXT("a joint's cap needs a bone, its two parts' bones, at [x, y, z] and a share (twist, lag) between 0 and 1");
+				OutHinges.Reset();
+				return false;
+			}
+			Hinge.Bone = FName(*Bone);
+			Hinge.Upper = FName(*Upper);
+			Hinge.Thigh = FName(*Lower);
+			Hinge.At = FVector(At[0], At[1], At[2]);
+			OutHinges.Add(Hinge);
+			continue;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Between = nullptr;
+		if (Row && Row->TryGetObject(Fields) && (*Fields)->TryGetArrayField(TEXT("between"), Between))
+		{
+			FString Names[2];
+			const FAcWornHinge* Plates[2] = {};
+			for (int32 Side = 0; Side < 2 && Between->Num() == 2; ++Side)
+			{
+				if ((*Between)[Side] && (*Between)[Side]->TryGetString(Names[Side]))
+				{
+					Plates[Side] = OutHinges.FindByPredicate([Name = FName(*Names[Side])](const FAcWornHinge& Each)
+						{ return Each.Bone == Name && Each.Hangs.IsNone() && Each.Between[0].IsNone() && Each.Upper.IsNone(); });
+				}
+			}
+			if (!Plates[0] || !Plates[1] || !(*Fields)->TryGetStringField(TEXT("bone"), Bone) || !HasBone(Bone) ||
+				!AcWornReadNumbers((*Fields)->TryGetField(TEXT("at")), 3, -TNumericLimits<double>::Max(), At))
+			{
+				OutError = TEXT("mail between plates needs a bone, two earlier plates' bones and at [x, y, z]");
+				OutHinges.Reset();
+				return false;
+			}
+			Hinge.Bone = FName(*Bone);
+			Hinge.Thigh = Plates[0]->Thigh;
+			Hinge.Between[0] = Plates[0]->Bone;
+			Hinge.Between[1] = Plates[1]->Bone;
+			Hinge.At = FVector(At[0], At[1], At[2]);
+			OutHinges.Add(Hinge);
+			continue;
+		}
+		if (Row && Row->TryGetObject(Fields) && (*Fields)->TryGetStringField(TEXT("hangs"), Hangs))
+		{
+			const FAcWornHinge* Plate = OutHinges.FindByPredicate([Name = FName(*Hangs)](const FAcWornHinge& Each) { return Each.Bone == Name; });
+			if (!Plate || !Plate->Hangs.IsNone() || !Plate->Upper.IsNone() || !(*Fields)->TryGetStringField(TEXT("bone"), Bone) || !HasBone(Bone) ||
+				!AcWornReadNumbers((*Fields)->TryGetField(TEXT("at")), 3, -TNumericLimits<double>::Max(), At) ||
+				!AcWornReadNumbers((*Fields)->TryGetField(TEXT("swing")), 3, 0.0, Hinge.Swing) || !(Hinge.Swing[0] > 0.0) ||
+				Hinge.Swing[0] > 20.0 || Hinge.Swing[1] > 4.0 || Hinge.Swing[2] > 90.0)
+			{
+				OutError = TEXT("mail that hangs needs a bone, an earlier plate's bone, at [x, y, z] and a swing [hertz to 20, damping to 4, degrees to 90]");
+				OutHinges.Reset();
+				return false;
+			}
+			Hinge.Bone = FName(*Bone);
+			Hinge.Thigh = Plate->Thigh;
+			Hinge.Hangs = Plate->Bone;
+			Hinge.At = FVector(At[0], At[1], At[2]);
+			OutHinges.Add(Hinge);
+			continue;
+		}
+		if (!Row || !Row->TryGetObject(Fields) || !(*Fields)->TryGetStringField(TEXT("bone"), Bone) ||
+			!(*Fields)->TryGetStringField(TEXT("thigh"), Thigh) || !HasBone(Bone) || !HasBone(Thigh) ||
+			!AcWornReadNumbers((*Fields)->TryGetField(TEXT("at")), 3, -TNumericLimits<double>::Max(), At) ||
+			!(*Fields)->TryGetNumberField(TEXT("slack"), Hinge.SlackDegrees) || !(*Fields)->TryGetNumberField(TEXT("gain"), Hinge.Gain) ||
+			!FMath::IsWithinInclusive(Hinge.SlackDegrees, 0.0, 180.0) || !FMath::IsWithinInclusive(Hinge.Gain, 0.0, 2.0) ||
+			((*Fields)->HasField(TEXT("spread")) &&
+				(!AcWornReadNumbers((*Fields)->TryGetField(TEXT("spread")), 3, 0.0, Hinge.Spread) || Hinge.Spread[2] > 2.0)))
+		{
+			OutError = TEXT("each hinge needs a bone and a thigh of the mesh, at [x, y, z], a slack in degrees, a gain of 0 to 2 and maybe a spread [cm, slack, gain]");
+			OutHinges.Reset();
+			return false;
+		}
+		Hinge.Bone = FName(*Bone);
+		Hinge.Thigh = FName(*Thigh);
+		Hinge.At = FVector(At[0], At[1], At[2]);
+		OutHinges.Add(Hinge);
+	}
+	return true;
+}
+
 FString AcWornGarments::WriteWidths(uint32 SetupId, TConstArrayView<FAcWornPartWidths> Widths)
 {
 	FString Parts;
@@ -508,10 +668,89 @@ FString AcWornGarments::WriteWidths(uint32 SetupId, TConstArrayView<FAcWornPartW
 	return FString::Printf(TEXT("{\n  \"version\": 1,\n  \"setup\": \"0x%08X\",\n  \"parts\": {%s\n  }\n}\n"), SetupId, *Parts);
 }
 
+TArray<FAcWornHingeBone> AcWornGarments::PlaceHinges(const FAcWornGarmentDraw& Garment, FAcRuntimeSkeletalMeshData& InOutOutfit,
+	TArray<FAcGarmentHinge>& InOutHinges)
+{
+	TArray<FAcWornHingeBone> HingeOfBone;
+	if (!Garment.Hinges || Garment.Hinges->IsEmpty())
+	{
+		return HingeOfBone;
+	}
+	const TArray<FAcRuntimeSkeletalBone>& Bones = Garment.Authored->Bones;
+	const TArray<int32>& Parts = *Garment.BoneParts;
+	auto FindBone = [&Bones](FName Name)
+	{
+		return Name.IsNone() ? INDEX_NONE
+			: Bones.IndexOfByPredicate([Name](const FAcRuntimeSkeletalBone& Each) { return Each.Name == Name; });
+	};
+	HingeOfBone.SetNum(Bones.Num());
+	for (const FAcWornHinge& Hinge : *Garment.Hinges)
+	{
+		const bool bJoint = !Hinge.Upper.IsNone();
+		const int32 Home = bJoint ? FindBone(Hinge.Upper) : Parts.Find(AcWornPelvisPart);
+		const int32 Bone = FindBone(Hinge.Bone), Thigh = FindBone(Hinge.Thigh);
+		const int32 Shin = Bones.IndexOfByPredicate([Thigh](const FAcRuntimeSkeletalBone& Each) { return Each.ParentIndex == Thigh; });
+		if (Home == INDEX_NONE || !Garment.Covered.IsValidIndex(Parts[Home]) || !Garment.Covered[Parts[Home]])
+		{
+			continue;
+		}
+		// The placed hinge of an earlier row's bone, INDEX_NONE for none.
+		auto PlacedOf = [&](FName Name)
+		{
+			const int32 Other = FindBone(Name);
+			return Other == INDEX_NONE || HingeOfBone[Other].Mesh == INDEX_NONE ? INDEX_NONE
+				: InOutHinges.IndexOfByPredicate([Mesh = HingeOfBone[Other].Mesh](const FAcGarmentHinge& Each) { return Each.Bone == Mesh; });
+		};
+		const int32 Hangs = PlacedOf(Hinge.Hangs), BetweenA = PlacedOf(Hinge.Between[0]), BetweenB = PlacedOf(Hinge.Between[1]);
+		if (Bone == INDEX_NONE || Thigh == INDEX_NONE || Shin == INDEX_NONE || (!Hinge.Hangs.IsNone() && Hangs == INDEX_NONE) ||
+			(!Hinge.Between[0].IsNone() && (BetweenA == INDEX_NONE || BetweenB == INDEX_NONE)))
+		{
+			continue;
+		}
+		FAcGarmentHinge& Placed = InOutHinges.AddDefaulted_GetRef();
+		Placed.PelvisBone = Parts[Home] + 1;
+		Placed.JointShare = Hinge.Share;
+		Placed.JointTwistShare = Hinge.TwistShare;
+		Placed.JointLagShare = Hinge.LagShare;
+		Placed.ThighBone = Parts[Thigh] + 1;
+		Placed.Shaft = InOutOutfit.Bones[Parts[Shin] + 1].Pose.GetTranslation() - InOutOutfit.Bones[Placed.ThighBone].Pose.GetTranslation();
+		const FVector* OwnAt = Garment.HingeAt ? Garment.HingeAt->Find(Hinge.Bone) : nullptr;
+		const FVector At = OwnAt ? *OwnAt : Hinge.At;
+		FTransform Turn = FTransform::Identity;
+		if (bJoint)
+		{
+			Placed.Anchor = At;
+			const int32 Next = Bones.IndexOfByPredicate([Home](const FAcRuntimeSkeletalBone& Each) { return Each.ParentIndex == Home; });
+			Placed.Shaft = Next == INDEX_NONE ? FVector::ZeroVector
+				: InOutOutfit.Bones[Parts[Next] + 1].Pose.GetTranslation() - InOutOutfit.Bones[Placed.PelvisBone].Pose.GetTranslation();
+			Turn = AcWornGarments::CapTurn(Placed, *Garment.AuthoredRest, Parts, Parts[Home], Parts[Thigh],
+				[&InOutOutfit](int32 Part) { return InOutOutfit.Bones[Part + 1].Pose; }, AcWornGarments::ManArmBinds());
+		}
+		Placed.Anchor = Turn.TransformPosition(
+			(*Garment.Fitted)[Home].TransformPosition((*Garment.AuthoredRest)[Home].InverseTransformPosition(At)));
+		Placed.SlackDegrees = Hinge.SlackDegrees;
+		Placed.Gain = Hinge.Gain;
+		Placed.SpreadOutCm = Hinge.Spread[0];
+		Placed.SpreadSlackDegrees = Hinge.Spread[1];
+		Placed.SpreadGain = Hinge.Spread[2];
+		Placed.Hangs = Hangs;
+		Placed.BetweenA = BetweenA;
+		Placed.BetweenB = BetweenB;
+		Placed.SwingHertz = Hinge.Swing[0];
+		Placed.SwingDamping = Hinge.Swing[1];
+		Placed.SwingLimitDegrees = Hinge.Swing[2];
+		FAcRuntimeSkeletalBone Added = InOutOutfit.Bones[Placed.PelvisBone];
+		Added.Name = FName(*FString::Printf(TEXT("Hinge%d"), InOutHinges.Num() - 1));
+		Placed.Bone = InOutOutfit.Bones.Add(Added);
+		HingeOfBone[Bone] = {Placed.Bone, Home, Turn};
+	}
+	return HingeOfBone;
+}
+
 bool AcWornGarments::Bake(const FAcRuntimeSkeletalMeshData& Authored, TConstArrayView<FTransform> AuthoredRest,
 	TConstArrayView<FTransform> Fitted, TConstArrayView<int32> BoneParts, const TBitArray<>& Covered,
 	TConstArrayView<FAcWornPartWidening> Widening, const FTransform& RootBind, int32 MaterialSlot,
-	FAcRuntimeSkeletalMeshData& InOutOutfit, FString& OutError)
+	FAcRuntimeSkeletalMeshData& InOutOutfit, FString& OutError, TConstArrayView<FAcWornHingeBone> HingeOfBone)
 {
 	const int32 BoneCount = Authored.Bones.Num();
 	if (AuthoredRest.Num() != BoneCount || Fitted.Num() != BoneCount || BoneParts.Num() != BoneCount)
@@ -528,10 +767,15 @@ bool AcWornGarments::Bake(const FAcRuntimeSkeletalMeshData& Authored, TConstArra
 	{
 		FVector Position = FVector::ZeroVector, Normal = FVector::ZeroVector, Tangent = FVector::ZeroVector;
 		TMap<int32, float, TInlineSetAllocator<4>> PartWeights;
+		float PelvisShare = 0.0f;
+		int32 ArmPart = INDEX_NONE;
 		for (int32 Influence = 0; Influence < 4; ++Influence)
 		{
 			const float Weight = Source.BoneWeights[Influence];
-			const int32 Bone = Source.InfluenceBone(Influence);
+			const int32 Own = Source.InfluenceBone(Influence);
+			const FAcWornHingeBone Hung = HingeOfBone.IsValidIndex(Own) ? HingeOfBone[Own] : FAcWornHingeBone();
+			const int32 Hinge = Hung.Mesh;
+			const int32 Bone = Hinge != INDEX_NONE ? Hung.Home : Own;
 			if (Weight <= 0.0f)
 			{
 				continue;
@@ -561,10 +805,19 @@ bool AcWornGarments::Bake(const FAcRuntimeSkeletalMeshData& Authored, TConstArra
 				InfluenceNormal = AcWornWidenDirection(PartWidening, Scale, InfluenceNormal, true);
 				InfluenceTangent = AcWornWidenDirection(PartWidening, Scale, InfluenceTangent, false);
 			}
+			if (Hinge != INDEX_NONE)
+			{
+				InfluencePosition = Hung.Turn.TransformPosition(InfluencePosition);
+				InfluenceNormal = Hung.Turn.TransformVectorNoScale(InfluenceNormal);
+				InfluenceTangent = Hung.Turn.TransformVectorNoScale(InfluenceTangent);
+			}
 			Position += Weight * InfluencePosition;
 			Normal += Weight * InfluenceNormal;
 			Tangent += Weight * InfluenceTangent;
-			PartWeights.FindOrAdd(BoneParts[Bone]) += Weight;
+			// A mesh bone is one past its part, a hinge's as well.
+			PartWeights.FindOrAdd(Hinge != INDEX_NONE ? Hinge - 1 : BoneParts[Bone]) += Weight;
+			PelvisShare += BoneParts[Bone] == AcWornPelvisPart ? Weight : 0.0f;
+			ArmPart = Weight >= AcWornSkirtShare && MakeArrayView(AcWornUpperArmParts).Contains(BoneParts[Bone]) ? BoneParts[Bone] : ArmPart;
 		}
 		if (PartWeights.IsEmpty())
 		{
@@ -612,7 +865,24 @@ bool AcWornGarments::Bake(const FAcRuntimeSkeletalMeshData& Authored, TConstArra
 		{
 			Vertex.BoneWeights[Slot] = 0.0f;
 		}
-		Dominant.Add(PartWeights.begin()->Key);
+		int32 Heaviest = PartWeights.begin()->Key;
+		if (const FAcWornHingeBone* Hung = HingeOfBone.FindByPredicate([Mesh = Heaviest + 1](const FAcWornHingeBone& Each) { return Each.Mesh == Mesh; }))
+		{
+			Heaviest = BoneParts[Hung->Home];
+		}
+		// A skirt hangs from the pelvis and swings with the thighs: whatever keeps a share on the pelvis, or on a hinge there, is the pelvis's,
+		// so a girth keeps its hem where the leggings are another item's.
+		if (PelvisShare >= AcWornSkirtShare && MakeArrayView(AcWornThighParts).Contains(Heaviest) &&
+			!(Covered.IsValidIndex(Heaviest) && Covered[Heaviest]))
+		{
+			Heaviest = AcWornPelvisPart;
+		}
+		// Likewise a sleeve that closes the arm opening on the chest: whatever keeps a share on the upper arm is the arm's.
+		if (ArmPart != INDEX_NONE && Heaviest == AcWornChestPart && !(Covered.IsValidIndex(Heaviest) && Covered[Heaviest]))
+		{
+			Heaviest = ArmPart;
+		}
+		Dominant.Add(Heaviest);
 	}
 	// Keep the triangles that sit on the parts the garment replaces; remap the vertices they use.
 	const int32 BaseVertex = InOutOutfit.Vertices.Num();
@@ -829,7 +1099,7 @@ void AcWornGarments::MeasureTints(const FAcCreaturePilotPalette& Palette, TConst
 		const TOptional<FLinearColor> Live = TintRegion.Reach > 0 && !TintRegion.Ranges.IsEmpty()
 			? AcPaletteTexelsMean(Texels, TintRegion.Ranges) : TOptional<FLinearColor>();
 		OutTints[Region] = Live.IsSet()
-			? AcCreatureRegionTint(Live.GetValue(), TintRegion.Reference, TintRegion.Authored) : FLinearColor::White;
+			? AcCreatureRegionTint(Live.GetValue(), TintRegion.Reference, TintRegion.Authored, TintRegion.Curve) : FLinearColor::White;
 	}
 	if (OutTexels)
 	{
@@ -954,6 +1224,7 @@ void UAcWornGarments::EnsureCatalog()
 			UE_LOG(LogAcCharacter, Warning, TEXT("AC_WORN registrations %s rejected: %s"), *Path, *Error);
 			return;
 		}
+		AcWornGarments::FilterPreviews(Parsed.Garments, CVarWornPreview.GetValueOnGameThread() != 0);
 		// The local override is checked against the promoted catalog too: a tie across the two is refused, and a
 		// local piece for a GfxObj and texture set the promoted catalog already covers replaces it.
 		TArray<FAcWornGarmentRegistration> Combined = Garments;
@@ -1036,6 +1307,8 @@ const UAcWornGarments::FPayload* UAcWornGarments::FindPayload(const FString& Dir
 		UE_LOG(LogAcCharacter, Warning, TEXT("%s"), *Warning);
 	}
 	TUniquePtr<FPayload> Payload = MakeUnique<FPayload>(MoveTemp(Read->Payload));
+	Material->SetScalarParameterValue(TEXT("WornReflect"), 1.0f); // its metal takes ac.WornReflection
+	Material->SetScalarParameterValue(TEXT("MailUvCm"), Payload->MailUvCm);
 	Payload->Material = Material;
 	Materials.Add(Material);
 	return Payloads.Add(Directory, MoveTemp(Payload)).Get();
@@ -1087,6 +1360,7 @@ const UAcWornGarments::FFit* UAcWornGarments::FindFit(const FString& Directory, 
 		return Fail(Error);
 	}
 	Result->BoneParts = TArray<int32>(Fit.GetBoneParts());
+	AcWornGarments::TurnArms(Payload.Rest, Result->BoneParts, Bind, AcWornGarments::ManArmBinds(), Result->Fitted);
 	return Fits.Add(Key, MoveTemp(Result)).Get();
 }
 
@@ -1107,15 +1381,30 @@ void UAcWornGarments::Resolve(uint32 SetupId, const USkeletalMesh& RigidMesh, TC
 		FAcWornGarmentDraw& Draw = Out.AddDefaulted_GetRef();
 		Draw.Directory = Garment.Directory;
 		// A body the garment has another shape for wears that one, on the fit and the widening every body shares (#4940).
-		const FAcWornShape* Shape =
-			Payload->Male && Payload->Male->IsFor(SetupId, PartGfx) ? Payload->Male.GetPtrOrNull() : nullptr;
+		const FAcWornShape* Shape = Payload->Shapes.FindByPredicate(
+			[SetupId, PartGfx](const FAcWornShape& Each) { return Each.IsFor(SetupId, PartGfx); });
 		Draw.Authored = Shape ? &Shape->Mesh : &Payload->Mesh;
 		Draw.AuthoredRest = &Payload->Rest;
 		Draw.Fitted = &Fit->Fitted;
 		Draw.BoneParts = &Fit->BoneParts;
 		Draw.ReferenceWidths = &Payload->ReferenceWidths;
+		Draw.Hinges = &Payload->Hinges;
 		Draw.Material = Payload->Material;
-		Draw.Coarse = (Shape ? Shape->Coarse : Payload->Coarse).GetPtrOrNull();
+		if (Shape)
+		{
+			Draw.HingeAt = &Shape->HingeAt;
+			for (const FAcRuntimeSkeletalMeshData& Level : Shape->Coarser)
+			{
+				Draw.Coarser.Add(&Level);
+			}
+		}
+		else
+		{
+			for (const FAcRuntimeSkeletalMeshData& Level : Payload->Coarser)
+			{
+				Draw.Coarser.Add(&Level);
+			}
+		}
 		Draw.Covered.Init(false, PartGfx.Num());
 		for (const TPair<int32, uint32>& Entry : Garment.Entries)
 		{

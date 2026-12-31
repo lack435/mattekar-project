@@ -597,6 +597,18 @@ namespace
 	}
 }
 
+// Request the same variant during prefetch, incremental readiness checks and spawn.
+static TOptional<uint32> StandaloneTreeVariant(
+	const UAcAssetLibrary& Assets, uint32 LandblockWord, const FAcScenePlacement& Placement)
+{
+	if (!AcWorldStreamerPrivate::IsWoodlandBroadleaf(Placement.ModelId))
+	{
+		return {};
+	}
+	return AcWorldStreamerPrivate::ChooseSceneryPlacementVariant(LandblockWord, Placement.ModelId,
+		Placement.AcPos, Assets.GetStreamedSetupMeshVariantCount(Placement.ModelId));
+}
+
 bool UAcWorldStreamer::PlacementMeshesReady(uint32 LandblockWord, const TArray<FAcScenePlacement>& Placements)
 {
 	bool bAnyPending = false;
@@ -609,7 +621,7 @@ bool UAcWorldStreamer::PlacementMeshesReady(uint32 LandblockWord, const TArray<F
 			// and distance-field/Lumen inputs; build the visible shell's representations for both sides.
 			MarkBuildingShell(LandblockWord, P);
 		}
-		ResolvePlacedMesh(P.ModelId, &bPending); // kicks the async load; the value is used at spawn
+		ResolvePlacedMesh(P.ModelId, StandaloneTreeVariant(*Assets, LandblockWord, P), &bPending);
 		bAnyPending |= bPending;
 	}
 	return !bAnyPending;
@@ -773,7 +785,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 				// This is the block's FIRST request for the shell: mark it before resolving.
 				MarkBuildingShell(LandblockWord, Placement);
 			}
-			ResolvePlacedMesh(Placement.ModelId, &bMeshPending);
+			ResolvePlacedMesh(Placement.ModelId, StandaloneTreeVariant(*Assets, LandblockWord, Placement), &bMeshPending);
 			bMeshPending |= IsDefaultAnimationPending(Placement.ModelId);
 			bMeshPending |= !IsPlacedFromDats(LandblockWord, Placement) && !EnsureTownDecorationAssets(LandblockWord, Placement.ModelId);
 			Pending->bMeshPassSawPending |= bMeshPending;
@@ -810,7 +822,8 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			MarkBuildingShell(LandblockWord, P);
 		}
 		bool bMeshPending = false;
-		UStaticMesh* MeshAsset = ResolvePlacedMesh(P.ModelId, bDatPlacement ? &bMeshPending : nullptr);
+		UStaticMesh* MeshAsset = ResolvePlacedMesh(P.ModelId, StandaloneTreeVariant(*Assets, LandblockWord, P),
+			bDatPlacement ? &bMeshPending : nullptr);
 		if (!MeshAsset && bMeshPending)
 		{
 			--Pending->NextPlacementIndex;
@@ -957,11 +970,20 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		float WinterAffinity = bOutdoor && !bAirborneOrbiter ? BindWinterCapAffinity(*Mesh, ShoreLoad) : 0.0f;
 		if (bOutdoor)
 		{
-			const float Oasis = AcSeasonVegetation::OasisWinterCover(*this, LandblockWord, PresentationModelId, P.AcPos, WinterAffinity);
-			if (Oasis != WinterAffinity)
+			// Match the scenery batch at the fixed root. A roof sample at the mesh bounds
+			// can instead measure the canopy overhead and leave a green crown in snow.
+			const float Cover = AcWorldStreamerPrivate::StandaloneWinterCover(P, WinterAffinity,
+				[this, LandblockWord](const FVector& Root) { return SampleWinterCover(LandblockWord, Root); });
+			const float CrownCover = AcSeasonVegetation::OasisWinterCover(*this, LandblockWord, PresentationModelId, P.AcPos, Cover);
+			if (AcWorldStreamerPrivate::IsWoodlandBroadleaf(P.ModelId))
 			{
-				WinterAffinity = Oasis;
-				Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterAffinity, Oasis);
+				UE_LOG(LogAcWorldStream, Verbose, TEXT("Woodland winter %04X/%08X (%.2f,%.2f) bounds=%.3f root=%.3f crown=%.3f"),
+					LandblockWord, P.ModelId, P.AcPos.X, P.AcPos.Y, WinterAffinity, Cover, CrownCover);
+			}
+			if (CrownCover != WinterAffinity)
+			{
+				WinterAffinity = CrownCover;
+				Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WinterAffinity, CrownCover);
 			}
 			AcSeasonVegetation::BindAutumnCrown(*Mesh, *this, LandblockWord, PresentationModelId,
 				AcSeasonVegetation::IsOasisDeciduous(*this, LandblockWord, PresentationModelId, P.AcPos));

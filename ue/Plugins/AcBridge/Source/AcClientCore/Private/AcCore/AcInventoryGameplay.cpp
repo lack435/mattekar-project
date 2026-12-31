@@ -659,6 +659,12 @@ namespace AcCore
 				!((Target->DescriptionFlags & AttackableDescription) || Target->PetOwnerId));
 	}
 
+	bool CanBeOfferedItems(const FShadowState& State, uint32_t TargetId)
+	{
+		const FPublicWeenieDesc* Target = TargetId == State.GetPlayerId() ? nullptr : FindDescription(State, TargetId);
+		return Target && (Target->ItemType & Creature);
+	}
+
 	static bool CanUseToMoveItem(const FPublicWeenieDesc& Item)
 	{
 		return !(Item.ItemType & Creature) && !(Item.DescriptionFlags & (PlayerFlag | CannotPickUp)) &&

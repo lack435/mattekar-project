@@ -766,6 +766,14 @@ bool FAcExperienceAcuiRenderingTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	// The paint cases below read what the bar draws into the list they pass, which a cached paint (#10450) does not fill.
+	IConsoleVariable* PanelCache = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.UiPanelCache"));
+	if (!TestNotNull(TEXT("the panel cache switch exists"), PanelCache))
+	{
+		return false;
+	}
+	const int32 PanelCacheBefore = PanelCache->GetInt();
+	PanelCache->SetWithCurrentPriority(0);
 	const FString SkinBefore = SkinVariable->GetString();
 	const TOptional<EAcUiStyle> OverrideBefore = AcUiPresentation::GetUiStyleOverride();
 	const int32 ForcedBefore = Forced ? Forced->GetInt() : -1;
@@ -779,6 +787,7 @@ bool FAcExperienceAcuiRenderingTest::RunTest(const FString& Parameters)
 		{
 			Forced->Set(ForcedBefore, ECVF_SetByConsole);
 		}
+		PanelCache->SetWithCurrentPriority(PanelCacheBefore);
 		SkinVariable->Set(*SkinBefore, ECVF_SetByConsole);
 		AcUiPresentation::SetUiStyleOverride(OverrideBefore);
 		AcUiTheme::Reload();

@@ -79,6 +79,19 @@ def could_tie(first, second):
     return len(first) == len(second) and bool(shared) and all(first[part] == second[part] for part in shared)
 
 
+def rows_could_tie(first, second):
+    """could_tie for whole garment rows, as the runtime's FindTie judges them: a part a row only wants drawn `beside` it
+    counts as named, and two rows on the same parts whose every pair of `looks` paints a texture differently never meet."""
+    named = [row['entries'] + row.get('beside', []) for row in (first, second)]
+    worn = [{part for part, _ in row['entries']} for row in (first, second)]
+    if not could_tie(*named) or not worn[0] & worn[1]:
+        return False
+    if sorted(map(tuple, first['entries'])) != sorted(map(tuple, second['entries'])) or 'looks' not in first or 'looks' not in second:
+        return True
+    return not all(any(other['textures'].get(old, new) != new for old, new in look['textures'].items())
+                   for look in first['looks'] for other in second['looks'])
+
+
 def wear(ue, payload, entry_sets):
     """Register payload for each set of entries (one per cut) in the override, replacing the payload's earlier cuts
     and any other garment that could tie with one of them."""

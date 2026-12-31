@@ -36,6 +36,9 @@ static TAutoConsoleVariable<float> CVarInteriorObjectAmbient(TEXT("ac.InteriorOb
 	TEXT("Constant ambient glow on mirrored objects standing in a building interior (same\n")
 	TEXT("exposure-relative scale as ac.InteriorCellAmbient). -1 (default) = follow\n")
 	TEXT("ac.InteriorCellAmbient; 0 = off, and restores live."));
+static TAutoConsoleVariable<float> CVarWornReflection(TEXT("ac.WornReflection"), 0.0f,
+	TEXT("How strongly the metal of Remastered worn garments reflects varied surroundings, 0 to 1 (AcMetalReflection.ush).\n")
+	TEXT("0 default: the flat ambient, one colour from every side; 1 on the test channel, with the garments in progress (ac.WornPreview). Nothing else in the world changes with it."));
 // The same glow on occupants (characters, creatures, corpses, and what they wield or wear) standing
 // outdoors, faded in by the lighting night blend: the environment can be tuned darker at night while
 // creatures stay readable. Keyed on the object's flags, not on having a rig, so an animated door or
@@ -213,6 +216,10 @@ void UAcWorldStreamer::ReapplyMirroredOccupantLighting(const FAcCoherentPresenta
 		? ObjectSetting : CVarInteriorCellAmbient.GetValueOnGameThread()) * UAcLightingController::GetGlowExposureCompensation();
 	const float NightCharacterGlow = FMath::Max(0.0f, CVarNightCharacterAmbient.GetValueOnGameThread()) *
 		FMath::Clamp(UAcLightingController::GetNightBlend(), 0.0f, 1.0f) * UAcLightingController::GetGlowExposureCompensation();
+	const float ReflectionSetting = CVarWornReflection.GetValueOnGameThread();
+	const UWorld* World = GetWorld();
+	const float WornReflection = World && FMath::IsFinite(ReflectionSetting) && UAcLightingController::IsWorldArtRemastered(*World)
+		? FMath::Clamp(ReflectionSetting, 0.0f, 1.0f) : 0.0f;
 	// The same SURFACE-BUILDING gate as the cell geometry: only a building interior needs the glow
 	// floor, while a dungeon's occupants take their own flat ambient (AcDungeonAmbientChannels).
 	// Resident cell data only (never TryGetCellSeenOutside's on-demand parse): this runs every tick
@@ -260,8 +267,8 @@ void UAcWorldStreamer::ReapplyMirroredOccupantLighting(const FAcCoherentPresenta
 		}
 		const uint32 CellId = Row.Object.cell_id != 0 ? Row.Object.cell_id : Holder->cell_id;
 		const AcOccupantLighting::FTarget Target = AcOccupantLighting::Resolve(CellFor(CellId),
-			AcOccupantLighting::IsOccupant(*Holder), InteriorObjectGlow, NightCharacterGlow);
-		const bool bLit = Target.Glow > 0.0f || Target.bOccupantChannels;
+			AcOccupantLighting::IsOccupant(*Holder), InteriorObjectGlow, NightCharacterGlow, WornReflection);
+		const bool bLit = Target.Glow > 0.0f || Target.bOccupantChannels || Target.WornReflection > 0.0f;
 		if (!bLit && !State().MirroredOccupantLightingActors.Contains(Actor))
 		{
 			continue; // never lit: nothing to write or restore
@@ -283,6 +290,12 @@ void UAcWorldStreamer::ReapplyMirroredOccupantLighting(const FAcCoherentPresenta
 				!FMath::IsNearlyEqual(Current, Target.Glow, 0.001f + Target.Glow * 0.005f))
 			{
 				Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::InteriorAmbient, Target.Glow);
+			}
+			const bool bReflected = Data.IsValidIndex(AcPrimitiveDataSlots::WornReflection);
+			if ((Target.WornReflection > 0.0f || bReflected) &&
+				(bReflected ? Data[AcPrimitiveDataSlots::WornReflection] : 0.0f) != Target.WornReflection)
+			{
+				Mesh->SetCustomPrimitiveDataFloat(AcPrimitiveDataSlots::WornReflection, Target.WornReflection);
 			}
 			AcWallArtAmbient::SelectOccupant(*Mesh, Target.bOccupantChannels);
 		}

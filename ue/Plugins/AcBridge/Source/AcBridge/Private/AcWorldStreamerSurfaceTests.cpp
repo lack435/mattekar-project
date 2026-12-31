@@ -144,11 +144,11 @@ bool FAcWorldStreamerWeatherPruningTest::RunTest(const FString&)
 	TestFalse(TEXT("the departing instance leaves the reusable cache"),
 		Streamer->SurfaceWeather->MIDCache.Contains(InstanceKey));
 	Streamer->ReleaseSurfaceWeatherInstance(1);
-	Streamer->TickDomain(Context, 0.0f);
+	Streamer->SurfaceWeather->RebuildSurfaceWeatherSourceRootsIfDirty();
 	TestTrue(TEXT("a live wrapper keeps the shared source rooted after cache eviction"),
 		Streamer->SurfaceWeather->SourceRoots.Contains(DynamicSource));
 	Streamer->ReleaseSurfaceWeatherInstance(2);
-	Streamer->TickDomain(Context, 0.0f);
+	Streamer->SurfaceWeather->RebuildSurfaceWeatherSourceRootsIfDirty();
 	TestFalse(TEXT("despawn clears the previously evicted wrapper's reverse lookup"),
 		Streamer->SurfaceWeather->SourceByWrapper.Contains(Evicted));
 	TestFalse(TEXT("the last despawn drops the source root without changing windows"),
@@ -160,7 +160,7 @@ bool FAcWorldStreamerWeatherPruningTest::RunTest(const FString&)
 	// rooted until GC collects the wrapper; the post-GC callback then drops the dead wrapper and
 	// releases its exclusive source so the next GC can collect it.
 	TStrongObjectPtr<UAcWorldStreamer> PostGcStreamer(NewObject<UAcWorldStreamer>());
-	PostGcStreamer->SurfaceWeather->RegisterPostGarbageCollect();
+	PostGcStreamer->SurfaceWeather->RegisterGarbageCollect();
 	UMaterialInstanceDynamic* PostGcKeptSource = NewObject<UMaterialInstanceDynamic>(PostGcStreamer.Get());
 	UMaterialInstanceDynamic* PostGcRetiredSource = NewObject<UMaterialInstanceDynamic>(PostGcStreamer.Get());
 	UMaterialInstanceDynamic* PostGcKeptWrapper = NewObject<UMaterialInstanceDynamic>(PostGcStreamer.Get());
@@ -173,6 +173,7 @@ bool FAcWorldStreamerWeatherPruningTest::RunTest(const FString&)
 	PostGcKeptKey.Source = PostGcKeptSource;
 	FAcWeatherMaterialKey PostGcRetiredKey;
 	PostGcRetiredKey.LandblockWord = 0xA9B5;
+	PostGcRetiredKey.InstanceKey = 7;
 	PostGcRetiredKey.Source = PostGcRetiredSource;
 	PostGcStreamer->SurfaceWeather->RegisterSurfaceWeatherWrapper(
 		PostGcKeptKey, *PostGcKeptWrapper, *PostGcKeptSource);
@@ -187,6 +188,8 @@ bool FAcWorldStreamerWeatherPruningTest::RunTest(const FString&)
 		PostGcStreamer->SurfaceWeather->SourceByWrapper.Num(), 1);
 	TestEqual(TEXT("post-GC rebuild removes the dead wrapper from KeyByWrapper"),
 		PostGcStreamer->SurfaceWeather->KeyByWrapper.Num(), 1);
+	TestFalse(TEXT("and from its object's list, though the object was never released"),
+		PostGcStreamer->SurfaceWeather->WrappersByInstance.Contains(7));
 	TestEqual(TEXT("post-GC rebuild drops the retired wrapper's exclusive source root"),
 		PostGcStreamer->SurfaceWeather->SourceRoots.Num(), 1);
 	TestTrue(TEXT("post-GC rebuild keeps the live wrapper's source rooted"),

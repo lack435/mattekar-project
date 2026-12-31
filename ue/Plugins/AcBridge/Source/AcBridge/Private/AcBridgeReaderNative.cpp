@@ -407,6 +407,7 @@ void FAcBridgeReader::ProjectNativeUiEvents(TArrayView<FAcNativeUiEvent> NativeE
 			Combat.HitPart = Feedback->HitPart;
 			Combat.AttackConditions = Feedback->AttackConditions;
 			Combat.Vital = Feedback->Vital;
+			Combat.OtherIid = Feedback->OtherId;
 			Combat.Name = MoveTemp(Feedback->Name);
 			Combat.Text = MoveTemp(Feedback->Text);
 			continue;
@@ -430,6 +431,7 @@ void FAcBridgeReader::ProjectNativeUiEvents(TArrayView<FAcNativeUiEvent> NativeE
 			Event.SystemText.ChatType = Text.ChatType;
 			Event.SystemText.bScreen = Text.bScreen;
 			Event.SystemText.bRefusal = Text.bRefusal;
+			Event.SystemText.bGiftRefusal = Text.bGiftRefusal;
 			Event.SystemText.Text = MoveTemp(Text.Text);
 			Event.SystemText.DecalChatTarget = Text.DecalChatTarget;
 			Event.SystemText.bDecalPlugin = Text.bDecalPlugin;

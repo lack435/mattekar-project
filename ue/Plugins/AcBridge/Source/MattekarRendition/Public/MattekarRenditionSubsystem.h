@@ -604,6 +604,8 @@ struct MATTEKARRENDITION_API FMattekarBiomeSpeciesResolution
 	FString MaterialPath;
 	FString CandidateIdentity;
 	uint32 SetupId = 0;
+	/** Other shapes for this same species, material and placement contract. */
+	TArray<FString> AlternateMeshPaths;
 };
 
 /** One complete compatibility-selected Environment biome profile/species bundle. */

@@ -430,14 +430,6 @@ class FastUnchangedUpdatesTests(unittest.TestCase):
                                    ["enter-b", "exit-b", "enter-a", "exit-a"]),
                           "same-slot workers must never overlap inside slot_work_lock")
 
-            legacy = cache / "scoped-base"
-            legacy.mkdir(parents=True)
-            (legacy / "rendition_catalog.bin").write_bytes(b"old-base")
-            slot_cache = cache / "dat-sources" / ("d" * 32)
-            slot_cache.mkdir(parents=True)
-            dat_source.cleanup_legacy_scoped_base(cache, slot_cache)
-            self.assertFalse(legacy.exists(), "legacy cache/scoped-base orphan must be removed")
-
 
 if __name__ == "__main__":
     unittest.main()

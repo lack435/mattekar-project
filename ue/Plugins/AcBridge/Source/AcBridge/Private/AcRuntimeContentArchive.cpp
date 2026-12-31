@@ -6,6 +6,7 @@
 #include "Algo/Sort.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/Compression.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 
@@ -22,11 +23,17 @@ namespace
 	constexpr uint64 MaxRecords = 2000000;
 	constexpr uint64 MaxRecordBytes = static_cast<uint64>(MAX_int32);
 	constexpr ANSICHAR Magic[] = "ACARCH01";
-	constexpr ANSICHAR GeneratorContract[] =
-		"mattekar.runtime-content-archive.v1;header=256;entry=96;alignment=64;codec=none";
-	constexpr uint8 GeneratorIdentity[32] = {
-		0x77,0x76,0x89,0x87,0x4a,0xa4,0x4b,0x87,0xb6,0x96,0x1f,0x05,0x69,0x35,0x5e,0xe9,
-		0xff,0x1d,0xe7,0x32,0x19,0x61,0x7f,0x7e,0xad,0xb5,0xf3,0xd5,0xa3,0x98,0xb6,0x9c};
+	/** By minor version. 1.0 stored every record as it is; its digests are therefore of the stored bytes too. */
+	constexpr const ANSICHAR* GeneratorContracts[] = {
+		"mattekar.runtime-content-archive.v1;header=256;entry=96;alignment=64;codec=none",
+		"mattekar.runtime-content-archive.v1.1;header=256;entry=96;alignment=64;codec=none|lz4-block;digest=stored",
+		"mattekar.runtime-content-archive.v1.2;header=256;entry=96;alignment=64;codec=none|lz4-block;digest=stored;flags=none|in-base;base=shared"};
+	/** 1.2 may leave records in a base archive, whose header digest starts with the bytes at header offset 232. */
+	constexpr uint16 SharedMinorVersion = 2;
+	constexpr uint16 EntryIsInBase = 1;
+	constexpr uint64 BaseIdBytes = 24;
+	constexpr uint32 CodecNone = 0;
+	constexpr uint32 CodecLz4Block = 1;
 
 	uint16 ReadLittle16(const uint8* Data)
 	{
@@ -108,6 +115,24 @@ namespace
 			SHA256(Data, static_cast<size_t>(Bytes), OutDigest) != nullptr;
 	}
 
+	/** Open the base a 1.2 archive names. Only its header is read: every record is checked against the index when it is read. */
+	TUniquePtr<IFileHandle> OpenBase(IPlatformFile& PlatformFile, const FString& Path, const uint8* BaseId, uint64& OutBytes, FString& OutError)
+	{
+		const FString BasePath = FPaths::GetPath(Path) / TEXT("shared") / BytesToHexLower(BaseId, 8) + TEXT(".accontent");
+		TUniquePtr<IFileHandle> Base(PlatformFile.OpenRead(*BasePath));
+		uint8 Header[HeaderBytes]{};
+		uint8 Digest[SHA256_DIGEST_LENGTH]{};
+		if (!Base || !ReadAt(*Base, 0, Header, HeaderBytes) || FMemory::Memcmp(Header, Magic, 8) != 0 ||
+			!HashBytes(Header, 200, Digest) || FMemory::Memcmp(Digest, Header + 200, SHA256_DIGEST_LENGTH) != 0 ||
+			FMemory::Memcmp(Digest, BaseId, BaseIdBytes) != 0 || ReadLittle64(Header + 24) != static_cast<uint64>(Base->Size()))
+		{
+			OutError = FString::Printf(TEXT("runtime content archive shares records with a missing or damaged archive: %s"), *BasePath);
+			return nullptr;
+		}
+		OutBytes = static_cast<uint64>(Base->Size());
+		return Base;
+	}
+
 	bool CheckZeroRange(IFileHandle& File, uint64 Offset, uint64 Bytes)
 	{
 		if (Bytes == 0)
@@ -162,14 +187,6 @@ FAcRuntimeContentArchive::Load(const FString& Path, FString& OutError)
 {
 	OutError.Reset();
 	const double StartSeconds = FPlatformTime::Seconds();
-	uint8 ContractDigest[SHA256_DIGEST_LENGTH]{};
-	if (!HashBytes(reinterpret_cast<const uint8*>(GeneratorContract),
-			sizeof(GeneratorContract) - 1, ContractDigest) ||
-		FMemory::Memcmp(ContractDigest, GeneratorIdentity, SHA256_DIGEST_LENGTH) != 0)
-	{
-		Fail(OutError, TEXT("runtime content reader generator contract is internally inconsistent"));
-		return nullptr;
-	}
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	TUniquePtr<IFileHandle> File(PlatformFile.OpenRead(*Path));
 	if (!File)
@@ -197,7 +214,8 @@ FAcRuntimeContentArchive::Load(const FString& Path, FString& OutError)
 		Fail(OutError, TEXT("runtime content archive magic is invalid"));
 		return nullptr;
 	}
-	if (ReadLittle16(Header + 8) != 1 || ReadLittle16(Header + 10) != 0)
+	const uint16 MinorVersion = ReadLittle16(Header + 10);
+	if (ReadLittle16(Header + 8) != 1 || MinorVersion >= UE_ARRAY_COUNT(GeneratorContracts))
 	{
 		Fail(OutError, TEXT("runtime content archive version is unsupported"));
 		return nullptr;
@@ -223,23 +241,36 @@ FAcRuntimeContentArchive::Load(const FString& Path, FString& OutError)
 	}
 	const uint64 ExpectedDataOffset = Align(IndexOffset + IndexSize);
 	if (DataOffset != ExpectedDataOffset || DataOffset > FileBytes ||
-		DataBytes != FileBytes - DataOffset || !IsZero(Header + 232, 24))
+		DataBytes != FileBytes - DataOffset || (MinorVersion != SharedMinorVersion && !IsZero(Header + 232, BaseIdBytes)))
 	{
 		Fail(OutError, TEXT("runtime content archive data extent or reserved bytes are invalid"));
 		return nullptr;
 	}
+	const ANSICHAR* Contract = GeneratorContracts[MinorVersion];
+	uint8 Digest[SHA256_DIGEST_LENGTH]{};
 	if (IsZero(Header + 72, 32) ||
-		FMemory::Memcmp(Header + 104, GeneratorIdentity, 32) != 0)
+		!HashBytes(reinterpret_cast<const uint8*>(Contract), FCStringAnsi::Strlen(Contract), Digest) ||
+		FMemory::Memcmp(Header + 104, Digest, SHA256_DIGEST_LENGTH) != 0)
 	{
 		Fail(OutError, TEXT("runtime content archive identity or generator contract is invalid"));
 		return nullptr;
 	}
-	uint8 Digest[SHA256_DIGEST_LENGTH]{};
 	if (!HashBytes(Header, 200, Digest) ||
 		FMemory::Memcmp(Digest, Header + 200, SHA256_DIGEST_LENGTH) != 0)
 	{
 		Fail(OutError, TEXT("runtime content archive header SHA-256 mismatch"));
 		return nullptr;
+	}
+
+	TUniquePtr<IFileHandle> BaseFile;
+	uint64 BaseBytes = 0;
+	if (MinorVersion == SharedMinorVersion)
+	{
+		BaseFile = OpenBase(PlatformFile, Path, Header + 232, BaseBytes, OutError);
+		if (!BaseFile)
+		{
+			return nullptr;
+		}
 	}
 
 	TSharedPtr<FAcRuntimeContentArchive, ESPMode::ThreadSafe> Result =
@@ -294,9 +325,12 @@ FAcRuntimeContentArchive::Load(const FString& Path, FString& OutError)
 			const uint64 RawBytes = ReadLittle64(Entry + 32);
 			const uint32 Alignment = ReadLittle32(Entry + 40);
 			const uint32 Reserved = ReadLittle32(Entry + 44);
-			if (!IsKnownKind(RawKind) || Flags != 0 || Codec != 0 ||
+			const bool bIsPacked = Codec == CodecLz4Block && MinorVersion >= 1;
+			const bool bIsInBase = Flags == EntryIsInBase && BaseFile;
+			if (!IsKnownKind(RawKind) || (Flags != 0 && !bIsInBase) || (Codec != CodecNone && !bIsPacked) ||
 				Alignment != RecordAlignment || Reserved != 0 || !IsZero(Entry + 80, 16) ||
-				StoredBytes == 0 || StoredBytes != RawBytes || StoredBytes > MaxRecordBytes)
+				StoredBytes == 0 || RawBytes > MaxRecordBytes ||
+				(bIsPacked ? StoredBytes >= RawBytes : StoredBytes != RawBytes))
 			{
 				Fail(OutError, FString::Printf(
 					TEXT("runtime content archive entry %llu is unsupported"), Number));
@@ -313,9 +347,9 @@ FAcRuntimeContentArchive::Load(const FString& Path, FString& OutError)
 					return nullptr;
 				}
 			}
-			ExpectedOffset = Align(ExpectedOffset);
-			if (Offset != ExpectedOffset || Offset > FileBytes || Offset % RecordAlignment != 0 ||
-				StoredBytes > FileBytes - Offset)
+			const uint64 HolderBytes = bIsInBase ? BaseBytes : FileBytes;
+			if ((!bIsInBase && Offset != Align(ExpectedOffset)) || Offset > HolderBytes || Offset % RecordAlignment != 0 ||
+				StoredBytes > HolderBytes - Offset)
 			{
 				Fail(OutError, FString::Printf(
 					TEXT("runtime content archive entry %llu has an invalid extent"), Number));
@@ -329,8 +363,13 @@ FAcRuntimeContentArchive::Load(const FString& Path, FString& OutError)
 			Added.Variant = Variant;
 			Added.Offset = Offset;
 			Added.StoredBytes = StoredBytes;
+			Added.PayloadBytes = RawBytes;
+			Added.bIsInBase = bIsInBase;
 			FMemory::Memcpy(Added.Digest.GetData(), Entry + 48, 32);
-			ExpectedOffset = Offset + StoredBytes;
+			if (!bIsInBase)
+			{
+				ExpectedOffset = Offset + StoredBytes;
+			}
 		}
 		if (ExpectedOffset != FileBytes)
 		{
@@ -341,6 +380,7 @@ FAcRuntimeContentArchive::Load(const FString& Path, FString& OutError)
 		FOpenIndexes::Get().Add(Path, Header + 200, Parsed);
 	}
 	Result->File = MoveTemp(File);
+	Result->BaseFile = MoveTemp(BaseFile);
 	UE_LOG(LogAcRuntimeContent, Log,
 		TEXT("runtime content archive opened: %s (%llu records, %.1f MB) in %.1f ms%s"),
 		*FPaths::GetCleanFilename(Path), RecordCount,
@@ -524,18 +564,18 @@ void FAcRuntimeContentArchive::EnumerateRecords(
 	}
 }
 
-bool FAcRuntimeContentArchive::GetStoredBytes(
+bool FAcRuntimeContentArchive::GetPayloadBytes(
 	EAcRuntimeContentKind Kind, uint32 SourceId, uint32 Variant,
-	uint64& OutStoredBytes, FString& OutError) const
+	uint64& OutPayloadBytes, FString& OutError) const
 {
-	OutStoredBytes = 0;
+	OutPayloadBytes = 0;
 	OutError.Reset();
 	const FEntry* Entry = FindEntry(Kind, SourceId, Variant);
 	if (Entry == nullptr)
 	{
 		return Fail(OutError, TEXT("runtime content record is not present"));
 	}
-	OutStoredBytes = Entry->StoredBytes;
+	OutPayloadBytes = Entry->PayloadBytes;
 	return true;
 }
 
@@ -554,25 +594,38 @@ bool FAcRuntimeContentArchive::Read(
 	{
 		return Layers[Entry->Layer]->Read(Kind, SourceId, Variant, OutPayload, OutError);
 	}
-	OutPayload.SetNumUninitialized(static_cast<int32>(Entry->StoredBytes));
+	const bool bIsPacked = Entry->StoredBytes != Entry->PayloadBytes;
+	TArray<uint8> Packed;
+	TArray<uint8>& Stored = bIsPacked ? Packed : OutPayload;
+	Stored.SetNumUninitialized(static_cast<int32>(Entry->StoredBytes));
 	uint8 Digest[SHA256_DIGEST_LENGTH]{};
 	// A read on the game thread waits for the disk, and for any worker reading through the same handle.
 	const bool bProfile = IsInGameThread() && AcDomainProfile::IsEnabled();
 	{
 		AcDomainProfile::FStep Step(TEXT("archive read"), bProfile);
 		FScopeLock Lock(&FileMutex);
-		if (!File || !ReadAt(*File, Entry->Offset, OutPayload.GetData(), OutPayload.Num()))
+		IFileHandle* Holder = Entry->bIsInBase ? BaseFile.Get() : File.Get();
+		if (!Holder || !ReadAt(*Holder, Entry->Offset, Stored.GetData(), Stored.Num()))
 		{
 			OutPayload.Reset();
 			return Fail(OutError, TEXT("runtime content record read failed"));
 		}
 	}
 	AcDomainProfile::FStep HashStep(TEXT("archive hash"), bProfile);
-	if (!HashBytes(OutPayload.GetData(), Entry->StoredBytes, Digest) ||
+	if (!HashBytes(Stored.GetData(), Entry->StoredBytes, Digest) ||
 		FMemory::Memcmp(Digest, Entry->Digest.GetData(), SHA256_DIGEST_LENGTH) != 0)
 	{
 		OutPayload.Reset();
 		return Fail(OutError, TEXT("runtime content record SHA-256 mismatch"));
+	}
+	if (bIsPacked)
+	{
+		OutPayload.SetNumUninitialized(static_cast<int32>(Entry->PayloadBytes));
+		if (!FCompression::UncompressMemory(NAME_LZ4, OutPayload.GetData(), OutPayload.Num(), Packed.GetData(), Packed.Num()))
+		{
+			OutPayload.Reset();
+			return Fail(OutError, TEXT("runtime content record could not be unpacked"));
+		}
 	}
 	return true;
 }

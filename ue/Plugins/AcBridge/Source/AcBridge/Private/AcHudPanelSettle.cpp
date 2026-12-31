@@ -1,11 +1,15 @@
 #include "AcHudPanel.h"
 
+#include "AcHudVisibility.h"
+#include "AcShellGamepad.h"
+#include "SAcHudPanelCache.h"
 #include "Kit/AcUiTextWrap.h"
 #include "Kit/AcUiWindowFrame.h"
 
 #include "Components/InvalidationBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 
@@ -50,8 +54,45 @@ void UAcHudPanel::SettleThroughCache(UInvalidationBox& Cache)
 	RequestLayoutSettle();
 }
 
+static TAutoConsoleVariable<int32> CVarUiPanelCache(
+	TEXT("ac.UiPanelCache"), 1,
+	TEXT("Diagnostic: 1 (default) paints an idle HUD element from Slate's cache (#10450); 0 lays it out and paints it ")
+	TEXT("in full every frame."),
+	ECVF_Default);
+
+/** How long after its last use a HUD element still paints in full: longer than any fade the kit paints by the clock. */
+static constexpr double GAcUiPanelCacheRestSeconds = 0.5;
+
+bool UAcHudPanel::MayPaintFromCache()
+{
+	if (!PaintsFromCache() || CVarUiPanelCache.GetValueOnGameThread() == 0)
+	{
+		return false;
+	}
+	// What the kit paints from the pointer, a drag, the focus and the pad it reads as it paints, and does not always
+	// repaint for; an element in use is worth painting in full.
+	const TSharedPtr<SWidget> Gate = ShowHudBox.Pin();
+	if (!Gate || !Gate->GetVisibility().IsVisible())
+	{
+		return false; // Not painted: a cache would take changes in and never show them.
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (Gate->IsHovered() || Gate->HasFocusedDescendants() || FSlateApplication::Get().IsDragDropping() ||
+		AcShellGamepad::IsLeading() || IsHudLayoutUnlocked() || AcHudVisibility::IsOriginalViewPresented(GetWorld()))
+	{
+		LastUsedSeconds = Now;
+		return false;
+	}
+	return Now - LastUsedSeconds > GAcUiPanelCacheRestSeconds;
+}
+
 void UAcHudPanel::SetLayoutSettleCachesEnabled(bool bEnabled)
 {
+	if (const TSharedPtr<SAcHudPanelCache> Content = ContentCache.Pin())
+	{
+		Content->SetCaching(bEnabled && MayPaintFromCache());
+		Content->TakeChanges();
+	}
 	for (int32 Index = LayoutSettleCaches.Num() - 1; Index >= 0; --Index)
 	{
 		UInvalidationBox* Cache = LayoutSettleCaches[Index].Get();
@@ -63,6 +104,12 @@ void UAcHudPanel::SetLayoutSettleCachesEnabled(bool bEnabled)
 		{
 			// Turning it back on rebuilds the cache from that paint (Slate takes the slow path once).
 			Cache->SetCanCache(bEnabled);
+			if (const TSharedPtr<SWidget> Slate = Cache->GetCachedWidget())
+			{
+				// This paint's prepass is over: the next one lays out what changed since, which a cache that saw no change
+				// would skip.
+				Slate->MarkPrepassAsDirty();
+			}
 		}
 	}
 }

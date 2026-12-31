@@ -243,6 +243,7 @@ static bool HasSameSpeciesBindings(
 		const FAcBiomeSpeciesBinding& B = Right[Index];
 		if (A.SpeciesKey != B.SpeciesKey ||
 			A.Mesh != B.Mesh ||
+			A.AlternateMeshes != B.AlternateMeshes ||
 			A.Material != B.Material ||
 			A.MeshCandidateIdentity != B.MeshCandidateIdentity ||
 			A.MaterialCandidateIdentity != B.MaterialCandidateIdentity ||

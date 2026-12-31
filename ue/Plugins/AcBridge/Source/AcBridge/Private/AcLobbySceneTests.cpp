@@ -30,6 +30,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
+#include "Internationalization/Internationalization.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -71,6 +72,18 @@ struct FAcLobbySceneTestAccess
 			Server.WebsiteUrl = Description.IsEmpty() ? FString() : TEXT("https://example.invalid");
 		}
 		Lobby->Broadcast();
+	}
+	/** My Servers > New Server, filled in and added; a null port leaves the box as the form shows it. */
+	void AddServerByHand(const TCHAR* Name, const TCHAR* Port)
+	{
+		Screen->LoadServerForm(FString());
+		Screen->SetFieldTextForTooling(TEXT("LobbyServerName"), Name);
+		Screen->SetFieldTextForTooling(TEXT("LobbyServerHost"), TEXT("example.invalid"));
+		if (Port)
+		{
+			Screen->SetFieldTextForTooling(TEXT("LobbyServerPort"), Port);
+		}
+		Screen->HandleSaveServer();
 	}
 	void ChooseLastServer() { Lobby->State.LastServerId = Lobby->State.Servers.Last().Id; Screen->PlayServerId = Lobby->State.LastServerId; Lobby->Broadcast(); }
 	void AddAccount(bool bPassword)
@@ -275,6 +288,39 @@ bool FAcLobbySceneFirstLaunchTest::RunTest(const FString&)
 	return true;
 }
 
+// #10456: a new server's form starts with the usual port as real text, so a name and an address are enough.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyNewServerPortTest, "Mattekar.UI.Lobby.NewServerPort",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcLobbyNewServerPortTest::RunTest(const FString&)
+{
+	AcPreWorldScreenTests::ExpectNoPlayerFocus(*this);
+	FHudLayoutTestViewport Viewport;
+	FAcLobbySceneTestAccess On(Viewport);
+	On.Screen->SetLobbyDomain(On.Lobby);
+	const TArray<FAcLobbyServer>& Servers = On.Lobby->GetState().Servers;
+	On.AddServerByHand(TEXT("Untouched"), nullptr);
+	TestTrue(TEXT("a name and an address add a server on 9000"), Servers.Num() == 1 && Servers[0].Port == 9000);
+	On.AddServerByHand(TEXT("Other"), TEXT("9050"));
+	TestTrue(TEXT("a typed port is kept"), Servers.Num() == 2 && Servers[1].Port == 9050);
+	for (const TCHAR* Bad : {TEXT(""), TEXT("0"), TEXT("70000")})
+	{
+		On.AddServerByHand(TEXT("Bad"), Bad);
+		TestEqual(FString::Printf(TEXT("'%s' is refused"), Bad), Servers.Num(), 2);
+	}
+	// A culture that writes its own digits: the untouched box still holds a port the form can read.
+	FInternationalization& Internationalization = FInternationalization::Get();
+	FInternationalization::FCultureStateSnapshot Culture;
+	Internationalization.BackupCultureState(Culture);
+	const bool bOwnDigits = Internationalization.SetCurrentLocale(TEXT("fa-IR"))
+		&& FText::AsNumber(9).ToString() != TEXT("9");
+	On.AddServerByHand(TEXT("Own digits"), nullptr);
+	Internationalization.RestoreCultureState(Culture);
+	TestTrue(TEXT("the culture under test writes its own digits"), bOwnDigits);
+	TestTrue(TEXT("the usual port is added there too"), Servers.Num() == 3 && Servers[2].Port == 9000);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbySceneFitTest, "Mattekar.UI.Lobby.Scene.Fit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -449,13 +495,13 @@ bool FAcLobbySceneFitTest::RunTest(const FString&)
 		{
 			TestEqual(FString::Printf(TEXT("%s (%s): figure X fraction matches"), Case.Name, When),
 				FAcPreWorldScreenTestAccess::SelectFigureFraction(*Select), On.GetFigureFraction(), 0.001f);
-			const auto FindUsual = [](const FVector2f& Covered)
+			const auto FindWhole = [](const FVector2f& Covered)
 			{
 				return AcCharacterSceneFraming::FindView(AcCharacterSceneFraming::FindFrame(AcCharacterSceneSpots::Find(1), 1, 1.0,
-					AcCharacterSceneFraming::FindShares(AcCharacterSceneFraming::Usual), Covered));
+					AcCharacterSceneFraming::FindShares(AcCharacterSceneFraming::FullFigure), Covered));
 			};
-			const FAcCharacterSceneView LobbyView = FindUsual(FVector2f(On.GetHeadCover(), On.GetFootCover()));
-			const FAcCharacterSceneView SelectView = FindUsual(FVector2f(FAcPreWorldScreenTestAccess::SelectHeadCover(*Select),
+			const FAcCharacterSceneView LobbyView = FindWhole(FVector2f(On.GetHeadCover(), On.GetFootCover()));
+			const FAcCharacterSceneView SelectView = FindWhole(FVector2f(FAcPreWorldScreenTestAccess::SelectHeadCover(*Select),
 				FAcPreWorldScreenTestAccess::SelectFootCover(*Select)));
 			TestEqual(FString::Printf(TEXT("%s (%s): figure feet Y matches (lobby %.3f/%.3f, select %.3f/%.3f)"),
 				Case.Name, When, On.GetHeadCover(), On.GetFootCover(),

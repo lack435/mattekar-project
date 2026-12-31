@@ -11,6 +11,7 @@
 #include "AcMapMarkerGlyphs.h"
 #include "AcMapAtlas.h"
 #include "AcMapPlaceLabels.h"
+#include "AcMapPlaceMark.h"
 #include "AcMapPlayerArrow.h"
 #include "AcMapCoordinates.h"
 #include "AcMapSurfaceLabels.h"
@@ -68,30 +69,6 @@ namespace
 		const float V0 = static_cast<float>(Scale - 1 - ChildSouth) / Scale;
 		return FBox2f(FVector2f(U0, V0),
 			FVector2f(U0 + 1.0f / Scale, V0 + 1.0f / Scale));
-	}
-
-	void DrawMapRing(FSlateWindowElementList& Elements, int32 Layer,
-		const FGeometry& Geometry, const FVector2D& Center, double Radius,
-		const FLinearColor& Color, bool bEmphasized)
-	{
-		TArray<FVector2f> Ring;
-		const FVector2f C(static_cast<float>(Center.X), static_cast<float>(Center.Y));
-		for (int32 Index = 0; Index <= 16; ++Index)
-		{
-			const float Angle = UE_TWO_PI * static_cast<float>(Index) / 16.0f;
-			Ring.Add(C + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) *
-				static_cast<float>(Radius));
-		}
-		FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(),
-			Ring, ESlateDrawEffect::None, FLinearColor::Black, true,
-			bEmphasized ? 6.0f : 4.0f);
-		if (bEmphasized)
-		{
-			FSlateDrawElement::MakeLines(Elements, Layer + 1, Geometry.ToPaintGeometry(),
-				Ring, ESlateDrawEffect::None, FLinearColor::White, true, 4.0f);
-		}
-		FSlateDrawElement::MakeLines(Elements, Layer + 2, Geometry.ToPaintGeometry(),
-			MoveTemp(Ring), ESlateDrawEffect::None, Color, true, 2.0f);
 	}
 }
 
@@ -541,13 +518,13 @@ public:
 			else if (Feature.Count > 1)
 			{
 				const double RingRadius = MarkerSize * 0.32;
-				DrawMapRing(Elements, Layer + 2, Geometry,
+				AcMapPlaceMark::DrawRing(Elements, Layer + 2, Geometry,
 					Screen + FVector2D(-RingRadius * 0.55, -RingRadius * 0.35),
 					RingRadius, Color, bEmphasized);
-				DrawMapRing(Elements, Layer + 3, Geometry,
+				AcMapPlaceMark::DrawRing(Elements, Layer + 3, Geometry,
 					Screen + FVector2D(RingRadius * 0.55, -RingRadius * 0.35),
 					RingRadius, Color, bEmphasized);
-				DrawMapRing(Elements, Layer + 4, Geometry,
+				AcMapPlaceMark::DrawRing(Elements, Layer + 4, Geometry,
 					Screen + FVector2D(0.0, RingRadius * 0.45),
 					RingRadius * 1.15, Color, bEmphasized);
 				const FString Glyph = Feature.Count < 10 ? FString::FromInt(Feature.Count) : TEXT("+");
@@ -582,6 +559,13 @@ public:
 				PlayerScreen + FVector2D(AcMapPlayerArrow::HaloRadius)),
 				AcMapPlaceLabels::FObstacle::AlwaysClear});
 		}
+		const TOptional<FMattekarMapPlaceMark>& Mark = Subsystem->GetPlaceMark();
+		const FVector2D MarkScreen = Mark ? FVector2D(Mark->Normalized.X * WorldPixels - Origin.X,
+			(1.0 - Mark->Normalized.Y) * WorldPixels - Origin.Y) : FVector2D::ZeroVector;
+		if (Mark)
+		{
+			Symbols.Add({AcMapPlaceMark::GetBounds(*Mark, MarkScreen), AcMapPlaceLabels::FObstacle::AlwaysClear});
+		}
 		TArray<AcMapPlaceLabels::FPlacement> Placements;
 		AcMapPlaceLabels::Place(LabelCandidates, Symbols, SurfaceSize, Placements);
 		for (const AcMapPlaceLabels::FPlacement& Placement : Placements)
@@ -599,6 +583,10 @@ public:
 		}
 		// Over the locations and their names, under the player's arrow (drawn after it, from the same layer).
 		AcMapAtlas::DrawRose(Elements, Layer + 8, Geometry, Art, Style.GetColorAndOpacityTint().A);
+		if (Mark)
+		{
+			AcMapPlaceMark::Draw(Elements, Layer + 5, Geometry, *Mark, MarkScreen);
+		}
 		if (Model->HasPlayerPosition())
 		{
 			const FVector2D Player = Model->GetPlayerPositionNormalized();

@@ -1,6 +1,7 @@
 #include "AcNativeAppearance.h"
 
 #include "AcNativeObjectAppearance.h"
+#include "AcNativePaletteStamps.h"
 #include "AcCore/AcObjectPalette.h"
 #include "AcCore/AcPhysicsDat.h"
 #include "AcCore/AcShadowState.h"
@@ -18,6 +19,7 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 #include <algorithm>
+#include <atomic>
 #include <iterator>
 #include <utility>
 
@@ -351,8 +353,10 @@ std::vector<AcCore::FTextureMapChange> FAcNativeAppearance::AppliedTextureChange
 }
 
 void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, const FLook& Look,
-	AcBridgeFrame& Frame)
+	AcBridgeFrame& Frame, FAcNativePaletteStamps* Stamps)
 {
+	// Shared by every session: one buffer and its stamps outlive a session.
+	static std::atomic<uint64> LastStamp{0};
 	const AcCore::FObjDesc& Appearance = Object.Appearance;
 	FCachedPalette& Cached = Palettes[Object.ObjectId];
 	Cached.Seen = Generation;
@@ -364,6 +368,7 @@ void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, con
 	const bool bChanged = !IsComposedAs(Cached);
 	if (bChanged)
 	{
+		Cached.Stamp = ++LastStamp;
 		Cached.Base = Appearance.PaletteId;
 		Cached.Ranges = Appearance.Subpalettes;
 		const auto Prepared = PreparedPalettes.find(Object.ObjectId);
@@ -400,7 +405,12 @@ void FAcNativeAppearance::AppendPalette(const AcCore::FCreateObject& Object, con
 	{
 		Frame.pal_shifts[Frame.header.pal_shift_count++] = {Object.ObjectId, Part, Frame.header.palette_count};
 	}
-	AcPalette& Palette = Frame.palettes[Frame.header.palette_count++];
+	const uint32 Slot = Frame.header.palette_count++;
+	if (Stamps && Stamps->TakeSlot(Slot, Cached.Stamp))
+	{
+		return;
+	}
+	AcPalette& Palette = Frame.palettes[Slot];
 	const bool bFullReplacement = Cached.Ranges.size() == 1 && !Cached.Ranges[0].Offset &&
 		Cached.Ranges[0].ColorCount == AC_PALETTE_MAX_COLORS;
 	Palette.base_did = bFullReplacement ? Cached.Ranges[0].PaletteId : Cached.Base;
@@ -559,7 +569,8 @@ bool FAcNativeAppearance::ComposeObject(const AcCore::FCreateObject& Object, con
 	return true;
 }
 
-void FAcNativeAppearance::Apply(const AcCore::FShadowState& World, const FString& DatDirectory, AcBridgeFrame& Frame)
+void FAcNativeAppearance::Apply(const AcCore::FShadowState& World, const FString& DatDirectory, AcBridgeFrame& Frame,
+	FAcNativePaletteStamps* Stamps)
 {
 	struct FPaletteCandidate
 	{
@@ -633,7 +644,7 @@ void FAcNativeAppearance::Apply(const AcCore::FShadowState& World, const FString
 	}
 	for (const FPaletteCandidate& Candidate : PaletteCandidates)
 	{
-		AppendPalette(*Candidate.Description, *Candidate.Look, Frame);
+		AppendPalette(*Candidate.Description, *Candidate.Look, Frame, Stamps);
 	}
 	for (auto Entry = Palettes.begin(); Entry != Palettes.end();)
 	{

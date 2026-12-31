@@ -179,7 +179,7 @@ void RunUpdater(const std::wstring& root, const std::wstring& version) {
 int OpenSetup(const std::wstring& root, const std::wstring& version) {
     DWORD error = ERROR_SUCCESS;
     const std::wstring setup = front_door::SetupPath(root, version);
-    HANDLE process = StartSetup(setup, root, L"--game-data-folders", error);
+    HANDLE process = StartSetup(setup, root, nullptr, error);
     if (process == nullptr) {
         Log("[front door] Setup did not start (error %lu)", error);
         return Fail(front_door::StartFailureMessage(L"open Setup", setup, error));
@@ -433,7 +433,8 @@ int wmain(int argc, wchar_t** argv) {
         RevealOrphanedClients(process.dwProcessId, hostCreated, hostExited);
     }
     // The player has played a moved install and closed it: its setup removes the copy it was moved from (#10392).
-    if (front_door::ShouldFinishMove(exitCode, GetFileAttributesW(front_door::MoveRecordPath(root).c_str()))) {
+    if (front_door::ShouldFinishMove(GetFileAttributesW(front_door::MoveRecordPath(root).c_str()),
+                                     GetFileAttributesW(front_door::MovePlayedPath(root).c_str()))) {
         DWORD error = ERROR_SUCCESS;
         HANDLE setup = StartSetup(front_door::SetupPath(root, *version), root, L"--finish-move", error);
         if (setup != nullptr) {

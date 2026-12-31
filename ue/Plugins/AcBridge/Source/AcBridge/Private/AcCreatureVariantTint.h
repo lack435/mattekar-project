@@ -68,8 +68,12 @@ struct FAcRuntimeSlotPalettes
  * saturation, at the authored region's brightness scaled by how much brighter or darker the live
  * colour is than the reference template's (bounded). Retail palette means are dark and saturated,
  * so a plain ratio would clip; this keeps the authored texture's detail and value range.
+ * With a Curve (over 0, to 1) brightness is read from each colour's strongest channel instead, and the live one's share of
+ * the reference's is raised to it: dark dyes lift, bright ones hold back, and no channel clips on its own, so a strong
+ * blue or purple keeps its hue. 0 is the plain rule.
  */
-FLinearColor AcCreatureRegionTint(const FLinearColor& Live, const FLinearColor& Reference, const FLinearColor& Authored);
+FLinearColor AcCreatureRegionTint(const FLinearColor& Live, const FLinearColor& Reference, const FLinearColor& Authored,
+	float Curve = 0.0f);
 
 /** One tint region of palette.json: how far the tint reaches (0..1), the reference template's live
  *  colour over Ranges, the authored region's mean colour, and the retail palette ranges it follows. */
@@ -79,6 +83,8 @@ struct FAcCreaturePilotTintRegion
 	FLinearColor Reference = FLinearColor::White;
 	FLinearColor Authored = FLinearColor::White;
 	TArray<TRange<int32>> Ranges;
+	/** Optional "curve" (over 0, to 1): how strongly the live colour's brightness shows (AcCreatureRegionTint); 0 without it. */
+	float Curve = 0.0f;
 };
 
 /**

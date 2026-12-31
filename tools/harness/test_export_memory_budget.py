@@ -19,21 +19,30 @@ GIB = 1 << 30
 
 
 class ExportMemoryBudgetTests(unittest.TestCase):
-    def run_steps(self, peaks_mib, available, *, max_workers=4, run=None, failures=None):
-        """Run fake steps with the given peaks; returns (success, the largest sum of peaks at once, log)."""
+    def run_steps(self, peaks_mib, available, *, max_workers=4, run=None, failures=None, together=1):
+        """Run fake steps with the given peaks; returns (success, the largest sum of peaks at once, log).
+
+        No step ends before `together` of them ran at once, however late a busy PC starts them (#10442)."""
         lock = threading.Lock()
-        active = largest = 0
+        active = largest = running = 0
+        met = threading.Event()
         peaks = {f"step-{index}": peak for index, peak in enumerate(peaks_mib)}
 
         def fake(label, command, timings):
-            nonlocal active, largest
+            nonlocal active, largest, running
             with lock:
                 active += peaks[label]
+                running += 1
                 largest = max(largest, active)
+                if running >= together:
+                    met.set()
+            if not met.wait(30):
+                met.set()  # they do not run together: the test says so, and the others need not wait as long
             threading.Event().wait(0.05)
             Path(command[0]).write_bytes(b"x")
             with lock:
                 active -= peaks[label]
+                running -= 1
             timings.append((label, 0.05, 0))
             return True
 
@@ -53,10 +62,25 @@ class ExportMemoryBudgetTests(unittest.TestCase):
 
     def test_steps_side_by_side_stay_within_the_free_memory(self):
         # 3 GiB free less the 1 GiB reserve: two of the 1000 MiB steps fit, or one and the small ones.
-        success, largest, _ = self.run_steps([1000, 1000, 1000, 200, 200], lambda: 3 * GIB)
+        success, largest, _ = self.run_steps([1000, 1000, 1000, 200, 200], lambda: 3 * GIB, together=2)
         self.assertTrue(success)
         self.assertLessEqual(largest, 2048)
         self.assertGreater(largest, 1000)
+
+    def test_a_step_is_admitted_only_while_its_peak_fits_beside_the_others(self):
+        budget = export_memory.MemoryBudget()
+        large, small = (pack.ExportStep(str(peak), (), (), memory_mib=peak) for peak in (1000, 200))
+        with mock.patch.object(commit_charge, "available_worker_memory", return_value=3 * GIB), \
+                mock.patch.object(process_speed, "descendants_private_bytes", return_value=0):
+            for step, fits in ((large, True), (large, True), (large, False), (small, False)):
+                with self.subTest(claimed=budget.claimed, step=step.label):
+                    self.assertEqual(budget.fits(step), fits)
+                if fits:
+                    budget.claim(step)
+            budget.release(large)
+            self.assertTrue(budget.fits(small))
+        with mock.patch.object(commit_charge, "available_worker_memory", return_value=GIB):
+            self.assertTrue(export_memory.MemoryBudget().fits(large), "one step runs whatever is free")
 
     def test_a_step_larger_than_the_free_memory_still_runs_on_its_own(self):
         success, largest, _ = self.run_steps([1200, 1200, 100], lambda: GIB)
@@ -64,7 +88,7 @@ class ExportMemoryBudgetTests(unittest.TestCase):
         self.assertEqual(largest, 1200)
 
     def test_unknown_memory_leaves_the_worker_limit_in_charge(self):
-        success, largest, _ = self.run_steps([5000, 5000], lambda: 0, max_workers=2)
+        success, largest, _ = self.run_steps([5000, 5000], lambda: 0, max_workers=2, together=2)
         self.assertTrue(success)
         self.assertEqual(largest, 10000)
 

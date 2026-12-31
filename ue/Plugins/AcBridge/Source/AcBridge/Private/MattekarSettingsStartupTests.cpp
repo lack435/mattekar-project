@@ -835,8 +835,7 @@ bool FMattekarSettingsQuietGpuCheckTest::RunTest(const FString&)
 		AddInfo(TEXT("No graphics card in this run: the measuring half is skipped."));
 		return true;
 	}
-	Check.Sample();
-	Check.Sample();
+	Check.Start();
 	const double Deadline = FPlatformTime::Seconds() + 30.0;
 	while (Check.Poll() == EState::Running && FPlatformTime::Seconds() < Deadline)
 	{
@@ -845,6 +844,9 @@ bool FMattekarSettingsQuietGpuCheckTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("it reports"), Check.Poll() == EState::Done);
 	TestTrue(TEXT("a GPU index"), Check.GetGpuPerfIndex() > 0.0f);
+	const float Now = FMattekarQuietGpuCheck::MeasureNow();
+	AddInfo(FString::Printf(TEXT("%.1f, then %.1f at once"), Check.GetGpuPerfIndex(), Now));
+	TestTrue(TEXT("Detect Recommended Settings gets one at once"), Now > 0.0f);
 	return true;
 }
 
@@ -870,10 +872,6 @@ bool FMattekarSettingsHardwareCheckRepeatTest::RunTest(const FString&)
 	TestEqual(TEXT("the next start still knows of the repeat"), Settings->GetHardwareChecksLeft(), 1);
 
 	using namespace MattekarHardwareBenchmark;
-	const FIntPoint FullHd(1920, 1080);
-	TestTrue(TEXT("a card just under High is measured again"), NeedsSecondSample(200.0f, FullHd, true));
-	TestFalse(TEXT("one far under Medium is not"), NeedsSecondSample(36.0f, FullHd, true));
-	TestFalse(TEXT("nor one that is on Epic already"), NeedsSecondSample(1000.0f, FullHd, true));
 	const int32 AfterFirstStart = ChecksLeftAfter(UMattekarPlayerSettings::FirstStartHardwareChecksLeft, 0);
 	TestEqual(TEXT("a first check on the lowest tier leaves one more"), AfterFirstStart, 1);
 	TestEqual(TEXT("which is the last, whatever it finds"), ChecksLeftAfter(AfterFirstStart - 1, 0), 0);

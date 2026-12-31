@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "AcDomain.h"
+#include "AcNativePaletteStamps.h"
 #include "AcBridgeSubsystem.generated.h"
 
 class FAcBridgeInputWriter;
@@ -411,6 +412,8 @@ private:
 	 *  Over-aligned (16) so the reinterpret_cast to AcBridgeFrame (8-byte field)
 	 *  is well-defined rather than relying on the default allocator's alignment. */
 	TArray<uint8, TAlignedHeapAllocator<16>> FrameBuffer;
+	/** What FrameBuffer's palette slots hold. */
+	FAcNativePaletteStamps FrameBufferPalettes;
 	TArray<uint8, TAlignedHeapAllocator<16>> AnimationPartBuffer;
 	TArray<uint8, TAlignedHeapAllocator<16>> TranslucencyBuffer;
 	TArray<uint8, TAlignedHeapAllocator<16>> AttachmentBuffer;

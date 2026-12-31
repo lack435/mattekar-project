@@ -2,6 +2,8 @@
 
 #include "AcBridgeLog.h"
 #include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
+#include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFile.h"
@@ -64,6 +66,12 @@ FAcWaitingFolders::~FAcWaitingFolders()
 		// By design it goes on by itself after the game closes; the game only stops watching it.
 		FPlatformProcess::CloseProc(Worker);
 	}
+	Say(ESays::Nothing);
+}
+
+bool FAcWaitingFolders::HasWork() const
+{
+	return bUnknown || Algo::AnyOf(Entries, [](const FEntry& Entry) { return Entry.Status.State != EAcFolderState::Failed; });
 }
 
 bool FAcWaitingFolders::Refresh()
@@ -203,6 +211,13 @@ void FAcWaitingFolders::ForgetWanted(const FString& Directory) const
 	}
 }
 
+FString FAcWaitingFolders::MakeWorkerArguments() const
+{
+	FString Root = InstallRoot;
+	FPaths::NormalizeDirectoryName(Root);
+	return FString::Printf(TEXT("--prepare-folders --root \"%s\""), *Root);
+}
+
 bool FAcWaitingFolders::StartWorker()
 {
 	if (IsWorkerRunning())
@@ -213,10 +228,7 @@ bool FAcWaitingFolders::StartWorker()
 	{
 		return false;
 	}
-	FString Root = InstallRoot;
-	FPaths::NormalizeDirectoryName(Root);
-	Worker = FPlatformProcess::CreateProc(*SetupPath, *FString::Printf(TEXT("--prepare-folders --root \"%s\""), *Root),
-		true, true, true, nullptr, 0, *FPaths::GetPath(SetupPath), nullptr);
+	Worker = FPlatformProcess::CreateProc(*SetupPath, *MakeWorkerArguments(), true, true, true, nullptr, 0, *FPaths::GetPath(SetupPath), nullptr);
 	UE_LOG(LogAcUi, Log, TEXT("Lobby: Setup's folder worker %s"), Worker.IsValid() ? TEXT("started") : TEXT("did not start"));
 	return Worker.IsValid();
 }
@@ -267,15 +279,72 @@ FString FAcWaitingFolders::FindEventSuffix(const FString& InstallRoot)
 	return FString::Printf(TEXT("%016llx"), Hash);
 }
 
-void FAcWaitingFolders::StopWorker()
+FString FAcWaitingFolders::FindSignName(ESign Sign) const
+{
+	// The same names as in Setup (QuietWork.cs).
+	const TCHAR* const Name = Sign == ESign::LoginWaits ? TEXT("LoginWaits") : Sign == ESign::Hold ? TEXT("Hold") : TEXT("Playing");
+	return FString::Printf(TEXT("Local\\MattekarBg%s-%s"), Name, *FindEventSuffix(InstallRoot));
+}
+
+void FAcWaitingFolders::Show(ESign Sign, bool bShown)
 {
 #if PLATFORM_WINDOWS
-	const FString Name = TEXT("Local\\MattekarBgPrepareStop-") + FindEventSuffix(InstallRoot);
-	if (const HANDLE Event = ::OpenEventW(EVENT_MODIFY_STATE, 0, *Name))
+	void*& Handle = Signs[static_cast<uint32>(Sign)];
+	if (bShown && !Handle)
 	{
-		::SetEvent(Event);
-		::CloseHandle(Event);
-		UE_LOG(LogAcUi, Log, TEXT("Lobby: asked Setup's folder worker to stop"));
+		Handle = ::CreateEventW(nullptr, 1, 0, *FindSignName(Sign));
 	}
+	else if (!bShown && Handle)
+	{
+		::CloseHandle(Handle);
+		Handle = nullptr;
+	}
+#endif
+}
+
+void FAcWaitingFolders::Say(ESays What)
+{
+	if (What == Said)
+	{
+		return;
+	}
+	Said = What;
+	const bool bPlaying = What == ESays::Playing || What == ESays::PlayingHold;
+	// In an order in which no worker sees more leave than is meant.
+	Show(ESign::LoginWaits, What == ESays::LoginWaits);
+	if (bPlaying)
+	{
+		Show(ESign::Hold, What == ESays::PlayingHold);
+		Show(ESign::Playing, true);
+	}
+	else
+	{
+		Show(ESign::Playing, false);
+		Show(ESign::Hold, false);
+	}
+}
+
+void FAcWaitingFolders::StartWorkerBesidePlay()
+{
+#if PLATFORM_WINDOWS
+	if (SetupPath.IsEmpty() || IsAnyWorkerRunning())
+	{
+		return;
+	}
+	if (const HANDLE Held = ::OpenEventW(SYNCHRONIZE, 0, *FindSignName(ESign::Hold)))
+	{
+		::CloseHandle(Held);
+		return;
+	}
+	UE_LOG(LogAcUi, Log, TEXT("Lobby: Setup goes on with the game data folders beside the game"));
+	// Starting a program can take longer than a frame.
+	Async(EAsyncExecution::ThreadPool, [Path = SetupPath, Arguments = MakeWorkerArguments()]
+	{
+		FProcHandle Started = FPlatformProcess::CreateProc(*Path, *Arguments, true, true, true, nullptr, 0, *FPaths::GetPath(Path), nullptr);
+		if (Started.IsValid())
+		{
+			FPlatformProcess::CloseProc(Started);
+		}
+	});
 #endif
 }

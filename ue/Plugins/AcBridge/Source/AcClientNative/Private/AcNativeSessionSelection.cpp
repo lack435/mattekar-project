@@ -421,7 +421,7 @@ void FAcNativeSessionWorker::ApplySelectionKey(uint32 RetailAction, double Now)
 	}
 }
 
-void FAcNativeSessionWorker::ObserveSelectionQueriesLocked(const AcCore::FInboundMessage& Message)
+void FAcNativeSessionWorker::ObserveSelectionQueriesLocked(const AcCore::FInboundMessage& Message, double Now)
 {
 	const bool bSelectionChanged = SelectionQueries.Refresh(WorldState, SelectedObjectId);
 	std::optional<float> Health;
@@ -430,10 +430,11 @@ void FAcNativeSessionWorker::ObserveSelectionQueriesLocked(const AcCore::FInboun
 	{
 		if (*Health == 0.0f)
 		{
-			ConfirmCombatTargetDeathLocked(SelectedObjectId, TEXT("health"));
+			ConfirmCombatTargetDeathLocked(SelectedObjectId, TEXT("health"), Now);
 		}
 		else if (ConfirmedCombatDeaths.Remove(SelectedObjectId))
 		{
+			CombatVictims.Forget(SelectedObjectId);
 			bEarlyAutoTargetPending = false;
 		}
 	}

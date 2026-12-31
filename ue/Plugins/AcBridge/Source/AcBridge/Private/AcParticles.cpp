@@ -241,7 +241,7 @@ bool UAcParticleComponent::IsBeyondViewDistance(const FVector& InCamPos, float* 
 bool UAcParticleComponent::SampleViewCamera(const UWorld* World, FVector& OutCamPos)
 {
 #if WITH_EDITOR
-	// Editor eject (F8): the view switches to the editor viewport's free camera, which NO
+	// Editor eject (Shift+F8): the view switches to the editor viewport's free camera, which NO
 	// PlayerController reflects -- so read it straight from the active level-editor viewport
 	// client while simulating/ejected. Packaged builds compile this out entirely.
 	if (GEditor != nullptr && GEditor->bIsSimulatingInEditor && GCurrentLevelEditingViewportClient != nullptr)

@@ -238,12 +238,17 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				ObserveCharacterLocked(Applied);
 				ObserveContractsLocked(Applied, Now);
 				ObserveTitlesLocked(Applied);
+				if (Applied.bCreatedObjectInstance)
+				{
+					CombatVictims.NoteCreated(Applied.ObjectId);
+				}
 				FAcNativeCombatFeedback Feedback;
 				if (Phase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load() &&
 					AcProjectNativeCombatFeedback(Applied, PlayerId, Feedback))
 				{
 					// Retail filters hits and evasions as Combat, whatever color they print in, and never a death.
 					constexpr uint32 CombatChatType = 6;
+					Feedback.OtherId = FindCombatVictimLocked(Applied, Now);
 					Feedback.bChatHidden = !(Feedback.Flags & AC_UI_COMBAT_TEXT) && IsChatTypeFilteredLocked(CombatChatType);
 					PublishServerChatLocked({MoveTemp(Feedback)}, Data, Size, Now);
 				}
@@ -259,7 +264,7 @@ void FAcNativeSessionWorker::HandleMessage(const uint8* Data, size_t Size, uint3
 				}
 				ObserveBurdenLocked();
 				ObserveCombatAutoTargetLocked(Applied, Now);
-				ObserveSelectionQueriesLocked(Applied);
+				ObserveSelectionQueriesLocked(Applied, Now);
 				AcNativeMotionCapture::CaptureLocalPosition(PlayerMovement, Applied, PlayerId, true);
 				if (const uint32 MoveTarget = PlayerMovement.Observe(WorldState, Applied, Now))
 				{

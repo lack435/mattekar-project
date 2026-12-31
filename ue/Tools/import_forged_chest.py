@@ -67,9 +67,11 @@ def iron_finish(directory=None):
                    'return float3(lid ? .5 : 0, fitting, strap ? fitting : 0);',
                    {'UV':atlas_uv,'Tint':vertex})
     color = custom(mel, mat,
-                   'float3 scale = lerp(float3(.27,.32,.37),float3(.73,.73,.73),Finish.r); '
-                   'float3 dark = lerp(Paint.rgb * scale,float3(.37,.40,.43),Wear.x); '
-                   'float3 slate = lerp(Paint.rgb,float3(.32,.33,.325),Wear.x); '
+                   'float l=dot(Paint.rgb,float3(.30,.59,.11)); '
+                   'float3 neutral=lerp(l.xxx,Paint.rgb,.18)*float3(.95,.98,1.03); '
+                   'float3 scale = lerp(float3(.30,.32,.35),float3(.54,.56,.59),Finish.r); '
+                   'float3 dark = lerp(neutral * scale,float3(.30,.32,.35),Wear.x); '
+                   'float3 slate = lerp(neutral * .68,float3(.28,.30,.32),Wear.x); '
                    'return lerp(dark,slate,Parts.r);',
                    {'Paint':painted,'Wear':wear,'Finish':finish,'Parts':parts})
     # The packed source stores OpenGL tangent XY. FBX import flips V for UE.
@@ -82,18 +84,19 @@ def iron_finish(directory=None):
                    'return saturate(lerp(dark,slate,Parts.r)+.16*Parts.g*(1-.6*Oxide.x));',
                    {'Strike':detail,'Oxide':oxide,'Wear':wear,'Finish':finish,'Parts':parts})
     metal = custom(mel, mat,
-                   'return lerp(.98+.02*Wear.x-.90*Oxide.x,.78+.14*Wear.x-.68*Oxide.x,Parts.r);',
+                   'return saturate(lerp(.84+.12*Wear.x-.68*Oxide.x,.74+.14*Wear.x-.58*Oxide.x,Parts.r));',
                    {'Wear':wear,'Oxide':oxide,'Parts':parts})
-    # Rub the exposed die faces and edges brighter; keep the oxidized joints matte.
+    # Keep straps dark forged charcoal iron so plain chest stays unmistakably dark iron in daylight
+    # and contrasts clearly in darkness against the bright silver-framed teal chest.
     silver = custom(mel, mat,
                     'float clean = saturate(1-1.4*Oxide.x); '
-                    'return Parts.b*clean*saturate(.19+.55*Wear.x+.40*Strike.b);',
+                    'return Parts.b*clean*saturate(.14+.38*Wear.x+.22*Strike.b);',
                     {'Parts':parts,'Oxide':oxide,'Wear':wear,'Strike':detail})
-    color = custom(mel, mat, 'return lerp(Base.rgb,float3(.37,.46,.59),Silver.x);',
+    color = custom(mel, mat, 'return lerp(Base.rgb,float3(.16,.17,.19),Silver.x*.65);',
                    {'Base':color,'Silver':silver})
-    rough = custom(mel, mat, 'return Base.x-min(.10*Silver.x,max(0,Base.x-.12));',
+    rough = custom(mel, mat, 'return max(.36,Base.x-min(.06*Silver.x,max(0,Base.x-.36)));',
                    {'Base':rough,'Silver':silver})
-    metal = custom(mel, mat, 'return lerp(Base.x,1,Silver.x);', {'Base':metal,'Silver':silver})
+    metal = custom(mel, mat, 'return lerp(Base.x,.82,Silver.x);', {'Base':metal,'Silver':silver})
     for node, channel in ((color, prop.MP_BASE_COLOR), (normal, prop.MP_NORMAL),
                           (rough, prop.MP_ROUGHNESS), (metal, prop.MP_METALLIC)):
         mel.connect_material_property(node, '', channel)
@@ -117,7 +120,7 @@ def finishes(directory=None):
     return finished
 
 
-def import_piece(source, role, finishes):
+def import_piece(source, role, finishes, lods=None, preserve_surfaces=False, drop_weak=True):
     task = unreal.AssetImportTask()
     task.filename = str(source)
     task.destination_path = ROOT.rstrip('/')
@@ -150,8 +153,15 @@ def import_piece(source, role, finishes):
     for slot in slots:
         slot.material_interface = finishes[str(slot.material_slot_name)]
     mesh.static_materials = slots
-    section_preserving_lods.build(mesh, [(1., 1.), (.52, .35), (.23, .12), (.10, .04)])
+    levels = lods if lods is not None else [(1., 1.), (.52, .35), (.23, .12), (.10, .04)]
+    section_preserving_lods.build(
+        mesh, levels, weighted=preserve_surfaces, preserve_surfaces=preserve_surfaces, drop_weak=drop_weak
+    )
     collision_lod.apply(mesh)
     if not unreal.EditorAssetLibrary.save_loaded_asset(mesh, only_if_is_dirty=False):
         raise RuntimeError('Could not save '+mesh.get_path_name())
-    print('FORGED_CHEST_IMPORTED', role, mesh.get_bounding_box(), [mesh.get_num_triangles(i) for i in range(4)])
+    n_lods = mesh.get_num_lods()
+    print('FORGED_CHEST_IMPORTED', role, mesh.get_bounding_box(),
+          'R=%.2f' % mesh.get_bounds().sphere_radius,
+          [mesh.get_num_triangles(i) for i in range(n_lods)])
+    return mesh

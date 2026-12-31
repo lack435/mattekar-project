@@ -6,7 +6,10 @@
 #include "MattekarPlayerSettings.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Scalability.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLodChooseTest,
@@ -17,6 +20,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLodResidencyTest,
 	"AcBridge.CharacterLod.PayloadResidency", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLodPoseRateTest,
 	"AcBridge.CharacterLod.PoseRate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcCharacterLodViewDistanceTest,
+	"AcBridge.CharacterLod.ViewDistance", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 static FAcCharacterLodCandidate AcLodTestCandidate(double ScreenSize, int32 Previous = INDEX_NONE)
 {
@@ -196,6 +201,24 @@ bool FAcCharacterLodLevelsTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+
+// #10479: nothing forces a level on the player's own figure, so the engine picks it and adds this bias.
+bool FAcCharacterLodViewDistanceTest::RunTest(const FString& Parameters)
+{
+	const IConsoleVariable* Bias = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMeshLODBias"));
+	if (!TestNotNull(TEXT("the engine's level bias exists"), Bias)) { return false; }
+	const Scalability::FQualityLevels Original = Scalability::GetQualityLevels();
+	ON_SCOPE_EXIT { Scalability::SetQualityLevels(Original, true); };
+	Scalability::FQualityLevels Quality = Original;
+	for (int32 Tier = 0; Tier <= 4; ++Tier) // Low to Cinematic
+	{
+		Quality.SetViewDistanceQuality(Tier);
+		Scalability::SetQualityLevels(Quality, true);
+		TestEqual(FString::Printf(TEXT("view distance %d leaves the player's level alone"), Tier), Bias->GetInt(), 0);
+	}
+	return true;
+}
+
 // ADR 0057: a payload is Near while a creature drawing it would draw finer than its coarsest level, as Choose places it.
 bool FAcCharacterLodResidencyTest::RunTest(const FString& Parameters)
 {
@@ -259,6 +282,21 @@ bool FAcCharacterLodPoseRateTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("level 2 (a walk on 2s read as stepped)"), AcCharacterLod::PoseInterval(2, true), 1);
 	TestEqual(TEXT("level 3"), AcCharacterLod::PoseInterval(3, true), 4);
 	TestEqual(TEXT("not drawn lately, even close"), AcCharacterLod::PoseInterval(0, false), 4);
+	// A creature whose payload ends at level 2 still poses at the rate of its distance (#10480).
+	const TArray<FAcRuntimeSkeletalMeshData> Coarser = {AcLodTestMesh(0.5f), AcLodTestMesh(0.5f)};
+	FString Error;
+	USkeletalMesh* Mesh = AcCharacterLod::BuildMesh(AcLodTestMesh(0.5f), Coarser, {}, {}, nullptr, Error);
+	if (!TestNotNull(TEXT("a mesh of three levels"), Mesh)) { return false; }
+	UAcCreaturePilotComponent* Pilot = NewObject<UAcCreaturePilotComponent>();
+	Pilot->SetSkinnedAssetAndUpdate(Mesh);
+	Pilot->SetForcedLOD(3);
+	TestEqual(TEXT("it draws its coarsest level"), Pilot->GetForcedLOD(), 3);
+	Pilot->NotePoseLevel(AcCharacterLod::ComfortLevel(0.08));
+	TestEqual(TEXT("at its coarsest level, not yet far"), AcCharacterLod::PoseInterval(Pilot->GetPoseLevel(), true), 1);
+	Pilot->NotePoseLevel(AcCharacterLod::ComfortLevel(0.01));
+	TestEqual(TEXT("far away with no coarser level to draw"), AcCharacterLod::PoseInterval(Pilot->GetPoseLevel(), true), 4);
+	Pilot->SetForcedLOD(0);
+	TestEqual(TEXT("not placed by the budget"), AcCharacterLod::PoseInterval(Pilot->GetPoseLevel(), true), 1);
 	// Each character poses exactly once per interval, and a crowd's poses spread over the frames.
 	int32 Due = 0;
 	TSet<uint64> FramesPosed;
