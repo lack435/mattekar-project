@@ -333,7 +333,8 @@ void UAcActionBarWidget::HandleActionBarChanged(const FAcUiActionBarState& Actio
 void UAcActionBarWidget::ApplyActionBar(const FAcUiActionBarState& NewActionBar)
 {
 	const FAcUiActionBarState& ActionBar = ActionBarDomain ? ActionBarDomain->AsShown(NewActionBar) : NewActionBar;
-	bNoTabHasSpells = ActionBar.bValid && ActionBar.bSpellsValid && !ActionBar.Tabs.ContainsByPredicate(
+	bNoTabHasSpells = ActionBar.bValid && ActionBar.bSpellsValid &&
+		ActionBar.Presentation == EAcUiActionBarPresentation::Spell && !ActionBar.Tabs.ContainsByPredicate(
 		[](const FAcUiActionBarTab& Tab) { return !Tab.Spells.IsEmpty(); });
 	RefreshSpellTip();
 	if (!IsSplitView())

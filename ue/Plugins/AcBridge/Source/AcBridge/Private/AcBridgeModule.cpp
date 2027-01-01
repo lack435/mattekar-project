@@ -9,7 +9,6 @@
 #include "AcGameThreadStallWatch.h"
 #include "AcHiddenFramePacing.h"
 #include "AcLobbyNativeServerData.h"
-#include "AcGamepad.h"
 #include "AcInstancedLod.h"
 #include "AcCrowdMenu.h"
 #include "AcInputActionCatalog.h"
@@ -87,7 +86,6 @@ public:
 		AcSeason::ApplyAvailabilityStartupDefault();
 		AcLobbyServerData::ApplyStartupDefault();
 		AcInstancedLod::ApplyLodFadeStartupDefault();
-		AcGamepad::ApplyStartupDefault();
 		AcWornGarments::ApplyPreviewStartupDefault();
 		FAcDryGround::ApplyStartupDefaults();
 		AcShadowCasterRefresh::Startup();

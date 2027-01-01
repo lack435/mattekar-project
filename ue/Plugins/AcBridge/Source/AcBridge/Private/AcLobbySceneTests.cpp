@@ -35,6 +35,8 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Layout/ArrangedChildren.h"
+#include "Widgets/Text/STextBlock.h"
 
 // #9476: the server list over the last character's place (ac.CharacterScreens 1), with no scene drawn.
 
@@ -87,11 +89,11 @@ struct FAcLobbySceneTestAccess
 		Screen->HandleSaveServer();
 	}
 	void ChooseLastServer() { Lobby->State.LastServerId = Lobby->State.Servers.Last().Id; Screen->PlayServerId = Lobby->State.LastServerId; Lobby->Broadcast(); }
-	void AddAccount(bool bPassword)
+	void AddAccount(bool bPassword, const TCHAR* UserName = TEXT("ander"))
 	{
 		FAcLobbyAccount& Account = Lobby->State.Accounts.AddDefaulted_GetRef();
 		Account.Id = AcLobbyStore::NewId();
-		Account.UserName = TEXT("ander");
+		Account.UserName = UserName;
 		if (bPassword)
 		{
 			SavePassword();
@@ -1143,6 +1145,125 @@ bool FAcLobbyPadAfterClickTest::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("style %d: which marks where it is, too"), static_cast<int32>(Style)),
 			Back && FFocusMark::DrawsEdge(*Back, Host.Window));
 	}
+	return true;
+}
+
+/** The labels of an open list's rows under Widget that are drawn as its marked row, and with bAll every row's. */
+static void CollectLobbyListRows(const TSharedRef<SWidget>& Widget, const FGeometry& Geometry, bool bInRow, bool bAll, TArray<FString>& OutLabels)
+{
+	bInRow |= Widget->GetType().ToString().StartsWith(TEXT("SComboRow"));
+	if (bInRow && Widget->GetType() == FName(TEXT("STextBlock")))
+	{
+		const STextBlock& Label = static_cast<const STextBlock&>(*Widget);
+		if (bAll || Label.GetColorAndOpacity() == FSlateColor(AcTextStyle::PaletteColor(AcTextStyle::EAcPaletteRole::Accent, false)))
+		{
+			OutLabels.Add(Label.GetText().ToString());
+		}
+	}
+	FArrangedChildren Arranged(EVisibility::Visible);
+	Widget->ArrangeChildren(Geometry, Arranged);
+	for (int32 Index = 0; Index < Arranged.Num(); ++Index)
+	{
+		CollectLobbyListRows(Arranged[Index].Widget, Arranged[Index].Geometry, bInRow, bAll, OutLabels);
+	}
+}
+
+// #10635: under ACUI the pad moved through the open account list, and the list went on marking the account in use.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLobbyPadAccountListTest, "Mattekar.UI.Lobby.GamepadAccountList",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcLobbyPadAccountListTest::RunTest(const FString&)
+{
+	using namespace AcShellGamepadTests;
+	AcPreWorldScreenTests::ExpectNoPlayerFocus(*this);
+	const FScopedPad Pad(true);
+	FAcConsoleVariableOverride Switch;
+	Switch.Apply(TEXT("ac.CharacterScreens"), TEXT("1"));
+	const TOptional<EAcUiStyle> PriorStyle = AcUiPresentation::GetUiStyleOverride();
+	ON_SCOPE_EXIT
+	{
+		AcUiPresentation::SetUiStyleOverride(PriorStyle);
+		Switch.Restore();
+	};
+	AcUiPresentation::SetUiStyleOverride(EAcUiStyle::Acui);
+	const FVector2D Size(1920.0, 1080.0);
+	FHudLayoutTestViewport Viewport;
+	FAcLobbySceneTestAccess On(Viewport);
+	On.AddServers(1);
+	for (const TCHAR* Name : {TEXT("ander"), TEXT("bryn"), TEXT("celia")})
+	{
+		On.AddAccount(false, Name);
+	}
+	On.Screen->SetLobbyDomain(On.Lobby);
+	FAcUiSlateTestHost Host(On.Screen->TakeWidget(), Size);
+	ON_SCOPE_EXIT { FSlateApplication::Get().DismissAllMenus(); };
+	// Among Slate's own input processors, as in the game: a stick's step comes back through them.
+	FSlateApplication& Slate = FSlateApplication::Get();
+	const TSharedRef<FTestLayer> SharedLayer = MakeShared<FTestLayer>();
+	FTestLayer& Layer = *SharedLayer;
+	Slate.RegisterInputPreProcessor(SharedLayer);
+	ON_SCOPE_EXIT { Slate.UnregisterInputPreProcessor(SharedLayer); };
+	const auto Frame = [&]()
+	{
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			Layer.Frame();
+			On.TickPad();
+			On.Tick(1.0f / 60.0f);
+			// The server's status and the accounts are told again all the while.
+			On.Lobby->OnChanged().Broadcast();
+			Host.Prepass();
+			Host.Paint(Size, 1.0f / 60.0f);
+		}
+	};
+	const auto Rows = [&](bool bAll)
+	{
+		TArray<FString> Labels;
+		CollectLobbyListRows(Host.Window, FGeometry::MakeRoot(Size, FSlateLayoutTransform()), false, bAll, Labels);
+		return FString::Join(Labels, TEXT(" "));
+	};
+	const auto Press = [&](const FKey& Key)
+	{
+		FAcUiSlateTestHost::PressKey(Key);
+		Frame();
+	};
+	const auto Tap = [&](double Y)
+	{
+		Layer.PushStick(FVector2D(0.0, Y));
+		Frame();
+		Layer.PushStick(FVector2D::ZeroVector);
+		Frame();
+	};
+	UAcUiDropdown& Box = *CastChecked<UAcUiDropdown>(On.GetAccountBox());
+	Frame();
+	Box.SetKeyboardFocus();
+	Press(EKeys::Gamepad_DPad_Right);
+	TestEqual(TEXT("right on the shut box: the next account"), Box.GetSelectedOption(), FString(TEXT("bryn")));
+
+	Press(EKeys::Gamepad_FaceButton_Bottom);
+	if (!TestTrue(TEXT("A opens the list"), Box.IsOpen()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("with every account"), Rows(true), FString(TEXT("ander bryn celia")));
+	TestEqual(TEXT("the one in use marked"), Rows(false), FString(TEXT("bryn")));
+	Press(EKeys::Gamepad_DPad_Down);
+	TestEqual(TEXT("down marks the next"), Rows(false), FString(TEXT("celia")));
+	Press(EKeys::Gamepad_DPad_Down);
+	TestEqual(TEXT("round from the last to the first"), Rows(false), FString(TEXT("ander")));
+	Tap(1.0);
+	TestEqual(TEXT("the stick up, round to the last"), Rows(false), FString(TEXT("celia")));
+	Tap(-1.0);
+	TestEqual(TEXT("and down again"), Rows(false), FString(TEXT("ander")));
+	TestTrue(TEXT("with nothing chosen yet"), Box.IsOpen() && Box.GetSelectedOption() == TEXT("bryn"));
+	Press(EKeys::Gamepad_FaceButton_Right);
+	TestTrue(TEXT("B shuts the list and chooses nothing"), !Box.IsOpen() && Box.GetSelectedOption() == TEXT("bryn"));
+	Box.SetKeyboardFocus();
+	Press(EKeys::Gamepad_FaceButton_Bottom);
+	TestEqual(TEXT("opened again: the one in use"), Rows(false), FString(TEXT("bryn")));
+	Press(EKeys::Gamepad_DPad_Up);
+	Press(EKeys::Gamepad_FaceButton_Bottom);
+	TestTrue(TEXT("A chooses the marked one"), !Box.IsOpen() && Box.GetSelectedOption() == TEXT("ander"));
 	return true;
 }
 

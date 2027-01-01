@@ -21,9 +21,6 @@ static constexpr int32 RynthSendChunkBytes = 1024 * 1024;
 // The history's directions, as Decal's replay log reads them.
 static constexpr uint8_t HistoryInbound = 1;
 static constexpr uint8_t HistoryOutbound = 2;
-// The scales Rynth takes; it reads anything else as 1.
-static constexpr float SmallestRynthUiScale = 0.5f;
-static constexpr float LargestRynthUiScale = 4.0f;
 // The share of the largest frame the font atlas may fill: an estimate, and a little room for the fonts to grow.
 static constexpr double FontAtlasFrameShare = 0.9;
 // After a connection that ended with no atlas, which is most likely one too large to send.
@@ -150,6 +147,9 @@ void FAcNativeRynthLink::FinishConnect(double Now)
 	SentUiScale = 0.0f;
 	UiMagnification = 1.0f;
 	bAwaitingFontAtlas = false;
+	LoggedFontAtlasWidth = 0;
+	LoggedFontAtlasHeight = 0;
+	LoggedFontAtlasScale = 0.0f;
 	LastConnectProblem.Reset();
 	bLateAttach = bInWorld;
 	if (bLateAttach)
@@ -615,17 +615,22 @@ void FAcNativeRynthLink::SendUiView(const FAcNativeRynthUiView& View)
 {
 	if (IsReady())
 	{
-		// The first scale shown holds for the connection: Rynth keeps its placed windows in pixels, so a new DPI scale
-		// changes only the magnification.
-		const float Scale = SentUiScale > 0.0f ? SentUiScale : FMath::Min(View.Scale, ConnectionUiScale);
+		const float SafeViewScale = FMath::IsFinite(View.Scale) && View.Scale > 0.0f ? View.Scale : 1.0f;
+		const float MaxConnectionScale = FMath::Clamp(ConnectionUiScale, SmallestRynthUiScale, LargestRynthUiScale);
+		// The first scale shown holds for the connection: Rynth keeps its placed windows in pixels, so a new size
+		// setting or DPI change updates only the magnification. Clamped to [SmallestRynthUiScale, MaxConnectionScale]
+		// because Rynth treats scales outside [0.5, 4.0] as 1 and a larger scale would overflow its font atlas frame.
+		const float Scale = SentUiScale > 0.0f
+			? SentUiScale
+			: FMath::Clamp(SafeViewScale, SmallestRynthUiScale, MaxConnectionScale);
 		if (View.bVisible && Scale != SentUiScale)
 		{
-			UE_LOG(LogAcRynthLink, Log, TEXT("RynthLink: panels at scale %.2f, drawn %.2f times larger."), Scale, View.Scale / Scale);
+			UE_LOG(LogAcRynthLink, Log, TEXT("RynthLink: panels at scale %.2f, drawn %.2f times larger."), Scale, SafeViewScale / Scale);
 			// Rynth sends its fonts with the first frame of each scale.
 			bAwaitingFontAtlas = true;
 			SentUiScale = Scale;
 		}
-		UiMagnification = View.Scale / Scale;
+		UiMagnification = SafeViewScale / Scale;
 		std::vector<uint8_t> Frame;
 		RynthFrames::AppendUiView(Frame, View.Width / UiMagnification, View.Height / UiMagnification, Scale, View.bVisible);
 		Enqueue(Frame);
@@ -642,8 +647,14 @@ void FAcNativeRynthLink::MeasureFontAtlas(const RynthFrames::FUiTexture& Texture
 	// The atlas grows a little slower than the square of the scale, so going up from here this stays below the limit.
 	const double Room = FontAtlasFrameShare * RynthFrames::MaxFrameLength / static_cast<double>(Texture.Rgba.size());
 	LargestUiScale = FMath::Clamp(SentUiScale * static_cast<float>(FMath::Sqrt(Room)), SmallestRynthUiScale, LargestRynthUiScale);
-	UE_LOG(LogAcRynthLink, Log, TEXT("RynthLink: Rynth's fonts are %ux%u at scale %.2f; up to scale %.2f fits."),
-		Texture.Width, Texture.Height, SentUiScale, LargestUiScale);
+	if (Texture.Width != LoggedFontAtlasWidth || Texture.Height != LoggedFontAtlasHeight || SentUiScale != LoggedFontAtlasScale)
+	{
+		LoggedFontAtlasWidth = Texture.Width;
+		LoggedFontAtlasHeight = Texture.Height;
+		LoggedFontAtlasScale = SentUiScale;
+		UE_LOG(LogAcRynthLink, Log, TEXT("RynthLink: Rynth's fonts are %ux%u at scale %.2f; up to scale %.2f fits."),
+			Texture.Width, Texture.Height, SentUiScale, LargestUiScale);
+	}
 }
 
 void FAcNativeRynthLink::SendUiInput(const std::vector<uint8_t>& Events)

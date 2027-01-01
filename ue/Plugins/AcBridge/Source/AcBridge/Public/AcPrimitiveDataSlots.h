@@ -115,6 +115,8 @@ namespace AcPrimitiveDataSlots
 
 	/** The placement's seed for its stone's variation (SandstonePlacementSeed). */
 	inline constexpr int32 SandstoneSeed = 7;
+	/** Vissidal stone on a shared mesh. Coral is the default, jade is 1, turquoise is 2. */
+	inline constexpr int32 ReefPigment = 10;
 	/** 1 lets the shared runtime master, which also draws props and characters, read instance float 2 as a scenery
 	 *  flower's root cover (WinterGroundFlower). */
 	inline constexpr int32 GroundFlower = 11;

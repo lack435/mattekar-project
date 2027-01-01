@@ -49,6 +49,7 @@ void FAcNativeSessionWorker::PumpGameplay(double Now)
 			return;
 		}
 		const bool bInPortal = PlayerMovement.GetPendingTeleport().has_value();
+		PumpSelectionLogLocked();
 		PumpSelectionRangeLocked(Now, bInPortal);
 		PumpCombatAutoTargetLocked(Now, bInPortal);
 		bHasCommand = GameplayCommands.Dequeue(Command);

@@ -16,6 +16,7 @@
 static const TCHAR* const WaterMaterialPath = TEXT("/Game/Mattekar/RuntimeContent/Effects/ContainedWater/M_AcContainedWater");
 // The same surface, see-through: a vessel's own floor shows under it (FVessel::bClear).
 static const TCHAR* const ClearWaterMaterialPath = TEXT("/Game/Mattekar/RuntimeContent/Effects/ContainedWater/M_AcContainedWaterClear");
+static const TCHAR* const LowReflectionMaterialPath = TEXT("/Game/Mattekar/RuntimeContent/Effects/ContainedWater/M_AcContainedWaterBlue");
 // The engine plane: 100 cm square, facing up.
 static const TCHAR* const SurfaceMeshPath = TEXT("/Engine/BasicShapes/Plane");
 static constexpr float SurfaceMeshHalfCm = 50.f;
@@ -60,7 +61,7 @@ const TCHAR* UAcContainedWaterComponent::PourThreadMaterialPath()
 TArray<FSoftObjectPath> UAcContainedWaterComponent::AssetPaths()
 {
 	return {AcTownDecorationAssets::ObjectPath(WaterMaterialPath), AcTownDecorationAssets::ObjectPath(ClearWaterMaterialPath),
-		AcTownDecorationAssets::ObjectPath(SurfaceMeshPath),
+		AcTownDecorationAssets::ObjectPath(LowReflectionMaterialPath), AcTownDecorationAssets::ObjectPath(SurfaceMeshPath),
 		AcTownDecorationAssets::ObjectPath(SpoutThreadMaterialPath()), AcTownDecorationAssets::ObjectPath(SpoutDropMaterialPath()),
 		AcTownDecorationAssets::ObjectPath(SpoutCardMaterialPath()), AcTownDecorationAssets::ObjectPath(PourThreadMaterialPath())};
 }
@@ -94,7 +95,7 @@ void UAcContainedWaterComponent::Build(const AcContainedWater::FVessel& Vessel)
 {
 	UStaticMesh* Mesh = AcTownDecorationAssets::Resolve<UStaticMesh>(SurfaceMeshPath);
 	UMaterialInterface* Master = AcTownDecorationAssets::Resolve<UMaterialInterface>(
-		Vessel.bClear ? ClearWaterMaterialPath : WaterMaterialPath);
+		Vessel.bClear ? (Vessel.bLowReflection ? LowReflectionMaterialPath : ClearWaterMaterialPath) : WaterMaterialPath);
 	check(Mesh && Master);
 	HalfExtent = Vessel.HalfExtent;
 	OpeningYaw = FMath::DegreesToRadians(static_cast<double>(Vessel.OpeningYawDeg));

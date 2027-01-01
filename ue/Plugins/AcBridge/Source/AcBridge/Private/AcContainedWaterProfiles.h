@@ -112,6 +112,8 @@ namespace AcContainedWater
 		 * default) paints its lining instead, which keeps the sharpest reflections.
 		 */
 		bool bClear = false;
+		/** Clear water over blue stone that needs less mirror at grazing angles. */
+		bool bLowReflection = false;
 		/**
 		 * Water falling into the vessel (a fountain's spout, a pour): it lands between these two
 		 * distances (cm) from Center, or from where a pour comes down, this hard (0..1). At zero
@@ -363,6 +365,47 @@ namespace AcContainedWater
 		Vessel.Spout.Nozzle = FVector(0., 0., 151.);
 		Vessel.Spout.JetHeightCm = 72.f;
 		Vessel.Spout.RetailSetup = 0x0200027B;
+		return Vessel;
+	}
+
+	/**
+	 * The Empyrean square basin and its pillar variant (0x0200096E/F) share a bowl, its floor
+	 * at 30 cm and its rim at 48.8 cm, filled with still blue water at retail's height (40.05 cm).
+	 */
+	inline FVessel EmpyreanSquareBasin()
+	{
+		FVessel Vessel;
+		Vessel.Center = FVector(0., 0., 40.05);
+		Vessel.HalfExtent = FVector2D(67.2, 67.2);
+		Vessel.Opening = EOpening::RoundedBox;
+		Vessel.CornerRadiusCm = 2.f;
+		// There is no pour here. Keep the calm ripple over the inlaid floor.
+		Vessel.DepthCm = 10.f;
+		Vessel.Lining = FLinearColor(.08f, .32f, 1.0f);
+		Vessel.bClear = true;
+		return Vessel;
+	}
+
+	/** Leave the carved rows visible even at a low angle across the column. */
+	inline FVessel EmpyreanSquareFountain()
+	{
+		FVessel Vessel = EmpyreanSquareBasin();
+		Vessel.bLowReflection = true;
+		Vessel.Lining = FLinearColor(.025f, .245f, 1.f);
+		return Vessel;
+	}
+
+	/** The low Empyrean pool. Allow the sheet to enter the wall behind the carved leaves. */
+	inline FVessel EmpyreanHexPool()
+	{
+		FVessel Vessel;
+		Vessel.Center = FVector(0., 0., 14.02);
+		Vessel.HalfExtent = FVector2D(145., 123.7);
+		Vessel.Opening = EOpening::Hexagon;
+		Vessel.DepthCm = 13.46f;
+		Vessel.bLowReflection = true;
+		Vessel.Lining = FLinearColor(.08f, .32f, 1.f);
+		Vessel.bClear = true;
 		return Vessel;
 	}
 }

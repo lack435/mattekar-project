@@ -153,6 +153,8 @@ namespace AcCore
 		explicit FSphereTransitionWorld(const std::array<float, 256>& Heights) : HeightTable(Heights) {}
 		void AddLandBlock(FDatLandBlock Block);
 		const FDatLandBlock* FindLandBlock(uint32_t LandBlockId) const;
+		/** The height of the land under an outdoor position; empty indoors and where the land is not resident. */
+		std::optional<float> FindTerrainHeight(const FTransitionPosition& Position) const;
 		void AddEnvironment(FDatEnvironment Environment);
 		void AddInteriorCell(FDatEnvCell Cell);
 		void AddOutdoorRestriction(uint32_t CellId, uint32_t MarkerId);

@@ -8,6 +8,7 @@
 
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerState.h"
+#include "AcVissidalTrial.h"
 #include "AcSeasonAssets.h"
 #include "AcSeasonCollisionGuard.h"
 #include "AcSeasonDomain.h"
@@ -24,13 +25,6 @@
 #include "AcRiverBridge.h"
 #include "AcFireComponent.h"
 #include "AcGharundimBazaar.h"
-#include "AcGharundimTerracePropComponent.h"
-#include "AcShoSmith.h"
-#include "AcShoTrader.h"
-#include "AcShoArchmage.h"
-#include "AcShoJeweler.h"
-#include "AcShoInn.h"
-#include "AcShoSmithPropComponent.h"
 #include "AcCragstoneStructures.h"
 #include "AcGeneralStore.h"
 #include "AcAuthoredPropComponent.h"
@@ -56,6 +50,7 @@
 #include "AcCharacterPresentationDomain.h"
 #include "AcDefaultAnimatedSceneryComponent.h"
 #include "AcRuntimeAnimSequence.h"
+#include "AcRynthidPlains.h"
 #include "AcEffectsDomain.h"
 #include "AcParticlePrograms.h"
 #include "AcStaticParticles.h"
@@ -597,21 +592,10 @@ namespace
 	}
 }
 
-// Request the same variant during prefetch, incremental readiness checks and spawn.
-static TOptional<uint32> StandaloneTreeVariant(
-	const UAcAssetLibrary& Assets, uint32 LandblockWord, const FAcScenePlacement& Placement)
-{
-	if (!AcWorldStreamerPrivate::IsWoodlandBroadleaf(Placement.ModelId))
-	{
-		return {};
-	}
-	return AcWorldStreamerPrivate::ChooseSceneryPlacementVariant(LandblockWord, Placement.ModelId,
-		Placement.AcPos, Assets.GetStreamedSetupMeshVariantCount(Placement.ModelId));
-}
-
 bool UAcWorldStreamer::PlacementMeshesReady(uint32 LandblockWord, const TArray<FAcScenePlacement>& Placements)
 {
 	bool bAnyPending = false;
+	PrepareGarden(Placements, nullptr, bAnyPending);
 	for (const FAcScenePlacement& P : Placements)
 	{
 		bool bPending = false;
@@ -621,7 +605,7 @@ bool UAcWorldStreamer::PlacementMeshesReady(uint32 LandblockWord, const TArray<F
 			// and distance-field/Lumen inputs; build the visible shell's representations for both sides.
 			MarkBuildingShell(LandblockWord, P);
 		}
-		ResolvePlacedMesh(P.ModelId, StandaloneTreeVariant(*Assets, LandblockWord, P), &bPending);
+		ResolvePlacedMesh(P.ModelId, PlacementVariant(LandblockWord, P), &bPending);
 		bAnyPending |= bPending;
 	}
 	return !bAnyPending;
@@ -785,12 +769,13 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 				// This is the block's FIRST request for the shell: mark it before resolving.
 				MarkBuildingShell(LandblockWord, Placement);
 			}
-			ResolvePlacedMesh(Placement.ModelId, StandaloneTreeVariant(*Assets, LandblockWord, Placement), &bMeshPending);
+			ResolvePlacedMesh(Placement.ModelId, PlacementVariant(LandblockWord, Placement), &bMeshPending);
 			bMeshPending |= IsDefaultAnimationPending(Placement.ModelId);
 			bMeshPending |= !IsPlacedFromDats(LandblockWord, Placement) && !EnsureTownDecorationAssets(LandblockWord, Placement.ModelId);
 			Pending->bMeshPassSawPending |= bMeshPending;
 			++Advanced;
 		}
+		PrepareGarden(*Placements, &Pending->GardenForms, Pending->bMeshPassSawPending);
 		if (Pending->bMeshPassSawPending)
 		{
 			Pending->NextMeshCheckIndex = 0;
@@ -803,6 +788,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 
 	const float LandblockX = static_cast<float>((LandblockWord >> 8) & 0xFF);
 	const float LandblockY = static_cast<float>(LandblockWord & 0xFF);
+	const bool bRynthidTrial = AcRynthidPlains::IsTrialBlock(LandblockWord) && Assets->GetRequestedWorldArtTerrainRendition() == 2;
 
 	while (Pending->NextPlacementIndex < Placements->Num())
 	{
@@ -811,7 +797,8 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		{
 			return false;
 		}
-		const FAcScenePlacement& P = (*Placements)[Pending->NextPlacementIndex++];
+		const int32 PlacementIndex = Pending->NextPlacementIndex++;
+		const FAcScenePlacement& P = (*Placements)[PlacementIndex];
 		const bool bFromDats = IsPlacedFromDats(LandblockWord, P);
 		const bool bDatPlacement = bFromDats || IsChangedModel(P.ModelId);
 		++Advanced;
@@ -823,8 +810,10 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			MarkBuildingShell(LandblockWord, P);
 		}
 		bool bMeshPending = false;
-		UStaticMesh* MeshAsset = ResolvePlacedMesh(P.ModelId, StandaloneTreeVariant(*Assets, LandblockWord, P),
-			bDatPlacement ? &bMeshPending : nullptr);
+		const FAcGardenForms* Forms = Pending->GardenForms.IsValidIndex(PlacementIndex) && !IsChangedModel(P.ModelId)
+			? &Pending->GardenForms[PlacementIndex] : nullptr;
+		const TOptional<uint32> Variant = PlacementVariant(LandblockWord, P, Forms);
+		UStaticMesh* MeshAsset = ResolvePlacedMesh(P.ModelId, Variant, bDatPlacement || Forms ? &bMeshPending : nullptr);
 		if (!MeshAsset && bMeshPending)
 		{
 			--Pending->NextPlacementIndex;
@@ -919,6 +908,9 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		Actor->SetActorTransform(SpawnTransform);
 		Mesh->SetMobility(EComponentMobility::Static);
 		Mesh->SetStaticMesh(MeshAsset);
+#if WITH_EDITOR
+		AcVissidalTrial::BindPigment(*Mesh, P.ModelId);
+#endif
 		AcSeasonVegetation::FitLargeTwinTrunk(*Mesh, P.ModelId);
 		if (bOutdoor && !bDatPlacement && P.ModelId == 0x02001964) { AcSeasonVegetation::FitGardenLotus(*Mesh, LandblockWord, P.PlacementId, P.AcPos); }
 		// Single-sided AC building shells must occlude from both sides or interior/buried
@@ -926,12 +918,17 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 		Mesh->bCastShadowAsTwoSided = true;
 		if (!bOutdoor) { Mesh->SetReceivesDecals(false); }
 		AcWorldStreamerPrivate::ConfigureStaticModel(*Mesh, P.ModelId);
+		if (Forms && P.ModelId == 0x02001966)
+		{
+			Mesh->ComponentTags.Add(TEXT("RecessedGardenBed"));
+		}
 		if (bOutdoor && !bBuilding && !AcSeasonCollisionGuard::ModelCollides(Subsystem, P.ModelId))
 		{
 			Mesh->ComponentTags.AddUnique(AcUtil::PassablePlacementTag);
 		}
 		if (bDatPlacement)
 		{
+			AttachHedgeSections(*Mesh, P, Forms, LandblockWord, bDatPlacement);
 			AcUtil::EnableCameraCollision(Mesh);
 			Mesh->RegisterComponent();
 			Pending->Actors.Add(Actor);
@@ -998,6 +995,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			UAcWinterSpindrift::TagCrown(*Mesh, PresentationModelId);
 			if (VegetationWind && !Animated) { VegetationWind->BindWinterTree(*Mesh, WinterAffinity); }
 		}
+		AttachHedgeSections(*Mesh, P, Forms, LandblockWord, bDatPlacement);
 		AcUtil::EnableCameraCollision(Mesh);
 		const double ActorTConfigured = bActorProfile ? FPlatformTime::Seconds() : 0.0;
 		Mesh->RegisterComponent();
@@ -1010,20 +1008,10 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			FloatingStone->RegisterComponent();
 		}
 		ShelterCeilingArt(*Pending, LandblockWord, P, *Mesh);
-		UAcAuthoredPropComponent::Attach(Presented, P.ModelId);
-		UAcGharundimTerracePropComponent::Attach(Presented, P.ModelId);
-		if (AcShoSmith::IsSmithCorner(P, *Placements) || AcShoTrader::IsTraderCorner(P, *Placements) ||
-			AcShoArchmage::IsArchmageCorner(P, *Placements) || AcShoInn::IsInnCorner(P, *Placements) ||
-			AcShoJeweler::IsJewelerCorner(P, *Placements))
-		{
-			UAcShoSmithPropComponent::Attach(Presented, P.ModelId);
-		}
-		// These three flights serve the 03A9 and 02EF buildings. The other
-		// outdoor copies belong to Sanctuary ruins and keep their stone.
-		if (P.ModelId == 0x020003C4 && LandblockWord == 0xBC11)
-		{
-			Presented.ComponentTags.Add(TEXT("FittedStair"));
-		}
+		const bool bHasTrialMesh = bRynthidTrial && bOutdoor && !Animated &&
+			AcRynthidPlains::TryPresent(*this, LandblockWord, P, *Mesh);
+		AcWorldStreamerPrivate::AttachPlacedProps(Presented, P, *Placements, bHasTrialMesh);
+		AcCragstoneStructures::MarkStairOverlap(Presented, P, *Placements);
 		if (!AcCragstoneStructures::IsExterior(P.ModelId)) { FinishCragstoneStructure(Presented, P.ModelId); }
 		if (P.ModelId != AcGharundimBazaar::ExteriorId) { AcGharundimBazaar::Attach(Presented, P.ModelId); }
 		if (CanDressSharedBuilding(P.ModelId)) { AcGeneralStore::AttachStairs(*Mesh, P.ModelId); }
@@ -1092,6 +1080,10 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			}
 		}
 		Pending->Actors.Add(Actor);
+	}
+	if (bRynthidTrial)
+	{
+		AcRynthidPlains::DressGround(*this, LandblockWord, Pending->Actors);
 	}
 	FAcPendingSceneBuild Completed;
 	State().PendingSceneBuilds.RemoveAndCopyValue(LandblockWord, Completed);
@@ -1335,6 +1327,9 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 			}
 			Hism = AcWorldStreamerPrivate::CreateSceneryInstancedComponent(
 				*Actor, *Root, *MeshAsset, Batch.ModelId, Batch.Placements.Num(), StableGroupKey);
+#if WITH_EDITOR
+			AcVissidalTrial::BindPigment(*Hism, Batch.ModelId);
+#endif
 			Batch.bPlain = IsDatMesh(Batch.ModelId, *MeshAsset);
 			const bool bSolid = AcSeasonCollisionGuard::ModelCollides(Subsystem, Batch.ModelId);
 			if (!bSolid)

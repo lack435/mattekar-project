@@ -1,5 +1,6 @@
 #include "Kit/SAcGamepadControls.h"
 
+#include "AcGamepad.h"
 #include "AcGamepadControls.h"
 #include "AcInputActionCatalog.h"
 #include "AcShellGamepad.h"
@@ -336,6 +337,27 @@ static TSharedRef<SWidget> MakeHeldLine(const FKey& Held, TConstArrayView<FKey> 
 	return SNew(SBox).Padding(FMargin(0.0f, 2.0f * Scale))[Line];
 }
 
+/** The look stick's part while the Previous Target button is held (#10644); nothing without either. */
+static TSharedRef<SWidget> MakeZoom(const FAcInputBindingSet& Live, float Scale)
+{
+	const auto Find = [&Live](const TCHAR* Action)
+	{
+		const FAcInputChord* Chord = Live.Find(Action, EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary);
+		if (!Chord || !Chord->IsValid())
+		{
+			Chord = Live.Find(Action, EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Secondary);
+		}
+		return Chord && Chord->IsValid() ? Chord->Key : FKey();
+	};
+	const FKey Button = Find(TEXT("gamepad.target_previous"));
+	const FKey Stick = Find(TEXT("gamepad.look"));
+	if (!Button.IsValid() || !Stick.IsValid() || AcGamepad::IsWholeStick(AcGamepad::WholeStick(Button)))
+	{
+		return SNullWidget::NullWidget;
+	}
+	return MakeHeldLine(Button, {Stick}, LOCTEXT("ControlsZoom", "Zoom the camera, stick up for closer"), Scale);
+}
+
 /** The D-pad's part while the attack button is held; nothing when no button attacks. */
 static TSharedRef<SWidget> MakeAttackHeight(const FAcInputBindingSet& Live, float Scale)
 {
@@ -440,6 +462,7 @@ void SAcGamepadControls::Construct(const FArguments& InArgs)
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight()[MakeTriggers(Live, Scale)]
 						+ SVerticalBox::Slot().AutoHeight()[MakeAttackHeight(Live, Scale)]
+						+ SVerticalBox::Slot().AutoHeight()[MakeZoom(Live, Scale)]
 					]
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.0f, 12.0f * Scale, 0.0f, 0.0f))
 					[

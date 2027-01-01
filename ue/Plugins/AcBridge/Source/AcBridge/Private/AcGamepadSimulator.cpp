@@ -31,6 +31,7 @@ struct FAcSimulatedStick
 	/** XInput's threshold for the direction buttons it sends beside the axes. */
 	float ButtonThreshold = 0.0f;
 	FVector2D Value{FVector2D::ZeroVector};
+	/** Off its middle when last sent. */
 	bool bSent = false;
 };
 
@@ -55,6 +56,9 @@ public:
 			Input->SetDiagnosticPlatformFocusOverride(true);
 		}
 		FSlateApplication::Get().SetAllUserFocusToGameViewport();
+		// A real push passes through the values between; one step of a script does not, so its first needs a start.
+		Left.bSent = Right.bSent = true;
+		SendSticks();
 		if (UGameViewportClient* Viewport = World->GetGameViewport())
 		{
 			SAssignNew(Readout, SBox).HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.0f, 4.0f, 0.0f, 0.0f)

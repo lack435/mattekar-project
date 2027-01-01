@@ -6,6 +6,7 @@
 #include "AcBridgeInput.h"
 #include "AcHudLayoutTestViewport.h"
 #include "AcMagicModel.h"
+#include "AcShellGamepadTestLayer.h"
 #include "AcUiModelTestAccess.h"
 #include "AcUiWindowManager.h"
 #include "Blueprint/UserWidget.h"
@@ -177,6 +178,32 @@ bool FAcActionBarSpellTipSourceTest::RunTest(const FString&)
 	Domain->RefreshSpellTip(Magic);
 	TestEqual(TEXT("a known spell: the tip, with the bound key"), ReadTip(*Widget),
 		FString(TEXT("Press F6 to open your spellbook, then drag spells here.")));
+
+	// #10638: with a gamepad in use it names the pad's way, and the key again with the keyboard.
+	using namespace AcShellGamepadTests;
+	const FScopedPad Pad(true);
+	FTestLayer Layer;
+	const auto Read = [&](EAcInputDevice Device)
+	{
+		Layer.Device = Device;
+		Layer.Frame();
+		Input->ApplyCommittedBindings(Bindings);
+		Domain->RefreshHotkeyLabels();
+		Domain->RefreshSpellTip(Magic);
+		return ReadTip(*Widget);
+	};
+	const FString Wheel = TEXT("Hold View and choose Magic, then press A on a spell.");
+	TestEqual(TEXT("the pad: the wheel of windows"), Read(EAcInputDevice::Gamepad), Wheel);
+	TestEqual(TEXT("the keyboard: its key"), Read(EAcInputDevice::MouseKeyboard),
+		FString(TEXT("Press F6 to open your spellbook, then drag spells here.")));
+	TestEqual(TEXT("the pad again"), Read(EAcInputDevice::Gamepad), Wheel);
+	Widget->PreviewGridForTooling(FIntPoint(1, 5), true);
+	TestEqual(TEXT("a narrow bar says it short"), ReadTip(*Widget), FString(TEXT("Hold View")));
+	Widget->ClearGridPreview();
+	Bindings.FindMutable(TEXT("ui.magic"), EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary)->Key =
+		EKeys::Gamepad_LeftThumbstick;
+	TestEqual(TEXT("a button of the player's own for the spellbook"), Read(EAcInputDevice::Gamepad),
+		FString(TEXT("Press LS to open your spellbook, then A on a spell.")));
 	return true;
 }
 
@@ -229,6 +256,10 @@ bool FAcActionBarSpellTipPlaceTest::RunTest(const FString&)
 	TestTrue(FString::Printf(TEXT("in the middle of the cells (%s in %s)"), *Plate.ToString(), *Cells.ToString()),
 		Plate.GetArea() > 0.0 && Plate.GetCenter().Equals(Cells.GetCenter(), 1.0));
 	TestTrue(TEXT("on one line"), Plate.GetSize().Y < 0.6 * Cells.GetSize().Y);
+	Widget->SetSpellTip(true, FText::FromString(TEXT("View")), UAcActionBarWidget::ESpellbookWay::PadWheel);
+	Paint();
+	TestTrue(TEXT("a gamepad's words too"), FindPlace(TEXT("ActionBarSpellTipPlate")).GetSize().Y < 0.6 * Cells.GetSize().Y);
+	Widget->SetSpellTip(true, FText::FromString(TEXT("P")));
 	Widget->PreviewGridForTooling(FIntPoint(1, 5), true);
 	Paint();
 	Widget->ClearGridPreview();

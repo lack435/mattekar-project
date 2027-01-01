@@ -123,6 +123,7 @@ private:
 	friend class FAcHelpMarkerTest;
 	friend class FAcGreatStandardTest;
 	friend class FAcAuthoredUndeadSlabTest;
+	friend class FAcAuthoredEmpyreanTableBrokenTest;
 	friend class FAcFishingPropsTest;
 	friend class FAcAuthoredPropVisibilityTest;
 	friend class FAcCookingForgeVisibilityTest;

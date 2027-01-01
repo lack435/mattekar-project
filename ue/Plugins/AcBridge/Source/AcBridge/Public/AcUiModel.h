@@ -8,7 +8,9 @@
 #include "AcUiModel.generated.h"
 
 class UAcBridgeSubsystem;
+class UAcUiAppraisals;
 class UAcUiChat;
+class UAcUiInventory;
 class UAcUiNearby;
 class UAcUiPlayer;
 struct FAcSelectionState;
@@ -684,8 +686,10 @@ public:
 	 *  bar's endowment, a wielded caster's spell (FAcUiActionBarState::Endowment); v16 the examine panel's words
 	 *  on an appraisal (FAcUiAppraisal::Examine); v17 the player's effects, spells, stats, items and casts (GetPlayer);
 	 *  v18 nearby world objects (GetNearby); v19 mod slash commands, local chat lines and recent system messages
-	 *  (GetChat, FAcUiSystemMessage::bRefusal). */
-	static constexpr int32 UiModelVersion = 19;
+	 *  (GetChat, FAcUiSystemMessage::bRefusal); v20 background object appraisal (GetAppraisals); v21 world
+	 *  containers, contents, events and taking items (GetInventory); v22 inventory item actions (move, split,
+	 *  merge, use, use on target, drop, give, protected-item gate on GetInventory). */
+	static constexpr int32 UiModelVersion = 22;
 
 	//~ UAcDomain
 	virtual void Initialize(UAcBridgeSubsystem& Owner) override;
@@ -708,6 +712,14 @@ public:
 	/** Mod slash commands, local mod chat lines and recent system messages (v19). Null only when the game is shutting down. */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Chat")
 	UAcUiChat* GetChat() const;
+
+	/** Background object appraisal queue and full appraisal results without changing target (v20). Null only on shutdown. */
+	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Appraisal")
+	UAcUiAppraisals* GetAppraisals() const;
+
+	/** World containers (open, close, contents, events, take) and queued item actions (v21). Null only on shutdown. */
+	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Inventory")
+	UAcUiInventory* GetInventory() const;
 
 	/** The current target selection (last consumed snapshot). Present nothing when !bValid. */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|UI")
@@ -754,6 +766,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Mattekar|UI")
 	TArray<FAcUiChatMessage> GetRecentChatMessages() const { return RecentChatMessages; }
+
+	/** #10582: internal hook registered by UAcUiAppraisals so mod-only replies never disturb Target Details. */
+	void SetAppraisalsInterceptor(UAcUiAppraisals* InAppraisals);
 
 	/** Current client-authored radar snapshot. Present nothing when !bValid. */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Radar")
@@ -911,6 +926,8 @@ private:
 	TMap<int64, int32> KnownCreatureLevels;
 	/** v163: each portal an appraisal answered for (its item type says portal), so it is asked about once. */
 	TSet<int64> AppraisedPortals;
+	/** #10582: UAcUiAppraisals domain intercepting mod-only replies before LastAppraisal / OnAppraisal. */
+	TWeakObjectPtr<UAcUiAppraisals> AppraisalsDomain;
 	/** One appraisal off the ring: the creature-level cache, the selection's cache, then OnAppraisal. */
 	void IngestAppraisal(const FAcUiAppraisal& Appraisal);
 	/** Bounded presentation history used to seed Chat Combat tabs/windows created after events arrive. */

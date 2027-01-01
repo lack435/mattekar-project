@@ -626,6 +626,11 @@ bool UAcInventoryDomain::UseItemByDoubleClick(int64 Iid)
 	return UseItem(Iid);
 }
 
+bool UAcInventoryDomain::UseItemWithoutTargetMode(int64 Iid)
+{
+	return SubmitOperation(AC_INVENTORY_ACTION_USE, Iid, 0, 0, 0u, 0u);
+}
+
 bool UAcInventoryDomain::UseSourceOnTarget(int64 SourceIid, int64 TargetIid)
 {
 	return SubmitOperation(AC_INVENTORY_ACTION_USE_SOURCE_ON_TARGET,
@@ -826,8 +831,7 @@ FAcUiInventoryTransferDecision UAcInventoryDomain::EvaluateTransferRequest(
 	const FAcUiInventoryTransferRequest& Request) const
 {
 	FAcUiInventoryTransferDecision Result;
-	if (Model == nullptr || UiModel == nullptr || !Model->IsValid() ||
-		!Model->IsComplete())
+	if (Model == nullptr || !Model->IsValid() || !Model->IsComplete())
 	{
 		Result.Error = 10;
 		Result.Message = TEXT("A complete authoritative inventory is required.");
@@ -1213,6 +1217,69 @@ bool UAcInventoryDomain::CloseExternalContainer()
 	return Container.bActive && Container.RootIid > 0 &&
 		SubmitOperation(AC_INVENTORY_ACTION_CLOSE_EXTERNAL,
 			Container.RootIid, 0, 0, 0u, 0u);
+}
+
+bool UAcInventoryDomain::OpenExternalContainerWithoutSelect(int64 ContainerIid)
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	const bool bTestSink = static_cast<bool>(OperationSinkForTesting);
+#else
+	constexpr bool bTestSink = false;
+#endif
+	if (Model == nullptr || (Subsystem == nullptr && !bTestSink) || !Model->IsValid() ||
+		!Model->IsComplete() || Model->IsOperationPending() ||
+		ContainerIid <= 0 || ContainerIid > 0xFFFFFFFFll)
+	{
+		return false;
+	}
+	UAcBridgeInput* Input = !bTestSink ? Subsystem->GetInputSource() : nullptr;
+	const bool bNative = Input && Input->UsesNativeGameplayInput();
+	if (!bTestSink && !bNative)
+	{
+		return false;
+	}
+	uint32 Counter = NextRequestCounter++;
+	if (Counter == 0u)
+	{
+		Counter = NextRequestCounter++;
+	}
+	const uint64 RequestId = (static_cast<uint64>(Model->GetPlayerEpoch()) << 32) | Counter;
+	bool bSent = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	if (bTestSink)
+	{
+		FAcInventoryOperationRequest Request;
+		Request.RequestId = RequestId;
+		Request.PlayerEpoch = Model->GetPlayerEpoch();
+		Request.InventoryGeneration = static_cast<uint64>(Model->GetGeneration());
+		Request.Action = AC_INVENTORY_ACTION_USE;
+		Request.SourceIid = static_cast<uint32>(ContainerIid);
+		bSent = OperationSinkForTesting(Request);
+	}
+	else
+#endif
+	{
+		bSent = Input->RequestNativeOpenContainer(static_cast<uint32>(ContainerIid), RequestId);
+	}
+	if (!bSent)
+	{
+		return false;
+	}
+	Model->MarkOperationSubmitted(RequestId, AC_INVENTORY_ACTION_USE, static_cast<uint32>(ContainerIid), {},
+		static_cast<uint32>(ContainerIid));
+	return true;
+}
+
+bool UAcInventoryDomain::IsPlayerWorkflowBusy() const
+{
+	const bool bLootRunning = LootAll.Status.State == EAcInventoryLootAllState::Running ||
+		LootAll.Status.State == EAcInventoryLootAllState::Cancelling;
+	const bool bCompactionRunning = Compaction.Status.State == EAcInventoryCompactionState::Running ||
+		Compaction.Status.State == EAcInventoryCompactionState::Cancelling;
+	const bool bVendorRunning = Vendor.Status.State == EAcVendorTransactionState::Running ||
+		IsVendorSplitSalePending() || IsVendorClosePending();
+	const bool bTargetBusy = TargetedUse != nullptr && (TargetedUse->IsArmed() || TargetedUse->IsBusy());
+	return bLootRunning || bCompactionRunning || IsBulkMoveBusy(BulkMove.Status) || bVendorRunning || bTargetBusy;
 }
 
 // Live certification of the P3-20a equip mechanics (ADR 0017 s12). ac_ui cannot start an inventory

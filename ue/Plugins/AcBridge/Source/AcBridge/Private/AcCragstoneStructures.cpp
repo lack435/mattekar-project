@@ -1,4 +1,5 @@
 #include "AcCragstoneStructures.h"
+#include "AcWorldStreamerTypes.h"
 #include "AcDungeonAmbientChannels.h"
 #include "AcCoastalFortress.h"
 #include "AcSanctuarySteppedFortress.h"
@@ -22,6 +23,34 @@
 #include "Math/RotationMatrix.h"
 #include "Util/AcMeshCollision.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
+
+void AcCragstoneStructures::MarkStairOverlap(UMeshComponent& Source, const FAcScenePlacement& Flight,
+	TConstArrayView<FAcScenePlacement> Neighbours)
+{
+	if (Flight.ModelId != 0x020003C4 || Flight.Scale <= 0.0f) { return; }
+	for (const FAcScenePlacement& Other : Neighbours)
+	{
+		if (Other.ModelId != Flight.ModelId || !FMath::IsNearlyEqual(Flight.Scale, Other.Scale) ||
+			!Flight.AcRot.Equals(Other.AcRot, 0.001)) { continue; }
+		const FVector Offset = Flight.AcRot.UnrotateVector(Flight.AcPos - Other.AcPos) / Flight.Scale;
+		// Eleven shared steps leave the two-rise end. A single shared step
+		// leaves twelve rises, with up to 25 mm of overlap at the side returns.
+		if (Offset.Equals(FVector(0, -1.003, 0.763), 0.012))
+		{
+			Source.ComponentTags.AddUnique(TEXT("FittedStairEnd"));
+			return;
+		}
+		if (Offset.Equals(FVector(0, -6.0, 4.8), 0.03))
+		{
+			Source.ComponentTags.AddUnique(TEXT("FittedStairRun"));
+			return;
+		}
+	}
+}
+
 namespace
 {
 struct FCragstonePart
@@ -30,6 +59,37 @@ struct FCragstonePart
 	const TCHAR* Path = nullptr;
 };
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcFittedStoneFlightTest, "Mattekar.Streaming.FittedStoneFlights",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcFittedStoneFlightTest::RunTest(const FString&)
+{
+	FAcScenePlacement Base;
+	Base.ModelId = 0x020003C4;
+	Base.AcPos = FVector(19, 31, 6);
+	Base.AcRot = FQuat(FVector::UpVector, UE_HALF_PI);
+	FAcScenePlacement Upper = Base;
+	Upper.AcPos += Base.AcRot.RotateVector(FVector(0, -5.975, 4.7747));
+	const FAcScenePlacement Pair[] = {Upper, Base};
+	UStaticMeshComponent* Lower = NewObject<UStaticMeshComponent>();
+	AcCragstoneStructures::MarkStairOverlap(*Lower, Base, Pair);
+	TestTrue(TEXT("The lower flight stays full"), Lower->ComponentTags.IsEmpty());
+	UStaticMeshComponent* Run = NewObject<UStaticMeshComponent>();
+	AcCragstoneStructures::MarkStairOverlap(*Run, Upper, Pair);
+	TestTrue(TEXT("One shared step on a rotated run"), Run->ComponentHasTag(TEXT("FittedStairRun")));
+	Upper.AcPos = Base.AcPos + Base.AcRot.RotateVector(FVector(0, -1.003, 0.763));
+	UStaticMeshComponent* End = NewObject<UStaticMeshComponent>();
+	AcCragstoneStructures::MarkStairOverlap(*End, Upper, MakeArrayView(&Base, 1));
+	TestTrue(TEXT("Eleven shared steps"), End->ComponentHasTag(TEXT("FittedStairEnd")));
+	Upper.AcRot = FQuat::Identity;
+	UStaticMeshComponent* Crossing = NewObject<UStaticMeshComponent>();
+	AcCragstoneStructures::MarkStairOverlap(*Crossing, Upper, MakeArrayView(&Base, 1));
+	TestTrue(TEXT("A crossing stair stays full"), Crossing->ComponentTags.IsEmpty());
+	return true;
+}
+#endif
 
 static constexpr const TCHAR* CragstoneRoot = TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/");
 static const FCragstonePart CragstoneParts[] = {
@@ -168,7 +228,7 @@ TArray<FSoftObjectPath> AcCragstoneStructures::AssetPaths(EFamily Family)
 	if (Family == EFamily::Hilltop)
 	{
 		Result.Add(AcTownDecorationAssets::ObjectPath(FString(CragstoneRoot) + MuralHallPath));
-		for (const TCHAR* Part : {TEXT("SM_Full"), TEXT("SM_End"), TEXT("M_Quarry")})
+		for (const TCHAR* Part : {TEXT("SM_Full"), TEXT("SM_Run"), TEXT("SM_End"), TEXT("M_Quarry")})
 		{
 			Result.Add(AcTownDecorationAssets::ObjectPath(FString(CragstoneRoot) + TEXT("FittedStairs/") + Part));
 		}
@@ -273,11 +333,12 @@ TArray<UStaticMeshComponent*> AcCragstoneStructures::Attach(UMeshComponent& Sour
 	TArray<UStaticMeshComponent*> Result;
 	const EFamily Family = FamilyFor(Identity);
 	if (Family == EFamily::None || !Source.GetOwner() || Source.ComponentHasTag(TEXT("CragstoneAuthoredBound"))) { return Result; }
-	if (SourceIdentity == 0x020003C4 && Source.ComponentHasTag(TEXT("FittedStair")))
+	if (SourceIdentity == 0x020003C4)
 	{
 		const FString Folder = FString(CragstoneRoot) + TEXT("FittedStairs/");
-		const bool bEnd = Source.ComponentHasTag(TEXT("FittedStairEnd"));
-		UStaticMesh* Mesh = AcTownDecorationAssets::Resolve<UStaticMesh>(Folder + (bEnd ? TEXT("SM_End") : TEXT("SM_Full")));
+		const TCHAR* Flight = Source.ComponentHasTag(TEXT("FittedStairEnd")) ? TEXT("SM_End") :
+			Source.ComponentHasTag(TEXT("FittedStairRun")) ? TEXT("SM_Run") : TEXT("SM_Full");
+		UStaticMesh* Mesh = AcTownDecorationAssets::Resolve<UStaticMesh>(Folder + Flight);
 		UMaterialInterface* Finish = AcTownDecorationAssets::Resolve<UMaterialInterface>(Folder + TEXT("M_Quarry"));
 		if (Mesh && Finish)
 		{

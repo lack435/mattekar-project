@@ -19,6 +19,25 @@ namespace AcCore
 		return Block != LandBlocks.end() ? &Block->second : nullptr;
 	}
 
+	std::optional<float> FSphereTransitionWorld::FindTerrainHeight(const FTransitionPosition& Position) const
+	{
+		constexpr uint32_t LastOutdoorCell = 64;
+		const uint32_t Cell = Position.CellId & 0xFFFFu;
+		const FDatLandBlock* Block = Cell >= 1 && Cell <= LastOutdoorCell ? FindLandBlock(Position.CellId) : nullptr;
+		if (!Block)
+		{
+			return std::nullopt;
+		}
+		const std::optional<FDatPlane> Plane =
+			TransitionGeometry::OutdoorTerrainPlane(*Block, HeightTable, Position.CellId, Position.Origin);
+		if (!Plane || Plane->Normal.Z == 0.0f)
+		{
+			return std::nullopt;
+		}
+		return static_cast<float>(Position.Origin.Z -
+			TransitionGeometry::Distance(*Plane, Position.Origin) / Plane->Normal.Z);
+	}
+
 	void FSphereTransitionWorld::AddEnvironment(FDatEnvironment Environment)
 	{
 		Environments[Environment.Id] = std::move(Environment);

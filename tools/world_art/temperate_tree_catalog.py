@@ -162,6 +162,25 @@ FORMAL_GARDEN = {
     0x02001966: 'garden-planter',
     0x02001961: 'garden-bandstand',
 }
+WEDDING_GARDEN = {**FORMAL_GARDEN, 0x02001965: 'garden-tulip'}
+
+
+def wedding_garden_variants():
+    """Unqualified requests must continue to resolve the existing garden or native flower."""
+    counts = {'garden-bench': 5, 'garden-stepping-stone': 5, 'clipped-topiary': 4,
+              'clipped-hedge': 5, 'clipped-hedge-corner': 4, 'garden-planter': 4}
+    for did, base in WEDDING_GARDEN.items():
+        if base == 'garden-tulip':
+            # No unqualified replacement. An unknown object appearance uses the native item.
+            for hue, colour in enumerate(('violet', 'cream', 'orange', 'yellow')):
+                for form in range(1, 4):
+                    yield did, f'{base}-{colour}-{form}', 3 * hue + form
+            yield did, f'{base}-pruned', 13
+        else:
+            yield did, base, 1
+            for variant in range(1, counts.get(base, 1)):
+                yield did, f'{base}-{variant + 1}', variant + 1
+
 
 RAIL_FURNISHINGS = {
     0x01000E76: 'rail-mountain',
@@ -516,7 +535,7 @@ def _tree_specs(source, asset, mesh_path, setup_did, recipe, revision, bundle_sl
             or setup_did in MOSS_BLOCKS or setup_did in DUNGEON_PLANTS
             or setup_did in SCENERY_ASSEMBLIES or setup_did in FORGED_GRATES
             or setup_did in VOLCANIC_RIMS or setup_did in PIER_TIMBER
-            or setup_did in FORMAL_GARDEN):
+            or setup_did in WEDDING_GARDEN):
         surface = provenance['surface']
         if 'paint' in surface and _content_sha256(source / surface['paint']) != surface['paint_sha256']:
             raise ValueError(asset + ' paint atlas does not match provenance')
@@ -534,9 +553,9 @@ def _tree_specs(source, asset, mesh_path, setup_did, recipe, revision, bundle_sl
         if setup_did in VOLCANIC_RIMS and any(
                 _content_sha256(source / surface[tile]) != surface[tile + '_sha256'] for tile in ('wall', 'top', 'horn', 'mottle')):
             raise ValueError(asset + ' stone tiles do not match provenance')
-        if setup_did in FORMAL_GARDEN and any(
+        if setup_did in WEDDING_GARDEN and any(
                 _content_sha256(source / surface[tile]) != surface[tile + '_sha256']
-                for tile in ('stone', 'scroll', 'leaf', 'relief', 'mulch') if tile in surface):
+                for tile in ('stone', 'scroll', 'lattice', 'spray', 'leaf', 'relief', 'mulch') if tile in surface):
             raise ValueError(asset + ' tiles do not match provenance')
         if asset in PALE_CLIFFS.values() and (
                 surface.get('paint') != 'stone-detail.png' or surface.get('beds') != 'stone-beds.png'
@@ -559,6 +578,10 @@ def _tree_specs(source, asset, mesh_path, setup_did, recipe, revision, bundle_sl
     def project(slug):
         return catalog.AssetKey(catalog.Namespace.MATTEKAR, catalog.AssetKind.SETUP,
                                 catalog.AssetIdentity.project_slug(slug))
+    # Trial pieces share the name of their current garden counterpart on disk,
+    # but have independent payload and bundle keys.
+    if setup_did in WEDDING_GARDEN and placement_variant is not None:
+        asset = 'wedding-' + asset
     bundle_key = project(bundle_slug or asset)
     qualifiers = (
         (catalog.AssetQualifier(catalog.QualifierTag.PLACEMENT_VARIANT, placement_variant),)
@@ -689,6 +712,12 @@ def build_specs():
     for did, asset in FORMAL_GARDEN.items():
         mesh = f'/Game/Mattekar/Rendition/WorldArt/FormalGarden/{asset}/StaticMeshes/{asset}.{asset}'
         garden = _tree_specs(SOURCE.with_name('FormalGarden'), asset, mesh, did, 'mattekar-formal-garden-v1', 1)
+        records += garden[0]
+        bundles += garden[1]
+    for did, asset, variant in wedding_garden_variants():
+        mesh = f'/Game/Mattekar/Rendition/WorldArt/WeddingGarden/{asset}/StaticMeshes/{asset}.{asset}'
+        garden = _tree_specs(SOURCE.with_name('WeddingGarden'), asset, mesh, did, 'mattekar-wedding-garden-v2', 2,
+                             placement_variant=variant)
         records += garden[0]
         bundles += garden[1]
     for did, asset in RAIL_FURNISHINGS.items():

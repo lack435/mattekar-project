@@ -183,9 +183,20 @@ FVector2D UAcBridgeInput::ReadStick(const FGamepadStick& Stick) const
 
 void UAcBridgeInput::ApplyLookStick(float DeltaSeconds)
 {
-	const FVector2D Rate = AcGamepad::LookRate(ReadStick(LookStick), GamepadSettings);
+	const bool bCameraIsOurs = !bUseNativeOriginalViewCamera && !GamepadCursor.IsOn();
+	if (GamepadZoom.IsHeld() && (!bCameraIsOurs || !IsGamepadZoomHeld()))
+	{
+		// The button's binding went, or the camera did: nothing is picked as it is let go.
+		GamepadZoom.Release();
+	}
+	const FVector2D Stick = ReadStick(LookStick);
+	if (const float Zoom = GamepadZoom.Follow(Stick, DeltaSeconds))
+	{
+		ZoomCamera(-Zoom * KeyZoomCmPerSecond * DeltaSeconds);
+	}
+	const FVector2D Rate = GamepadZoom.HasStick() ? FVector2D::ZeroVector : AcGamepad::LookRate(Stick, GamepadSettings);
 	const bool bLockedOn = GamepadLockOn.IsLocked() && CameraHeadingDeg.IsSet();
-	if ((Rate.IsZero() && !bLockedOn) || bUseNativeOriginalViewCamera || GamepadCursor.IsOn())
+	if ((Rate.IsZero() && !bLockedOn) || !bCameraIsOurs)
 	{
 		return;
 	}
@@ -194,6 +205,39 @@ void UAcBridgeInput::ApplyLookStick(float DeltaSeconds)
 		: static_cast<float>(Rate.X) * DeltaSeconds;
 	bOrbitRotated = true;
 	PitchDeg = ClampCameraPitch(PitchDeg + static_cast<float>(Rate.Y) * DeltaSeconds);
+}
+
+static const FName PreviousTargetAction(TEXT("gamepad.target_previous"));
+
+bool UAcBridgeInput::IsGamepadZoomButton(const FRuntimeBinding& Binding) const
+{
+	// Over a held trigger's set of shortcuts, or with the free cursor on, the button only targets, at the press.
+	return Binding.ActionId == PreviousTargetAction && Binding.Chord.Key.IsGamepadKey() &&
+		!AcGamepad::IsWholeStick(AcGamepad::WholeStick(Binding.Chord.Key)) && !bUseNativeOriginalViewCamera &&
+		GamepadCrosses.GetSet() == EAcGamepadCrossSet::None && !GamepadCursor.IsOn();
+}
+
+bool UAcBridgeInput::IsGamepadZoomHeld() const
+{
+	return Algo::AnyOf(ActiveRuntimeBindings, [this](int32 Index)
+	{
+		return RuntimeBindings.IsValidIndex(Index) && RuntimeBindings[Index].ActionId == PreviousTargetAction;
+	});
+}
+
+void UAcBridgeInput::ReleaseGamepadZoom(const FRuntimeBinding& Binding, int32 BindingIndex)
+{
+	// With two buttons on it, the last one let go speaks for both.
+	if (IsGamepadZoomHeld())
+	{
+		return;
+	}
+	const bool bTap = GamepadZoom.Release();
+	if (bTap && !GamepadCursor.IsOn() && !IsRuntimeBindingSuppressed(BindingIndex) && !IsGameTextEntryFocused() &&
+		!IsGamepadBindingHeldByUi(Binding))
+	{
+		DispatchGamepadBinding(Binding.ActionId);
+	}
 }
 
 TOptional<float> UAcBridgeInput::ApplyMoveStick(uint32& InOutButtons, float DeltaSeconds)

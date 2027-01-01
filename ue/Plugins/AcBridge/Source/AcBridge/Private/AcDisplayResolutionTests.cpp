@@ -219,7 +219,25 @@ bool FAcDisplayResolutionScalingTest::RunTest(const FString&)
 	TestEqual(TEXT("nothing changes at 100%"), FromScaledDesktop(EWindowMode::Windowed, Small, 1.0f, Monitor), Small);
 	TestEqual(TEXT("a size never used stays unset"), FromScaledDesktop(EWindowMode::Windowed, FIntPoint(0, 0), 1.75f, Monitor), FIntPoint(0, 0));
 
-	UMattekarGameUserSettings* Settings = NewObject<UMattekarGameUserSettings>();
+	// Isolate from the machine's GameUserSettings.ini: bSizesInRealPixels is a Config property, so NewObject
+	// inherits True from the CDO after one editor run (#10620). Load each test object from an in-memory pre-scaling file.
+	const FString File = TEXT("MattekarDisplayResolutionScalingTest.ini");
+	const FString Section = UMattekarGameUserSettings::StaticClass()->GetPathName();
+	const TGuardValue<FString> UseFile(GGameUserSettingsIni, File);
+	ON_SCOPE_EXIT { GConfig->Remove(File); };
+	FConfigFile Contents;
+	Contents.ProcessInputFileContents(FString::Printf(TEXT("[%s]\nVersion=5\n"), *Section), File);
+	Contents.NoSave = true;
+	GConfig->SetFile(File, &Contents);
+	const auto MakePreScaling = []()
+	{
+		UMattekarGameUserSettings* Instance = NewObject<UMattekarGameUserSettings>();
+		Instance->SetToDefaults();
+		Instance->LoadSettings();
+		return Instance;
+	};
+
+	UMattekarGameUserSettings* Settings = MakePreScaling();
 	Settings->SetFullscreenMode(EWindowMode::Windowed);
 	Settings->SetScreenResolution(Small);
 	Settings->ConfirmVideoMode();
@@ -231,16 +249,16 @@ bool FAcDisplayResolutionScalingTest::RunTest(const FString&)
 	const FIntPoint Picked(2560, 1440);
 	for (const bool bOffered : {true, false})
 	{
-		UMattekarGameUserSettings* Full = NewObject<UMattekarGameUserSettings>();
+		UMattekarGameUserSettings* Full = MakePreScaling();
 		Full->SetFullscreenMode(EWindowMode::Fullscreen);
 		Full->SetScreenResolution(Picked);
 		Full->CarrySizesOverScaling(1.5f, Monitor, bOffered ? TArray<FIntPoint>{Picked, Monitor} : TArray<FIntPoint>{Monitor});
 		TestEqual(TEXT("a full screen size stays when the monitor offers it"), Full->GetScreenResolution(), bOffered ? Picked : Monitor);
 	}
 
-	const auto ScaleAfter = [Monitor](EWindowMode::Type Mode, float RenderScale, float DisplayScale)
+	const auto ScaleAfter = [Monitor, &MakePreScaling](EWindowMode::Type Mode, float RenderScale, float DisplayScale)
 	{
-		UMattekarGameUserSettings* Before = NewObject<UMattekarGameUserSettings>();
+		UMattekarGameUserSettings* Before = MakePreScaling();
 		Before->SetFullscreenMode(Mode);
 		Before->SetScreenResolution(Mode == EWindowMode::Windowed ? FIntPoint(1280, 720) : Monitor);
 		Before->SetResolutionScaleValueEx(RenderScale);

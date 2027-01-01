@@ -10,7 +10,9 @@
 #include "AcFrameContext.h"
 #include "AcLobbyDomain.h"
 #include "AcObjectMirror.h"
+#include "AcUiAppraisals.h"
 #include "AcUiChat.h"
+#include "AcUiInventory.h"
 #include "AcUiNearby.h"
 #include "AcUiPlayer.h"
 #include "Containers/StringConv.h"
@@ -284,8 +286,20 @@ void UAcUiModel::Initialize(UAcBridgeSubsystem& Owner)
 	BridgeActionBar = FAcUiActionBarState();
 }
 
+void UAcUiModel::SetAppraisalsInterceptor(UAcUiAppraisals* InAppraisals)
+{
+	AppraisalsDomain = InAppraisals;
+}
+
 void UAcUiModel::IngestAppraisal(const FAcUiAppraisal& Appraisal)
 {
+	if (UAcUiAppraisals* ModAppraisals = AppraisalsDomain.Get())
+	{
+		if (ModAppraisals->TryConsumeModOnlyAppraisal(Appraisal))
+		{
+			return;
+		}
+	}
 	// A creature's answer, a failed one too (its item type still says creature), so it is asked about once.
 	constexpr int64 ItemTypeCreature = 0x10;
 	if (Appraisal.Iid > 0 && (Appraisal.bHasCreature || (Appraisal.bHasItemType && (Appraisal.ItemType & ItemTypeCreature) != 0)))
@@ -340,6 +354,7 @@ void UAcUiModel::Deinitialize()
 	Nameplates = FAcNameplateRoster();
 	ActionBar = FAcUiActionBarState();
 	BridgeActionBar = FAcUiActionBarState();
+	AppraisalsDomain.Reset();
 	Subsystem = nullptr;
 }
 
@@ -855,6 +870,16 @@ UAcUiNearby* UAcUiModel::GetNearby() const
 UAcUiChat* UAcUiModel::GetChat() const
 {
 	return Subsystem ? Subsystem->GetDomain<UAcUiChat>() : nullptr;
+}
+
+UAcUiAppraisals* UAcUiModel::GetAppraisals() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcUiAppraisals>() : nullptr;
+}
+
+UAcUiInventory* UAcUiModel::GetInventory() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcUiInventory>() : nullptr;
 }
 
 bool UAcUiModel::SendChatWithRecipient(const FString& Text, uint32 RecipientId)

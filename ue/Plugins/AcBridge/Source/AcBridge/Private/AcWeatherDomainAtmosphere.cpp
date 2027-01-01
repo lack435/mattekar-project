@@ -441,11 +441,19 @@ void UAcWeatherDomain::ApplySkyLook()
 
 void UAcWeatherDomain::ApplyCloudWindVelocity(const FVector2D& VelocityCmPerSec)
 {
-	const FVector2D Clamped(
+	FVector2D Clamped(
 		FMath::IsFinite(VelocityCmPerSec.X) ? VelocityCmPerSec.X : 0.0,
 		FMath::IsFinite(VelocityCmPerSec.Y) ? VelocityCmPerSec.Y : 0.0);
-	if (FMath::IsNearlyEqual(Clamped.X, LastAppliedCloudWindVelocity.X, 0.1) &&
-		FMath::IsNearlyEqual(Clamped.Y, LastAppliedCloudWindVelocity.Y, 0.1))
+	// Snap sub-millimetre/s tails to exact zero so ForceWindStrength 0 cleanly turns off VolCloudWriteVelocity.
+	if (Clamped.IsNearlyZero(0.1))
+	{
+		Clamped = FVector2D::ZeroVector;
+	}
+	const bool bUnchanged = Clamped.IsZero()
+		? LastAppliedCloudWindVelocity.IsZero()
+		: (FMath::IsNearlyEqual(Clamped.X, LastAppliedCloudWindVelocity.X, 0.1) &&
+			FMath::IsNearlyEqual(Clamped.Y, LastAppliedCloudWindVelocity.Y, 0.1));
+	if (bUnchanged)
 	{
 		return;
 	}

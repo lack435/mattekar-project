@@ -798,6 +798,13 @@ private:
 	// Kick async loads for every placement's mesh; true only when all are resident-or-absent (none still
 	// loading). Gate a block's spawn on this so it appears complete, not half-built (ADR 0014 P2b).
 	bool PlacementMeshesReady(uint32 LandblockWord, const TArray<FAcScenePlacement>& Placements);
+	TOptional<uint32> PlacementVariant(uint32 LandblockWord, const FAcScenePlacement& Placement,
+		const struct FAcGardenForms* Forms = nullptr) const;
+	void RefreshGardenTrial();
+	void PrepareGarden(const TArray<FAcScenePlacement>& Placements,
+		TArray<struct FAcGardenForms>* OutForms, bool& bAnyPending);
+	void AttachHedgeSections(UStaticMeshComponent& Root, const FAcScenePlacement& Placement,
+		const FAcGardenForms* Forms, uint32 LandblockWord, bool bDatPlacement);
 	// Mark a building placement's shell before its mesh is first requested, with its rooms: the
 	// cells of its landblock that share its frame (a building's cells do), in its mesh space.
 	void MarkBuildingShell(uint32 LandblockWord, const FAcScenePlacement& Building);

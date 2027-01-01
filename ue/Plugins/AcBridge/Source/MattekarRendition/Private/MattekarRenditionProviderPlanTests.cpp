@@ -608,6 +608,7 @@ bool FMattekarRenditionSetupMeshVariantCountTest::RunTest(const FString&)
 {
 	constexpr uint32 MultiDid = 0x0200129A;
 	constexpr uint32 SingleDid = 0x0200129B;
+	constexpr uint32 DirectDid = 0x010043DE;
 	constexpr uint32 WieldDid = 0x0200004E;
 
 	TArray<FMattekarRenditionProviderRecord> Providers;
@@ -627,6 +628,24 @@ bool FMattekarRenditionSetupMeshVariantCountTest::RunTest(const FString&)
 		SingleDid, {}, EMattekarRenditionPackRole::Base,
 		EMattekarRenditionChoiceV1::Remastered, TEXT("base-single"),
 		TEXT("single-v0"), TEXT("/Game/AcAssets/Test/Single0.Single0")));
+	for (uint32 Variant = 0; Variant < 2; ++Variant)
+	{
+		const TOptional<uint32> Placement = Variant ? TOptional<uint32>(Variant) : TOptional<uint32>();
+		FMattekarRenditionProviderRecord& Direct = Providers.Add_GetRef(
+			MattekarRenditionProviderTestSupport::MakeTestSetupMeshProvider(
+				DirectDid, Placement, EMattekarRenditionPackRole::Base,
+				EMattekarRenditionChoiceV1::Remastered, TEXT("base-direct"),
+				Variant ? TEXT("direct-v1") : TEXT("direct-v0"),
+				Variant ? TEXT("/Game/Test/B.B") : TEXT("/Game/Test/A.A")));
+		TestTrue(TEXT("direct scenery key encodes"),
+			MattekarRenditionSubsystemInternal::TryMakeAcPortalWorldArtModelKey(
+				DirectDid, Direct.TargetKey, Placement));
+		uint32 ParsedDid = 0;
+		TOptional<uint32> ParsedVariant;
+		TestFalse(TEXT("Setup-only callers reject direct scenery"),
+			MattekarRenditionSubsystemInternal::ParseAcPortalSetupKeyImpl(
+				Direct.TargetKey, ParsedDid, ParsedVariant));
+	}
 	// Non-consecutive Classic wield pose variant must never trigger scenery variant splitting.
 	Providers.Add(MattekarRenditionProviderTestSupport::MakeTestSetupMeshProvider(
 		WieldDid, {}, EMattekarRenditionPackRole::Local,
@@ -642,6 +661,9 @@ bool FMattekarRenditionSetupMeshVariantCountTest::RunTest(const FString&)
 	FMattekarRenditionProviderPlan::BuildAcPortalSetupMeshIndex(Providers, Index, Error);
 	TestTrue(TEXT("variant count index builds cleanly"), Error.IsEmpty());
 
+	TestEqual(TEXT("Remastered direct scenery keeps its placement variant"),
+		FMattekarRenditionProviderPlan::CountAcPortalSetupMeshVariants(
+			Index, DirectDid, EMattekarRenditionChoiceV1::Remastered), 2u);
 	TestEqual(TEXT("Remastered multi-variant setup reports 3 variants"),
 		FMattekarRenditionProviderPlan::CountAcPortalSetupMeshVariants(
 			Index, MultiDid, EMattekarRenditionChoiceV1::Remastered), 3u);

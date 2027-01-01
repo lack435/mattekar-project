@@ -18,6 +18,9 @@ static TArray<AcContainedWater::FVessel, TInlineAllocator<2>> VesselsOf(AcAuthor
 	case AcAuthoredProp::ERole::GardenFountain:
 		return {AcContainedWater::GardenFountainBasin(), AcContainedWater::GardenFountainBowl()};
 	case AcAuthoredProp::ERole::ViamontianFountain: return {AcContainedWater::ViamontianFountain()};
+	case AcAuthoredProp::ERole::EmpyreanSquareFountain: return {AcContainedWater::EmpyreanSquareFountain()};
+	case AcAuthoredProp::ERole::EmpyreanSquareBasin: return {AcContainedWater::EmpyreanSquareBasin()};
+	case AcAuthoredProp::ERole::EmpyreanHexPool: return {AcContainedWater::EmpyreanHexPool()};
 	default: return {AcContainedWater::WaterTub()};
 	}
 }

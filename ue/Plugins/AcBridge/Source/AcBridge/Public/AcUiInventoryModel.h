@@ -461,6 +461,8 @@ struct FAcUiInventoryOperationResult
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int64 TargetIid = 0;
 	/** The game's own refusal code (a WeenieError) with Error SERVER_REFUSED; 0 when it gave none. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int32 NativeError = 0;
+	/** Human-readable refusal reason from the native backend when available (display only). */
+	FString Reason;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int64 ObservedInventoryGeneration = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int64 ObservedExternalGeneration = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Inventory") int64 ObservedVendorGeneration = 0;

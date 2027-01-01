@@ -49,10 +49,10 @@ bool FAcFortGateTest::RunTest(const FString&)
 	TInlineComponentArray<UAcFortGateComponent*> Owners(Actor);
 	if (!TestEqual(TEXT("One presentation owner"), Owners.Num(), 1)) { World->DestroyWorld(false); return false; }
 	UAcFortGateComponent* Owner = Owners[0];
-	TestFalse(TEXT("Incomplete bundle refused"), Owner->CreateParts(Leaf, nullptr));
+	TestFalse(TEXT("Incomplete bundle refused"), Owner->CreateParts(Leaf, Leaf, nullptr));
 	TestTrue(TEXT("Missing header leaves native visible"), Source->bRenderInMainPass && Owner->Parts.IsEmpty());
-	TestTrue(TEXT("Complete bundle attaches"), Owner->CreateParts(Leaf, Header));
-	Owner->CreateParts(Leaf, Header);
+	TestTrue(TEXT("Complete bundle attaches"), Owner->CreateParts(Leaf, Leaf, Header));
+	Owner->CreateParts(Leaf, Leaf, Header);
 	TestEqual(TEXT("Exactly three parts"), Owner->Parts.Num(), 3);
 	TestTrue(TEXT("The gate takes the architecture's ambient"), Owner->Parts.Num() == 3 && AcDungeonAmbientChannels::ReceiverFor(GetLightingChannelMaskForStruct(Owner->Parts[0]->LightingChannels)) == AcDungeonAmbientChannels::EReceiver::Architecture);
 	Owner->SetPresentationVisible(true);
@@ -85,6 +85,24 @@ bool FAcFortGateTest::RunTest(const FString&)
 	Owner->DestroyComponent();
 	TestFalse(TEXT("Teardown retires parts"), Retired->IsRegistered());
 	TestTrue(TEXT("Teardown restores native passes"), Source->bRenderInMainPass && Source->bRenderInDepthPass);
+	for (const uint32 SetupId : {0x02000A7Eu, 0x02000C7Eu, 0x020010ADu})
+	{
+		UAcFortGateComponent::AttachIfSupported(*Actor, SetupId);
+		UAcFortGateComponent* Gate = Actor->FindComponentByClass<UAcFortGateComponent>();
+		if (!TestNotNull(TEXT("Palisade gate owner"), Gate)) { break; }
+		TestFalse(TEXT("Wait for both leaves"), Gate->CreateParts(Leaf, nullptr, nullptr));
+		if (TestTrue(TEXT("No header on moving palisade"), Gate->CreateParts(Leaf, Header, nullptr)))
+		{
+			TestEqual(TEXT("Two gate leaves"), Gate->Parts.Num(), 2);
+			TestTrue(TEXT("Distinct mesh on second hinge"), Gate->Parts[1]->GetStaticMesh() == Header);
+			TestEqual(TEXT("Second hinge"), Gate->Parts[1]->GetAttachSocketName(), FName(TEXT("Part01")));
+			Gate->SetPresentationVisible(true);
+			TestEqual(TEXT("Native collision retained"), Source->GetCollisionEnabled(), ECollisionEnabled::QueryOnly);
+			Gate->SetPresentationVisible(false);
+			TestTrue(TEXT("Classic restores both passes"), Source->bRenderInMainPass && Source->bRenderInDepthPass);
+		}
+		Gate->DestroyComponent();
+	}
 	World->DestroyWorld(false);
 	return !HasAnyErrors();
 }

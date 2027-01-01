@@ -31,6 +31,7 @@
 #include "AcParticleTestWorld.h"
 #include "AcPrimitiveDataSlots.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -1263,10 +1264,31 @@ bool FAcAuthoredUndeadSlabTest::RunTest(const FString& Parameters)
 		AcAuthoredProp::Role(0x0200037Bu), AcAuthoredProp::ERole::UndeadSlab);
 	TestEqual(TEXT("0x0200088B exact duplicate routes to UndeadSlab"),
 		AcAuthoredProp::Role(0x0200088Bu), AcAuthoredProp::ERole::UndeadSlab);
+	TestEqual(TEXT("0x0200037C routes to UndeadProne2"),
+		AcAuthoredProp::Role(0x0200037Cu), AcAuthoredProp::ERole::UndeadProne2);
+	TestEqual(TEXT("0x0200088C exact duplicate routes to UndeadProne2"),
+		AcAuthoredProp::Role(0x0200088Cu), AcAuthoredProp::ERole::UndeadProne2);
+	TestEqual(TEXT("0x0200037A routes to UndeadSupine1"),
+		AcAuthoredProp::Role(0x0200037Au), AcAuthoredProp::ERole::UndeadSupine1);
+	TestEqual(TEXT("0x0200088A exact duplicate routes to UndeadSupine1"),
+		AcAuthoredProp::Role(0x0200088Au), AcAuthoredProp::ERole::UndeadSupine1);
+	TestEqual(TEXT("0x02000379 routes to UndeadSupine2"),
+		AcAuthoredProp::Role(0x02000379u), AcAuthoredProp::ERole::UndeadSupine2);
+	TestEqual(TEXT("0x02000889 exact duplicate routes to UndeadSupine2"),
+		AcAuthoredProp::Role(0x02000889u), AcAuthoredProp::ERole::UndeadSupine2);
 
-	const FString AssetPath = AcAuthoredPropCatalog::PropAsset(AcAuthoredProp::ERole::UndeadSlab, TEXT("undead_slab"));
-	UStaticMesh* BakedMesh = LoadObject<UStaticMesh>(nullptr, *AssetPath);
-	if (!TestNotNull(TEXT("Saved undead slab static mesh loads"), BakedMesh)) { return false; }
+	const TPair<AcAuthoredProp::ERole, const TCHAR*> CorpseMeshes[] = {
+		{AcAuthoredProp::ERole::UndeadSlab, TEXT("undead_slab")},
+		{AcAuthoredProp::ERole::UndeadProne2, TEXT("undead_prone_2")},
+		{AcAuthoredProp::ERole::UndeadSupine1, TEXT("undead_supine_1")},
+		{AcAuthoredProp::ERole::UndeadSupine2, TEXT("undead_supine_2")},
+	};
+	for (const auto& Entry : CorpseMeshes)
+	{
+		const FString AssetPath = AcAuthoredPropCatalog::PropAsset(Entry.Key, Entry.Value);
+		UStaticMesh* BakedMesh = LoadObject<UStaticMesh>(nullptr, *AssetPath);
+		if (!TestNotNull(*FString::Printf(TEXT("Saved undead mesh loads: %s"), *AssetPath), BakedMesh)) { return false; }
+	}
 
 	const AcAuthoredPropCatalog::FCreaturePayloadMaterialSpec Spec =
 		AcAuthoredPropCatalog::CreaturePayloadMaterial(AcAuthoredProp::ERole::UndeadSlab);
@@ -1299,6 +1321,18 @@ bool FAcAuthoredUndeadSlabTest::RunTest(const FString& Parameters)
 		float DeadEye = 0.f;
 		TestTrue(TEXT("Shared MID sets DeadEyeDarken"), SharedMid->GetScalarParameterValue(TEXT("DeadEyeDarken"), DeadEye));
 		TestEqual(TEXT("DeadEyeDarken is active"), DeadEye, 1.0f);
+		UTexture* BaseTex = nullptr;
+		UTexture* NormTex = nullptr;
+		TestTrue(TEXT("Shared MID binds corpse BaseColor"), SharedMid->GetTextureParameterValue(TEXT("BaseColor"), BaseTex));
+		TestTrue(TEXT("Shared MID binds corpse NormalMap"), SharedMid->GetTextureParameterValue(TEXT("NormalMap"), NormTex));
+		if (TestNotNull(TEXT("Corpse BaseColor texture is non-null"), BaseTex))
+		{
+			TestEqual(TEXT("Corpse BaseColor uses corpse-only override"), BaseTex->GetName(), FString(TEXT("T_undead_corpse_BaseColor")));
+		}
+		if (TestNotNull(TEXT("Corpse NormalMap texture is non-null"), NormTex))
+		{
+			TestEqual(TEXT("Corpse NormalMap uses corpse-only override"), NormTex->GetName(), FString(TEXT("T_undead_corpse_Normal")));
+		}
 		UMaterial* BaseMaster = SharedMid->GetBaseMaterial();
 		if (TestNotNull(TEXT("Shared MID resolves M_CreaturePilotPbr"), BaseMaster))
 		{
@@ -1360,5 +1394,62 @@ bool FAcAuthoredUndeadSlabTest::RunTest(const FString& Parameters)
 	}
 
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcAuthoredEmpyreanTableBrokenTest,
+	"Mattekar.Rendering.AuthoredProps.EmpyreanTableBroken",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcAuthoredEmpyreanTableBrokenTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("0x0200094E routes to EmpyreanTableBroken"),
+		AcAuthoredProp::Role(0x0200094Eu), AcAuthoredProp::ERole::EmpyreanTableBroken);
+	TestTrue(TEXT("EmpyreanTableBroken acts as a support surface"),
+		AcAuthoredProp::IsSupportSurface(AcAuthoredProp::ERole::EmpyreanTableBroken));
+
+	const FString SkinPath = AcAuthoredPropCatalog::PropAsset(
+		AcAuthoredProp::ERole::EmpyreanTableBroken, TEXT("skin"));
+	const FString CorePath = AcAuthoredPropCatalog::PropAsset(
+		AcAuthoredProp::ERole::EmpyreanTableBroken, TEXT("core"));
+	UStaticMesh* SkinMesh = LoadObject<UStaticMesh>(nullptr, *SkinPath);
+	UStaticMesh* CoreMesh = LoadObject<UStaticMesh>(nullptr, *CorePath);
+	if (!TestNotNull(TEXT("Saved broken table skin mesh loads"), SkinMesh)) { return false; }
+	if (!TestNotNull(TEXT("Saved broken table core mesh loads"), CoreMesh)) { return false; }
+	TestEqual(TEXT("Skin mesh has 4 LODs"), SkinMesh->GetNumLODs(), 4);
+	TestEqual(TEXT("Core mesh has 4 LODs"), CoreMesh->GetNumLODs(), 4);
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	AActor* TableActor = World->SpawnActor<AActor>();
+	UStaticMeshComponent* Source = NewObject<UStaticMeshComponent>(TableActor);
+	TableActor->SetRootComponent(Source);
+	Source->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Source->RegisterComponent();
+	UAcAuthoredPropComponent::Attach(*Source, 0x0200094Eu);
+	UAcAuthoredPropComponent* Overlay = TableActor->FindComponentByClass<UAcAuthoredPropComponent>();
+	if (!TestNotNull(TEXT("Broken table overlay attaches"), Overlay)) { return false; }
+	Overlay->PrepareAssets();
+	FlushAsyncLoading();
+	if (!TestTrue(TEXT("Broken table overlay loads parts"), Overlay->PrepareAssets() && Overlay->LoadParts())) { return false; }
+	if (!TestEqual(TEXT("Broken table owns two parts (skin and core)"), Overlay->Parts.Num(), 2)) { return false; }
+
+	for (int32 i = 0; i < Overlay->Parts.Num(); ++i)
+	{
+		TestTrue(FString::Printf(TEXT("Part %d uses Prop ambient lighting channels (0 and 2)"), i),
+			Overlay->Parts[i]->LightingChannels.bChannel0 && !Overlay->Parts[i]->LightingChannels.bChannel1 &&
+			Overlay->Parts[i]->LightingChannels.bChannel2);
+	}
+	if (UMaterialInterface* SkinMat = Overlay->Parts[0]->GetMaterial(0))
+	{
+		TestEqual(TEXT("Skin part reuses intact M_baked_empyrean_table"),
+			SkinMat->GetName(), FString(TEXT("M_baked_empyrean_table")));
+	}
+	if (UMaterialInterface* CoreMat = Overlay->Parts[1]->GetMaterial(0))
+	{
+		TestEqual(TEXT("Core part wears M_baked_empyrean_table_broken_core"),
+			CoreMat->GetName(), FString(TEXT("M_baked_empyrean_table_broken_core")));
+	}
+	return !HasAnyErrors();
 }
 #endif

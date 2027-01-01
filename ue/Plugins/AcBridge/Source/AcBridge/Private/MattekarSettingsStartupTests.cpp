@@ -143,6 +143,7 @@ bool FMattekarSettingsUntouchedProfileTest::RunTest(const FString&)
 			Trimmed.StartsWith(TEXT("bLetScreenTurnOff=")) ||
 			Trimmed.StartsWith(TEXT("bWindowDocking=")) ||
 			Trimmed.StartsWith(TEXT("bOpenInventoryWhenLooting=")) ||
+			Trimmed.StartsWith(TEXT("bAllowModsProtectedItems=")) ||
 			Trimmed.StartsWith(TEXT("bHudLayoutLocked=")) ||
 			Trimmed.StartsWith(TEXT("FloatingCombatText=")) ||
 			Trimmed.StartsWith(TEXT("bFloatingCombatTextMisses=")) ||

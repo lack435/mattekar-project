@@ -224,6 +224,13 @@ namespace
 			return true;
 		}
 
+		/** Item's row is the one Enter or a pad's A would choose: the shown choice until something moves in the open list. */
+		bool IsMarkedInList(const TSharedPtr<FString>& Item) const
+		{
+			const SComboListType* List = GetList();
+			return List && Item && List->IsItemSelected(Item);
+		}
+
 		/** A shell's box takes the focus while a gamepad may play (#9506), and is the mouse's alone otherwise. */
 		bool SupportsKeyboardFocus() const override
 		{
@@ -365,6 +372,11 @@ bool UAcUiDropdown::IsAnyListOpen()
 		}
 	}
 	return false;
+}
+
+bool UAcUiDropdown::IsMarkedInList(const TSharedPtr<FString>& Item) const
+{
+	return MyComboBox && StaticCastSharedPtr<SAcUiComboBox>(MyComboBox)->IsMarkedInList(Item);
 }
 
 bool UAcUiDropdown::MoveInOpenList(int32 Rows, bool bRound)
@@ -570,9 +582,8 @@ static int32 PaintDropdownSkin(const UAcUiDropdown& Dropdown, const TSharedPtr<F
 		}
 		else if (Parent->GetType().ToString().StartsWith(TEXT("SComboRow")))
 		{
-			const bool bChosen = Item.IsValid() && Dropdown.GetSelectedIndex() != INDEX_NONE &&
-				*Item == Dropdown.GetSelectedOption();
-			Piece = AcUiSkin::Find(Dropdown.GetSkinRowFamily(), bChosen ? Selected
+			// The list's mark, as every other style's row brushes show it: a pad moves it before anything is chosen (#10635).
+			Piece = AcUiSkin::Find(Dropdown.GetSkinRowFamily(), Dropdown.IsMarkedInList(Item) ? Selected
 				: AcUiKitSkin::HeldState(Parent->IsHovered() ? EInteraction::Hover : EInteraction::Ready));
 		}
 		else
@@ -593,8 +604,7 @@ static int32 PaintDropdownSkin(const UAcUiDropdown& Dropdown, const TSharedPtr<F
 static bool IsSelectedSkinnedDropdownRow(const UAcUiDropdown* Dropdown, const TSharedPtr<FString>& Item,
 	const SWidget* Self)
 {
-	if (!Dropdown || !Self || !Item.IsValid() || Dropdown->GetSelectedIndex() == INDEX_NONE ||
-		*Item != Dropdown->GetSelectedOption())
+	if (!Dropdown || !Self || !Dropdown->IsMarkedInList(Item))
 	{
 		return false;
 	}

@@ -38,7 +38,9 @@
 #include "AcSocialWidget.h"
 #include "AcTitleDomain.h"
 #include "AcTitleModel.h"
+#include "AcUiAppraisals.h"
 #include "AcUiChat.h"
+#include "AcUiInventory.h"
 #include "AcUiModel.h"
 #include "AcUiNearby.h"
 #include "AcUiPlayer.h"
@@ -1239,6 +1241,85 @@ struct FAcUiModelTestAccess
 	static UEditableTextBox* GetChatWidgetEntry(const UAcChatWidget& Widget)
 	{
 		return Widget.ChatEntry;
+	}
+
+	static UAcUiAppraisals* MakeUiAppraisals(UAcUiModel* UiModel, UAcUiInventoryModel* Inventory = nullptr,
+		UAcMagicModel* Magic = nullptr, UAcCharacterModel* Character = nullptr)
+	{
+		UAcUiAppraisals* Appraisal = NewObject<UAcUiAppraisals>(GetTransientPackage());
+		Appraisal->Bind(UiModel, Inventory, Magic, Character);
+		return Appraisal;
+	}
+
+	static void SetUiAppraisalTestTransport(UAcUiAppraisals& Appraisal,
+		TFunction<EAcNativeGameplayResult(uint32)> SendModAppraise,
+		TFunction<bool(uint32)> IsObjectKnown = {},
+		TFunction<bool()> HasSpacing = {},
+		TFunction<EAcNativeAppraisalDispatch(uint32, double, double&)> GetDispatch = {},
+		TFunction<TSharedPtr<const FAcNativeAppraisal, ESPMode::ThreadSafe>(uint32)> FindNativeAppraisal = {})
+	{
+		Appraisal.TestTransport = MakeUnique<UAcUiAppraisals::FTestTransport>();
+		Appraisal.TestTransport->SendModAppraise = MoveTemp(SendModAppraise);
+		Appraisal.TestTransport->IsObjectKnown = MoveTemp(IsObjectKnown);
+		Appraisal.TestTransport->HasSpacing = MoveTemp(HasSpacing);
+		Appraisal.TestTransport->GetDispatch = MoveTemp(GetDispatch);
+		Appraisal.TestTransport->FindNativeAppraisal = MoveTemp(FindNativeAppraisal);
+	}
+
+	static void StepUiAppraisal(UAcUiAppraisals& Appraisal, double Now, bool bInWorld = true,
+		uint32 BridgeEpoch = 1u, int64 PlayerIid = 1001, bool bHaveTeleport = false, bool bTeleportActive = false,
+		uint32 TeleportSeq = 0u, uint32 NativeTeleportSeq = 0u)
+	{
+		Appraisal.Step(Now, bInWorld, BridgeEpoch, PlayerIid, bHaveTeleport, bTeleportActive, TeleportSeq,
+			NativeTeleportSeq);
+	}
+
+	static void NotifyUiAppraisalPlayerExamine(UAcUiAppraisals& Appraisal, uint32 ObjectId, double Now)
+	{
+		Appraisal.HandleExamineRequestedAt(ObjectId, Now);
+	}
+
+	static void SetInventoryItemDetailForTest(UAcUiInventoryModel& Model, FAcUiInventoryDetail Detail)
+	{
+		Detail.PlayerEpoch = Model.GetPlayerEpoch();
+		Model.SetItemDetail(Detail);
+	}
+
+	static bool IsUiAppraisalKnownInRetailState(const UAcUiAppraisals& Appraisal, uint32 ObjectId,
+		const AcBridgeFrame* Frame)
+	{
+		return Appraisal.IsObjectKnownInRetailState(ObjectId, Frame);
+	}
+
+	/** #10610: drive UAcUiInventory in automation tests without a live bridge. */
+	static UAcUiInventory* MakeUiInventory(UAcInventoryDomain* InventoryDomain, UAcUiInventoryModel* InventoryModel)
+	{
+		UAcUiInventory* ModInventory = NewObject<UAcUiInventory>(GetTransientPackage());
+		ModInventory->Bind(InventoryDomain, InventoryModel);
+		return ModInventory;
+	}
+
+	static void SetUiInventoryTestTransport(UAcUiInventory& ModInventory, bool bCanOpenWorldContainer,
+		TFunction<EAcNativeOpenContainerCheck(uint32, FString&)> CheckOpenContainer = {},
+		TFunction<bool(uint32)> CanOfferItemTo = {})
+	{
+		ModInventory.TestTransport = MakeUnique<UAcUiInventory::FTestTransport>();
+		ModInventory.TestTransport->bCanOpenWorldContainer = bCanOpenWorldContainer;
+		ModInventory.TestTransport->CheckOpenContainer = MoveTemp(CheckOpenContainer);
+		ModInventory.TestTransport->CanOfferItemTo = MoveTemp(CanOfferItemTo);
+	}
+
+	static void StepUiInventory(UAcUiInventory& ModInventory, double Now, bool bInWorld = true,
+		uint32 BridgeEpoch = 1u, int64 PlayerIid = 0x50000001ll, bool bHaveTeleport = false,
+		bool bTeleportActive = false, uint32 TeleportSeq = 0u, uint32 NativeTeleportSeq = 0u)
+	{
+		ModInventory.Step(Now, bInWorld, BridgeEpoch, PlayerIid, bHaveTeleport, bTeleportActive,
+			TeleportSeq, NativeTeleportSeq);
+	}
+
+	static void NotifyUiInventoryPlayerObjectUse(UAcUiInventory& ModInventory, uint32 ObjectId, double Now)
+	{
+		ModInventory.HandlePlayerObjectUseRequestedAt(ObjectId, Now);
 	}
 };
 

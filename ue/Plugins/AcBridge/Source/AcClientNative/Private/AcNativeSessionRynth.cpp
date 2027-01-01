@@ -237,7 +237,7 @@ void FAcNativeSessionWorker::PumpRynthLink(double Now)
 				RynthUi.Shapes = MoveTemp(Requests.Shapes);
 				++RynthUi.ShapesRevision;
 			}
-			if (RynthUi.bCameraChanged && RynthUi.bHasCamera && Now >= RynthCameraTime)
+			if ((RynthUi.bCameraChanged || UiView.IsSet()) && RynthUi.bHasCamera && (UiView.IsSet() || Now >= RynthCameraTime))
 			{
 				Camera = RynthUi.Camera;
 				RynthUi.bCameraChanged = false;

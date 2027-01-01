@@ -12,6 +12,12 @@
 #include "MattekarRenditionSubsystem.h"
 #include "Util/AcMeshCollision.h"
 
+static const FString PalisadeRoot(TEXT("/Game/Mattekar/Rendition/WorldArt/LogPalisades/"));
+static const TCHAR* const PalisadeLeaves[] = {
+	TEXT("palisade-leaf-a/StaticMeshes/palisade-leaf-a"),
+	TEXT("palisade-leaf-b/StaticMeshes/palisade-leaf-b")
+};
+
 UAcFortGateComponent::UAcFortGateComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
@@ -20,7 +26,9 @@ UAcFortGateComponent::UAcFortGateComponent()
 
 bool UAcFortGateComponent::Supports(uint32 SetupId)
 {
-	return SetupId == AcSharedFortifications::MovingGateSetupId;
+	// All three gates wear 010021DA on both bones. Their resting angles differ.
+	return SetupId == AcSharedFortifications::MovingGateSetupId ||
+		SetupId == 0x02000A7E || SetupId == 0x02000C7E || SetupId == 0x020010AD;
 }
 
 void UAcFortGateComponent::AttachIfSupported(AActor& Actor, uint32 SetupId)
@@ -31,30 +39,34 @@ void UAcFortGateComponent::AttachIfSupported(AActor& Actor, uint32 SetupId)
 	UAcFortGateComponent* Component = NewObject<UAcFortGateComponent>(&Actor);
 	Actor.AddInstanceComponent(Component);
 	Component->Source = Source;
+	Component->bPalisade = SetupId != AcSharedFortifications::MovingGateSetupId;
 	Component->RegisterComponent();
 	Component->AddTickPrerequisiteComponent(Source);
 }
 
-bool UAcFortGateComponent::CreateParts(UStaticMesh* Leaf, UStaticMesh* Header)
+bool UAcFortGateComponent::CreateParts(UStaticMesh* FirstLeaf, UStaticMesh* SecondLeaf, UStaticMesh* Header)
 {
-	if (!Parts.IsEmpty()) { return Parts.Num() == 3; }
+	const int32 Count = bPalisade ? 2 : 3;
+	if (!Parts.IsEmpty()) { return Parts.Num() == Count; }
+	UStaticMesh* Shapes[] = {FirstLeaf, SecondLeaf, Header};
 	// Never suppress any native part until the complete bundle is resident.
-	for (const UStaticMesh* Shape : {Leaf, Header})
+	for (int32 PartIndex = 0; PartIndex < Count; ++PartIndex)
 	{
+		const UStaticMesh* Shape = Shapes[PartIndex];
 		if (!Shape || Shape->GetNumSections(0) == 0 || Shape->GetStaticMaterials().IsEmpty()) { return false; }
 		for (int32 Index = 0; Index < Shape->GetStaticMaterials().Num(); ++Index)
 		{
 			if (!Shape->GetMaterial(Index)) { return false; }
 		}
 	}
-	for (int32 Index = 0; Index < 3; ++Index)
+	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		const FName Socket(*FString::Printf(TEXT("Part%02d"), Index));
 		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(GetOwner());
 		GetOwner()->AddInstanceComponent(Part);
 		Part->SetupAttachment(Source, Socket);
 		Part->SetMobility(EComponentMobility::Movable);
-		Part->SetStaticMesh(Index == 2 ? Header : Leaf);
+		Part->SetStaticMesh(Shapes[Index]);
 		// The drawn gate stops the camera (#2804).
 		AcUtil::PrepareCameraBody(*Part);
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -107,19 +119,37 @@ void UAcFortGateComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			}
 		}
 	}
-	for (const TCHAR* Socket : {TEXT("Part00"), TEXT("Part01"), TEXT("Part02")})
-	{
-		bEnabled &= Source && Source->DoesSocketExist(Socket);
-	}
+	bEnabled = bEnabled && Source && Source->DoesSocketExist(TEXT("Part00")) &&
+		Source->DoesSocketExist(TEXT("Part01")) && (bPalisade || Source->DoesSocketExist(TEXT("Part02")));
 	if (bEnabled && !PresentationLoad.IsRequested())
 	{
-		PresentationLoad.Request(AcTownDecorationAssets::Paths(AcTownDecorationAssets::ESet::FortGate));
+		if (bPalisade)
+		{
+			TArray<FSoftObjectPath> Paths;
+			for (const TCHAR* Leaf : PalisadeLeaves)
+			{
+				Paths.Add(AcTownDecorationAssets::ObjectPath(PalisadeRoot + Leaf));
+			}
+			PresentationLoad.Request(Paths);
+		}
+		else
+		{
+			PresentationLoad.Request(AcTownDecorationAssets::Paths(AcTownDecorationAssets::ESet::FortGate));
+		}
 	}
 	if (bEnabled && Parts.IsEmpty() && PresentationLoad.IsComplete())
 	{
-		const FString Root = FString(AcSharedFortifications::AssetRoot) + TEXT("MovingGate/SM_");
-		CreateParts(AcTownDecorationAssets::Resolve<UStaticMesh>(Root + TEXT("leaf")),
-			AcTownDecorationAssets::Resolve<UStaticMesh>(Root + TEXT("header")));
+		if (bPalisade)
+		{
+			CreateParts(AcTownDecorationAssets::Resolve<UStaticMesh>(PalisadeRoot + PalisadeLeaves[0]),
+				AcTownDecorationAssets::Resolve<UStaticMesh>(PalisadeRoot + PalisadeLeaves[1]), nullptr);
+		}
+		else
+		{
+			const FString Root = FString(AcSharedFortifications::AssetRoot) + TEXT("MovingGate/SM_");
+			UStaticMesh* Leaf = AcTownDecorationAssets::Resolve<UStaticMesh>(Root + TEXT("leaf"));
+			CreateParts(Leaf, Leaf, AcTownDecorationAssets::Resolve<UStaticMesh>(Root + TEXT("header")));
+		}
 	}
 	if (UAcAssetLibrary* Assets = Parts.IsEmpty() ? nullptr : SurfaceTier.BeginRefresh(*this))
 	{
@@ -128,7 +158,7 @@ void UAcFortGateComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			if (IsValid(Part)) { SurfaceTier.RefreshMesh(*Part, *Assets); }
 		}
 	}
-	SetPresentationVisible(bEnabled && Parts.Num() == 3);
+	SetPresentationVisible(bEnabled && !Parts.IsEmpty());
 }
 
 void UAcFortGateComponent::OnComponentDestroyed(bool bDestroyingHierarchy)

@@ -136,7 +136,12 @@ public:
 	// The largest scale to send on the next connection, from what this one learned. A later link of the same process
 	// starts from it.
 	float GetLargestUiScale() const { return LargestUiScale; }
-	void SetLargestUiScale(float Scale) { LargestUiScale = Scale; }
+	void SetLargestUiScale(float Scale)
+	{
+		LargestUiScale = FMath::IsFinite(Scale)
+			? FMath::Clamp(Scale, SmallestRynthUiScale, LargestRynthUiScale)
+			: FirstLargestUiScale;
+	}
 
 	static constexpr double RetrySeconds = 5.0;
 	// A connection that ends sooner than this is a short one; after this many in a row the link stops trying until the
@@ -144,6 +149,9 @@ public:
 	// with their login messages and requests.
 	static constexpr double ShortConnectionSeconds = 30.0;
 	static constexpr int32 MaxShortConnections = 3;
+	// The scales Rynth accepts; it reads anything outside this range as 1.
+	static constexpr float SmallestRynthUiScale = 0.5f;
+	static constexpr float LargestRynthUiScale = 4.0f;
 	// Where a process starts, before it has seen an atlas: Rynth's own fonts at this scale take 13.3 of the 16 MiB.
 	static constexpr float FirstLargestUiScale = 1.5f;
 	static constexpr double ConnectTimeoutSeconds = 2.0;
@@ -208,6 +216,10 @@ private:
 	float UiMagnification = 1.0f;
 	// Rynth was shown a view and has not sent its font atlas yet.
 	bool bAwaitingFontAtlas = false;
+	// Last font atlas size and scale logged on this connection so repeated atlas uploads do not spam the log.
+	uint16 LoggedFontAtlasWidth = 0;
+	uint16 LoggedFontAtlasHeight = 0;
+	float LoggedFontAtlasScale = 0.0f;
 	bool bPendingClose = false;
 	FString PendingCloseReason;
 };

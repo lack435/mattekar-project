@@ -12,6 +12,13 @@
 #include "AcDungeonAmbientChannels.h"
 #include "AcEffectsDomain.h"
 #include "AcGharundimBazaarInterior.h"
+#include "AcGharundimTerracePropComponent.h"
+#include "AcShoSmith.h"
+#include "AcShoTrader.h"
+#include "AcShoArchmage.h"
+#include "AcShoJeweler.h"
+#include "AcShoInn.h"
+#include "AcShoSmithPropComponent.h"
 #include "AcGroundWindow.h"
 #include "AcInstancedLod.h"
 #include "AcParticlePrograms.h"
@@ -313,6 +320,22 @@ void AcWorldStreamerPrivate::ConfigureStaticModel(UStaticMeshComponent& Mesh, ui
 		// bounds offset and the furthest corner, even on a scaled placement.
 		const double Width = 2.0 * Asset->GetBounds().BoxExtent.X;
 		Mesh.SetCullDistance(static_cast<float>(21.0 * Width * Mesh.GetComponentScale().GetAbsMax()));
+	}
+}
+
+void AcWorldStreamerPrivate::AttachPlacedProps(UMeshComponent& Presented, const FAcScenePlacement& Placement,
+	const TArray<FAcScenePlacement>& Placements, bool bHasTrialMesh)
+{
+	if (!bHasTrialMesh)
+	{
+		UAcAuthoredPropComponent::Attach(Presented, Placement.ModelId);
+	}
+	UAcGharundimTerracePropComponent::Attach(Presented, Placement.ModelId);
+	if (AcShoSmith::IsSmithCorner(Placement, Placements) || AcShoTrader::IsTraderCorner(Placement, Placements) ||
+		AcShoArchmage::IsArchmageCorner(Placement, Placements) || AcShoInn::IsInnCorner(Placement, Placements) ||
+		AcShoJeweler::IsJewelerCorner(Placement, Placements))
+	{
+		UAcShoSmithPropComponent::Attach(Presented, Placement.ModelId);
 	}
 }
 

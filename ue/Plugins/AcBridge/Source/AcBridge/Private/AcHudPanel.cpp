@@ -6,7 +6,9 @@
 #include "AcBridgeLog.h"
 #include "AcBridgeSubsystem.h"
 #include "AcAudioDomain.h"
+#include "AcUiAppraisals.h"
 #include "AcUiChat.h"
+#include "AcUiInventory.h"
 #include "AcUiNearby.h"
 #include "AcUiPanelRegistry.h"
 #include "AcUiSkin.h"
@@ -363,6 +365,14 @@ void UAcHudPanel::NativeDestruct()
 		if (UAcUiChat* ModChat = Model->GetChat())
 		{
 			ModChat->UnregisterAllCommands(this);
+		}
+		if (UAcUiAppraisals* Appraisals = Model->GetAppraisals())
+		{
+			Appraisals->UnbindObject(this);
+		}
+		if (UAcUiInventory* ModInventory = Model->GetInventory())
+		{
+			ModInventory->UnbindObject(this);
 		}
 	}
 	AcUiTextWrap::ReleaseSettleSeeds(LayoutSettleSeeds, true);

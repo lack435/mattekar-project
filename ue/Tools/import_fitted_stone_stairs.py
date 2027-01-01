@@ -137,21 +137,25 @@ def stepmesh(part, i, g, mat):
     return mesh
 
 
-def build():
+def build(meshes_only=False):
     assert not u.get_editor_subsystem(u.UnrealEditorSubsystem).get_game_world()
-    ts = maps()
-    warm = finish(ts)
+    warm = u.load_asset(root + "M_Quarry") if meshes_only else finish(maps())
+    assert warm
     for kind, lods in json.loads((d / "sections.json").read_text()).items():
         mesh = stepmesh(kind, 0, lods[0], warm)
         for i in range(1, 4):
             src = stepmesh(kind, i, lods[i], warm)
             assert editor.set_lod_from_static_mesh(mesh, i, src, 0, True) == i
-        screens = (
-            [1, 0.28, 0.052, 0.036] if kind == "Full" else [1, 0.096, 0.021, 0.014]
-        )
+        # The second switch also removes the buried undersides of the individual
+        # flags. Keep the full surface measurement, including those faces.
+        screens = {
+            "Full": [1, 0.19, 0.0315, 0.025],
+            "Run": [1, 0.181, 0.032, 0.0255],
+            "End": [1, 0.055, 0.0112, 0.0089],
+        }[kind]
         assert editor.set_lod_screen_sizes(mesh, screens)
         # Outdoor flights need a CPU copy for the winter layer to find each tread.
-        if kind == "Full":
+        if kind != "End":
             mesh.set_editor_property("allow_cpu_access", True)
         assert assets.save_loaded_asset(mesh, only_if_is_dirty=False)
     assets.delete_directory(root + "Temp")
@@ -159,4 +163,4 @@ def build():
     print("STAIRS_READY")
 
 
-build()
+build("--meshes-only" in sys.argv[1:])

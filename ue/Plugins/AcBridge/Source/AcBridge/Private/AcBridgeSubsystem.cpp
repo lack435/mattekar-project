@@ -44,7 +44,9 @@
 #include "AcWorldPick.h"
 #include "AcMarkerMirror.h"
 #include "AcUiModel.h"
+#include "AcUiAppraisals.h"
 #include "AcUiChat.h"
+#include "AcUiInventory.h"
 #include "AcUiNearby.h"
 #include "AcUiPlayer.h"
 #include "AcFrameRateDomain.h"
@@ -492,24 +494,20 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// #5387: retail's floating toolbar on Original View's retail UI host, from the shortcuts, combat mode, selection,
 	// inventory and world-name answers the domains above hold this frame; the host places it as it is handed over.
 	Domains.Add(NewObject<UAcRetailToolbarDomain>(this));
-	// #5403: retail's environment panel (the loot page) on the host, from the open container the Inventory and the
-	// selection the UI model hold this frame.
+	// #5403: retail's environment panel (loot page) and floating combat panel/power bar on the host.
 	Domains.Add(NewObject<UAcRetailEnvPanelDomain>(this));
-	// #5403: retail's floating combat panel (spell and combat bars) and power bar on the host, from the action bar,
-	// selection and character the domains above hold this frame.
 	Domains.Add(NewObject<UAcRetailCombatPanelDomain>(this));
-	// ADR 0035: the Magic model consumes the client-authored learned set and ordinary effects after the UI/settings foundations.
+	// ADR 0035: Magic model, then mod API domains (#10576/#10582/#10610).
 	Domains.Add(NewObject<UAcMagicDomain>(this));
-	// #10576: the mod API's view of the player, from the UI, Character, Inventory and Magic models above.
 	Domains.Add(NewObject<UAcUiPlayer>(this));
+	Domains.Add(NewObject<UAcUiAppraisals>(this));
+	Domains.Add(NewObject<UAcUiInventory>(this));
 	// #5403: retail's spellbook page on the host, from the Magic model above and the action bar.
 	Domains.Add(NewObject<UAcRetailSpellbookDomain>(this));
 	Domains.Add(NewObject<UAcRetailEffectsDomain>(this));
-	// #5403: retail's floating examination window on the host, from the appraisals and selection the UI model holds, the
-	// Inventory's item detail, the world-name answers and the Magic model's spell names above.
+	// #5403: retail's floating examination window, from UI model appraisals/selection, Inventory detail and Magic above.
 	Domains.Add(NewObject<UAcRetailExaminationDomain>(this));
-	// #5403: retail's floating indicators on the host, from the Inventory's burden, the character's vitae, the link status
-	// and the mini-game above.
+	// #5403: retail's floating indicators, from Inventory burden, character vitae, link status and mini-game above.
 	Domains.Add(NewObject<UAcRetailIndicatorsDomain>(this));
 	// #5403: retail's Game Center page (chess) on the host, from the mini-game domain above.
 	Domains.Add(NewObject<UAcRetailMiniGameDomain>(this));

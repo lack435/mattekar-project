@@ -161,6 +161,10 @@ void UMattekarPlayerSettings::ValidateValues()
 	SetTerrainHighlightOpacity(TerrainHighlightOpacity);
 	UiScale = FMath::Clamp(UiScale, FMattekarLocalSettingsValues::MinUiScale,
 		FMattekarLocalSettingsValues::MaxUiScale);
+	RynthWindowSize = FMath::IsFinite(RynthWindowSize)
+		? FMath::Clamp(RynthWindowSize, FMattekarLocalSettingsValues::MinRynthWindowSize,
+			FMattekarLocalSettingsValues::MaxRynthWindowSize)
+		: FMattekarLocalSettingsValues::DefaultRynthWindowSize;
 	TextScale = FMath::Clamp(TextScale, FMattekarLocalSettingsValues::MinTextScale,
 		FMattekarLocalSettingsValues::MaxTextScale);
 	const int32 CursorBuckets[] = {100, 125, 150, 200};
@@ -320,6 +324,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	XessFrameGeneration = EAcXessFrameGeneration::Off;
 	bReduceLightningFlashes = false;
 	UiScale = 1.0f;
+	RynthWindowSize = FMattekarLocalSettingsValues::DefaultRynthWindowSize;
 	bHudLayoutLocked = true;
 	WorldTooltipAnchor = EAcWorldTooltipAnchor::BottomRight;
 	OriginalViewChatFontSize = EAcChatFontSize::Small;
@@ -337,6 +342,7 @@ void UMattekarPlayerSettings::ResetPlayerFacingDefaults()
 	bCompassContourLines = true;
 	bWindowDocking = false;
 	bOpenInventoryWhenLooting = true;
+	bAllowModsProtectedItems = false;
 	bFloatingCombatTextHideSelfEvades = false;
 	bFloatingCombatTextHideNoDamageTaken = false;
 	bFloatingCombatTextHideSelfResists = false;

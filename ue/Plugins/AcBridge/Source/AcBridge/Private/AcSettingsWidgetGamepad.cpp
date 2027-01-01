@@ -119,7 +119,8 @@ void UAcSettingsWidget::RebuildGamepadRows()
 		NSLOCTEXT("MattekarSettings", "GamepadSticksHeading", "Sticks"));
 	AddVertical(SettingsRows, MakeSliderRow(TEXT("GamepadLook"),
 		NSLOCTEXT("MattekarSettings", "GamepadLook", "Look Sensitivity"),
-		NSLOCTEXT("MattekarSettings", "GamepadLookDescription", "How fast the right stick turns the camera."),
+		NSLOCTEXT("MattekarSettings", "GamepadLookDescription",
+			"How fast the right stick turns the camera. While the Previous Target button is held, the stick zooms instead."),
 		GamepadLookSlider, GamepadLookValue, FAcGamepadSettings::MinLookSensitivity,
 		FAcGamepadSettings::MaxLookSensitivity, GamepadLookStep), FMargin(0.0f, 6.0f));
 	AddSearchWords(NSLOCTEXT("MattekarSettings", "GamepadLookSearchWords", "controller joystick camera speed turn"));

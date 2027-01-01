@@ -589,7 +589,7 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     quantity ("Drop how many Pyreals?"): a stepper sits between the question and the buttons,
     and the answer's handler reads `GetQuantity()`; tooling reaches it as `<Confirmation>/Quantity`.
     `SetPadFocusable(true)` (C++ only, also on `UAcUiButton` and `UAcUiListRow`) lets a shell's gamepad focus its two
-    answers, starting on Cancel, while `ac.Gamepad` is on; the keyboard still never does.
+    answers, starting on Cancel when the pad leads. The keyboard reaches them too, unless `ac.Gamepad` is 0.
     `Reword(Question)` (C++ only) changes a pending question's words and nothing else (a name
     that arrived after it was asked: "Take how many Pyreal?" becomes "... Pyreals?").
   - `UAcUiDropdown` ([Kit/AcUiDropdown.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/Kit/AcUiDropdown.h)),
@@ -602,7 +602,7 @@ for players and [Making a UI mod](modding/getting-started-authors.md) for author
     The closed box paints as a `Secondary` button with its arrow; the
     open list's chosen row sits on the selection plate. `SetAccessibleLabel` ("Sort items") is
     also its tooltip. While any dropdown's list is open no kit tooltip shows (its own included).
-    It takes no keyboard focus from a click. In a shell played by gamepad (`ac.Gamepad`, #9506) the pad's focus
+    In a window it takes no keyboard focus from a click. In a shell, unless `ac.Gamepad` is 0 (#9506), the focus
     reaches the closed box: left and right choose the option before or after, A opens the list, up and down mark an
     option in it, A takes the marked one and B shuts the list with nothing chosen (#3782). `ac_ui` does not pick from
     an open list.
@@ -771,9 +771,21 @@ are its own and only grow.
   broadcasts; read `Distance` and `Relative` when needed. A reused object id with a different
   instance or class id leaves and appears again rather than updating in place. The list clears
   on leaving the world and across portals so nothing from the old place remains.
-- **Demand-gated shared gather:** the gather runs only while Find Target or a mod asks (a bound
-  event or a recent getter call) and stops when panels unbind or are removed; it never opens
-  Find Target or changes its options.
+- **Demand-gated shared gather (how it starts and stays alive):** the gather does not run
+  until a mod (or Find Target) asks for it. The first call to `IsLoaded`, `GetObjects`, or
+  `FindObject` -- or binding any nearby event -- starts the gathering, and `OnLoadedChanged`
+  fires with `true` once the first list is ready. What keeps the list alive:
+  - **Binding any nearby event** (`OnObjectAppeared`, `OnObjectLeft`, `OnObjectChanged`, or
+    `OnLoadedChanged`) keeps the gather running continuously with no timeout until your panel
+    unbinds or is destroyed. A mod that only listens to events keeps hearing without ever
+    calling a getter.
+  - **Polling without a bound event** keeps the gather alive for a **5-second lease** after
+    the last `IsLoaded`, `GetObjects`, or `FindObject` call. Once 5 seconds pass with no bound
+    event and no getter call, the list drops back to unloaded so the next call restarts it
+    from `false`. A mod that checks on a slower timer (for example every 10 seconds) should
+    bind `OnLoadedChanged` (or another nearby event) to keep the list warm, or wait for
+    `OnLoadedChanged(true)` after its first call.
+  - The shared gather never opens Find Target or changes its options.
 
 ## Chat commands, local lines and system messages (v19)
 
@@ -849,6 +861,190 @@ messages. Like `UAcUiModel`, its types are its own and only grow.
     (oldest first, cleared on logoff). Display text only.
   - `FAcUiSystemMessage::bRefusal` is Blueprint-readable as of v19 on both `OnSystemMessage` and
     `GetRecentSystemMessages` (true on native-backend refusals of the player's own actions).
+
+## Background object appraisal (v20)
+
+`UAcUiModel::GetAppraisals()` (`UiModelVersion` 20, #10582) returns `UAcUiAppraisals`
+([AcUiAppraisals.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiAppraisals.h), types in
+[AcUiAppraisalTypes.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiAppraisalTypes.h)), under
+**Mattekar > UI > Appraisal** in the Blueprint palette. It lets a mod appraise any object the
+session knows -- an item in a pack or worn, a ground item, a corpse, a container, a vendor's
+goods, a creature, or another player -- without changing the player's target, opening a window,
+changing Target Details, or posting busy notices. Like `UAcUiModel`, its types are its own and
+only grow.
+
+- **Unknown is never zero.** Every optional group and field in `FAcUiAppraisalResult` carries an
+  explicit `b*Known` flag (`bNameKnown`, `bItemTypeKnown`, `Item.bValueKnown`, `Item.bBurdenKnown`,
+  `Item.bWorkmanshipKnown`, `Item.bMaterialKnown`, `Item.bTinkersKnown`, `Item.bUsesKnown`,
+  `Item.bEquipmentSetKnown`, `Item.bRatingsKnown`, `Item.bImbuesKnown`, `Item.bItemLevelKnown`,
+  `Item.bRareKnown`, `Item.bPropertiesKnown`, `Item.bBondedKnown`, `Item.bAttunedKnown`,
+  `Item.bSalvagedCountKnown`, `Item.bEquipLocationsKnown`, `Item.bSlayerKnown`,
+  `Item.bInscriptionKnown`, `Item.bDescriptionKnown`, `Weapon.bKnown`, `Weapon.bWeaponTypeKnown`,
+  `Weapon.bDefenseKnown`, `Weapon.bMissileDefenseKnown`, `Weapon.bMagicDefenseKnown`,
+  `Weapon.bManaConversionKnown`, `Weapon.bElementalDamageKnown`, `Weapon.bElementalDamageBonusKnown`,
+  `Weapon.bCasterDamageTypeKnown`, `Weapon.bMaxRangeKnown`, `Weapon.bAmmoTypeKnown`,
+  `Armor.bArmorLevelKnown`, `Armor.bProtectionsKnown`, `Magic.bSpellsKnown`,
+  `Magic.bManaKnown`, `Magic.bMaxManaKnown`, `Magic.bSpellcraftKnown`, `Magic.bManaRateKnown`,
+  `Magic.bManaCostKnown`, `Requirements.bKnown`, `Creature.bKnown`, `Creature.bLevelKnown`,
+  `Creature.bAttributesKnown`, `bRawPropertiesKnown`). An empty `Magic.Spells` array with
+  `bSpellsKnown` true means the item genuinely has no spells; with `bSpellsKnown` false the
+  spells were not read or the appraisal failed.
+- **Request lifecycle and pacing:**
+  - `Request(Iid, Owner)` queues a background appraisal for `Iid` (in Blueprint `Owner` defaults
+    to `Self`) and answers `true` if queued or joined onto an already-pending request, or `false`
+    out of the world, during a portal transition, for an invalid id, or when the shared queue is
+    full (`MaxQueueSize` = 64). All mods share one FIFO queue; duplicate requests for the same
+    `Iid` join one server request and broadcast `OnAppraisalFinished` once.
+  - Requests are paced at most one in flight and at least 0.25 s apart on ACE / modern GDLE, and
+    routed through the native appraisal pacer at `Plugin` priority on Classic GDL (where the server
+    drops `IdentifyObject` packets sent closer than 0.5 s apart).
+  - **Player examine always goes first.** When the player examines anything, background mod
+    requests yield until the player's examine answers (or a 2.5 s safety window expires).
+  - `Cancel(Iid, Owner)` and `CancelAll(Owner)` drop `Owner`'s interest in pending requests (a
+    joined request stays queued while another owner still wants it). `UAcHudPanel::NativeDestruct`
+    cancels a panel's requests and unbinds its `OnAppraisalFinished` handler automatically.
+  - **Clear end for every request:** `OnAppraisalFinished(Result)` fires with
+    `EAcUiAppraisalStatus::Succeeded`, `Failed` (server answered but the character failed to assess
+    the object; fields the server still sent such as creature `Level` keep their `b*Known` flags),
+    `TimedOut` (no answer within 5 s after send), or `Gone` (the object is no longer known to the
+    session, or the character portaled or left the world).
+  - `GetCached(Iid, OutResult)` returns the last `Succeeded` or `Failed` result from the bounded
+    session cache (up to 256 objects, cleared on leaving the world or character change; `TimedOut`
+    and `Gone` are not cached). `IsPending(Iid)` and `GetQueueCount()` inspect queue state.
+- **Structured groups on `FAcUiAppraisalResult`:**
+  - `Item` (`FAcUiAppraisalItem`): value, burden, workmanship, material id/name, tinker count,
+    uses (`bUnlimitedUses`, `UsesRemaining`), equipment set id/name, ratings (`Damage`,
+    `DamageResist`, `Crit`, `CritResist`, `CritDamage`, `CritDamageResist`, `HealBoost`,
+    `NetherResist`, `LifeResist`, `Vitality`, `PkDamage`, `PkDamageResist`, `Overpower`,
+    `OverpowerReduction`), imbues, item level / max level, rare id, flags (`bCannotBeSold`,
+    `bRetained`, `bDyeable`, `bIvoryable`, `bUnenchantable`), bonded/attuned, salvaged count,
+    equip locations, slayer, inscription/scribe, description.
+  - `Weapon` (`FAcUiAppraisalWeapon`): damage type, weapon skill/type, damage, speed, variance,
+    damage/offense/defense/missile-defense/magic-defense/mana-conversion/elemental-damage
+    modifiers, elemental damage bonus, caster damage type, max range, ammo type.
+  - `Armor` (`FAcUiAppraisalArmor`): armor level and the eight damage-type protection modifiers
+    (slash, pierce, bludgeon, cold, fire, acid, electric, nether).
+  - `Magic` (`FAcUiAppraisalMagic`): `Spells` (`SpellId` with active-enchantment bit stripped,
+    `Name`, `bEnchantment`), current/max mana, spellcraft, mana rate, mana cost.
+  - `Requirements` (`FAcUiAppraisalRequirements`): wield requirements (`Wield`, slots 1 to 4 with
+    `Kind`, `RawKind`, `StatId`, `Difficulty`, `Name`), arcane lore, activation skill, min/max/use
+    level, use skill, specialized skill, allegiance rank, heritage.
+  - `Creature` (`FAcUiAppraisalCreature`): `bCharacter`, `Level`, `Health`/`HealthMax`,
+    `Stamina`/`StaminaMax`, `Mana`/`ManaMax`, primary attributes (`Strength`, `Endurance`,
+    `Coordination`, `Quickness`, `Focus`, `SelfAttribute` -- named `SelfAttribute` because
+    Blueprint reserves the pin name `Self`), and retail's display-only `Examine` lines.
+- **Raw property lookup by property id:** on the native client (`bRawPropertiesKnown` true),
+  `UAcUiAppraisals::FindIntProperty`, `FindInt64Property`, `FindFloatProperty`,
+  `FindStringProperty`, and `FindBoolProperty` look up any raw server property by its numeric AC
+  property id (returning `true` when the server sent that property -- even if its value is 0,
+  false, or empty -- and `false` when absent or when raw properties are unavailable, such as on
+  the retail backend). This lets loot tools and custom-server mods read any property without
+  waiting for a new named field.
+
+## World containers and taking items (v21)
+
+`UAcUiModel::GetInventory()` (`UiModelVersion` 21, #10610) returns `UAcUiInventory`
+([AcUiInventory.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiInventory.h), types in
+[AcUiInventoryTypes.h](../ue/Plugins/AcBridge/Source/AcBridge/Public/AcUiInventoryTypes.h)), under
+**Mattekar > UI > Containers** and **Mattekar > UI > Inventory** in the Blueprint palette. It lets
+a mod open and close corpses, chests, housing storage, and other world containers without changing
+the player's target, read their contents (including sub-packs and items inside sub-packs), watch
+container lifecycle events, and take full or partial stacks into the backpack or a named pack.
+Like `UAcUiModel`, its types are its own and only grow.
+
+- **Reading the open container (`BlueprintPure = false`, returning `false` while not loaded):**
+  - `IsLoaded()` (`BlueprintPure`): true while in the world with a loaded inventory session (false
+    out of world or during portal transitions).
+  - `GetOpenContainer(OutContainer)` -> `FAcUiOpenContainer` (`Iid`, `Wcid`, `Name`, `ItemType`,
+    `bLoading`, `bHouseStorage`, `bHouseHook`, `ItemCapacity`, `ContainerCapacity` [-1 when
+    unlimited], `DirectCount`, `TotalCount`). Returns `false` when not loaded or no world container
+    is opening or open.
+  - `GetContainerContents(OutItems)` -> `TArray<FAcUiContainerItem>` (`Iid`, `Wcid`, `Name`,
+    `ItemType`, `ParentIid`, `bContainer`, `Ordinal`, `Depth`, `StackSize`, `MaxStackSize`, `Uses`,
+    `MaxUses`, `ItemCapacity`, `ContainerCapacity`). Returns `false` while not loaded, when no
+    container is open, or while `bLoading` is true (including while late item descriptions are
+    still arriving). Returns `true` with an empty list once an empty container has finished loading.
+  - `FindContainerItem(ItemIid, OutItem)`: looks up one entry inside the loaded open container.
+  - **No poll-lease expiry:** unlike `GetNearby`, open-container state is mirrored continuously
+    from the active inventory session with no inactivity timeout; getters stay ready for as
+    long as the container remains open whether or not a mod polls or binds events.
+- **Container events:**
+  - `OnContainerOpened(Container)`: fires when a world container starts opening or opens
+    (`Container.bLoading` may still be true while contents arrive).
+  - `OnContainerContentsChanged(Container)`: fires when a loading container finishes loading
+    (`bLoading` flips to false) or when items/stacks inside it change.
+  - `OnContainerClosed(Event)` -> `FAcUiContainerClosedEvent` (`ContainerIid`, `Reason`:
+    `EAcUiContainerCloseReason::Closed`, `OutOfRange`, `Server`, `Replaced`, or `LeftWorld`).
+- **Queued actions and exact-once completion:**
+  - `OpenContainer(ContainerIid, OutRequestId, Owner)`: opens a world container without changing the
+    player's target and waits until its contents finish loading (`bLoading == false`). On the retail
+    backend (where object use always selects), returns `false`.
+  - `CloseContainer(OutRequestId, Owner)`: closes the open world container.
+  - `TakeItem(ItemIid, DestinationPackIid, Quantity, OutRequestId, Owner)`: takes an item from the
+    open container into the backpack (`DestinationPackIid == 0`) or a named owned pack (`PlayerIid`
+    for main pack, or a side pack's `Iid`). `Quantity == 0` takes the whole item or stack; a smaller
+    positive value splits that part directly into the destination pack.
+  - **Accepted means queued:** a `true` return from `OpenContainer`, `CloseContainer`, or `TakeItem`
+    means only that the request was accepted into the shared queue (with `OutRequestId` set).
+    `OnActionFinished(FAcUiItemActionResult)` **always follows, exactly once per accepted request**,
+    including when the owning mod panel is collapsed or hidden (until the panel is destroyed).
+  - **End statuses (`EAcUiItemActionStatus`):** `Done`, `Refused` (with `Reason` and `ServerError`
+    carrying the AC `WeenieError` code when the server gave one, such as full pack or burden),
+    `TimedOut`, `Gone` (item vanished, container closed, portal transition, or logoff), and
+    `Interrupted` (the player acted first -- such as opening another container -- or the request was
+    cancelled; a loot mod can retry `Interrupted` and give up on `Gone`).
+- **Shared queue, pacing, and player-first priority:**
+  - All mods share one bounded FIFO queue (`MaxQueueSize` = 64, inspectable via `GetQueueCount()`),
+    paced at least `0.25 s` between consecutive sends (measured send-to-send, never added on top of
+    the wait for the server's reply).
+  - **The player always goes first.** While a player inventory operation or workflow (Loot All, Bulk
+    Move, Compaction, Vendor, Target Mode) runs, the mod queue yields. Because only one world
+    container can be open at a time, if the player opens another container while a mod waits, the
+    player wins and the mod's waiting container requests finish with `Interrupted`.
+  - `CancelRequest(RequestId, Owner)` and `CancelAll(Owner)` cancel pending requests owned by
+    `Owner` (firing `Interrupted`). `UAcHudPanel::NativeDestruct` unbinds all delegates and cancels
+    that panel's pending requests automatically.
+
+## Inventory item actions and protected-item gate (v22)
+
+`UAcUiModel::GetInventory()` (`UiModelVersion` 22, #10610) adds owned-item actions on the same
+`UAcUiInventory` facade and shared FIFO queue (under **Mattekar > UI > Inventory** in the Blueprint
+palette). Every action returns `true` only to confirm it was queued, and `OnActionFinished` always
+follows exactly once (`Done`, `Refused`, `TimedOut`, `Gone`, or `Interrupted`), including while the
+panel is hidden.
+
+- **Organizing packs and stacks:**
+  - `MoveItem(ItemIid, DestinationPackIid, SlotIndex, OutRequestId, Owner)`: moves an owned
+    unequipped item (or moves a side pack within the main pack). `DestinationPackIid` 0 or
+    `PlayerIid` targets the main pack; a side pack's `Iid` targets that pack. `SlotIndex < 0`
+    uses the first free slot. Refuses full packs, wielded items, and moving a pack into another
+    side pack.
+  - `SplitStack(ItemIid, Quantity, DestinationPackIid, SlotIndex, OutRequestId, Owner)`: splits
+    `Quantity` (`1..StackSize-1`) off an owned stack into `DestinationPackIid` (0 = same pack as
+    `ItemIid`) at `SlotIndex` (`< 0` = first free slot).
+  - `MergeStacks(SourceItemIid, TargetItemIid, Quantity, OutRequestId, Owner)`: merges `Quantity`
+    (`0` = as many as fit) from `SourceItemIid` into `TargetItemIid` (same `Wcid`, stackable,
+    unequipped, not offered in trade).
+- **Using items without changing target:**
+  - `UseItem(ItemIid, OutRequestId, Owner)`: uses an owned item (consumable, scroll, gem,
+    wearable) without changing the player's target. Items whose use requires a target (kits,
+    keys, salvage bags, dyes) finish `Refused` instead of arming interactive target mode; call
+    `UseItemOnTarget` for those.
+  - `UseItemOnTarget(SourceItemIid, TargetIid, OutRequestId, Owner)`: uses owned `SourceItemIid`
+    on `TargetIid` (an owned item, world object, corpse, creature, or self) without changing the
+    player's target or arming target mode.
+- **Dropping and giving items (protected-item gate):**
+  - `DropItem(ItemIid, Quantity, OutRequestId, Owner)` (`Quantity == 0` = whole item/stack) drops
+    an owned item to the ground.
+  - `GiveItem(ItemIid, RecipientIid, Quantity, OutRequestId, Owner)` (`Quantity == 0` = whole
+    item/stack) gives an owned item to another player or NPC without changing the player's target.
+  - **Protected items (`CanActOnProtectedItems()`) and transfer confirmation:** items the player
+    marked **Protected** are refused at enqueue (`false`) on `DropItem` and `GiveItem` by default
+    (and re-checked at dispatch as `Refused` if protected while queued). Players who want mods to
+    drop or give protected items can opt in via **Settings > Interface > Allow Mods to Act on
+    Protected Items** (off by default); `CanActOnProtectedItems()` lets a mod inspect that setting
+    before queueing. Transfers that require first-party confirmation for other policy reasons
+    (equipped, rare, or high-value items) still finish `Refused`, even when that toggle is on.
 
 ## Theme colours
 
@@ -1181,7 +1377,16 @@ one would ship AcBridge headers/binaries against an installed-engine build):
    events, see [Nearby world objects](#nearby-world-objects-v18); v19: `GetChat` for mod slash
    commands, mod-attributed local chat lines and recent system messages, plus
    `FAcUiSystemMessage::bRefusal`, see
-   [Chat commands, local lines and system messages](#chat-commands-local-lines-and-system-messages-v19)), and
+   [Chat commands, local lines and system messages](#chat-commands-local-lines-and-system-messages-v19);
+   v20: `GetAppraisals` for paced background object appraisal without changing selection or
+   opening Details, with full item and creature results plus raw property lookup by id, see
+   [Background object appraisal](#background-object-appraisal-v20); v21: `GetInventory` for opening
+   and closing world containers without changing selection, reading their contents including
+   sub-packs, container lifecycle events, and taking full or partial stacks into the backpack or a
+   named pack, see [World containers and taking items](#world-containers-and-taking-items-v21);
+   v22: `MoveItem`, `SplitStack`, `MergeStacks`, `UseItem`, `UseItemOnTarget`, `DropItem`,
+   `GiveItem`, and `CanActOnProtectedItems` on `GetInventory`, see
+   [Inventory item actions and protected-item gate](#inventory-item-actions-and-protected-item-gate-v22)), and
    drive actions only through the gated wrappers (`Select` / `Examine` /
    `ExamineSelected` / `SendChat` / `CastSpell`, and v17's `EquipItem` / `UnequipItem` /
    `UseItem` / `RequestCombatMode` on the player).

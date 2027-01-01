@@ -70,6 +70,9 @@ namespace AcWorldStreamerPrivate
 	 *  AcWallArtAmbient lists ModelId as wall art or a banner hung in the open. */
 	void SelectStaticAmbient(const UStaticMesh& Asset, uint32 ModelId, UStaticMeshComponent& Mesh, UMeshComponent& Presented, EStaticPlace Place);
 
+	void AttachPlacedProps(UMeshComponent& Presented, const FAcScenePlacement& Placement,
+		const TArray<FAcScenePlacement>& Placements, bool bHasTrialMesh);
+
 	/** Create and configure the instanced component for one landblock scenery model batch. StableKey names
 	 * the batch (landblock, model, split) and seeds its per-instance variation, so a tree keeps its variation
 	 * whatever order the session streamed it in (#8586). */

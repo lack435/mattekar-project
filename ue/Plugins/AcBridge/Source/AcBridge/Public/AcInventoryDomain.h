@@ -696,6 +696,10 @@ public:
 	 * command's target, ...), so an appraisal of Iid, not in flight, waits; it is not being appraised.
 	 */
 	bool IsDetailRequestWaiting(int64 Iid) const;
+	/** True while the retail background appraisal queue is awaiting an appraisal_ack on the single-slot mailbox. */
+	bool IsRetailAppraisalAckPending() const { return BackgroundAppraisal.GetAwaitedAckSeq() != 0u; }
+	/** Object id currently awaited by Inventory's own background appraisal, or 0. */
+	int64 GetBackgroundAppraisalInFlightIid() const { return BackgroundAppraisal.GetInFlightIid(); }
 	/**
 	 * ADR 0046 P3-14b: the pointer entered (bHovered) or left an item's slot or row (an owned item's, #2321 a
 	 * vendor's goods, #2325 a loot window's, #3019 a trade partner's). The background appraisal queue takes the
@@ -723,6 +727,8 @@ public:
 	 * on, Iid is still the target it picks.
 	 */
 	bool UseItemByDoubleClick(int64 Iid);
+	/** Plain use of owned Iid without arming interactive target mode (for UAcUiInventory::UseItem). */
+	bool UseItemWithoutTargetMode(int64 Iid);
 	/** One use of the owned SourceIid on TargetIid (an item, a world object, the player): target mode's request. */
 	bool UseSourceOnTarget(int64 SourceIid, int64 TargetIid);
 	/**
@@ -887,6 +893,10 @@ public:
 	/** The open external container (complete, not closing): its root, or 0. */
 	int64 GetOpenExternalRootIid() const;
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Inventory") bool CloseExternalContainer();
+	/** #10610: open a world container on native without changing the player's target selection. */
+	bool OpenExternalContainerWithoutSelect(int64 ContainerIid);
+	/** #10610: true while a player-owned inventory workflow (Loot All, Bulk Move, Compaction, Vendor, Target Mode) runs. */
+	bool IsPlayerWorkflowBusy() const;
 	/**
 	 * ADR 0046 P3-15: the loot window's close (its frame's close, Escape). While Loot All runs it
 	 * stops first and, when a Take is still in flight, the close goes once that Take settles.

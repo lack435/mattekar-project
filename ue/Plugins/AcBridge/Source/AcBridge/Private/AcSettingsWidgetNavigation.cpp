@@ -349,6 +349,7 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 {
 	UWidget* Target = nullptr;
 	if (SettingId == TEXT("UiScale")) { Target = UiScaleSlider; }
+	else if (SettingId == TEXT("RynthWindowSize") && RynthWindowSizeRow && RynthWindowSizeRow->IsVisible()) { Target = RynthWindowSizeSlider; }
 	else if (SettingId == TEXT("ResetHudLayout")) { Target = ResetHudButton; }
 	else if (SettingId == TEXT("DetectRecommendedGraphics")) { Target = DetectGraphicsButton; }
 	else if (SettingId == TEXT("ResetBindingsModern")) { Target = ResetBindingsModernButton; }
@@ -407,6 +408,7 @@ bool UAcSettingsWidget::FocusDeepLinkedSetting(FName SettingId)
 	else if (SettingId == TEXT("LetScreenTurnOff")) { Target = LetScreenTurnOffCheckBox; }
 	else if (SettingId == TEXT("WindowDocking")) { Target = WindowDockingCheckBox; }
 	else if (SettingId == TEXT("OpenInventoryWhenLooting")) { Target = OpenInventoryWhenLootingCheckBox; }
+	else if (SettingId == TEXT("AllowModsProtectedItems")) { Target = AllowModsProtectedItemsCheckBox; }
 	else if (SettingId == TEXT("LowHealthWarningThreshold")) { Target = LowHealthWarningThresholdSlider; }
 	else if (SettingId == TEXT("AudioFidelity") || SettingId == TEXT("WorldTooltipAnchor") ||
 		SettingId == TEXT("ExamineSpellDescriptions") || SettingId == TEXT("FloatingCombatText") ||

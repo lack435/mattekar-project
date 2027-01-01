@@ -154,6 +154,8 @@ public:
 	void SetPreviewSuspended(bool bSuspended);
 	bool IsPreviewSuspended() const { return bPreviewSuspended; }
 	void SetDraftUiScale(float Value);
+	/** #10611: RynthCore plugin window size multiplier, clamped; previews at once. */
+	void SetDraftRynthWindowSize(float Value);
 	void SetDraftSurfaceDetailEnabled(bool bValue);
 	/** ADR 0062: the Winter choice; like the quality tiers it waits for Apply. */
 	/** The Season choice (#8025); clears any preserved unknown token. */
@@ -234,6 +236,7 @@ public:
 	void SetDraftLetScreenTurnOff(bool bValue);
 	void SetDraftWindowDocking(bool bValue);
 	void SetDraftOpenInventoryWhenLooting(bool bValue);
+	void SetDraftAllowModsProtectedItems(bool bValue);
 	/** The Map's settings menu changed Reveal Whole Dungeon Maps: Settings takes it as committed (UAcSettingsModel). */
 	void AdoptDungeonMapRevealAll(bool bValue);
 	/** #2409: the three filters for numbers on you (evades, hits for nothing, resists). They wait for Apply. */

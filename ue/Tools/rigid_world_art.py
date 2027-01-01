@@ -215,7 +215,7 @@ def install(asset, finish, root, source):
     if root.endswith('/SmithySigns'):
         # Winter's roof snow reads the sign to leave it bare. Unread, it would snow on the original card behind it.
         mesh.set_editor_property('allow_cpu_access', True)
-    if root.endswith('/FormalGarden'):
+    if root.endswith(('/FormalGarden', '/WeddingGarden')):
         # Winter lays its snow caps along the benches, stones and clipped tops.
         mesh.set_editor_property('allow_cpu_access', True)
     if root.endswith('/TornHangings') or asset == 'scarlet-panel':

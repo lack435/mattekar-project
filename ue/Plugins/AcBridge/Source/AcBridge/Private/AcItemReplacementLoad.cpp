@@ -238,6 +238,11 @@ static UMaterialInterface* AcFinishedMaterial(UMaterialInstanceDynamic& Plain, c
 	return Material;
 }
 
+static bool AcUsesAmuletCollar(const FString& Directory)
+{
+	return FPaths::GetCleanFilename(Directory) == TEXT("amulet-collar");
+}
+
 // Any thread: the mesh of a read payload, ready to create: each LOD's render data (its own unwrap, one slot per
 // section, slots LOD by LOD, as FindLodSlots counts them) and each LOD's maps (lod<N>/ beside the detail maps).
 static FAcMeshPrep AcPrepareMesh(const FString& Directory, const FAcItemPayload& Payload)
@@ -271,10 +276,11 @@ static FAcMeshPrep AcPrepareMesh(const FString& Directory, const FAcItemPayload&
 		Prep.Error = TEXT("the mesh's render data did not build");
 		return Prep;
 	}
-	// Below this screen size a two-LOD payload draws its budget mesh.
+	// Hold the inspected collar until the wire relief is subpixel (about 3.75 m at 105 degrees).
+	const float BudgetScreenSize = AcUsesAmuletCollar(Directory) ? 0.15f : AcItemBudgetLodScreenSize;
 	for (int32 Lod = 1; Lod < Payload.Lods.Num(); ++Lod)
 	{
-		Prep.RenderData.Mesh->ScreenSize[Lod].Default = AcItemBudgetLodScreenSize;
+		Prep.RenderData.Mesh->ScreenSize[Lod].Default = BudgetScreenSize;
 	}
 	return Prep;
 }
@@ -290,6 +296,14 @@ static UStaticMesh* AcCreateMesh(const UObject& Owner, const FString& Directory,
 		return nullptr;
 	}
 	TArray<UMaterialInterface*> Materials;
+	// The collar's single Classic surface covers both the gold and the drop.
+	// Only this payload packs six quartz windows in its atlas. Keep the same
+	// maps, material slots and loot recolour path on both LODs.
+	UMaterialInterface* Quartz = nullptr;
+	if (AcUsesAmuletCollar(Directory))
+	{
+		Quartz = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Mattekar/RuntimeContent/M_ItemQuartz.M_ItemQuartz"));
+	}
 	for (int32 Lod = 0; Lod < Payload.Lods.Num(); ++Lod)
 	{
 		FString Error;
@@ -298,6 +312,13 @@ static UStaticMesh* AcCreateMesh(const UObject& Owner, const FString& Directory,
 		{
 			UE_LOG(LogAcObjectMirror, Warning, TEXT("AC_ITEM_REPLACEMENT %s LOD%d: %s"), *Directory, Lod, *Error);
 			return nullptr;
+		}
+		if (Quartz)
+		{
+			UMaterialInstanceDynamic* Collar = UMaterialInstanceDynamic::Create(Quartz, GetTransientPackage());
+			Collar->SetFlags(RF_Transient);
+			Collar->CopyMaterialUniformParameters(Material);
+			Material = Collar;
 		}
 		for (const FAcRuntimeStaticMeshSection& Section : Payload.Lods[Lod].Sections)
 		{

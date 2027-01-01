@@ -270,8 +270,8 @@ def build_spout_card():
     return _finish(material, compiled, name)
 
 
-def build_surface(clear=False):
-    name = CLEAR_NAME if clear else NAME
+def build_surface(clear=False, low_reflection=False):
+    name = 'M_AcContainedWaterBlue' if low_reflection else CLEAR_NAME if clear else NAME
     material = _material(name)
     with batch(material) as compiled:
         if clear:
@@ -281,7 +281,7 @@ def build_surface(clear=False):
             quiet(material, 'blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
             quiet(material, 'shading_model', unreal.MaterialShadingModel.MSM_THIN_TRANSLUCENT)
             quiet(material, 'translucency_lighting_mode', unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
-            quiet(material, 'screen_space_reflections', True)
+            quiet(material, 'screen_space_reflections', not low_reflection)
             quiet(material, 'refraction_method', unreal.RefractionMode.RM_PIXEL_NORMAL_OFFSET)
         else:
             # Opaque and lit, as the dedicated water surface is; cut to the opening's outline.
@@ -324,6 +324,39 @@ def build_surface(clear=False):
                            transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
                            transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_INSTANCE)
         _connect(wake_flat, '', wake_local, '')
+        # Broad, shallow blue basins. Keep reflected ceilings off the inlay, and let the
+        # existing ripple bend the joints enough to see under a roof.
+        blue = (
+            'Normal.xy *= lerp(2.7, 1.25, saturate(Exposure));\n'
+            'float Ripple = saturate(.5 + 12.0 * Normal.x + 7.0 * Normal.y);\n'
+            'Cover *= .12 + .77 * Ripple;\n'
+            'Transmit = lerp(Transmit, 1, .23) * lerp(1, float3(.81, .97, 1), Mask);\n'
+            'BaseColor *= float3(1, 1.35, 1.48);\n'
+            'Roughness = max(Roughness, .30);\n'
+            # On clear water only the specular connector still uses Mask below.
+            'float Shine = .014;\n'
+            'if (Opening.w == 2) {\n'
+            '    float Lost = 0;\n'
+            '    float2 Patch = P + 2.8 * sin(.21 * P.yx + Anchor.z);\n'
+            '    float2 Fine = AcWaterCalm(Patch, 14, Time, Loop, Anchor.z + 1.1,\n'
+            '        lerp(1.55, .65, saturate(ReducedMotion)), length(fwidth(P)), Lost);\n'
+            '    float2 CrossFlow = float2(.6 * P.x - .8 * P.y, .8 * P.x + .6 * P.y);\n'
+            '    float2 BroadWave = AcWaterCalm(CrossFlow, 29, Time, Loop, Anchor.z + 3.8,\n'
+            '        lerp(1.38, .55, saturate(ReducedMotion)), length(fwidth(P)), Lost);\n'
+            '    Fine = .74 * Fine + float2(.6 * BroadWave.x + .8 * BroadWave.y, .6 * BroadWave.y - .8 * BroadWave.x);\n'
+            '    Normal.xy = Normal.xy * .62 - Fine;\n'
+            # Keep the narrow joints under the hex pool nearly straight. The
+            # small wave crests break the reflection, not the floor silhouette.
+            '    Bend = 1 + .085 * (Bend - 1);\n'
+            '    float Crest = smoothstep(.008, .063, Fine.x + .7 * Fine.y + .28 * Normal.x);\n'
+            '    BaseColor = lerp(float3(.022, .11, .45), float3(.14, .32, .61), Crest);\n'
+            '    Cover = Mask * (.34 + .25 * Crest);\n'
+            '    Transmit = lerp(1, float3(.74, .92, 1), Mask);\n'
+            '    Roughness = max(.17, Roughness - .085 + Lost);\n'
+            '    Shine = .19;\n'
+            '}\n'
+            'Mask *= Shine;\n'
+        ) if low_reflection else ''
         surface = surface_node(material, (
             'float2 Half = Opening.xy;\n'
             'float2 Stretch = Half / %(half_plane)s;\n'
@@ -343,7 +376,7 @@ def build_surface(clear=False):
             'float Bend = 1 + (%(index)s - 1) * Mask;\n'
             'if (%(clear)s) { AcContainedWaterClear(Half, Edge, Lining.rgb, Lining.a, abs(dot(Camera, Up)), Mask, Cover, Transmit); }\n'
             # The plane is stretched to the opening: undo that before the frame turns the normal.
-            'Normal.xy /= Stretch;' % {'half_plane': PLANE_CM / 2, 'clear': 'true' if clear else 'false', 'index': CLEAR_REFRACTION}), dict(
+            '%(blue)sNormal.xy /= Stretch;' % {'blue': blue, 'half_plane': PLANE_CM / 2, 'clear': 'true' if clear else 'false', 'index': CLEAR_REFRACTION}), dict(
                 Local=local,
                 Opening=(vector('Opening', (30, 30, 0, 1)), 'RGBA'),
                 Lining=(vector('Lining', (.18, .13, .08, 30)), 'RGBA'),
@@ -377,7 +410,7 @@ def build_surface(clear=False):
         editing.connect_material_property(unit, '', unreal.MaterialProperty.MP_NORMAL)
         editing.connect_material_property(surface['BaseColor'], '', unreal.MaterialProperty.MP_BASE_COLOR)
         editing.connect_material_property(surface['Roughness'], '', unreal.MaterialProperty.MP_ROUGHNESS)
-        specular = _node(material, unreal.MaterialExpressionConstant, r=SPECULAR)
+        specular = _node(material, unreal.MaterialExpressionConstant, r=1. if low_reflection else SPECULAR)
         if clear:
             editing.connect_material_property(surface['Cover'], '', unreal.MaterialProperty.MP_OPACITY)
             filtered = _node(material, unreal.MaterialExpressionThinTranslucentMaterialOutput)
@@ -400,7 +433,8 @@ def build_surface(clear=False):
 
 def build(only_spout=False):
     require_no_play_session('Building the contained water')
-    built = [] if only_spout else [build_surface(), build_surface(clear=True)]
+    built = [] if only_spout else [build_surface(), build_surface(clear=True),
+                                        build_surface(clear=True, low_reflection=True)]
     built += [build_spout_thread(), build_spout_splash(), build_spout_card(), build_pour_thread()]
     print('CONTAINED_WATER_BUILT', [material.get_name() for material in built])
 

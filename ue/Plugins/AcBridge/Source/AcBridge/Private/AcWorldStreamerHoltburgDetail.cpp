@@ -22,6 +22,7 @@
 #include "AcHoltburgDetailStreamer.h"
 #include "AcGeneralStore.h"
 #include "AcAncientSanctuary.h"
+#include "AcVissidalTrial.h"
 #include "AcTowerHouse.h"
 #include "AcArcanum.h"
 #include "AcCottageInterior.h"
@@ -72,6 +73,14 @@
 
 void UAcWorldStreamer::FinishHoltburgBuilding(UStaticMeshComponent& Source, uint32 ModelId, uint32 Landblock)
 {
+#if WITH_EDITOR
+	if ((ModelId == 0x01003D10 || ModelId == 0x01003D13)
+		&& AcVissidalTrial::IsEnabled() && CanDressSharedBuilding(ModelId))
+	{
+		AcVissidalTrial::AttachShelter(Source, ModelId);
+		return;
+	}
+#endif
 	if (UAcCandethWaylights::Supports(Landblock, ModelId))
 	{
 		UAcCandethWaylights::Attach(Source, ModelId);

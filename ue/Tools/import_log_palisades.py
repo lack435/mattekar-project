@@ -104,8 +104,14 @@ def material(kind):
     return result
 
 
-def build(palisades_only=False):
+def build(palisades_only=False, leaves_only=False):
     require_no_play_session('Importing '+FOLDER)
+    if leaves_only:
+        finish = unreal.load_asset(ROOT+'/M_LogPalisades')
+        if not finish:
+            raise RuntimeError('Import the palisade finish first')
+        install_leaves(finish)
+        return
     if palisades_only:
         for key in ('CollarNormMap', 'CordMap', 'CordNormMap'):
             import_map(*MAPS[key])
@@ -116,7 +122,14 @@ def build(palisades_only=False):
         finish = material(kind)
         for mesh in sorted(SOURCE.glob(kind+'-????????.glb')):
             rigid_world_art.install(mesh.stem, finish, ROOT, SOURCE)
+        if kind == 'palisade':
+            install_leaves(finish)
+
+
+def install_leaves(finish):
+    for side in ('a', 'b'):
+        rigid_world_art.install('palisade-leaf-'+side, finish, ROOT, SOURCE)
 
 
 if __name__ == '__main__':
-    build('--palisades-only' in sys.argv)
+    build('--palisades-only' in sys.argv, '--leaves-only' in sys.argv)

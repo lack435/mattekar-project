@@ -1,20 +1,15 @@
 #include "AcGamepad.h"
 
-#include "AcBridgeLog.h"
 #include "AcInputActionCatalog.h"
-#include "AcInstallRelease.h"
 #include "AcLobbyDomain.h"
-#include "MattekarGpuCrashDiagnostics.h"
 
-#include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/PlatformProcess.h"
 
 static TAutoConsoleVariable<int32> CVarGamepad(
-	TEXT("ac.Gamepad"), 0,
-	TEXT("Gamepad play in the world (#9506).\n")
-	TEXT(" 0: off, only pad buttons bound by hand act (the default, the editor included)\n")
-	TEXT(" 1: the sticks move and look, and unbound pad buttons have default actions (the test channel's default)"),
+	TEXT("ac.Gamepad"), 1,
+	TEXT("Gamepad play (#9506), with the native backend only.\n")
+	TEXT(" 0: off, only pad buttons bound by hand act\n")
+	TEXT(" 1: the sticks move and look, and unbound pad buttons have default actions (the default)"),
 	ECVF_Default);
 
 FAcGamepadSettings FAcGamepadSettings::Validated() const
@@ -53,21 +48,6 @@ bool AcGamepad::IsEnabled()
 {
 	return CVarGamepad.GetValueOnGameThread() != 0 &&
 		(GSessionIsNative ? *GSessionIsNative : UAcLobbyDomain::IsNativeBackendRequested());
-}
-
-bool AcGamepad::ApplyChannelDefault(IConsoleVariable& Variable, const FString& Channel)
-{
-	return MattekarGpuCrashDiagnostics::ApplyTestChannelDefault(Variable, Channel);
-}
-
-void AcGamepad::ApplyStartupDefault()
-{
-	const TOptional<FAcInstallRelease> Release =
-		AcInstallRelease::Find(FPlatformProcess::ExecutablePath(), GIsEditor);
-	if (Release.IsSet() && ApplyChannelDefault(*CVarGamepad.AsVariable(), Release->Channel))
-	{
-		UE_LOG(LogAcBridge, Log, TEXT("Gamepad play is on for the test channel (#9506)"));
-	}
 }
 
 TConstArrayView<AcGamepad::FDefaultButton> AcGamepad::DefaultButtons()
@@ -235,17 +215,36 @@ void FAcInputDeviceTracker::NoteAnalog(const FKey& Key, float Value, float Stick
 	// A stick counts once it acts; the margin keeps one resting at the edge of its dead zone from counting.
 	constexpr double StickMargin = 0.05;
 	constexpr double DeliberateTrigger = 0.5;
-	double Push = FMath::Abs(Value);
-	double Deliberate = DeliberateTrigger;
-	const FKey Stick = AcGamepad::WholeStick(Key);
-	if (AcGamepad::IsWholeStick(Stick))
+	const FKey WholeStick = AcGamepad::WholeStick(Key);
+	bool bUsed = false;
+	if (AcGamepad::IsWholeStick(WholeStick))
 	{
-		FVector2D& Position = Stick == EKeys::Gamepad_Left2D ? LeftStick : RightStick;
-		(Key == EKeys::Gamepad_LeftY || Key == EKeys::Gamepad_RightY ? Position.Y : Position.X) = Value;
-		Push = Position.Size();
-		Deliberate = StickDeadZone + StickMargin;
+		// A worn stick, or one a pad lies on, reports the same push every frame: only a moved one is the player.
+		constexpr double StickTravel = 0.1;
+		FStick& Stick = WholeStick == EKeys::Gamepad_Left2D ? LeftStick : RightStick;
+		const int32 Axis = Key == EKeys::Gamepad_LeftY || Key == EKeys::Gamepad_RightY ? 1 : 0;
+		Stick.Position[Axis] = Value;
+		if (!Stick.bKnown[Axis])
+		{
+			Stick.bKnown[Axis] = true;
+			Stick.UsedAt[Axis] = Value;
+		}
+		// Not on a first report: the other axis of a stuck stick may be next. XInput never reports one that stays at 0.
+		else if (Stick.Position.Size() <= StickDeadZone)
+		{
+			Stick.UsedAt = FVector2D::ZeroVector;
+		}
+		bUsed = Stick.Position.Size() >= StickDeadZone + StickMargin && FVector2D::Distance(Stick.Position, Stick.UsedAt) >= StickTravel;
+		if (bUsed)
+		{
+			Stick.UsedAt = Stick.Position;
+		}
 	}
-	if (Key.IsGamepadKey() && Push >= Deliberate)
+	else
+	{
+		bUsed = Key.IsGamepadKey() && FMath::Abs(Value) >= DeliberateTrigger;
+	}
+	if (bUsed)
 	{
 		Device = EAcInputDevice::Gamepad;
 		MouseTravel = 0.0;

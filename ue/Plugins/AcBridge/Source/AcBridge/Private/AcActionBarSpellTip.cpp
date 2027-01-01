@@ -55,14 +55,15 @@ void UAcActionBarWidget::BuildSpellTip(UOverlay& Body)
 	}
 }
 
-void UAcActionBarWidget::SetSpellTip(bool bKnowsSpells, const FText& SpellbookKey)
+void UAcActionBarWidget::SetSpellTip(bool bKnowsSpells, const FText& SpellbookKey, ESpellbookWay Way)
 {
-	if (bKnowsSpells == bSpellTipKnowsSpells && SpellbookKey.EqualTo(SpellTipKey))
+	if (bKnowsSpells == bSpellTipKnowsSpells && Way == SpellTipWay && SpellbookKey.EqualTo(SpellTipKey))
 	{
 		return;
 	}
 	bSpellTipKnowsSpells = bKnowsSpells;
 	SpellTipKey = SpellbookKey;
+	SpellTipWay = Way;
 	RefreshSpellTip();
 }
 
@@ -94,7 +95,16 @@ void UAcActionBarWidget::FitSpellTip()
 	if (Cells.X < SpellTipSentenceWidth)
 	{
 		SpellTipText->SetText(SpellTipKey.IsEmpty() ? LOCTEXT("SpellTipNarrowNoKey", "See your spellbook")
-			: FText::Format(LOCTEXT("SpellTipNarrow", "Press {0}"), SpellTipKey));
+			: FText::Format(SpellTipWay == ESpellbookWay::PadWheel ? LOCTEXT("SpellTipNarrowHold", "Hold {0}")
+				: LOCTEXT("SpellTipNarrow", "Press {0}"), SpellTipKey));
+		return;
+	}
+	if (SpellTipWay != ESpellbookWay::Key)
+	{
+		SpellTipText->SetText(SpellTipKey.IsEmpty() ? LOCTEXT("SpellTipPadNoButton", "In your spellbook, press A on a spell.")
+			: FText::Format(SpellTipWay == ESpellbookWay::PadWheel
+				? LOCTEXT("SpellTipPadWheel", "Hold {0} and choose Magic, then press A on a spell.")
+				: LOCTEXT("SpellTipPadButton", "Press {0} to open your spellbook, then A on a spell."), SpellTipKey));
 		return;
 	}
 	SpellTipText->SetText(SpellTipKey.IsEmpty()

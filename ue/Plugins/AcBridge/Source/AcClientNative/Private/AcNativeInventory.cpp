@@ -450,9 +450,60 @@ bool FAcNativeSessionWorker::TakeInventoryResult(FAcNativeInventoryResult& Out)
 	{
 		return false;
 	}
-	Out = Next;
+	Out = MoveTemp(Next);
 	Next = {};
 	return true;
+}
+
+EAcNativeOpenContainerCheck FAcNativeSessionWorker::CheckOpenContainer(uint32 ObjectId, FString& OutReason) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (bCloseRequested.load() || Update.Phase != EAcNativeSessionPhase::InWorld)
+	{
+		OutReason = TEXT("Not in the world.");
+		return EAcNativeOpenContainerCheck::Gone;
+	}
+	const auto Found = WorldState.GetObjects().find(ObjectId);
+	if (!ObjectId || Found == WorldState.GetObjects().end())
+	{
+		OutReason = TEXT("That container is no longer nearby.");
+		return EAcNativeOpenContainerCheck::Gone;
+	}
+	if (WorldState.IsItemOwned(ObjectId))
+	{
+		OutReason = TEXT("That item is already in your inventory.");
+		return EAcNativeOpenContainerCheck::Refused;
+	}
+	const AcCore::FPublicWeenieDesc& Description = Found->second.Description.Weenie;
+	constexpr uint32 OpenCreatureItemType = 0x10u;
+	constexpr uint32 OpenContainerItemType = 0x200u;
+	constexpr uint32 OpenableContainerFlag = 0x1u;
+	if ((Description.ItemType & OpenCreatureItemType) != 0u || (Description.ItemType & OpenContainerItemType) == 0u)
+	{
+		OutReason = TEXT("That object is not a container.");
+		return EAcNativeOpenContainerCheck::Refused;
+	}
+	const auto Item = WorldState.GetItems().find(ObjectId);
+	const bool bPlacedInWorld = Item != WorldState.GetItems().end()
+		? Item->second.ParentId == 0u && !Item->second.bWielded
+		: Description.ContainerId == 0u && Description.WielderId == 0u;
+	if (!bPlacedInWorld)
+	{
+		OutReason = TEXT("That container is not placed in the world.");
+		return EAcNativeOpenContainerCheck::Refused;
+	}
+	if (AcCore::IsLockedContainer(WorldState, ObjectId))
+	{
+		OutReason = TEXT("That container is locked.");
+		return EAcNativeOpenContainerCheck::Refused;
+	}
+	if ((Description.DescriptionFlags & OpenableContainerFlag) == 0u)
+	{
+		OutReason = TEXT("That container cannot be opened.");
+		return EAcNativeOpenContainerCheck::Refused;
+	}
+	OutReason.Reset();
+	return EAcNativeOpenContainerCheck::Ok;
 }
 
 void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultError, uint32 ServerError, const TCHAR* Text)
@@ -519,7 +570,18 @@ void FAcNativeSessionWorker::FinishInventory(uint32 ResultState, uint32 ResultEr
 		bPendingExternalClose = false;
 		if (PendingInventoryRequestId && !bCloseRequested.load())
 		{
-			InventoryResult = {PendingInventoryRequestId, ResultState, ResultError, ServerError, Vendor.Revision};
+			FString Reason;
+			if (ServerError)
+			{
+				uint32 DummyChatType = 0u;
+				AcFormatNativeWeenieError(ServerError, {}, Reason, DummyChatType);
+			}
+			if (Reason.IsEmpty() && Text && *Text)
+			{
+				Reason = Text;
+			}
+			InventoryResult = {PendingInventoryRequestId, ResultState, ResultError, ServerError, Vendor.Revision,
+				MoveTemp(Reason)};
 		}
 		PendingInventoryRequestId = 0;
 		bInventoryUseAwaitingDone = false;

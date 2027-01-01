@@ -14,6 +14,10 @@
 class UAcWorldStreamer;
 struct FAcNativeOriginalViewFrame;
 
+/** Reconcile the root of a mirrored static after mesh resolution and object flag changes. */
+void ReconcileMirroredPropChannels(UStaticMeshComponent& Component, const AcObject& Object,
+	bool bHeld, FAcActorMirrorState& State);
+
 // A part-swapped item's ObjDesc look this frame (#8396): its SurfaceTexture changes and the composed palette its
 // shifts agree on (empty when it has none or its parts disagree). Palette views the frame's palette channel.
 struct FAcSwappedItemLook

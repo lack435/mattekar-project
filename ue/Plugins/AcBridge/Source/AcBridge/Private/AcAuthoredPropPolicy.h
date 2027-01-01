@@ -107,7 +107,8 @@ enum class ERole
 	CreepyStatue, Wheelbarrow, BrewVat, Pillory, IronMaiden, IronCage, ArcheryTarget, TumerokChair,
 	// Dungeon sewers, Empyrean/Falatacot monuments, workshop tools and camp props (batch-26).
 	SewerGrate, SewerPipeOutlet, SewerWallGrate, ViamontianChair, DarkEmpyreanLowTable,
-	EmpyreanOrnateAltar, EmpyreanSmallPedestal, StoneCairn, FalatacotObelisk, FalatacotBustMonolith,
+	EmpyreanOrnateAltar, EmpyreanSmallPedestal, EmpyreanSquareBasin, EmpyreanSquareFountain, EmpyreanHexPool,
+	StoneCairn, FalatacotObelisk, FalatacotBustMonolith,
 	FalatacotSoulTrap, Gravestone, TumerokHideRackDark, TumerokHideRackTan, StewCauldronGreen,
 	StewCauldronBrown, HeavyGrinder, MetalPress, TreasureHoard, TallCoinStack, GardenDrudge,
 	NannersBunch, RabbitCarcass, LogStool, SandbagStack, FurRug,
@@ -129,8 +130,16 @@ enum class ERole
 	// The great cloth standards that the server plants: two banners back to back on a tall pole (#9220).
 	BlightStandard, HandStandard, WebStandard, BloodStandard,
 	VioletStew, AmberStew,
-	UndeadSlab
+	UndeadSlab, UndeadProne2, UndeadSupine1, UndeadSupine2,
+	EmpyreanTableBroken,
+	GravestoneTall, GravestoneLeafArch, GravestoneLeafSquare
 };
+
+inline bool IsUndeadCorpse(ERole Role)
+{
+	return Role == ERole::UndeadSlab || Role == ERole::UndeadProne2 ||
+		Role == ERole::UndeadSupine1 || Role == ERole::UndeadSupine2;
+}
 
 /** A great cloth standard. It takes the light of the other crest banners (AcWallArtAmbient). */
 inline bool IsGreatStandard(ERole Role)
@@ -541,7 +550,8 @@ inline constexpr FRoleEntry RoleEntries[] =
 	{0x02000967, ERole::SandstoneBench},
 	{0x02000966, ERole::SandstoneSofa},
 	{0x02000950, ERole::OctagonalPlanter},
-	{0x020009AC, ERole::MemorialTomb},
+	// 0x02000FEC is the server creature twin (Tomb of Adhorix / Sarcophagus) of MemorialTomb on the same GfxObj 0x01002002.
+	{0x020009AC, ERole::MemorialTomb}, {0x02000FEC, ERole::MemorialTomb},
 	// Only the bare parts: a weapon item at rest is its Setup, which the item replacement owns.
 	{0x0100029D, ERole::DisplayBattleAxe},
 	{0x010002D6, ERole::DisplayScimitar},
@@ -628,12 +638,18 @@ inline constexpr FRoleEntry RoleEntries[] =
 	{0x02001267, ERole::ViamontianChair},
 	{0x02000935, ERole::DarkEmpyreanLowTable},
 	{0x02000968, ERole::EmpyreanOrnateAltar},
+	{0x0200096D, ERole::EmpyreanHexPool},
+	{0x0200096E, ERole::EmpyreanSquareBasin},
+	{0x0200096F, ERole::EmpyreanSquareFountain},
 	{0x0200164C, ERole::EmpyreanSmallPedestal}, {0x01003F3F, ERole::EmpyreanSmallPedestal},
-	{0x02000418, ERole::StoneCairn},
+	// 0x0200071D is the half-scale dungeon twin (DefaultScale 0.5) of StoneCairn on the same GfxObj 0x01001171;
+	// listed after 0x02000418 so RestingMount scales the kit through 0x0200071D's part table.
+	{0x02000418, ERole::StoneCairn}, {0x0200071D, ERole::StoneCairn},
 	{0x020011A9, ERole::FalatacotObelisk}, {0x020011A1, ERole::FalatacotObelisk}, {0x020011A5, ERole::FalatacotObelisk},
 	{0x020011A7, ERole::FalatacotBustMonolith}, {0x01003526, ERole::FalatacotBustMonolith}, {0x0200119F, ERole::FalatacotBustMonolith}, {0x020011A3, ERole::FalatacotBustMonolith},
 	{0x020015E0, ERole::FalatacotSoulTrap},
-	{0x020016B4, ERole::Gravestone},
+	// Keep each setup (including its mist script) as the source. Only the visible stone is shared.
+	{0x020016B4, ERole::Gravestone}, {0x02001631, ERole::Gravestone},
 	{0x0200107C, ERole::TumerokHideRackDark},
 	{0x02000ABA, ERole::TumerokHideRackTan},
 	{0x02000A3F, ERole::StewCauldronGreen},
@@ -663,9 +679,12 @@ inline constexpr FRoleEntry RoleEntries[] =
 	{0x02000934, ERole::DarkEmpyreanStool},
 	{0x02000E7E, ERole::LogChair},
 	{0x020001EF, ERole::WickerBasket}, {0x01000610, ERole::WickerBasket},
-	{0x020016B5, ERole::GravestoneCarved},
-	{0x020016B6, ERole::GravestoneArched},
-	{0x020016B8, ERole::GravestoneSquare},
+	{0x020016B5, ERole::GravestoneCarved}, {0x020016AD, ERole::GravestoneCarved},
+	{0x020016B6, ERole::GravestoneArched}, {0x020016AE, ERole::GravestoneArched},
+	{0x020016B8, ERole::GravestoneSquare}, {0x020016B0, ERole::GravestoneSquare},
+	{0x020016B7, ERole::GravestoneTall}, {0x020016AF, ERole::GravestoneTall},
+	{0x020016B9, ERole::GravestoneLeafArch}, {0x020016B1, ERole::GravestoneLeafArch},
+	{0x020016BA, ERole::GravestoneLeafSquare}, {0x020016B2, ERole::GravestoneLeafSquare},
 	{0x020016BB, ERole::TombCairnLarge},
 	{0x020016BC, ERole::TombCairnSmall},
 	{0x02000FA2, ERole::RockPileLight},
@@ -721,6 +740,11 @@ inline constexpr FRoleEntry RoleEntries[] =
 	{0x02001A43, ERole::SteppingStoneSmall},
 	{0x02001AC8, ERole::DarkBasaltSlab},
 	{0x0200037B, ERole::UndeadSlab}, {0x0200088B, ERole::UndeadSlab},
+	{0x0200037C, ERole::UndeadProne2}, {0x0200088C, ERole::UndeadProne2},
+	{0x0200037A, ERole::UndeadSupine1}, {0x0200088A, ERole::UndeadSupine1},
+	{0x02000379, ERole::UndeadSupine2}, {0x02000889, ERole::UndeadSupine2},
+	// Broken Empyrean stone table derived from the accepted intact EmpyreanTable (#8403).
+	{0x0200094E, ERole::EmpyreanTableBroken},
 	{0x020017F1, ERole::BlightStandard},
 	{0x020017F2, ERole::HandStandard},
 	{0x020017F3, ERole::WebStandard},
@@ -885,7 +909,8 @@ inline bool HoldsWater(ERole Value)
 {
 	return Value == ERole::WaterTub || Value == ERole::OpenWell || Value == ERole::WallFountain ||
 		Value == ERole::TownFountain || Value == ERole::FountainBasin || Value == ERole::GardenFountain ||
-		Value == ERole::ViamontianFountain;
+		Value == ERole::ViamontianFountain || Value == ERole::EmpyreanSquareBasin ||
+		Value == ERole::EmpyreanSquareFountain || Value == ERole::EmpyreanHexPool;
 }
 
 inline bool HasForgeHeat(ERole Value)
@@ -967,7 +992,8 @@ inline bool IsAnimatedSilk(ERole Value)
 inline bool HasSkeletalSource(uint32_t Id)
 {
 	const auto Value = Role(Id);
-	if (IsAnimatedSilk(Value))
+	// The server's Old Gravestone (weenie 34104) also arrives on a rig. Keep its scripts and replace the shell.
+	if (IsAnimatedSilk(Value) || Id == 0x02001631)
 	{
 		return true;
 	}
@@ -982,7 +1008,7 @@ inline bool HasSkeletalSource(uint32_t Id)
 		Value == ERole::JojiiShrine || Value == ERole::RobedStatue || Value == ERole::Gatestone ||
 		Value == ERole::SandstoneAltar || Value == ERole::DarkCrystalSpire || Value == ERole::StoneSign ||
 		Value == ERole::GauntletArena || Value == ERole::FlowerWreath ||
-		Value == ERole::FalatacotSarcophagus || Value == ERole::RecluseSarcophagus || Value == ERole::OfferingTable ||
+		Value == ERole::MemorialTomb || Value == ERole::FalatacotSarcophagus || Value == ERole::RecluseSarcophagus || Value == ERole::OfferingTable ||
 		Value == ERole::FontGuardian || Value == ERole::CreepyStatue || Value == ERole::ArcheryTarget ||
 		Value == ERole::TreasureHoard || Value == ERole::StoneBaseLectern || Value == ERole::OlthoiJellyVat ||
 		Value == ERole::RockPileLight || Value == ERole::DarkRockPile || Value == ERole::CaveInBoulder ||
@@ -1047,6 +1073,7 @@ inline bool IsSupportSurface(ERole Value)
 	{
 	case ERole::OfferingTable:
 	case ERole::BrokenTable:
+	case ERole::EmpyreanTableBroken:
 	case ERole::Bookcase:
 	case ERole::Lectern:
 	case ERole::DarkEmpyreanLectern:

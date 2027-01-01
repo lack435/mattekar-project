@@ -398,6 +398,7 @@ public:
 	EAcXessFrameGeneration GetXessFrameGeneration() const { return XessFrameGeneration; }
 	bool GetReduceLightningFlashes() const { return bReduceLightningFlashes; }
 	float GetUiScale() const { return UiScale; }
+	float GetRynthWindowSize() const { return RynthWindowSize; }
 	bool GetHudLayoutLocked() const { return bHudLayoutLocked; }
 	EAcWorldTooltipAnchor GetWorldTooltipAnchor() const { return WorldTooltipAnchor; }
 	EAcChatFontSize GetOriginalViewChatFontSize() const { return OriginalViewChatFontSize; }
@@ -413,6 +414,7 @@ public:
 	bool GetCompassContourLines() const { return bCompassContourLines; }
 	bool GetWindowDocking() const { return bWindowDocking; }
 	bool GetOpenInventoryWhenLooting() const { return bOpenInventoryWhenLooting; }
+	bool GetAllowModsProtectedItems() const { return bAllowModsProtectedItems; }
 	EAcFloatingCombatText GetFloatingCombatText() const { return FloatingCombatText; }
 	bool GetFloatingCombatTextMisses() const { return bFloatingCombatTextMisses; }
 	bool GetFloatingCombatTextHideSelfEvades() const { return bFloatingCombatTextHideSelfEvades; }
@@ -516,6 +518,7 @@ public:
 	void SetXessFrameGeneration(EAcXessFrameGeneration Value) { XessFrameGeneration = Value; }
 	void SetReduceLightningFlashes(bool bValue) { bReduceLightningFlashes = bValue; }
 	void SetUiScale(float Value) { UiScale = Value; }
+	void SetRynthWindowSize(float Value) { RynthWindowSize = Value; }
 	void SetHudLayoutLocked(bool bValue) { bHudLayoutLocked = bValue; }
 	void SetWorldTooltipAnchor(EAcWorldTooltipAnchor Value) { WorldTooltipAnchor = Value; }
 	void SetOriginalViewChatFontSize(EAcChatFontSize Value) { OriginalViewChatFontSize = Value; }
@@ -531,6 +534,7 @@ public:
 	void SetCompassContourLines(bool bValue) { bCompassContourLines = bValue; }
 	void SetWindowDocking(bool bValue) { bWindowDocking = bValue; }
 	void SetOpenInventoryWhenLooting(bool bValue) { bOpenInventoryWhenLooting = bValue; }
+	void SetAllowModsProtectedItems(bool bValue) { bAllowModsProtectedItems = bValue; }
 	void SetFloatingCombatText(EAcFloatingCombatText Value) { FloatingCombatText = Value; }
 	void SetFloatingCombatTextMisses(bool bValue) { bFloatingCombatTextMisses = bValue; }
 	void SetFloatingCombatTextHideSelfEvades(bool bValue) { bFloatingCombatTextHideSelfEvades = bValue; }
@@ -728,6 +732,10 @@ private:
 	UPROPERTY(Config)
 	float UiScale = 1.0f;
 
+	// #10611, additive: RynthCore plugin window size multiplier (0.50 to 3.00, default 1.00 = UI Scale 100%).
+	UPROPERTY(Config)
+	float RynthWindowSize = 1.0f;
+
 	/**
 	 * interface.hud_layout_locked, retired by ADR 0046 P5-1 (#2304, the user's Q3(a)): still read and written
 	 * so a profile round-trips unchanged, but ignored (the HUD unlocks only in Edit HUD mode).
@@ -797,6 +805,10 @@ private:
 	// default, so a profile written before the key keeps that.
 	UPROPERTY(Config)
 	bool bOpenInventoryWhenLooting = true;
+
+	// #10610, additive: UI mods are refused from dropping or giving Protected items by default; the player opts in.
+	UPROPERTY(Config)
+	bool bAllowModsProtectedItems = false;
 
 	// #2341 S2, additive: a profile written before these keys shows both directions and misses.
 	UPROPERTY(Config)

@@ -1061,6 +1061,7 @@ void UMattekarSettingsSubsystem::ApplyPreviewValues()
 	Preview.bLetScreenTurnOff = Committed.bLetScreenTurnOff;
 	Preview.bWindowDocking = Committed.bWindowDocking;
 	Preview.bOpenInventoryWhenLooting = Committed.bOpenInventoryWhenLooting;
+	Preview.bAllowModsProtectedItems = Committed.bAllowModsProtectedItems;
 	Preview.FloatingCombatText = Committed.FloatingCombatText;
 	Preview.bFloatingCombatTextMisses = Committed.bFloatingCombatTextMisses;
 	Preview.bFloatingCombatTextHideSelfEvades = Committed.bFloatingCombatTextHideSelfEvades;

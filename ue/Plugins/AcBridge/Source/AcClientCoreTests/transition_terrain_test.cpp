@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <utility>
 
 using AcCore::FDatBspNode;
@@ -116,8 +117,31 @@ static void CheckPrecipice()
 	assert(std::abs(Slid.Position.Origin.Y - Input.Target.Origin.Y) < 0.00001f);
 }
 
+// #10641: a selected object's log line says how far it stands off the land.
+static void CheckTerrainHeight()
+{
+	std::array<float, 256> Heights{};
+	Heights[1] = 24;
+	FSphereTransitionWorld World(Heights);
+	FDatLandBlock Block{};
+	Block.Id = 0x1122FFFF;
+	// The two eastern corners of the first cell: a slope rising one metre for each metre east.
+	Block.Heights[9] = 1;
+	Block.Heights[10] = 1;
+	World.AddLandBlock(Block);
+	for (const FDatVector Point : {FDatVector{6, 3, 100}, FDatVector{6, 20, -100}, FDatVector{18, 3, 0}})
+	{
+		const std::optional<float> Height = World.FindTerrainHeight({LandCell, Point});
+		assert(Height && std::abs(*Height - Point.X) < 0.001f);
+	}
+	assert(!World.FindTerrainHeight({InteriorCell, {6, 3, 0}}));
+	assert(!World.FindTerrainHeight({0x33440001, {6, 3, 0}}));
+	assert(!World.FindTerrainHeight({0, {}}));
+}
+
 int main()
 {
+	CheckTerrainHeight();
 	CheckWater();
 	CheckSteepEdge();
 	CheckPrecipice();

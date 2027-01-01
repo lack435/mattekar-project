@@ -68,6 +68,9 @@ struct FAcActorMirrorState
 	FString AppliedStaticMeshCandidateIdentity;
 	/** Asset-library generation that produced the currently assigned static mesh. */
 	uint64 AppliedStaticMeshGeneration = 0;
+	/** Last eligible fixture mesh checked for authored art. Only undo a receiver we assigned. */
+	TWeakObjectPtr<UStaticMesh> AmbientCandidate;
+	bool bAssignedPropChannels = false;
 	/** The wield placement variant the currently assigned static mesh was resolved for (issue #1515):
 	 *  0 = canonical, else WieldPlacementVariant's placement_id + 1. A change (equip/drop/pickup re-poses the item)
 	 *  re-resolves the mesh even when the shared cache generation has not moved. */
@@ -193,6 +196,8 @@ struct FAcActorMirrorState
 	/** With both sides closed, the door's own drawing handed over (AcDrudgeSecretDoor) and its flags to restore. */
 	uint8 SecretDoorSource = 0;
 	TWeakObjectPtr<class UAcHoltburgPresentationComponent> AcidPool;
+	TWeakObjectPtr<UStaticMeshComponent> Tulip;
+	uint8 TulipVariant = 0;
 	TWeakObjectPtr<const USkeletalMesh> HeaderRigMesh;
 	uint8 HiddenHeaderSections = 0;
 

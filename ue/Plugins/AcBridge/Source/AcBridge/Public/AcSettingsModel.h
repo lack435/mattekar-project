@@ -18,6 +18,11 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	/** The UI Scale range: Validate's clamp, the Settings slider, and the layout check use it. */
 	static constexpr float MinUiScale = 0.75f;
 	static constexpr float MaxUiScale = 1.50f;
+	/** #10611: RynthCore plugin window size multiplier, independent of UI Scale (50% to 300% in 5% steps). */
+	static constexpr float MinRynthWindowSize = 0.50f;
+	static constexpr float MaxRynthWindowSize = 3.00f;
+	static constexpr float DefaultRynthWindowSize = 1.00f;
+	static constexpr float RynthWindowSizeStep = 0.05f;
 	/** The Text Scale range: Validate's clamp and the UI tooling's session override use it. */
 	static constexpr float MinTextScale = 0.75f;
 	static constexpr float MaxTextScale = 1.50f;
@@ -95,6 +100,9 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	bool bReduceLightningFlashes = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	float UiScale = 1.0f;
+	/** #10611: RynthCore plugin window size multiplier (MinRynthWindowSize to MaxRynthWindowSize). */
+	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
+	float RynthWindowSize = DefaultRynthWindowSize;
 	/** Retired (ADR 0046 P5-1): kept and saved, never applied; the HUD unlocks only in Edit HUD mode. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	bool bHudLayoutLocked = true;
@@ -127,6 +135,8 @@ struct ACBRIDGE_API FMattekarLocalSettingsValues
 	bool bWindowDocking = false;
 	/** #8672: Interface's Open Inventory When Looting (on by default). */
 	bool bOpenInventoryWhenLooting = true;
+	/** #10610: Interface's Allow Mods to Act on Protected Items (off by default: drop/give refused). */
+	bool bAllowModsProtectedItems = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")
 	bool bFloatingCombatTextHideSelfEvades = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Mattekar|Settings")

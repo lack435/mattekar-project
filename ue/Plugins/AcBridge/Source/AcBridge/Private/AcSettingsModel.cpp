@@ -34,6 +34,7 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.bReduceEnvironmentalMotion = Settings.GetReduceEnvironmentalMotion();
 	Values.bReduceLightningFlashes = Settings.GetReduceLightningFlashes();
 	Values.UiScale = Settings.GetUiScale();
+	Values.RynthWindowSize = Settings.GetRynthWindowSize();
 	Values.bHudLayoutLocked = Settings.GetHudLayoutLocked();
 	Values.WorldTooltipAnchor = Settings.GetWorldTooltipAnchor();
 	Values.OriginalViewChatFontSize = Settings.GetOriginalViewChatFontSize();
@@ -51,6 +52,7 @@ FMattekarLocalSettingsValues FMattekarLocalSettingsValues::FromSettings(
 	Values.bCompassContourLines = Settings.GetCompassContourLines();
 	Values.bWindowDocking = Settings.GetWindowDocking();
 	Values.bOpenInventoryWhenLooting = Settings.GetOpenInventoryWhenLooting();
+	Values.bAllowModsProtectedItems = Settings.GetAllowModsProtectedItems();
 	Values.bFloatingCombatTextHideSelfEvades = Settings.GetFloatingCombatTextHideSelfEvades();
 	Values.bFloatingCombatTextHideNoDamageTaken = Settings.GetFloatingCombatTextHideNoDamageTaken();
 	Values.bFloatingCombatTextHideSelfResists = Settings.GetFloatingCombatTextHideSelfResists();
@@ -125,6 +127,7 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetReduceEnvironmentalMotion(bReduceEnvironmentalMotion);
 	Settings.SetReduceLightningFlashes(bReduceLightningFlashes);
 	Settings.SetUiScale(UiScale);
+	Settings.SetRynthWindowSize(RynthWindowSize);
 	Settings.SetHudLayoutLocked(bHudLayoutLocked);
 	Settings.SetWorldTooltipAnchor(WorldTooltipAnchor);
 	Settings.SetOriginalViewChatFontSize(OriginalViewChatFontSize);
@@ -142,6 +145,7 @@ void FMattekarLocalSettingsValues::ApplyTo(UMattekarPlayerSettings& Settings) co
 	Settings.SetCompassContourLines(bCompassContourLines);
 	Settings.SetWindowDocking(bWindowDocking);
 	Settings.SetOpenInventoryWhenLooting(bOpenInventoryWhenLooting);
+	Settings.SetAllowModsProtectedItems(bAllowModsProtectedItems);
 	Settings.SetFloatingCombatTextHideSelfEvades(bFloatingCombatTextHideSelfEvades);
 	Settings.SetFloatingCombatTextHideNoDamageTaken(bFloatingCombatTextHideNoDamageTaken);
 	Settings.SetFloatingCombatTextHideSelfResists(bFloatingCombatTextHideSelfResists);
@@ -250,6 +254,9 @@ void FMattekarLocalSettingsValues::Validate()
 	ValidateRendition(Renditions.Environment);
 	ValidateRendition(Renditions.Water);
 	UiScale = FMath::Clamp(UiScale, MinUiScale, MaxUiScale);
+	RynthWindowSize = FMath::IsFinite(RynthWindowSize)
+		? FMath::Clamp(RynthWindowSize, MinRynthWindowSize, MaxRynthWindowSize)
+		: DefaultRynthWindowSize;
 	TextScale = FMath::Clamp(TextScale, 0.75f, 1.50f);
 	BrightnessEV = FMath::IsFinite(BrightnessEV) ? FMath::Clamp(BrightnessEV, MinBrightnessEV, MaxBrightnessEV) : 0.0f;
 	if (!StaticEnum<EAcNightMode>()->IsValidEnumValue(static_cast<int64>(NightMode)))
@@ -379,6 +386,7 @@ bool FMattekarLocalSettingsValues::Equals(
 		bReduceEnvironmentalMotion == Other.bReduceEnvironmentalMotion &&
 		bReduceLightningFlashes == Other.bReduceLightningFlashes &&
 		FMath::IsNearlyEqual(UiScale, Other.UiScale) &&
+		FMath::IsNearlyEqual(RynthWindowSize, Other.RynthWindowSize) &&
 		bHudLayoutLocked == Other.bHudLayoutLocked &&
 		WorldTooltipAnchor == Other.WorldTooltipAnchor &&
 		OriginalViewChatFontSize == Other.OriginalViewChatFontSize &&
@@ -396,6 +404,7 @@ bool FMattekarLocalSettingsValues::Equals(
 		bCompassContourLines == Other.bCompassContourLines &&
 		bWindowDocking == Other.bWindowDocking &&
 		bOpenInventoryWhenLooting == Other.bOpenInventoryWhenLooting &&
+		bAllowModsProtectedItems == Other.bAllowModsProtectedItems &&
 		bFloatingCombatTextHideSelfEvades == Other.bFloatingCombatTextHideSelfEvades &&
 		bFloatingCombatTextHideNoDamageTaken == Other.bFloatingCombatTextHideNoDamageTaken &&
 		bFloatingCombatTextHideSelfResists == Other.bFloatingCombatTextHideSelfResists &&

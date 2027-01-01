@@ -43,6 +43,16 @@ void UMattekarSettingsSubsystem::SetDraftUiScale(float Value)
 	ApplyPreviewValues();
 }
 
+void UMattekarSettingsSubsystem::SetDraftRynthWindowSize(float Value)
+{
+	if (SettingsModel == nullptr || bDisplayConfirmationPending || !FMath::IsFinite(Value)) { return; }
+	constexpr float Step = FMattekarLocalSettingsValues::RynthWindowSizeStep;
+	SettingsModel->EditDraft().RynthWindowSize = FMath::Clamp(FMath::RoundToFloat(Value / Step) * Step,
+		FMattekarLocalSettingsValues::MinRynthWindowSize, FMattekarLocalSettingsValues::MaxRynthWindowSize);
+	SettingsModel->RefreshDirty();
+	ApplyPreviewValues();
+}
+
 void UMattekarSettingsSubsystem::SetDraftSurfaceDetailEnabled(bool bValue)
 {
 	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
@@ -251,6 +261,13 @@ void UMattekarSettingsSubsystem::SetDraftOpenInventoryWhenLooting(bool bValue)
 {
 	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
 	SettingsModel->EditDraft().bOpenInventoryWhenLooting = bValue;
+	SettingsModel->RefreshDirty();
+}
+
+void UMattekarSettingsSubsystem::SetDraftAllowModsProtectedItems(bool bValue)
+{
+	if (SettingsModel == nullptr || bDisplayConfirmationPending) { return; }
+	SettingsModel->EditDraft().bAllowModsProtectedItems = bValue;
 	SettingsModel->RefreshDirty();
 }
 

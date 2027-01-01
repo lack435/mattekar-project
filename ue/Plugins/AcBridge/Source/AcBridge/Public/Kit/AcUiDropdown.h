@@ -102,6 +102,9 @@ public:
 	 */
 	static bool MoveInOpenList(int32 Rows, bool bRound = false);
 
+	/** Item, one of the list's own, is the option marked in the list: the shown choice until something moves in it. */
+	bool IsMarkedInList(const TSharedPtr<FString>& Item) const;
+
 	/** True when the open list's scroll bar carries an active skin painter (tests). */
 	bool IsListScrollBarFitted() const;
 

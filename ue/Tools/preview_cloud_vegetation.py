@@ -299,7 +299,7 @@ Colour *= 1.0 + Face*Bleach*Vary.x*float3(.45,.17,.38);
 '''
 
 
-def build_surface(maps,record):
+def build_surface(maps,record,*,reef_code=None):
     grounded = record.get('contact_mode')=='ground'
     snag = record['setup_id'] in catalog.MARSH_SNAGS
     # Ice keeps its cyan pigment under frost. Wall vines freshen and age
@@ -314,7 +314,9 @@ def build_surface(maps,record):
 float3 Colour=Texture2DSample(LeafBase,LeafBaseSampler,UV.xy).rgb;
 float3 N=Texture2DSample(LeafNormal,LeafNormalSampler,UV.xy).rgb*2.0-1.0;
 '''
-    if tangent_space:
+    if reef_code is not None:
+        code = reef_code
+    elif tangent_space:
         # Local relief follows the sweep of each blade.
         code += 'float3 Normal=normalize(TransformTangentVectorToWorld(Parameters.TangentToWorld,N));\n'
     else:
@@ -328,15 +330,19 @@ float S=sin(Turn.w), C=cos(Turn.w);
 Normal=normalize(Normal*C+cross(Turn.xyz,Normal)*S+Turn.xyz*dot(Turn.xyz,Normal)*(1-C));
 float AO=1.0, Metallic=0.0;
 '''
-    code += ('float Roughness=Texture2DSampleGrad(LeafRough,LeafRoughSampler,Skin,Dx,Dy).r;\n' if fin
-             else 'float Roughness=Texture2DSample(LeafRough,LeafRoughSampler,UV.xy).r;\n')
+    if reef_code is None:
+        code += ('float Roughness=Texture2DSampleGrad(LeafRough,LeafRoughSampler,Skin,Dx,Dy).r;\n' if fin
+                 else 'float Roughness=Texture2DSample(LeafRough,LeafRoughSampler,UV.xy).r;\n')
+    else:
+        code += 'AO = ReefOcclusion;\n'
     if grounded:
         code = code.replace('float S=sin(Turn.w), C=cos(Turn.w);',
             'float Bs=sin(BodyTurn.w), Bc=cos(BodyTurn.w);\n'
             'Normal=normalize(Normal*Bc+cross(BodyTurn.xyz,Normal)*Bs+'
             'BodyTurn.xyz*dot(BodyTurn.xyz,Normal)*(1-Bc));\n'
             'float S=sin(Turn.w), C=cos(Turn.w);')
-    code += pigment_tint_code(record)
+    if reef_code is None:
+        code += pigment_tint_code(record)
     def extend(candidate):
         editing = unreal.MaterialEditingLibrary
         def node(kind):
@@ -394,6 +400,11 @@ float AO=1.0, Metallic=0.0;
         else:
             offset_code = rooted_turn_code(record)
         offset = custom(candidate,'Rooted leaf rotation',offset_code,offset_bindings)
+        if reef_code is not None and record['setup_id'] in ('020014AA','020014AE'):
+            # Bury just the heel. Keep the rest of the pivot and bend unchanged.
+            offset = custom(candidate,'Settle reef foot into grade',
+                'return Motion-float3(0,0,2.5*(1-smoothstep(0,6,Position.z-Pivot.z)));',
+                [('Motion',offset,''),('Position',position,''),('Pivot',pivot_world,'')])
         editing.connect_material_property(offset,'',unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
         interpolator = node(unreal.MaterialExpressionVertexInterpolator)
         link(turn,interpolator,'')
@@ -401,6 +412,37 @@ float AO=1.0, Metallic=0.0;
             if isinstance(n,unreal.MaterialExpressionCustom) and 'LeafBaseSampler' in n.get_editor_property('code'))
         surface_pins = list(surface.get_editor_property('inputs'))
         bindings = [('Turn',interpolator)]
+        if reef_code is not None:
+            # Physical metres before wind. All trial plants have one pivot at grade.
+            relative = custom(candidate,'Reef growth coordinates',
+                'return float4((Position-Pivot)*0.01,Pivot.z*0.01);',
+                [('Position',position,''),('Pivot',pivot_world,'')],
+                unreal.CustomMaterialOutputType.CMOT_FLOAT4)
+            growth = node(unreal.MaterialExpressionVertexInterpolator)
+            link(relative,growth,'')
+            bindings.append(('ReefMetres',growth))
+            # The trial stone needs the same local winter input as the fans.
+            # Keep the frost mask in the surface node, where the lips are known.
+            import seasonal_vegetation_material as seasonal
+            winter,cover = seasonal.season_inputs(candidate,2500,1900)
+            affinity = seasonal._wetland_static_affinity(candidate,editing)
+            bindings.extend([('ReefWinter',winter),('ReefCover',cover),('ReefAffinity',affinity)])
+            if 'ReefPigment' in reef_code:
+                pigment = node(unreal.MaterialExpressionScalarParameter)
+                quiet(pigment,'parameter_name','ReefPigment')
+                quiet(pigment,'use_custom_primitive_data',True)
+                quiet(pigment,'primitive_data_index',10)  # AcPrimitiveDataSlots::ReefPigment
+                bindings.append(('ReefPigment',pigment))
+            if 'ReefBearing' in reef_code:
+                point = node(unreal.MaterialExpressionConstant3Vector)
+                quiet(point,'constant',unreal.LinearColor(100,0,0,0))
+                bearing = custom(candidate,'Reef placement bearing',
+                    'return (Tip.xy-Base.xy)*0.01;',
+                    [('Tip',instance_world(point),''),('Base',pivot_world,'')],
+                    unreal.CustomMaterialOutputType.CMOT_FLOAT2)
+                heading = node(unreal.MaterialExpressionVertexInterpolator)
+                link(bearing,heading,'')
+                bindings.append(('ReefBearing',heading))
         if fin:
             bindings.append(('Placement',growth_seed(candidate,node,link,instance_world)))
         if grounded:
@@ -429,11 +471,11 @@ float AO=1.0, Metallic=0.0;
             coverage.set_editor_property('sampler_type',unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
             if not editing.connect_material_property(coverage,'G',unreal.MaterialProperty.MP_OPACITY_MASK):
                 raise RuntimeError('Cannot bind marsh strand coverage')
-        else:
+        elif reef_code is None:
             quiet(candidate,'shading_model',unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
         quiet(candidate,'dithered_lod_transition',True)
         base = editing.get_material_property_input_node(candidate,unreal.MaterialProperty.MP_BASE_COLOR)
-        if tangent_space or record.get('seasonal_response')=='moss_bloom' or record['setup_id']==catalog.SILVER:
+        if reef_code is None and (tangent_space or record.get('seasonal_response')=='moss_bloom' or record['setup_id']==catalog.SILVER):
             import seasonal_vegetation_material
             tint = (seasonal_vegetation_material.yellow_wall_vine if vine else
                     seasonal_vegetation_material.standing_frost if standing else
@@ -441,7 +483,7 @@ float AO=1.0, Metallic=0.0;
             base = tint(candidate,base)
             if not editing.connect_material_property(base,'',unreal.MaterialProperty.MP_BASE_COLOR):
                 raise RuntimeError('Cannot bind foliage seasons')
-        if not snag:
+        if not snag and reef_code is None:
             editing.connect_material_property(base,'',unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
         if not unreal.AcSurfaceMaterialGeneratorLibrary.compose_vegetation_weather(candidate,True):
             raise RuntimeError('Cannot compose current foliage weather')

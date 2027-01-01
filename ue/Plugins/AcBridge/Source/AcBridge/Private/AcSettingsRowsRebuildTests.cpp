@@ -444,7 +444,7 @@ bool FAcSettingsRowsPagesBuiltAheadTest::RunTest(const FString& Parameters)
 	Shell.Window = MakeUnique<FUiPointerTestWindow>(Shell.Viewport.Layer, FIntPoint(1920, 1080));
 	TestEqual(TEXT("no page is built before the menu paints"), FAcSettingsWidgetTestAccess::PagesBuilt(*Shell.Widget), 0);
 	const TCHAR* Categories[] = {TEXT("Interface"), TEXT("Presentation"), TEXT("Graphics"), TEXT("Controls"),
-		TEXT("Accessibility"), TEXT("Audio"), TEXT("Gameplay")};
+		TEXT("Gamepad"), TEXT("Accessibility"), TEXT("Audio"), TEXT("Gameplay")};
 	const UVerticalBox* Pages = FAcSettingsWidgetTestAccess::Pages(*Shell.Widget);
 	int32 Built = FAcSettingsWidgetTestAccess::PagesBuilt(*Shell.Widget);
 	int32 MostInAFrame = 0;
@@ -481,7 +481,7 @@ bool FAcSettingsRowsPagesBuiltAheadTest::RunTest(const FString& Parameters)
 			LabelsAhead.Add(Button->GetLabel().ToString());
 		}
 	});
-	TestTrue(TEXT("Controls has its binding buttons"), BindingButtons.Num() > 0 && BindingButtons.Num() % 4 == 0);
+	TestTrue(TEXT("Controls has its binding buttons"), BindingButtons.Num() > 0 && BindingButtons.Num() % 2 == 0);
 	Shell.Widget->ShowSettings(false, TEXT("Interface"));
 	for (const TCHAR* Category : Categories)
 	{
@@ -535,10 +535,11 @@ bool FAcSettingsRowsPageShownMidBuildTest::RunTest(const FString& Parameters)
 	Shell.Widget->SetAnchorsInViewport(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
 	Shell.Widget->AddToViewport(AcUiZBands::SystemMenu);
 	Shell.Window = MakeUnique<FUiPointerTestWindow>(Shell.Viewport.Layer, FIntPoint(1920, 1080));
-	int32 Rebindable = 0;
+	// The keyboard's two columns for each action it can have: the pad's columns and own actions are on the Gamepad page.
+	int32 ControlsButtons = 0;
 	for (const FAcInputActionDefinition& Definition : AcInputActionCatalog::Definitions())
 	{
-		Rebindable += AcInputActionCatalog::IsListedInSettings(Definition) ? 1 : 0;
+		ControlsButtons += AcInputActionCatalog::IsListedInSettings(Definition) && !Definition.bGamepadPlay ? 2 : 0;
 	}
 	const auto CountBindingButtons = [](UVerticalBox* Page)
 	{
@@ -564,7 +565,7 @@ bool FAcSettingsRowsPageShownMidBuildTest::RunTest(const FString& Parameters)
 		}
 	}
 	if (!TestTrue(TEXT("Controls' binding rows are part built ahead when it shows"), Controls != nullptr &&
-		BuiltAhead > 0 && BuiltAhead < Rebindable * 4 && Controls->GetParent() != Pages))
+		BuiltAhead > 0 && BuiltAhead < ControlsButtons && Controls->GetParent() != Pages))
 	{
 		return false;
 	}
@@ -572,7 +573,7 @@ bool FAcSettingsRowsPageShownMidBuildTest::RunTest(const FString& Parameters)
 	Shell.Paint(1);
 	TestTrue(TEXT("Controls shows the page begun ahead, painted"), FAcSettingsWidgetTestAccess::Rows(*Shell.Widget) ==
 		Controls && Controls->GetParent() == Pages && Controls->IsVisible() && Controls->GetCachedWidget().IsValid());
-	TestEqual(TEXT("with every binding row"), CountBindingButtons(Controls), Rebindable * 4);
+	TestEqual(TEXT("with every binding row"), CountBindingButtons(Controls), ControlsButtons);
 	int32 Visible = 0;
 	for (int32 Index = 0; Pages != nullptr && Index < Pages->GetChildrenCount(); ++Index)
 	{
@@ -581,7 +582,7 @@ bool FAcSettingsRowsPageShownMidBuildTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("one page is visible"), Visible, 1);
 	// Built ahead on, the rest of the pages join it, and Controls keeps its rows.
 	Shell.Paint(200);
-	TestEqual(TEXT("no binding row is added twice"), CountBindingButtons(Controls), Rebindable * 4);
+	TestEqual(TEXT("no binding row is added twice"), CountBindingButtons(Controls), ControlsButtons);
 	return true;
 }
 

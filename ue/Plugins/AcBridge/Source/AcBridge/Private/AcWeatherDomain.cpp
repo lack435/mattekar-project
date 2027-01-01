@@ -637,7 +637,7 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			GroundWindWisps->Hide();
 		}
 		FAcWeatherProfile Clear;
-		UpdateWind(Ctx, Clear, false, false, Dt);
+		UpdateWind(Ctx, Clear, false, false, false, Dt);
 		ApplyFog(Ctx, Clear, false, Dt);
 		ResetPrecipitationField(0.0f);
 		ResetRainImpacts();
@@ -750,13 +750,14 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 		UpdateVolcanicSteam(Ctx, bVolcanicAtmosphere && EffectiveQuality() >= 2, Dt);
 	}
 	WeatherClock += Dt;
+	const bool bCloudsVisible = bMaster && CVarClouds.GetValueOnGameThread() != 0;
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsWind);
-		// The dungeon breeze is not weather, so the client's EnableWeather gate does not still it.
+		// Dungeon breeze and visible clouds ignore the EnableWeather gate (#10621).
 		const bool bWindAllowed = bMaster && EffectiveQuality() > 0;
-		UpdateWind(Ctx, Profile, bWindAllowed &&
-			((Weather.flags & AC_WEATHER_ENABLED) != 0 ||
-				AcWeatherDomainInternal::CVarForceState.GetValueOnGameThread() >= 0), bWindAllowed, Dt);
+		const bool bWeatherWind = bWindAllowed && ((Weather.flags & AC_WEATHER_ENABLED) != 0 ||
+			AcWeatherDomainInternal::CVarForceState.GetValueOnGameThread() >= 0);
+		UpdateWind(Ctx, Profile, bWeatherWind, bWindAllowed, bCloudsVisible, Dt);
 	}
 	if (CloudMID && Subsystem && Subsystem->GetWorld())
 	{
@@ -847,7 +848,6 @@ void UAcWeatherDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	const float SnowCloudOpening = 0.65f * FMath::Clamp(SurfaceSnowIntensity * 5.0f, 0.0f, 1.0f);
 	{
 		AcDomainProfile::FScopedMs Scope(bProfile, MsClouds);
-		const bool bCloudsVisible = bMaster && CVarClouds.GetValueOnGameThread() != 0;
 		const float EffectiveCloudCoverage = bUsingCustomCloudMaterial
 			? CloudFieldState.Coverage
 			: FMath::Lerp(CurrentCloudCoverage - CurrentCloudStormBreakup - SnowCloudOpening,

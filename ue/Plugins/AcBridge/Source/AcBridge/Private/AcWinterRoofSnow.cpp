@@ -662,6 +662,10 @@ static void ConfigureRoofSnowProfile(const USceneComponent& Root, AcWinterRoofSn
 		Settings.MaxBuildupCm = 3.0f;
 		Settings.MeshStep = FMath::Min(Settings.MeshStep, 2);
 	}
+	if (Root.ComponentHasTag(TEXT("RecessedGardenBed")))
+	{
+		Settings.FitRecessedBed();
+	}
 	if (Root.ComponentHasTag(TEXT("BronzeMonumentAttached")))
 	{
 		// Smooth bronze sheds snow much sooner than shingles. The flared skirt
@@ -872,7 +876,9 @@ void UAcWinterRoofSnow::Start(uint32 Key, FPlacement& Placement)
 	if (const USceneComponent* Root = Actor.GetRootComponent())
 	{
 		ConfigureRoofSnowProfile(*Root, Settings);
-		if (const UStaticMeshComponent* Shell = Cast<UStaticMeshComponent>(Root); Shell && Streamer)
+		// The bed's soil is close to grade but never a traversed landing.
+		if (const UStaticMeshComponent* Shell = Cast<UStaticMeshComponent>(Root);
+			Shell && Streamer && !Root->ComponentHasTag(TEXT("RecessedGardenBed")))
 		{
 			CaptureDeckApproaches(*Streamer, *Shell, Settings);
 		}

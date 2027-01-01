@@ -464,6 +464,9 @@ private:
 	FText NextSpellKeyLabel;
 	/** #10473: the player's key for the spellbook, for an empty bar's tip. */
 	FText SpellbookKeyLabel;
+	/** #10638: the gamepad's way there: a button of its own, else the one held for the wheel of windows. */
+	FText SpellbookPadLabel;
+	bool bSpellbookOnPadWheel = false;
 	/** The bindings the bar's key labels were read from (P4-3): relabel when either changes. */
 	TWeakObjectPtr<const class UAcBridgeInput> LabelledInput;
 	/** Tests only (PR6): the input to read the key labels from. */

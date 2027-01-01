@@ -227,6 +227,26 @@ FKey FAcStickDirection::Update(const FVector2D& Stick, float DeltaSeconds, bool&
 	return bOutRepeat ? Way : FKey();
 }
 
+FVector2D FAcStickAxis::Update(const FVector2D& Stick)
+{
+	static constexpr double LeaveHeld = 1.5;
+	static constexpr double FirstClear = 1.2;
+	const FVector2D Size = Stick.GetAbs();
+	if (Stick.IsNearlyZero())
+	{
+		Held = EHeld::None;
+	}
+	else if (Size.X > Size.Y * (Held == EHeld::None ? FirstClear : LeaveHeld))
+	{
+		Held = EHeld::Across;
+	}
+	else if (Size.Y > Size.X * (Held == EHeld::None ? FirstClear : LeaveHeld))
+	{
+		Held = EHeld::Upright;
+	}
+	return FVector2D(Held == EHeld::Across ? Stick.X : 0.0, Held == EHeld::Upright ? Stick.Y : 0.0);
+}
+
 FAcShellGamepad::FAcShellGamepad(UMattekarSettingsSubsystem* InOwner)
 	: Owner(InOwner)
 {
@@ -476,8 +496,8 @@ void FAcShellGamepad::Tick(const float DeltaSeconds, FSlateApplication& Slate, T
 	}
 	AcOnScreenKeyboard::Scroll(static_cast<float>(AcGamepad::ApplyDeadZone(Right.Value, GetStickDeadZone()).Y), DeltaSeconds);
 	const bool bPlays = Shell && Shell->TakesGamepad() && !AcGamepadControls::IsOpen();
-	GFigureStick = bPlays && Shell->TurnsFigure() ? AcGamepad::ApplyDeadZone(Right.Value, GetStickDeadZone())
-		: FVector2D::ZeroVector;
+	GFigureStick = FigureAxis.Update(bPlays && Shell->TurnsFigure()
+		? AcGamepad::ApplyDeadZone(Right.Value, GetStickDeadZone()) : FVector2D::ZeroVector);
 	if (bPlays && bGPadLeads)
 	{
 		KeepFocus(Slate, *Shell, DeltaSeconds);

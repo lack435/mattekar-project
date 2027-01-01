@@ -474,6 +474,10 @@ class GeneratedBaseTests(unittest.TestCase):
             "expected_class": "/Script/Engine.StaticMesh",
         } for asset in temperate_tree_catalog.FORMAL_GARDEN.values())
         expected.extend({
+            "object_path": f"/Game/Mattekar/Rendition/WorldArt/WeddingGarden/{asset}/StaticMeshes/{asset}.{asset}",
+            "expected_class": "/Script/Engine.StaticMesh",
+        } for _, asset, _ in temperate_tree_catalog.wedding_garden_variants())
+        expected.extend({
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/RailFurnishings/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",
         } for asset in dict.fromkeys(temperate_tree_catalog.RAIL_FURNISHINGS.values()))

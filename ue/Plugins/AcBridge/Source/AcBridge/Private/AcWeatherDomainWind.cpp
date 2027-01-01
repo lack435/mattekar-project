@@ -41,7 +41,7 @@ static void ChaseWind(FVector2D& Wind, const FVector2D& Target, float Transition
 }
 
 void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeatherProfile& Profile, bool bEnabled,
-	bool bBreezeAllowed, float Dt)
+	bool bBreezeAllowed, bool bCloudWindAllowed, float Dt)
 {
 	// An enclosed cell has its own air: no storm reaches it and no exterior calm stills it.
 	const bool bDungeonBreeze = bBreezeAllowed && Ctx.WorldPresentation().bEnclosedInteriorKnown;
@@ -63,12 +63,18 @@ void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeather
 	if (!bEnabled)
 	{
 		WeatherWind = FVector2D::ZeroVector;
-		CloudWind = FVector2D::ZeroVector;
 		if (!bDungeonBreeze)
 		{
 			SurfaceWind = FVector2D::ZeroVector;
-			return;
 		}
+	}
+	if (!bCloudWindAllowed)
+	{
+		CloudWind = FVector2D::ZeroVector;
+	}
+	if (!bEnabled && !bDungeonBreeze && !bCloudWindAllowed)
+	{
+		return;
 	}
 	// Explicit presentation mapping: retail sky UV velocities are not geographic wind.
 	// Keep one prevailing direction while the client-selected profile changes its force.
@@ -77,9 +83,10 @@ void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeather
 	const float ForcedStrength = CVarWindStrength.GetValueOnGameThread();
 	const bool bForcedStrength = FMath::IsFinite(ForcedStrength) && ForcedStrength >= 0.0f;
 	const float EffectiveForcedStrength = bForcedStrength ? ForcedStrength : -1.0f;
-	const AcWeatherMath::FWindStrengths Strengths = AcWeatherMath::ResolveWindStrengths(
-		Rain, Profile.bStormCapable, AcSnowWindStrength(SurfaceSnowIntensity),
-		CurrentSnowWindBlend, ClimateWindStrength, EffectiveForcedStrength);
+	const AcWeatherMath::FWindStrengths Strengths = AcWeatherMath::ResolveGatedWindStrengths(
+		bEnabled, bCloudWindAllowed, Rain, Profile.bStormCapable,
+		AcSnowWindStrength(SurfaceSnowIntensity), CurrentSnowWindBlend,
+		ClimateWindStrength, EffectiveForcedStrength);
 	float Strength = Strengths.Weather;
 	const float ForcedHeading = CVarWindHeading.GetValueOnGameThread();
 	const bool bForcedHeading = FMath::IsFinite(ForcedHeading) && ForcedHeading >= 0.0f;
@@ -93,6 +100,9 @@ void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeather
 	{
 		ChaseWind(WeatherWind, WeatherTarget, AcWeatherMath::WindTransitionSeconds(EffectiveForcedStrength, Strength,
 			WeatherWind.Size(), FVector2D::DotProduct(WeatherTarget, WeatherWind)), Dt);
+	}
+	if (bCloudWindAllowed)
+	{
 		ChaseWind(CloudWind, CloudTarget, AcWeatherMath::WindTransitionSeconds(EffectiveForcedStrength, Strengths.Cloud,
 			CloudWind.Size(), FVector2D::DotProduct(CloudTarget, CloudWind)), Dt);
 	}
@@ -105,7 +115,7 @@ void UAcWeatherDomain::UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeather
 		if (!bForcedHeading) { Heading = Breeze.HeadingDegrees; }
 		ChaseWind(SurfaceWind, MakeWindVector(Heading, Strength), AcWeatherMath::DungeonBreezeResponseSeconds, Dt);
 	}
-	else
+	else if (bEnabled)
 	{
 		ChaseWind(SurfaceWind, WeatherTarget, AcWeatherMath::WindTransitionSeconds(EffectiveForcedStrength, Strength,
 			SurfaceWind.Size(), FVector2D::DotProduct(WeatherTarget, SurfaceWind)), Dt);

@@ -180,8 +180,15 @@ struct FAcStreamSteadyKey
 	bool Matches(const FAcStreamSteadyKey& Other) const;
 };
 
+struct FAcGardenForms
+{
+	// Root and, for a long hedge or corner, its four outer sections.
+	uint8 Pieces[5] = {};
+};
+
 struct FAcPendingSceneBuild
 {
+	TArray<FAcGardenForms> GardenForms;
 	TArray<TWeakObjectPtr<AActor>> Actors;
 	/** The block's building shells realized so far, for ShelterCeilingArt. */
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> BuildingShells;

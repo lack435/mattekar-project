@@ -59,7 +59,6 @@ namespace
 	constexpr float ExamineClickMaxTravelPx = 4.0f;     // #3699: a right click that moves less examines
 	constexpr float CameraKeyYawDegPerSecond = 120.0f;  // #3698: held camera keys
 	constexpr float CameraKeyPitchDegPerSecond = 60.0f;
-	constexpr float CameraKeyZoomCmPerSecond = 600.0f;
 }
 
 static bool GAcLookCursorRestore = true;
@@ -1028,7 +1027,7 @@ void UAcBridgeInput::ApplyHeldCameraKeys(float DeltaSeconds)
 	PitchDeg = ClampCameraPitch(PitchDeg + PitchDelta);
 	if (Zoom != 0.0f)
 	{
-		ZoomCamera(FMath::Clamp(Zoom, -1.0f, 1.0f) * CameraKeyZoomCmPerSecond * DeltaSeconds);
+		ZoomCamera(FMath::Clamp(Zoom, -1.0f, 1.0f) * KeyZoomCmPerSecond * DeltaSeconds);
 	}
 }
 

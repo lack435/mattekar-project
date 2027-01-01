@@ -21,6 +21,7 @@
 #include "AcMagicDomain.h"
 #include "AcMagicModel.h"
 #include "AcNotificationsDomain.h"
+#include "AcShellGamepad.h"
 #include "AcSpellBarWindows.h"
 #include "AcSpellIconArt.h"
 #include "HAL/PlatformTime.h"
@@ -468,8 +469,11 @@ void UAcActionBarDomain::Deinitialize()
 
 void UAcActionBarDomain::RefreshSpellTip(const UAcMagicModel* Magic)
 {
+	using EWay = UAcActionBarWidget::ESpellbookWay;
+	const bool bPad = AcShellGamepad::IsLeading();
 	ActionBarWidget->SetSpellTip(Magic && Magic->IsValid() && !Magic->GetSpellbookOrder().IsEmpty() &&
-		!AcHudVisibility::IsOriginalViewPresented(ActionBarWidget->GetWorld()), SpellbookKeyLabel);
+		!AcHudVisibility::IsOriginalViewPresented(ActionBarWidget->GetWorld()), bPad ? SpellbookPadLabel : SpellbookKeyLabel,
+		!bPad ? EWay::Key : bSpellbookOnPadWheel ? EWay::PadWheel : EWay::PadButton);
 }
 
 void UAcActionBarDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
@@ -829,6 +833,20 @@ void UAcActionBarDomain::EnsureActionBar()
 	}
 }
 
+/** Key as a sentence names it: a key cap's "Pad A" and "Back" ("hold Back") read badly there. Empty for no key. */
+static FText NamePadButton(const FKey& Key)
+{
+	FAcInputChord Chord;
+	Chord.Key = Key;
+	return !Chord.IsValid() ? FText::GetEmpty()
+		: Key == EKeys::Gamepad_Special_Left ? NSLOCTEXT("MattekarActionBar", "PadView", "View")
+		: Key == EKeys::Gamepad_FaceButton_Bottom ? NSLOCTEXT("MattekarActionBar", "PadA", "A")
+		: Key == EKeys::Gamepad_FaceButton_Right ? NSLOCTEXT("MattekarActionBar", "PadB", "B")
+		: Key == EKeys::Gamepad_FaceButton_Left ? NSLOCTEXT("MattekarActionBar", "PadX", "X")
+		: Key == EKeys::Gamepad_FaceButton_Top ? NSLOCTEXT("MattekarActionBar", "PadY", "Y")
+		: FText::FromString(Chord.ToShortDisplayString());
+}
+
 void UAcActionBarDomain::RefreshHotkeyLabels()
 {
 	const UAcBridgeInput* Input = Subsystem ? Subsystem->GetInputSource() : TestInput.Get();
@@ -860,6 +878,9 @@ void UAcActionBarDomain::RefreshHotkeyLabels()
 	PreviousSpellKeyLabel = FText::FromString(Input->GetCommittedActionDisplayString(TEXT("spell.select_previous")));
 	NextSpellKeyLabel = FText::FromString(Input->GetCommittedActionDisplayString(TEXT("spell.select_next")));
 	SpellbookKeyLabel = FText::FromString(Input->GetCommittedActionDisplayString(TEXT("ui.magic")));
+	const FKey PadButton = Input->FindGamepadKey(TEXT("ui.magic"));
+	bSpellbookOnPadWheel = !PadButton.IsValid();
+	SpellbookPadLabel = NamePadButton(bSpellbookOnPadWheel ? Input->FindGamepadKey(TEXT("gamepad.windows")) : PadButton);
 	ApplyKeyLabels(*ActionBarWidget);
 	if (SpellBarWindows != nullptr)
 	{

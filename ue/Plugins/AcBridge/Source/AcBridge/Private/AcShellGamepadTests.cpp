@@ -69,6 +69,30 @@ bool FAcShellPadStickTest::RunTest(const FString&)
 	return true;
 }
 
+// #10636: a turn is never quite straight, and must not zoom too.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShellPadAxisTest, "Mattekar.Input.Gamepad.FigureStickOneWay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcShellPadAxisTest::RunTest(const FString&)
+{
+	FAcStickAxis Stick;
+	TestEqual(TEXT("a mostly sideways push only turns, as fast as ever"), Stick.Update(FVector2D(0.8, 0.4)), FVector2D(0.8, 0.0));
+	for (const double Lean : {0.6, 0.75, 0.65, 0.8, 0.7})
+	{
+		TestEqual(TEXT("about the diagonal it goes on turning"), Stick.Update(FVector2D(0.7, Lean)), FVector2D(0.7, 0.0));
+	}
+	TestEqual(TEXT("well past it, it zooms"), Stick.Update(FVector2D(0.3, 0.9)), FVector2D(0.0, 0.9));
+	TestEqual(TEXT("and does not turn back at once"), Stick.Update(FVector2D(-0.75, -0.65)), FVector2D(0.0, -0.65));
+	Stick.Update(FVector2D::ZeroVector);
+	TestEqual(TEXT("back to the middle frees it"), Stick.Update(FVector2D(-0.75, -0.6)), FVector2D(-0.75, 0.0));
+	Stick.Update(FVector2D::ZeroVector);
+	TestEqual(TEXT("a mostly upright push only zooms"), Stick.Update(FVector2D(0.4, -0.8)), FVector2D(0.0, -0.8));
+	Stick.Update(FVector2D::ZeroVector);
+	TestEqual(TEXT("a first push between the two is neither"), Stick.Update(FVector2D(0.7, 0.7)), FVector2D::ZeroVector);
+	TestEqual(TEXT("until it leans"), Stick.Update(FVector2D(0.8, 0.6)), FVector2D(0.8, 0.0));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShellPadWordsTest, "Mattekar.Input.Gamepad.HintsNameTheDevice",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -475,10 +499,22 @@ bool FAcShellPadPreWorldTest::RunTest(const FString&)
 	Layer.Press(EKeys::Gamepad_FaceButton_Right);
 	TestFalse(TEXT("B keeps the character"), Find<UWidget>(*Screen, TEXT("PreWorldDeleteConfirmation"))->IsVisible());
 
+	const auto TurnOnly = [this, &Layer, &Frame](const TCHAR* What)
+	{
+		Layer.PushRightStick(FVector2D(0.85, 0.4));
+		Frame();
+		const FVector2D Turn = AcShellGamepad::GetFigureStick();
+		TestTrue(FString::Printf(TEXT("%s: a turn leaning up only turns"), What), Turn.X > 0.5 && Turn.Y == 0.0);
+		Layer.PushRightStick(FVector2D::ZeroVector);
+		Frame();
+	};
+	TurnOnly(TEXT("character select"));
+
 	// The steps, and a value under the pad.
 	OpenCreation(Model);
 	Host.Prepass();
 	Frame();
+	TurnOnly(TEXT("character creation"));
 	Layer.Press(EKeys::Gamepad_LeftShoulder);
 	TestEqual(TEXT("LB stays at the first step"), Screen->GetCreationPage(), 0);
 	Layer.Press(EKeys::Gamepad_RightShoulder);

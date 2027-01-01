@@ -210,6 +210,8 @@ void UAcSettingsWidget::BuildLayout(UContentWidget* AuthoredHost)
 		NSLOCTEXT("MattekarSettings", "EditHud", "Edit HUD"));
 	SystemGamepadButton = MakeActionButton(TEXT("SystemGamepadControls"),
 		NSLOCTEXT("MattekarSettings", "SystemGamepadControls", "Gamepad Controls"));
+	// Known before the first paint, or the menu grows by this button a frame after it opens.
+	bHasGamepadPage = AcGamepad::IsEnabled();
 	SystemGamepadButton->SetVisibility(bHasGamepadPage ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	SystemGamepadButton->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleShowGamepadControls);
 	CreditsButton = MakeActionButton(TEXT("SystemCredits"),
@@ -726,6 +728,11 @@ UHorizontalBox* UAcSettingsWidget::MakeSliderRow(
 	{
 		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleUiScaleDown);
 		Up->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleUiScaleUp);
+	}
+	else if (Name == TEXT("RynthWindowSize"))
+	{
+		Down->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleRynthWindowSizeDown);
+		Up->OnClicked.AddUniqueDynamic(this, &UAcSettingsWidget::HandleRynthWindowSizeUp);
 	}
 	else if (Name == TEXT("TextScale"))
 	{

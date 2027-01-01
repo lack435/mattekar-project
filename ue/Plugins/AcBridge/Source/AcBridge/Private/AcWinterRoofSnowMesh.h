@@ -118,6 +118,16 @@ namespace AcWinterRoofSnowMesh
 		TFunction<float(const FVector3f&)> TownWear;
 		/** How far drifts and lumps swell or thin the slab either way, as a share of its depth; 0 lies evenly. */
 		float Variation = 0.5f;
+		/** Resolve the 17 cm timber rim separately from the soil. The normal
+		 * roof grid bridges the two and buries the cut stems in one drift. */
+		void FitRecessedBed()
+		{
+			CellCm = 2.5f;
+			MeshStep = 3;
+			ThicknessCm = 3.8f;
+			MaxBuildupCm = 2.0f;
+			Variation = 0.18f;
+		}
 		/** Picks this placement's drifts. */
 		uint32 Seed = 0;
 		/** The placement's winter cover (Util/AcWinterCap.h): scales every depth. */

@@ -6,12 +6,15 @@
 #include "AcLobbyDomain.h"
 #include "AcNativeSession.h"
 #include "AcPresentationFrame.h"
+#include "AcSettingsModel.h"
 #include "AcUiZBands.h"
 #include "AcViewportOverlayOrder.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "Engine/World.h"
+#include "MattekarPlayerSettings.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
@@ -319,6 +322,24 @@ void UAcRynthPanelsDomain::TogglePanels()
 	CVarRynthPanels->Set(!CVarRynthPanels.GetValueOnGameThread(), ECVF_SetByConsole);
 }
 
+float UAcRynthPanelsDomain::ComputeUiScale(const FIntPoint& AreaPixels, float RynthWindowSize)
+{
+	float BaseScale = 1.0f;
+	if (AreaPixels.X > 0 && AreaPixels.Y > 0)
+	{
+		const UUserInterfaceSettings* UiSettings = GetDefault<UUserInterfaceSettings>();
+		const float ApplicationScale = UiSettings && UiSettings->ApplicationScale > 0.0f
+			? UiSettings->ApplicationScale : 1.0f;
+		const float DpiScale = UiSettings ? UiSettings->GetDPIScaleBasedOnSize(AreaPixels) : 1.0f;
+		BaseScale = DpiScale > 0.0f ? DpiScale / ApplicationScale : 1.0f;
+	}
+	const float Multiplier = FMath::IsFinite(RynthWindowSize)
+		? FMath::Clamp(RynthWindowSize, FMattekarLocalSettingsValues::MinRynthWindowSize,
+			FMattekarLocalSettingsValues::MaxRynthWindowSize)
+		: FMattekarLocalSettingsValues::DefaultRynthWindowSize;
+	return BaseScale * Multiplier;
+}
+
 void UAcRynthPanelsDomain::Initialize(UAcBridgeSubsystem& Owner)
 {
 	Lobby = Owner.GetDomain<UAcLobbyDomain>();
@@ -379,9 +400,14 @@ void UAcRynthPanelsDomain::TickDomain(const FAcFrameContextV2& Context, float)
 		Overlay->SetRenderOpacity(AcHudVisibility::GetPluginShare(Context.World));
 		const FGeometry& Geometry = Canvas->GetTickSpaceGeometry();
 		const FVector2D Size = Geometry.GetAbsoluteSize();
-		View.Width = static_cast<float>(FMath::RoundToInt(Size.X));
-		View.Height = static_cast<float>(FMath::RoundToInt(Size.Y));
-		View.Scale = Geometry.Scale > 0.0f ? Geometry.Scale : 1.0f;
+		const int32 AreaWidth = FMath::RoundToInt(Size.X);
+		const int32 AreaHeight = FMath::RoundToInt(Size.Y);
+		View.Width = static_cast<float>(AreaWidth);
+		View.Height = static_cast<float>(AreaHeight);
+		const UMattekarPlayerSettings* PlayerSettings = UMattekarPlayerSettings::Get();
+		const float RynthWindowSize = PlayerSettings ? PlayerSettings->GetRynthWindowSize()
+			: FMattekarLocalSettingsValues::DefaultRynthWindowSize;
+		View.Scale = ComputeUiScale(FIntPoint(AreaWidth, AreaHeight), RynthWindowSize);
 		// The canvas has no size until it has been arranged once.
 		View.bVisible = View.Width > 0.0f && View.Height > 0.0f;
 		bShowing = View.bVisible;

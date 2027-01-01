@@ -267,6 +267,11 @@ namespace AcCore
 		return State && State->CopyEnclosedVisibleCells(CellId, Out);
 	}
 
+	std::optional<float> FPlayerMovement::FindTerrainHeight(const FObjectPosition& Position) const
+	{
+		return State ? State->FindTerrainHeight(Position) : std::nullopt;
+	}
+
 	std::vector<FTerrainAmbientPlay> FPlayerMovement::TickTerrainAmbience(const FObjectPosition& Listener,
 		double Now, const std::function<float()>& Draw)
 	{

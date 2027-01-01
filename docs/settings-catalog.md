@@ -89,7 +89,8 @@ legacy-section migration, or repairs; an untouched profile retains its exact byt
 | `controls.gamepad_light_push_walks` | Light Push Walks | Mattekar, `MattekarUser.ini` (`bGamepadLightPushWalks`) | Machine | Off, the stick only runs; boolean | Preview; live |
 | `controls.gamepad_show_use` | Show What It Will Use (Use Button) | Mattekar, `MattekarUser.ini` (`bGamepadShowUse`) | Machine | On; boolean | Preview; live |
 | `controls.bindings` | Action Bindings | Mattekar account section in `MattekarUser.ini` | Account | Action defaults below; valid non-reserved keys, no conflicts | Apply; input-quiescence sequence then atomic mapping rebuild |
-| `interface.ui_scale` | UI Scale | Mattekar, `MattekarUser.ini` | Machine | 1.0; 0.75-1.50 | Preview; reconstruct native layout |
+| `interface.ui_scale` | UI Scale | Mattekar, `MattekarUser.ini` | Machine | 1.0; 0.75-1.50 | Preview; reconstruct native layout. Leaves RynthCore plugin windows to `interface.rynth_window_size` |
+| `interface.rynth_window_size` | Rynth Window Size | Mattekar, `MattekarUser.ini` (`RynthWindowSize`) | Machine | 100%; 50-300% (`0.50-3.00`) in 5% steps (#10611). A profile written before the key existed reads 100% (today's size at UI Scale 100% on the same screen). Shown directly under UI Scale only while RynthCore plugins are enabled or connected on the native backend (a hidden row keeps its saved value) | Preview; `UAcRynthPanelsDomain` scales RynthLink's view independently of UI Scale, applied at once through RynthLink's magnification |
 | `interface.hud_layout_locked` | (none; retired) | Mattekar, `MattekarUser.ini` (`bHudLayoutLocked`) | Machine | Kept and saved so a profile round-trips; ignored since ADR 0046 P5-1 (#2304, the user's Q3(a)) | None: the HUD unlocks only in Edit HUD mode (a session state, never saved); `ac.HudLayoutUnlocked` stays as a diagnostic |
 | `interface.world_tooltip_anchor` | World Tooltip | Mattekar, `MattekarUser.ini` (`WorldTooltipAnchor`) | Machine | Bottom Right; Bottom Right/At Cursor/Off. A profile written before the key existed reads Bottom Right. Off is retail's ShowTooltips off | Apply; the world tooltip domain (`UAcWorldTooltipDomain`) reads it each frame |
 | `interface.item_tooltip_comparison` | Item Comparisons | Mattekar, `MattekarUser.ini` (`bItemTooltipComparison`) | Machine | Off; boolean (the user's call of 2026-11-16: too much for a new player). A profile written before the key existed reads Off. On, an item tooltip ends with its "Compared with" section (what changes against what you wear in its place) | Apply; the item tooltip reads it each time it is built |
@@ -532,21 +533,27 @@ recovery reason as Escape.
 
 ### Gamepad play
 
-`ac.Gamepad` (#9506) switches play by gamepad: off by default everywhere, the editor included, and on for an
-install on the `test` channel. It needs the native backend. Off, the `gamepad.*` and `camera.recenter` actions are neither mapped nor
-listed, Settings has no Gamepad page, and only pad buttons the player bound by hand act.
+`ac.Gamepad` (#9506) switches play by gamepad: on by default in every install and the editor, and 0 turns it off. It
+needs the native backend. Off, the `gamepad.*` and `camera.recenter` actions are neither mapped nor listed, Settings has
+no Gamepad page, and only pad buttons the player bound by hand act.
+
+On, a mouse and keyboard player sees no difference until a pad is used: hints, pictures, the pointer, the first-time
+controls picture and vibration all follow the device used last (`FAcInputDeviceTracker`). A stick counts as used past its
+dead zone and only when it moves, so one that is stuck or leant on gives the mouse and keyboard back; it still moves the
+character or the camera until its dead zone is raised or the pad is unplugged. In the shells, some controls the keyboard
+otherwise skips (lobby rows, dropdowns, a question's answers) take its focus, from a click or Tab.
 
 On, `AcGamepad::DefaultButtons` (`AcGamepad.cpp`, the one table to edit) gives unbound pad buttons their actions:
 
 | Button | Action |
 |---|---|
 | Left stick | Move, facing where the camera looks (`gamepad.move`), below |
-| Right stick | Look around (`gamepad.look`) |
+| Right stick | Look around (`gamepad.look`). While LB is held: up zooms closer, down farther, below |
 | A | Use the target the player chose, or what is in front with none near enough to use (`gamepad.use`), below. With another player targeted, held 0.25 s: the wheel of player actions |
 | B | Close a window, else stop the attack and clear the target (`gamepad.cancel`) |
 | X | Medium attack, or cast the selected spell in magic mode; hold for power. In peace, open or fold the details of the target (`selected.examine`); on an enemy that is held 0.25 s, and a tap starts the fight, below |
 | Y | Jump; hold to charge |
-| LB / RB | Previous / next target: hostile ones in a combat stance, people (other players too), corpses and things to use in peace |
+| LB / RB | Previous / next target: hostile ones in a combat stance, people (other players too), corpses and things to use in peace. LB acts as it is let go, and not after a zoom |
 | LT / RT, held | A set of eight item shortcuts (`gamepad.cross_left`, `gamepad.cross_right`), below |
 | D-pad up / down | Nearest target (in peace another player only when there is nothing to use) / toggle combat. In the magic stance up held opens the spell tabs, below |
 | L3 / R3 | Autorun / lock on to the target, or recenter the camera with none (`camera.recenter`), below |
@@ -559,6 +566,12 @@ LB, RB and D-pad up take what the player sees before anything else: on screen, w
 farther away than they are, so someone to talk to just as near comes first; one out of sight is no target there. From a
 target out of sight the step starts at the nearest in sight, unless the last press was under 3 s ago, so quick presses still
 reach everyone. A lock, target mode and a spell that helps others do not ask what is in sight.
+
+LB held gives the look stick to the zoom (#10644, `FAcGamepadZoom`): it neither turns nor tilts the camera, and stays off it
+after LB is let go until it is back in the middle. A stick already pushed at the press goes on looking around for the first
+0.25 s, so a quick tap in mid-turn still picks a target. It follows whichever button has Previous Target, and only while
+that button has nothing else to do: in a window, with the free cursor and while a target or a piece is chosen for a spell or
+an item it does what it does there. With a trigger held first, and in Original View, it does not zoom and picks at the press.
 
 What A picks by itself is selected but does not hold the next press, which looks again at what is in front; a target
 chosen with LB, RB, the D-pad, a lock or the mouse does, and a corpse only until it has been opened. A looks 4 m ahead,
@@ -907,7 +920,7 @@ shows it: a light stands around a button, while the chosen row dims and the main
 | Button | Before the world |
 |---|---|
 | D-pad, left stick | Go to the control that way; on a stepper, slider, color row or dropdown, left and right change it |
-| Right stick | Turn the figure, and zoom |
+| Right stick | Turn the figure sideways, or zoom up and down: one at a time (`FAcStickAxis`) |
 | A | Press the control; on a text field, open the on-screen keyboard; on a selected server, Play |
 | B | Back one step, page or prompt |
 | LB / RB | Previous / next page, character or create step |

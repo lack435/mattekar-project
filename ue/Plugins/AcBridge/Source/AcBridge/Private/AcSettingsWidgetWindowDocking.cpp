@@ -109,3 +109,53 @@ void UAcSettingsWidget::HandleOpenInventoryWhenLootingChanged(bool bChecked)
 		SettingsSubsystem->SetDraftOpenInventoryWhenLooting(bChecked);
 	}
 }
+
+// #10610: Settings > Interface's Allow Mods to Act on Protected Items row. Off by default: UI mods cannot drop or
+// give items the player marked Protected. Machine scope, applied with Apply; UAcUiInventory reads it at dispatch.
+
+void UAcSettingsWidget::AddAllowModsProtectedItemsRow()
+{
+	AddVertical(SettingsRows, MakeToggleRow(TEXT("AllowModsProtectedItems"),
+		NSLOCTEXT("MattekarSettings", "AllowModsProtectedItems", "Allow Mods to Act on Protected Items"),
+		NSLOCTEXT("MattekarSettings", "AllowModsProtectedItemsDescription",
+			"Off (default): UI mods cannot drop or give items you marked Protected. Turn on to let mods drop or give protected items."),
+		AllowModsProtectedItemsCheckBox), FMargin(0.0f, 8.0f));
+	AddSearchWords(NSLOCTEXT("MattekarSettings", "AllowModsProtectedItemsSearchWords",
+		"mod mods protected drop give item safety lock inventory"));
+	if (AllowModsProtectedItemsCheckBox)
+	{
+		AllowModsProtectedItemsCheckBox->OnCheckStateChanged.AddUniqueDynamic(this,
+			&UAcSettingsWidget::HandleAllowModsProtectedItemsChanged);
+	}
+}
+
+void UAcSettingsWidget::ClearAllowModsProtectedItemsRowWidgets()
+{
+	AllowModsProtectedItemsCheckBox = nullptr;
+}
+
+void UAcSettingsWidget::RefreshAllowModsProtectedItemsRow(const FMattekarLocalSettingsValues& Draft,
+	const FMattekarLocalSettingsValues& Committed)
+{
+	using AcSettingsWidgetPrivate::OnOffText;
+	using AcSettingsWidgetPrivate::SetSettingsAccessibleText;
+	const bool bChanged = Draft.bAllowModsProtectedItems != Committed.bAllowModsProtectedItems;
+	if (AllowModsProtectedItemsCheckBox)
+	{
+		AllowModsProtectedItemsCheckBox->SetIsChecked(Draft.bAllowModsProtectedItems);
+		SetSettingsAccessibleText(AllowModsProtectedItemsCheckBox, FText::Format(
+			NSLOCTEXT("MattekarSettings", "AllowModsProtectedItemsAccessible",
+				"Allow Mods to Act on Protected Items, current {0}{1}, default off. Off: UI mods cannot drop or give items you marked Protected. Turn on to let mods drop or give protected items. Apply to commit."),
+			OnOffText(Draft.bAllowModsProtectedItems),
+			AcSettingsWidgetPrivate::ChangedText(bChanged, Presentation.bChangedMarkersSuppressed)));
+	}
+	SetToggleChanged(AllowModsProtectedItemsCheckBox, bChanged);
+}
+
+void UAcSettingsWidget::HandleAllowModsProtectedItemsChanged(bool bChecked)
+{
+	if (!Shell.bRefreshing && SettingsSubsystem)
+	{
+		SettingsSubsystem->SetDraftAllowModsProtectedItems(bChecked);
+	}
+}

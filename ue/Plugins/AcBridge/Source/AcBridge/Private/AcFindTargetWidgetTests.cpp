@@ -111,8 +111,8 @@ namespace AcFindTargetWidgetTests
 				Object.DescriptionFlags = DescriptionFlags;
 				Object.bAttackable = bAttackable;
 			};
-			Add(0x70000001, TEXT("Portal to Holtburg"), 30.0, 0x10000000, 0, false);
-			Add(0x70000002, TEXT("Portal to Arwic"), 45.0, 0x10000000, 0, false);
+			Add(0x70000001, TEXT("Portal to Holtburg"), 30.0, 0x10000, 0, false);
+			Add(0x70000002, TEXT("Portal to Arwic"), 45.0, 0x10000, 0, false);
 			Add(0x70000003, TEXT("Door"), 12.0, 0x80, 0x1000, false);
 			Add(0x70000004, TEXT("Drudge Skulker"), 20.0, 0x10, 0x10, true);
 			Add(0x70000005, TEXT("Town Crier"), 8.0, 0x10, 0, false);

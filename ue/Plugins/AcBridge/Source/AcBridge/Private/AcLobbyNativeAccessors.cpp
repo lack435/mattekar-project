@@ -394,11 +394,39 @@ bool UAcLobbyDomain::TakeNativeInventoryResult(FAcNativeInventoryResult& Out)
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld && Native->Session->TakeInventoryResult(Out);
 }
 
+EAcNativeOpenContainerCheck UAcLobbyDomain::CheckNativeOpenContainer(uint32 ObjectId, FString& OutReason) const
+{
+	if (!Native || !Native->Session || Phase != EAcLobbyPhase::NativeInWorld)
+	{
+		OutReason = TEXT("Not in the world.");
+		return EAcNativeOpenContainerCheck::Gone;
+	}
+	return Native->Session->CheckOpenContainer(ObjectId, OutReason);
+}
+
 EAcNativeGameplayResult UAcLobbyDomain::RequestNativeAppraise(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget,
 	bool bHover)
 {
 	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
 		? Native->Session->RequestAppraise(ObjectId, bBackground, bHoldAdminTarget, bHover) : EAcNativeGameplayResult::Unavailable;
+}
+
+EAcNativeGameplayResult UAcLobbyDomain::RequestNativeModAppraise(uint32 ObjectId)
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
+		? Native->Session->RequestModAppraise(ObjectId) : EAcNativeGameplayResult::Unavailable;
+}
+
+bool UAcLobbyDomain::IsNativeObjectKnown(uint32 ObjectId) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld &&
+		Native->Session->IsObjectKnown(ObjectId);
+}
+
+TSharedPtr<const FAcNativeAppraisal, ESPMode::ThreadSafe> UAcLobbyDomain::FindNativeAppraisal(uint32 ObjectId) const
+{
+	return Native && Native->Session && Phase == EAcLobbyPhase::NativeInWorld
+		? Native->Session->FindAppraisal(ObjectId) : nullptr;
 }
 
 bool UAcLobbyDomain::HasNativeAppraisalSpacing() const

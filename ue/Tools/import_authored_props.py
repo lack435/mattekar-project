@@ -45,6 +45,8 @@ importlib.reload(import_forged_chest)
 
 
 def lod_levels(entry):
+    if entry['family'] == 'slate':
+        return ((1., 1.), (.43, .12), (.14, .05), (.038, .018))
     if entry['role'] == 'camp-pot':
         return ((1., 1.), (.4, .13), (.14, .05), (.05, .018))
     if entry['role'] in ('fire-ring', 'cooking-stove', 'haystack'):
@@ -58,6 +60,10 @@ def lod_levels(entry):
         # Separate masonry solids break open under the generic 3.5% target.
         return ((1., 1.), (.5, .35), (.25, .12), (.12, .04))
     return ((1., 1.), (.4, .35), (.12, .12), (.035, .04)) if entry.get('lods') == 4 else ((1., 1.), (.5, .2), (.2, .07))
+
+
+def material_key(family, part):
+    return 'slate' if family == 'slate' else family+'_'+part.split('__')[0]
 
 
 def prop_material(family, part, directory, textures):
@@ -92,7 +98,7 @@ def build_materials(families):
             continue
         data = json.loads((directory/entry['file']).read_text(encoding='ascii'))
         for part in data.get('parts', {'oak': data}):
-            key = family+'_'+part.split('__')[0]
+            key = material_key(family, part)
             if key not in built:
                 built[key] = prop_material(family, part, directory, authored_prop_materials.saved_textures(family))
     print('AUTHORED_PROP_MATERIALS_REBUILT', sorted(built))
@@ -132,7 +138,7 @@ def build(roles=None):
         parts = data.get('parts', {'oak': data})
         for part, geometry in parts.items():
             family = entry['family']
-            key = family+'_'+part.split('__')[0]
+            key = material_key(family, part)
             if key not in materials:
                 materials[key] = prop_material(family, part, directory, textures)
             name = 'SM_'+entry['role'].replace('-', '_')+'_'+part.replace('-', '_')

@@ -22,7 +22,146 @@ def bind(material, node, label, source, output=''):
         raise RuntimeError('Cannot connect ' + label)
 
 
+def _finish_jungle_canopy(material, texture, relief_map, description, shader):
+    """Build M_JungleCanopy with accepted T_TwinElmWood + T_TwinElmGrain micro-detail bark,
+    upward-corrected leaf normals, restored leaf translucency, and Sky/crevice AO."""
+    from bark_micro_detail import ensure_bark_micro_detail_mf
+
+    editing = unreal.MaterialEditingLibrary
+    cmot = unreal.CustomMaterialOutputType
+    prop = unreal.MaterialProperty
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+
+    wood_tex = unreal.load_asset('/Game/Mattekar/Rendition/WorldArt/TemperateCorner/T_TwinElmWood')
+    grain_tex = unreal.load_asset('/Game/Mattekar/Rendition/WorldArt/TemperateCorner/T_TwinElmGrain')
+    if wood_tex is None or grain_tex is None:
+        raise RuntimeError('Missing accepted T_TwinElmWood or T_TwinElmGrain')
+
+    def dry_surface(vertex, uv, turn, moved, position):
+        sample = editing.create_material_expression(material, unreal.MaterialExpressionTextureSample, -1200, 0)
+        quiet(sample, 'texture', texture)
+        mask = custom(material, 'Evergreen sprays and solid wood',
+                      'return UV.x < 1.5 ? Coverage : 1;',
+                      [('UV', uv, ''), ('Coverage', sample, 'A')], cmot.CMOT_FLOAT1)
+        assert editing.connect_material_property(mask, '', prop.MP_OPACITY_MASK)
+
+        winter, cover = season_inputs(material, 2600, 900)
+        detail = editing.create_material_expression(material, unreal.MaterialExpressionTextureSample, -1200, 220)
+        quiet(detail, 'texture', relief_map)
+        quiet(detail, 'sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+        visibility = editing.create_material_expression(material, unreal.MaterialExpressionTextureCoordinate, -1200, 420)
+        quiet(visibility, 'coordinate_index', 3)
+        custom(material, UMBRELLA_SKY,
+               'return float3(Sky.x,Shape.b,saturate(Spray.g*1.18-.16*length(Shape.rg-.5)));',
+               [('Sky', visibility, ''), ('Shape', detail, 'RGB'), ('Spray', sample, 'RGB')])
+
+        rest_pos = editing.create_material_expression(material, unreal.MaterialExpressionWorldPosition, -1400, 560)
+        quiet(rest_pos, 'world_position_shader_offset',
+              unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+        local = instance_position(material, rest_pos, False, -1200, 560)
+
+        page_obj = editing.create_material_expression(material, unreal.MaterialExpressionTextureObject, -1200, 700)
+        quiet(page_obj, 'texture', wood_tex)
+
+        surf = editing.create_material_expression(material, unreal.MaterialExpressionCustom, -500, 100)
+        quiet(surf, 'description', description)
+        quiet(surf, 'output_type', cmot.CMOT_FLOAT3)
+        quiet(surf, 'code', shader)
+        bindings = [
+            ('UV', uv, ''),
+            ('Sky', visibility, ''),
+            ('Color', vertex, ''),
+            ('NormalWS', moved, ''),
+            ('WorldPos', position, ''),
+            ('Local', local, ''),
+            ('Spray', sample, 'RGB'),
+            ('Blade', detail, 'RGB'),
+            ('Winter', winter, ''),
+            ('Cover', cover, ''),
+            ('Page', page_obj, ''),
+        ]
+        pins = []
+        for pname, _, _ in bindings:
+            pin = unreal.CustomInput()
+            quiet(pin, 'input_name', pname)
+            pins.append(pin)
+        surf.set_editor_property('inputs', pins)
+
+        outs = []
+        for oname, otype in (
+            ('OutSubsurface', cmot.CMOT_FLOAT3),
+            ('OutRoughness', cmot.CMOT_FLOAT1),
+            ('OutSpecular', cmot.CMOT_FLOAT1),
+            ('OutNormalWS', cmot.CMOT_FLOAT3),
+            ('OutTangentWS', cmot.CMOT_FLOAT3),
+            ('OutBitangentWS', cmot.CMOT_FLOAT3),
+            ('OutAO', cmot.CMOT_FLOAT1),
+        ):
+            co = unreal.CustomOutput()
+            quiet(co, 'output_name', oname)
+            quiet(co, 'output_type', otype)
+            outs.append(co)
+        surf.set_editor_property('additional_outputs', outs)
+
+        for pname, src, spin in bindings:
+            if not editing.connect_material_expressions(src, spin, surf, pname):
+                raise RuntimeError('Cannot bind jungle canopy surface input: ' + pname)
+
+        grain = editing.create_material_expression(material, unreal.MaterialExpressionMaterialFunctionCall, 120, -160)
+        if not grain.set_material_function(unreal.load_asset(ensure_bark_micro_detail_mf(tools))):
+            raise RuntimeError('Cannot bind MF_BarkMicroDetail')
+        grain_obj = editing.create_material_expression(material, unreal.MaterialExpressionTextureObject, -260, -400)
+        quiet(grain_obj, 'texture', grain_tex)
+        quiet(grain_obj, 'sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+
+        detail_uv = custom(material, 'Jungle bark grain UV',
+                           'float w = (UV.y > -16.0) ? 2.0 : 1.0; return float2((UV.x - 2.0) * w, UV.y * 0.42) * 8.0;',
+                           [('UV', uv, '')], cmot.CMOT_FLOAT2)
+        wood_mask = custom(material, 'Jungle wood mask', 'return step(1.5, UV.x);',
+                           [('UV', uv, '')], cmot.CMOT_FLOAT1)
+        alb_str = editing.create_material_expression(material, unreal.MaterialExpressionConstant, -160, -500)
+        quiet(alb_str, 'r', 0.22)
+        nrm_str = editing.create_material_expression(material, unreal.MaterialExpressionConstant, -160, -580)
+        quiet(nrm_str, 'r', 0.40)
+
+        for pin_name, src, spin in (
+            ('DetailTex', grain_obj, ''),
+            ('BaseColor', surf, ''),
+            ('WorldNormal', surf, 'OutNormalWS'),
+            ('TangentWS', surf, 'OutTangentWS'),
+            ('BitangentWS', surf, 'OutBitangentWS'),
+            ('DetailUV', detail_uv, ''),
+            ('WoodMask', wood_mask, ''),
+            ('AlbedoStrength', alb_str, ''),
+            ('NormalStrength', nrm_str, ''),
+        ):
+            if not editing.connect_material_expressions(src, spin, grain, pin_name):
+                raise RuntimeError('Cannot bind MF_BarkMicroDetail pin: ' + pin_name)
+
+        for src, spin, target in (
+            (grain, 'OutBaseColor', prop.MP_BASE_COLOR),
+            (grain, 'OutWorldNormal', prop.MP_NORMAL),
+            (surf, 'OutSubsurface', prop.MP_SUBSURFACE_COLOR),
+            (surf, 'OutRoughness', prop.MP_ROUGHNESS),
+            (surf, 'OutSpecular', prop.MP_SPECULAR),
+            (surf, 'OutAO', prop.MP_AMBIENT_OCCLUSION),
+        ):
+            if not editing.connect_material_property(src, spin, target):
+                raise RuntimeError(f'Cannot connect jungle canopy {target}')
+
+    with batch(material) as graph:
+        quiet(material, 'blend_mode', unreal.BlendMode.BLEND_MASKED)
+        quiet(material, 'opacity_mask_clip_value', .333)
+        build_base(material, leaf_mask_from_uv=True, finish=dry_surface)
+        apply_season(material, 'jungle-canopy')
+    if graph.errors:
+        raise RuntimeError(str(graph.errors))
+
+
 def finish(material, texture, relief_map, asset, description, shader, bark):
+    if asset == 'jungle-canopy':
+        _finish_jungle_canopy(material, texture, relief_map, description, shader)
+        return
     editing = unreal.MaterialEditingLibrary
     prop = unreal.MaterialProperty
     with batch(material) as graph:
@@ -73,7 +212,7 @@ def finish(material, texture, relief_map, asset, description, shader, bark):
         transmission = next(node for node in expressions if isinstance(node, unreal.MaterialExpressionCustom)
                             and node.get_editor_property('description') == 'Only leaves transmit light')
         bind(material, transmission, 'Blade', detail, 'RGB')
-        gain = '.46' if asset == 'jungle-canopy' else '.74'
+        gain = '.74'
         if asset in ('red-spire', 'red-fir', 'red-snag'):
             bind(material, transmission, 'Sky', visibility, '')
             quiet(transmission, 'code',
@@ -121,14 +260,7 @@ float inv=rsqrt(max(max(dot(A,A),dot(B,B)),1e-16));
 float3 Fold=(A*(Blade.r-.5)+B*(Blade.g-.5))*sign(D)*inv*2.05;
 return normalize(N+(UV.x<1.5 ? Fold : GRAIN));
 """.replace("GRAIN", grain))
-        if asset == 'jungle-canopy':
-            # UV3 carries baked sky access through the umbrella at every level.
-            occlusion = custom(material, 'Shelter beneath the umbrella',
-                               'return UV.x<1.5 ? lerp(.15,.48,smoothstep(.06,.72,Sky.x)) : .32;',
-                               [('Sky', visibility, ''), ('UV', uv, '')],
-                               unreal.CustomMaterialOutputType.CMOT_FLOAT1)
-            assert editing.connect_material_property(occlusion, '', prop.MP_AMBIENT_OCCLUSION)
-        elif asset in ('red-spire', 'red-fir', 'red-snag'):
+        if asset in ('red-spire', 'red-fir', 'red-snag'):
             # UV3.y carries baked 2-BVH hemisphere shelter; wood also folds in mip-filtered BarkMap.b
             # crevice occlusion so fibrous fissures read clearly in open shade without shimmering.
             occ_inputs = [('Sky', visibility, ''), ('UV', uv, '')]

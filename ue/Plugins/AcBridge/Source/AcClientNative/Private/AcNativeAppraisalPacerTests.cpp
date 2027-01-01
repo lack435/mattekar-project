@@ -71,6 +71,11 @@ struct TAcNativeSessionWorkerTestAccess<struct FAcNativeAppraisalPacerTestTag>
 		return Worker.SubmitPluginAppraise(ObjectId, Now);
 	}
 
+	static EAcNativeGameplayResult RequestModAppraiseAt(FAcNativeSessionWorker& Worker, uint32 ObjectId, double Now)
+	{
+		return Worker.RequestAppraiseAt(ObjectId, true, false, false, Now, /*bMod=*/true);
+	}
+
 	static void PumpGameplayAt(FAcNativeSessionWorker& Worker, double Now)
 	{
 		Worker.PumpGameplay(Now);
@@ -452,6 +457,25 @@ bool FAcNativeAppraisalPacerWorkerTest::RunTest(const FString&)
 		Route::Inbound(*Worker, {0xF7B0, Route::Player, 9, 0x00C9, 0x80000203u, 1, 0});
 		Access::PumpGameplayAt(*Worker, 100.0 + 2.0 * Interval);
 		TestTrue(TEXT("plugin goes out at 101.2"), ReadAppraiseObjectId(*Peer, Id) && Id == 0x80000204u);
+
+		// #10582: RequestModAppraiseAt uses Plugin priority (behind Player) and leaves player/admin timestamps untouched.
+		const double LastPlayerBefore = Worker->GetLastPlayerCommandSeconds();
+		const double LastAdminBefore = Worker->GetLastAdminTargetSeconds();
+		TestEqual(TEXT("mod appraise queues on Classic GDL"),
+			Access::RequestModAppraiseAt(*Worker, 0x80000206u, 101.3), EAcNativeGameplayResult::Queued);
+		TestEqual(TEXT("mod appraise leaves player command timestamp untouched"),
+			Worker->GetLastPlayerCommandSeconds(), LastPlayerBefore);
+		TestEqual(TEXT("mod appraise leaves admin target timestamp untouched"),
+			Worker->GetLastAdminTargetSeconds(), LastAdminBefore);
+		TestEqual(TEXT("player examine queues ahead of mod appraise"),
+			Access::RequestAppraiseAt(*Worker, 0x80000207u, false, false, 101.4), EAcNativeGameplayResult::Queued);
+		Access::PumpGameplayAt(*Worker, 100.0 + 3.0 * Interval);
+		TestTrue(TEXT("player examine beats mod appraise on Classic GDL"),
+			ReadAppraiseObjectId(*Peer, Id) && Id == 0x80000207u);
+		Route::Inbound(*Worker, {0xF7B0, Route::Player, 10, 0x00C9, 0x80000207u, 1, 0});
+		Access::PumpGameplayAt(*Worker, 100.0 + 4.0 * Interval);
+		TestTrue(TEXT("mod appraise goes out on next slot"),
+			ReadAppraiseObjectId(*Peer, Id) && Id == 0x80000206u);
 
 		// Queue another item then reset character (logoff / character switch): nothing stale goes out.
 		TestTrue(TEXT("item queued before logoff"),

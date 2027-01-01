@@ -290,6 +290,7 @@ struct FAcWorldStreamerState
 	mutable uint32 SceneActorsByModelSource = 0;
 	TMap<uint32, FAcPendingSceneBuild> PendingSceneBuilds;
 	TMap<uint32, uint64> SceneSetupMeshGenerations;
+	bool bWeddingGardenTrial = false;
 
 	/** landblock word (0xXXYY) -> its procedural scenery (trees/clutter), from
 	 *  Content/AcAssets/landblock_scenery.json. Ordinary static scenery remains instanced (HISM);

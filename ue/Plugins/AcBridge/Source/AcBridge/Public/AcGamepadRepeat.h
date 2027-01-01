@@ -31,3 +31,18 @@ private:
 	FKey Held;
 	FAcGamepadRepeat Repeat;
 };
+
+/** A stick whose two ways do different things, so only one counts at a time (#10636). */
+class FAcStickAxis final
+{
+public:
+	/**
+	 * Stick, past its dead zone, with only the way pushed left in it. The first clear way holds until the stick is back
+	 * in the middle or well past the diagonal; a push between the two is neither until it leans.
+	 */
+	FVector2D Update(const FVector2D& Stick);
+
+private:
+	enum class EHeld : uint8 { None, Across, Upright };
+	EHeld Held = EHeld::None;
+};

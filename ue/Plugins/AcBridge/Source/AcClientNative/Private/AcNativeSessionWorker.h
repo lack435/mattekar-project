@@ -37,6 +37,7 @@
 #include "AcNativeHiddenWatch.h"
 #include "AcNativeMotionStallWatch.h"
 #include "AcNativeOldGdlCheck.h"
+#include "AcNativeScriptSoundQueue.h"
 #include "AcNativeSessionTypes.h"
 #include "AcNativeStartupDiagnostics.h"
 #include "AcNativeTeleportHold.h"
@@ -219,8 +220,10 @@ public:
 	EAcNativeGameplayResult RequestTrade(const FAcNativeTradeCommand& Command);
 	EAcNativeGameplayResult RequestInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId);
 	bool TakeInventoryResult(FAcNativeInventoryResult& Out);
-	EAcNativeGameplayResult RequestAppraise(uint32 ObjectId, bool bBackground = false, bool bHoldAdminTarget = false,
-		bool bHover = false);
+	EAcNativeOpenContainerCheck CheckOpenContainer(uint32 ObjectId, FString& OutReason) const;
+	EAcNativeGameplayResult RequestAppraise(uint32 ObjectId, bool bBackground = false, bool bHoldAdminTarget = false, bool bHover = false, bool bMod = false);
+	bool IsObjectKnown(uint32 ObjectId) const;
+	TSharedPtr<const FAcNativeAppraisal, ESPMode::ThreadSafe> FindAppraisal(uint32 ObjectId) const;
 	EAcNativeAppraisalDispatch GetAppraisalDispatch(uint32 ObjectId, double AfterSeconds, double& OutSentAtSeconds) const;
 	double GetLastPlayerCommandSeconds() const;
 	double GetLastAdminTargetSeconds() const;
@@ -322,8 +325,7 @@ private:
 	bool Send(uint16 Queue, std::vector<uint8_t> Bytes);
 	bool SendGameAction(uint32 Sequence, std::vector<uint8_t> Bytes);
 	bool SendAppraise(uint32 ObjectId);
-	EAcNativeGameplayResult RequestAppraiseAt(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget, bool bHover,
-		double Now);
+	EAcNativeGameplayResult RequestAppraiseAt(uint32 ObjectId, bool bBackground, bool bHoldAdminTarget, bool bHover, double Now, bool bMod = false);
 	bool SubmitPluginAppraise(uint32 ObjectId, double Now);
 	void PumpAppraisals(double Now);
 	bool SendAbandonContract(uint32 ContractId);
@@ -674,6 +676,8 @@ private:
 	bool ChangeSelectionLocked(uint32 ObjectId);
 	void LoseSelectionLocked();
 	void PumpSelectionRangeLocked(double Now, bool bInPortal);
+	/** Transport thread, under UpdateMutex: log each selection made since the last pump. */
+	void PumpSelectionLogLocked();
 	void ObserveCombatAutoTargetLocked(const AcCore::FInboundMessage& Message, double Now);
 	void ConfirmCombatTargetDeathLocked(uint32 ObjectId, const TCHAR* Source, double Now);
 	/** The creature an outgoing hit or a killer's line names, or 0. Call it once for each message. */
@@ -1197,6 +1201,8 @@ private:
 	bool bPendingExternalClose = false;
 	bool bCreateShortcutAfterPickup = false; // transport thread, tied to PendingInventoryItem
 	uint32 SelectedObjectId = 0;
+	/** Selections not yet logged: their line needs the land the transport thread owns (#10641). UpdateMutex. */
+	TArray<uint32> UnloggedSelections;
 	// Retail's one-slot selection history: the object the last selection change replaced (#5765). UpdateMutex.
 	uint32 PreviousSelectedObjectId = 0;
 	/** The selection while the gamepad's use button looks past it (#9506): what it picked itself, or a corpse it opened; else 0. */
@@ -1247,36 +1253,17 @@ private:
 	// UpdateMutex: the server's sounds as the bridge's sound ring carries them (#5819), with this session's epoch.
 	AcSoundEvents SoundEvents = MakeSoundRing();
 	AcCore::FObjectPosition OriginalViewSoundListener{}; // UpdateMutex; zero cell uses the player.
-	struct FQueuedSoundScript
-	{
-		uint32 Id = 0;
-		double StartTime = 0.0;
-		double EndTime = 0.0;
-		size_t NextHook = 0;
-	};
-	struct FDelayedSoundScript
-	{
-		uint32 Id = 0;
-		double ReadyTime = 0.0;
-	};
-	struct FScriptSoundQueue
-	{
-		uint16 Instance = 0;
-		uint32 DefaultSetupId = 0;
-		TArray<FQueuedSoundScript> Scripts;
-		TArray<FDelayedSoundScript> Calls;
-	};
-	void AppendSoundScript(FScriptSoundQueue& Queue, uint32 ScriptId, double Now);
-	void AdvanceSoundScripts(FScriptSoundQueue& Queue, uint32 ObjectId, double Now,
+	void AppendSoundScript(FAcNativeScriptSoundQueue& Queue, uint32 ScriptId, double Now);
+	void AdvanceSoundScripts(FAcNativeScriptSoundQueue& Queue, uint32 ObjectId, double Now,
 		const AcCore::FDatPlacedSound* LocalPlacement = nullptr);
 	struct FLocalPlacementSoundQueue
 	{
 		AcCore::FDatPlacedSound Placement;
-		FScriptSoundQueue Queue;
+		FAcNativeScriptSoundQueue Queue;
 	};
 	TOptional<uint32> LocalSoundScopeCell;
 	TMap<uint64, FLocalPlacementSoundQueue> LocalPlacementSoundQueues;
-	TMap<uint32, FScriptSoundQueue> ScriptSoundQueues;
+	TMap<uint32, FAcNativeScriptSoundQueue> ScriptSoundQueues;
 	TMap<uint32, AcCore::FDatSoundScript> ScriptSoundPrograms;
 	TMap<uint32, bool> AudibleScriptRoots;
 	TSet<uint32> NewPlacedScriptOwners;
@@ -1492,8 +1479,7 @@ private:
 	TArray<FAcNativeUiEvent> UiEvents;
 	uint32 UiEventSequence = 0;
 	mutable uint32 UiReadSequence = 0; // UpdateMutex: the newest event a reader has taken
-	// UpdateMutex (#5871): the server text that arrived while entering (the MOTD), in order, until the entry finishes;
-	// where this entry's events start; and whether the first read after it has yet to start there.
+	// UpdateMutex (#5871): server MOTD text arriving while entering, in order, until entry finishes.
 	TArray<FAcNativeGameplayText> EntryText;
 	uint32 UiEntrySequence = 0;
 	mutable bool bEntryReplayPending = false;

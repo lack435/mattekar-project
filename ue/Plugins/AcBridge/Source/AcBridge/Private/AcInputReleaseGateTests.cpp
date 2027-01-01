@@ -37,6 +37,8 @@ bool FAcInputStaleKeyReleaseGateTest::RunTest(const FString& Parameters)
 	}
 	TStrongObjectPtr<UAcBridgeInput> Input(NewObject<UAcBridgeInput>());
 	Access::SetBoundPlayerController(*Input, Controller);
+	// Out of it a pad's buttons are the menus' (#9506).
+	Access::SetInWorld(*Input, true);
 	// A bound key nobody holds at the test machine's keyboard.
 	const FKey Key = EKeys::LeftAlt;
 	Access::AddBinding(*Input, TEXT("move.forward"), Key);

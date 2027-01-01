@@ -66,11 +66,17 @@ public:
 
 	/** Toggles the panels for the session (ac.Rynth.Panels); /rui in chat comes here. */
 	static void TogglePanels();
+	/**
+	 * #10611: target Rynth panel scale for a viewport of AreaPixels: the DPI curve's own scale (UI Scale 100%
+	 * on this screen, independent of Mattekar's UI Scale) times RynthWindowSize.
+	 */
+	static float ComputeUiScale(const FIntPoint& AreaPixels, float RynthWindowSize);
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAcRynthPanelsWindowOrderTest;
 	friend class FAcRynthPanelsStalledHostTest;
+	friend class FAcRynthPanelsDragAt200PercentTest;
 #endif
 	void TakeUpdates(class FAcNativeSession& Session);
 	void ApplyTexture(const AcCore::RynthLink::FUiTexture& Texture);

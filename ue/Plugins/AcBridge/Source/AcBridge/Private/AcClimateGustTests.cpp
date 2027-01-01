@@ -7,7 +7,12 @@
 #include "Util/AcWeatherMath.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcFrameContext.h"
+#include "AcWeatherDomain.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/UObjectGlobals.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcClimateGustTest, "AcBridge.Weather.ClimateGust",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -248,6 +253,140 @@ bool FAcCloudTravelSpeedTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("More wind never slows the clouds"), Speed(Step * 0.01f) > Speed((Step - 1) * 0.01f));
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcWeatherOffCloudWindTest, "AcBridge.Weather.WeatherOffCloudWind",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcWeatherOffCloudWindTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FStubPresentationProvider final : IAcPresentationFrameProvider
+	{
+		TSharedPtr<FAcCoherentPresentationFrameV1, ESPMode::ThreadSafe> Frame =
+			MakeShared<FAcCoherentPresentationFrameV1, ESPMode::ThreadSafe>();
+		TSharedPtr<FWorldPresentationContextV1, ESPMode::ThreadSafe> WorldCtx =
+			MakeShared<FWorldPresentationContextV1, ESPMode::ThreadSafe>();
+		TSharedPtr<const FAcCoherentPresentationFrameV1, ESPMode::ThreadSafe> GetPresentationFrame() const override { return Frame; }
+		TSharedPtr<const FWorldPresentationContextV1, ESPMode::ThreadSafe> GetWorldPresentationContext() const override { return WorldCtx; }
+	};
+
+	IConsoleVariable* const ForceStrengthVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.weather.ForceWindStrength"));
+	IConsoleVariable* const ForceHeadingVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.weather.ForceWindHeading"));
+	IConsoleVariable* const VelXVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.WindVelocityX"));
+	IConsoleVariable* const VelYVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.WindVelocityY"));
+	if (!TestNotNull(TEXT("ac.weather.ForceWindStrength exists"), ForceStrengthVar) ||
+		!TestNotNull(TEXT("ac.weather.ForceWindHeading exists"), ForceHeadingVar))
+	{
+		return false;
+	}
+	const auto SetBy = [](IConsoleVariable* Var)
+	{
+		return static_cast<EConsoleVariableFlags>(Var->GetFlags() & ECVF_SetByMask);
+	};
+	const float SavedStrength = ForceStrengthVar->GetFloat();
+	const EConsoleVariableFlags SavedStrengthSetBy = SetBy(ForceStrengthVar);
+	const float SavedHeading = ForceHeadingVar->GetFloat();
+	const EConsoleVariableFlags SavedHeadingSetBy = SetBy(ForceHeadingVar);
+	const float SavedVelX = VelXVar ? VelXVar->GetFloat() : 0.0f;
+	const float SavedVelY = VelYVar ? VelYVar->GetFloat() : 0.0f;
+	const EConsoleVariableFlags SavedVelXSetBy = VelXVar ? SetBy(VelXVar) : ECVF_SetByCode;
+	const EConsoleVariableFlags SavedVelYSetBy = VelYVar ? SetBy(VelYVar) : ECVF_SetByCode;
+	ON_SCOPE_EXIT
+	{
+		ForceStrengthVar->Set(SavedStrength, SavedStrengthSetBy);
+		ForceHeadingVar->Set(SavedHeading, SavedHeadingSetBy);
+		if (VelXVar) { VelXVar->Set(SavedVelX, SavedVelXSetBy); }
+		if (VelYVar) { VelYVar->Set(SavedVelY, SavedVelYSetBy); }
+	};
+	ForceStrengthVar->Set(-1.0f, SavedStrengthSetBy);
+	ForceHeadingVar->Set(-1.0f, SavedHeadingSetBy);
+
+	FStubPresentationProvider Provider;
+	FAcFrameContextV2 Ctx;
+	Ctx.PresentationProvider.Provider = &Provider;
+
+	FAcWeatherProfile Storm;
+	Storm.Kind = EAcWeatherKind::Rain;
+	Storm.RainIntensity = 1.0f;
+	Storm.bStormCapable = true;
+
+	const auto StepWind = [&Ctx](UAcWeatherDomain& Weather, const FAcWeatherProfile& Profile,
+		bool bEnabled, bool bBreezeAllowed, bool bCloudWindAllowed)
+	{
+		for (int32 Index = 0; Index < 400; ++Index)
+		{
+			Weather.UpdateWind(Ctx, Profile, bEnabled, bBreezeAllowed, bCloudWindAllowed, 0.1f);
+		}
+	};
+
+	// Weather effects off (or Disable Most Weather Effects): calm dry cloud wind (0.35), zero ground wind,
+	// even when the retail profile is a storm and the climate has a dust override.
+	UAcWeatherDomain* OffDomain = NewObject<UAcWeatherDomain>();
+	OffDomain->ClimateWindStrength = 0.9f;
+	StepWind(*OffDomain, Storm, false, false, true);
+	TestEqual(TEXT("Weather off settles cloud wind to calm dry strength"),
+		static_cast<float>(OffDomain->GetCloudWind().Size()), AcWeatherMath::CalmCloudStrength, 0.001f);
+	TestEqual(TEXT("Weather off keeps weather wind at zero"),
+		static_cast<float>(OffDomain->GetWeatherWind().Size()), 0.0f, 0.0001f);
+	TestEqual(TEXT("Weather off keeps surface wind at zero"),
+		static_cast<float>(OffDomain->GetSurfaceWind().Size()), 0.0f, 0.0001f);
+
+	// Keep-still case 1: ForceWindStrength 0 stops clouds even while visible with weather off.
+	ForceStrengthVar->Set(0.0f, SavedStrengthSetBy);
+	StepWind(*OffDomain, Storm, false, false, true);
+	TestEqual(TEXT("ForceWindStrength 0 stills cloud wind with weather off"),
+		static_cast<float>(OffDomain->GetCloudWind().Size()), 0.0f, 0.0001f);
+	TestEqual(TEXT("ForceWindStrength 0 keeps weather wind at zero"),
+		static_cast<float>(OffDomain->GetWeatherWind().Size()), 0.0f, 0.0001f);
+	TestEqual(TEXT("ForceWindStrength 0 keeps surface wind at zero"),
+		static_cast<float>(OffDomain->GetSurfaceWind().Size()), 0.0f, 0.0001f);
+
+	// Keep-still case 2: clouds hidden (ac.weather.Enabled 0 or ac.Clouds 0) zeroes cloud wind immediately.
+	ForceStrengthVar->Set(-1.0f, SavedStrengthSetBy);
+	StepWind(*OffDomain, Storm, false, false, true);
+	TestTrue(TEXT("Cloud wind resumes before testing hidden gate"), OffDomain->GetCloudWind().Size() > 0.3);
+	OffDomain->UpdateWind(Ctx, Storm, false, false, false, 0.1f);
+	TestEqual(TEXT("Hidden clouds (ac.weather.Enabled 0) zero cloud wind"),
+		static_cast<float>(OffDomain->GetCloudWind().Size()), 0.0f, 0.0001f);
+	TestEqual(TEXT("Hidden clouds keep weather wind at zero"),
+		static_cast<float>(OffDomain->GetWeatherWind().Size()), 0.0f, 0.0001f);
+	TestEqual(TEXT("Hidden clouds keep surface wind at zero"),
+		static_cast<float>(OffDomain->GetSurfaceWind().Size()), 0.0f, 0.0001f);
+
+	// Enclosed interior with Disable Most Weather Effects: dungeon breeze still drives SurfaceWind while
+	// WeatherWind stays zero and CloudWind holds the calm dry speed.
+	Provider.WorldCtx->bEnclosedInteriorKnown = true;
+	UAcWeatherDomain* DungeonDomain = NewObject<UAcWeatherDomain>();
+	StepWind(*DungeonDomain, Storm, false, true, true);
+	TestEqual(TEXT("Enclosed interior with weather off keeps weather wind at zero"),
+		static_cast<float>(DungeonDomain->GetWeatherWind().Size()), 0.0f, 0.0001f);
+	TestTrue(TEXT("Enclosed interior keeps dungeon surface breeze"),
+		DungeonDomain->GetSurfaceWind().Size() > 0.1);
+	TestEqual(TEXT("Enclosed interior with weather off keeps calm cloud wind"),
+		static_cast<float>(DungeonDomain->GetCloudWind().Size()), AcWeatherMath::CalmCloudStrength, 0.001f);
+	Provider.WorldCtx->bEnclosedInteriorKnown = false;
+
+	// Weather effects on remains unchanged: full storm drives ground and cloud wind to 1.0.
+	UAcWeatherDomain* OnDomain = NewObject<UAcWeatherDomain>();
+	StepWind(*OnDomain, Storm, true, true, true);
+	TestEqual(TEXT("Weather on storm drives weather wind to 1.0"),
+		static_cast<float>(OnDomain->GetWeatherWind().Size()), 1.0f, 0.001f);
+	TestEqual(TEXT("Weather on storm drives surface wind to 1.0"),
+		static_cast<float>(OnDomain->GetSurfaceWind().Size()), 1.0f, 0.001f);
+	TestEqual(TEXT("Weather on storm drives cloud wind to 1.0"),
+		static_cast<float>(OnDomain->GetCloudWind().Size()), 1.0f, 0.001f);
+
+	// Sub-millimetre/s residual cloud velocity snaps cleanly to exact 0.0 in the renderer CVars.
+	if (VelXVar && VelYVar)
+	{
+		OnDomain->ApplyCloudWindVelocity(FVector2D(100.0, 50.0));
+		OnDomain->ApplyCloudWindVelocity(FVector2D(0.04, 0.02));
+		TestEqual(TEXT("Tiny cloud velocity tail snaps WindVelocityX to 0"), VelXVar->GetFloat(), 0.0f, 0.0f);
+		TestEqual(TEXT("Tiny cloud velocity tail snaps WindVelocityY to 0"), VelYVar->GetFloat(), 0.0f, 0.0f);
+	}
+
 	return true;
 }
 #endif

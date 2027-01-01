@@ -116,9 +116,11 @@ public:
 	void SetTabStepKeyLabels(const FText& PreviousKey, const FText& NextKey);
 	/**
 	 * #10473: whether the character knows a spell to put here (asked each frame), and the player's spellbook key (empty:
-	 * none). While they do and no tab holds a spell, the spell bar says where its spells come from.
+	 * none). While they do and no tab holds a spell, the spell bar says where its spells come from. Way: how that key,
+	 * or a gamepad's button, goes there (#10638).
 	 */
-	void SetSpellTip(bool bKnowsSpells, const FText& SpellbookKey);
+	enum class ESpellbookWay : uint8 { Key, PadButton, PadWheel };
+	void SetSpellTip(bool bKnowsSpells, const FText& SpellbookKey, ESpellbookWay Way = ESpellbookWay::Key);
 	/** #2536: whether the spell arrows show (the element option `arrows`). */
 	bool AreSpellArrowsShown() const;
 	/**
@@ -464,6 +466,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<USizeBox> SpellTipBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpellTipText = nullptr;
 	FText SpellTipKey;
+	ESpellbookWay SpellTipWay = ESpellbookWay::Key;
 	bool bSpellTipKnowsSpells = false;
 	bool bNoTabHasSpells = false;
 	/**

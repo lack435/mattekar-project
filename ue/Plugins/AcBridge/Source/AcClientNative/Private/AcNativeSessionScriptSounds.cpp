@@ -75,7 +75,7 @@ void FAcNativeSessionWorker::StartPlacedScriptSoundsLocked(uint32 ObjectId, doub
 	}
 	const uint16 Instance = Owner.Physics.Timestamps[8];
 	const uint32 SetupId = Owner.Physics.SetupId;
-	if (const FScriptSoundQueue* Current = ScriptSoundQueues.Find(ObjectId); Current && Current->DefaultSetupId)
+	if (const FAcNativeScriptSoundQueue* Current = ScriptSoundQueues.Find(ObjectId); Current && Current->DefaultSetupId)
 	{
 		if (Current->Instance == Instance && Current->DefaultSetupId == SetupId)
 		{
@@ -93,7 +93,7 @@ void FAcNativeSessionWorker::StartPlacedScriptSoundsLocked(uint32 ObjectId, doub
 
 void FAcNativeSessionWorker::QueueScriptSoundsLocked(uint32 ObjectId, uint16 Instance, uint32 ScriptId, double Now)
 {
-	FScriptSoundQueue& Queue = ScriptSoundQueues.FindOrAdd(ObjectId);
+	FAcNativeScriptSoundQueue& Queue = ScriptSoundQueues.FindOrAdd(ObjectId);
 	if (Queue.Instance != Instance)
 	{
 		Queue = {};
@@ -102,7 +102,7 @@ void FAcNativeSessionWorker::QueueScriptSoundsLocked(uint32 ObjectId, uint16 Ins
 	AppendSoundScript(Queue, ScriptId, Now);
 }
 
-void FAcNativeSessionWorker::AppendSoundScript(FScriptSoundQueue& Queue, uint32 ScriptId, double Now)
+void FAcNativeSessionWorker::AppendSoundScript(FAcNativeScriptSoundQueue& Queue, uint32 ScriptId, double Now)
 {
 	const AcCore::FDatSoundScript& Program = LoadScriptSoundProgram(ScriptId);
 	if (Queue.Scripts.Num() >= MaximumSoundScriptsPerOwner || (Program.Hooks.empty() && Program.Length <= 0.0))
@@ -114,13 +114,13 @@ void FAcNativeSessionWorker::AppendSoundScript(FScriptSoundQueue& Queue, uint32 
 	Queue.Scripts.Add({ScriptId, Start, Start + Program.Length, 0});
 }
 
-void FAcNativeSessionWorker::AdvanceSoundScripts(FScriptSoundQueue& Queue, uint32 ObjectId, double Now,
+void FAcNativeSessionWorker::AdvanceSoundScripts(FAcNativeScriptSoundQueue& Queue, uint32 ObjectId, double Now,
 	const AcCore::FDatPlacedSound* LocalPlacement)
 {
 	// Bound malformed immediate cycles without limiting the number of repeats of a timed loop.
 	for (int32 Step = 0; Step < MaximumSoundScriptStepsPerUpdate && !Queue.Scripts.IsEmpty(); ++Step)
 	{
-		FQueuedSoundScript& Script = Queue.Scripts[0];
+		FAcNativeQueuedSoundScript& Script = Queue.Scripts[0];
 		const AcCore::FDatSoundScript& Program = ScriptSoundPrograms.FindChecked(Script.Id);
 		if (Script.NextHook == Program.Hooks.size())
 		{
@@ -157,7 +157,7 @@ void FAcNativeSessionWorker::AdvanceSoundScripts(FScriptSoundQueue& Queue, uint3
 		}
 	}
 	// Retail advances delayed calls after the current update's hooks.
-	Queue.Calls.RemoveAll([this, &Queue, Now](const FDelayedSoundScript& Call)
+	Queue.Calls.RemoveAll([this, &Queue, Now](const FAcNativeDelayedSoundScript& Call)
 	{
 		if (Now < Call.ReadyTime)
 		{
@@ -178,7 +178,7 @@ void FAcNativeSessionWorker::PlayDueScriptSoundsLocked(double Now)
 	NewPlacedScriptOwners.Reset();
 	for (auto It = ScriptSoundQueues.CreateIterator(); It; ++It)
 	{
-		FScriptSoundQueue& Queue = It.Value();
+		FAcNativeScriptSoundQueue& Queue = It.Value();
 		const auto Owner = WorldState.GetObjects().find(It.Key());
 		if (Owner == WorldState.GetObjects().end() || Owner->second.Description.Physics.Timestamps[8] != Queue.Instance ||
 			(Queue.DefaultSetupId && !IsPlacedSoundScriptOwner(WorldState, Owner->second.Description)))

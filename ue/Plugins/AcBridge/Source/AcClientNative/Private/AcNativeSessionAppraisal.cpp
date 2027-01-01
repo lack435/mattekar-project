@@ -11,6 +11,21 @@ EAcNativeGameplayResult FAcNativeSession::RequestAppraise(uint32 ObjectId, bool 
 	return Worker ? Worker->RequestAppraise(ObjectId, bBackground, bHoldAdminTarget, bHover) : EAcNativeGameplayResult::Unavailable;
 }
 
+EAcNativeGameplayResult FAcNativeSession::RequestModAppraise(uint32 ObjectId)
+{
+	return Worker ? Worker->RequestAppraise(ObjectId, /*bBackground=*/true, /*bHoldAdminTarget=*/false, /*bHover=*/false, /*bMod=*/true) : EAcNativeGameplayResult::Unavailable;
+}
+
+bool FAcNativeSession::IsObjectKnown(uint32 ObjectId) const
+{
+	return Worker && Worker->IsObjectKnown(ObjectId);
+}
+
+TSharedPtr<const FAcNativeAppraisal, ESPMode::ThreadSafe> FAcNativeSession::FindAppraisal(uint32 ObjectId) const
+{
+	return Worker ? Worker->FindAppraisal(ObjectId) : nullptr;
+}
+
 EAcNativeAppraisalDispatch FAcNativeSession::GetAppraisalDispatch(uint32 ObjectId, double AfterSeconds,
 	double& OutSentAtSeconds) const
 {
@@ -18,13 +33,31 @@ EAcNativeAppraisalDispatch FAcNativeSession::GetAppraisalDispatch(uint32 ObjectI
 }
 
 EAcNativeGameplayResult FAcNativeSessionWorker::RequestAppraise(uint32 ObjectId, bool bBackground,
-	bool bHoldAdminTarget, bool bHover)
+	bool bHoldAdminTarget, bool bHover, bool bMod)
 {
-	return RequestAppraiseAt(ObjectId, bBackground, bHoldAdminTarget, bHover, FPlatformTime::Seconds());
+	return RequestAppraiseAt(ObjectId, bBackground, bHoldAdminTarget, bHover, FPlatformTime::Seconds(), bMod);
+}
+
+bool FAcNativeSessionWorker::IsObjectKnown(uint32 ObjectId) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	return Update.Phase == EAcNativeSessionPhase::InWorld && ObjectId != 0 &&
+		(FindSelectionDescriptionLocked(ObjectId) != nullptr || WorldState.IsItemOwned(ObjectId));
+}
+
+TSharedPtr<const FAcNativeAppraisal, ESPMode::ThreadSafe> FAcNativeSessionWorker::FindAppraisal(uint32 ObjectId) const
+{
+	FScopeLock Lock(&UpdateMutex);
+	if (Update.Phase != EAcNativeSessionPhase::InWorld || !ObjectId)
+	{
+		return nullptr;
+	}
+	const FAcNativeAppraisalRef* Found = RetainedAppraisals.Find(ObjectId);
+	return Found ? TSharedPtr<const FAcNativeAppraisal, ESPMode::ThreadSafe>(*Found) : nullptr;
 }
 
 EAcNativeGameplayResult FAcNativeSessionWorker::RequestAppraiseAt(uint32 ObjectId, bool bBackground,
-	bool bHoldAdminTarget, bool bHover, double Now)
+	bool bHoldAdminTarget, bool bHover, double Now, bool bMod)
 {
 	FScopeLock Lock(&UpdateMutex);
 	if (!ObjectId || bCloseRequested.load())
@@ -37,14 +70,19 @@ EAcNativeGameplayResult FAcNativeSessionWorker::RequestAppraiseAt(uint32 ObjectI
 		{
 			return EAcNativeGameplayResult::Unavailable;
 		}
-		GameplayCommands.NoteAppraise(bBackground, bHoldAdminTarget);
-		const EAcNativeAppraisePriority Priority = !bBackground
-			? EAcNativeAppraisePriority::Player
-			: (bHover ? EAcNativeAppraisePriority::Hover : EAcNativeAppraisePriority::Background);
+		if (!bMod)
+		{
+			GameplayCommands.NoteAppraise(bBackground, bHoldAdminTarget);
+		}
+		const EAcNativeAppraisePriority Priority = bMod
+			? EAcNativeAppraisePriority::Plugin
+			: (!bBackground
+				? EAcNativeAppraisePriority::Player
+				: (bHover ? EAcNativeAppraisePriority::Hover : EAcNativeAppraisePriority::Background));
 		return AppraisalPacer.Enqueue(ObjectId, Priority, Now)
 			? EAcNativeGameplayResult::Queued : EAcNativeGameplayResult::Busy;
 	}
-	return GameplayCommands.Enqueue(FAcNativeAppraiseCommand{ObjectId, bBackground, bHoldAdminTarget});
+	return GameplayCommands.Enqueue(FAcNativeAppraiseCommand{ObjectId, bBackground || bMod, !bMod && bHoldAdminTarget});
 }
 
 EAcNativeAppraisalDispatch FAcNativeSessionWorker::GetAppraisalDispatch(uint32 ObjectId, double AfterSeconds,

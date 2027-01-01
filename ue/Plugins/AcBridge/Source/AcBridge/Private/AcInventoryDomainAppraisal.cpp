@@ -17,6 +17,7 @@
 #include "AcMagicModel.h"
 #include "AcNativeSessionTypes.h"
 #include "AcTradeDomain.h"
+#include "AcUiAppraisals.h"
 #include "AcUiInventoryModel.h"
 #include "AcVendorWidget.h"
 #include "AcWorldTooltipDomain.h"
@@ -359,8 +360,15 @@ void UAcInventoryDomain::TickBackgroundAppraisal(FAcBridgeInputWriter* Writer, c
 			BackgroundAppraisal.DeferSubmission(Now);
 		}
 	}
-	else if (const uint32 Seq = Writer->RequestAppraisal(ObjectId); Seq != 0u)
+	else
 	{
-		BackgroundAppraisal.NoteSent(Iid, Seq, Now);
+		const UAcUiAppraisals* ModAppraisal = Subsystem ? Subsystem->GetDomain<UAcUiAppraisals>() : nullptr;
+		if ((!ModAppraisal || !ModAppraisal->IsRetailAppraisalAckPending()))
+		{
+			if (const uint32 Seq = Writer->RequestAppraisal(ObjectId); Seq != 0u)
+			{
+				BackgroundAppraisal.NoteSent(Iid, Seq, Now);
+			}
+		}
 	}
 }

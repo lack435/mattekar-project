@@ -280,12 +280,14 @@ void UAcInventoryDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 			Result.Action = Model->GetPendingAction();
 			Result.State = static_cast<int32>(NativeResult.State);
 			Result.Error = static_cast<int32>(NativeResult.Error);
+			Result.SourceIid = Model->GetPendingSourceIid();
 			if (Result.Action == AC_INVENTORY_ACTION_GIVE ||
 				Result.Action == AC_INVENTORY_ACTION_USE_SOURCE_ON_TARGET)
 			{
 				Result.TargetIid = Model->GetPendingTargetIid();
 			}
 			Result.NativeError = static_cast<int32>(NativeResult.ServerError);
+			Result.Reason = MoveTemp(NativeResult.Reason);
 			Result.ObservedVendorGeneration = NativeResult.VendorGeneration;
 			if (NativeResult.Error != AC_INVENTORY_ERROR_NONE)
 			{

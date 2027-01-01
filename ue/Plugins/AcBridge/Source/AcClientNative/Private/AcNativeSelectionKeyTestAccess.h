@@ -9,6 +9,7 @@
 #include "AcNativeUiEvent.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeLock.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 
@@ -316,6 +317,12 @@ struct TAcNativeSessionWorkerTestAccess<FAcNativeSelectionKeyTestAccessTag>
 	static void PumpCombatAutoTarget(FAcNativeSessionWorker& Worker, double Now, bool bInPortal = false)
 	{
 		Worker.PumpCombatAutoTargetLocked(Now, bInPortal);
+	}
+
+	static void PumpSelectionLog(FAcNativeSessionWorker& Worker)
+	{
+		FScopeLock Lock(&Worker.UpdateMutex);
+		Worker.PumpSelectionLogLocked();
 	}
 
 	static void PumpRange(FAcNativeSessionWorker& Worker, double Now)

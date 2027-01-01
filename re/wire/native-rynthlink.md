@@ -208,16 +208,21 @@ sends the player's input back.
   windows, below notifications, Edit HUD, menus and shells) on a press over an exposed Rynth panel, and
   lowered again on a press over a Mattekar HUD panel or kit window. It sends `UI_VIEW` (the game
   viewport's pixels and DPI scale, visible or not) when it changes.
-- **Scale (#9815).** Rynth builds its font atlas at the scale it is sent and sends it as one RGBA
+- **Scale (#9815, #10611).** Rynth's panels scale independently of Mattekar's UI Scale: `UAcRynthPanelsDomain`
+  computes `View.Scale` from the viewport's DPI curve at UI Scale 100% multiplied by Settings > Interface >
+  **Rynth Window Size** (50% to 300% in 5% steps, default 100%, shown while RynthCore plugins are enabled or
+  connected). Rynth builds its font atlas at the scale it is sent and sends it as one RGBA
   `UI_TEXTURE`; one past the 16 MiB frame limit makes Rynth drop the client. With Rynth's own fonts the
   atlas is 6.6 MiB at scale 1, 13.3 at 1.5, 15.1 at 1.6 and 22.8 at 2 (4K); enlarged panel text adds to
-  it. The link (`SendUiView`) sends at most the scale that fits, over an area smaller by as much, and
-  converts both ways: vertices and clips come back in the player's pixels, the pointer and the camera's
-  size go out in Rynth's. The rest of the client sees only the player's pixels. The limit starts at 1.5.
-  Each atlas is measured and gives the next connection the scale that fills 90% of a frame; a
-  connection that ends before its atlas came lowers it by a third. The scale first shown holds for the
-  whole connection, since Rynth keeps its placed windows in pixels: a new DPI scale changes only the
-  magnification. The limit lasts for the process.
+  it. The link (`SendUiView`) clamps the connection scale to `[0.5, ConnectionUiScale]` (Rynth treats scales
+  outside `[0.5, 4.0]` as 1, and anything above `ConnectionUiScale` overflows a frame), sends an area
+  scaled by `1 / UiMagnification`, and converts both ways: vertices and clips come back in the player's
+  pixels, the pointer and the camera's size go out in Rynth's (and `CAMERA` is resent when `UI_VIEW`
+  changes so world-to-screen labels stay aligned). The rest of the client sees only the player's pixels.
+  The limit starts at 1.5. Each atlas is measured and gives the next connection the scale that fills 90%
+  of a frame; a connection that ends before its atlas came lowers it by a third. The scale first shown
+  holds for the whole connection, since Rynth keeps its placed windows in pixels: changing Rynth Window
+  Size or DPI applies at once through the magnification. The limit lasts for the process.
 - **Input.** A Slate input preprocessor routes mouse events according to window order: while a higher
   Mattekar surface covers the pointer (Settings/System Menu, a kit menu, Edit HUD, a popup window, or a
   HUD/kit window above resting panels), Rynth receives a hover-leave move once and never takes the press

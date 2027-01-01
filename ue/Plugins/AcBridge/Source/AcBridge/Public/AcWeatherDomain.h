@@ -258,6 +258,7 @@ private:
 	/** Anchor the fog's height at world zero, or at the player (ac.weather.FogFollowPlayer). */
 	void UpdateFogAnchor(bool bHavePlayer, double PlayerZ);
 	friend class FAcWeatherArrivalTest;
+	friend class FAcWeatherOffCloudWindTest;
 	/** Nobody sees the weather change in a character scene or behind portal space, so it is there at once (#9791). */
 	void UpdateTransitionSeconds(bool bCharacterScene);
 	void UpdateLightingOverlay(const FAcWeatherProfile& Profile, bool bVisible,
@@ -294,7 +295,8 @@ private:
 	TArray<FVector2D> DesertHeatCoordinates;
 	TArray<FLinearColor> DesertHeatSiteColors;
 	void UpdateShelter(const FAcFrameContextV2& Ctx, float Dt);
-	void UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeatherProfile& Profile, bool bEnabled, bool bBreezeAllowed, float Dt);
+	void UpdateWind(const FAcFrameContextV2& Ctx, const FAcWeatherProfile& Profile, bool bEnabled,
+		bool bBreezeAllowed, bool bCloudWindAllowed, float Dt);
 	void UpdateRoofHeightMask(const FAcFrameContextV2& Ctx, bool bRain);
 	/** Where the precipitation field and its roof/rain masks centre: the cinematic camera while it
 	 *  drives the view, else the player. Shelter and impacts stay on the player. */
@@ -440,7 +442,8 @@ private:
 	FVector2D SurfaceWind = FVector2D::ZeroVector;
 	// The weather's own wind, which the exterior atmosphere follows while a dungeon breeze owns SurfaceWind.
 	FVector2D WeatherWind = FVector2D::ZeroVector;
-	// Cloud-deck wind: matches WeatherWind outside snow climates, but keeps the unblended speed in snow (#9917).
+	// Cloud-deck wind: matches WeatherWind outside snow climates, keeps the unblended speed in snow (#9917),
+	// and keeps drifting at CalmCloudStrength when weather effects are off while clouds are drawn (#10621).
 	FVector2D CloudWind = FVector2D::ZeroVector;
 	// Preserve the spatial phase through temporary invalid/disabled weather. Zero
 	// wind suppresses motion; resuming must not restart the established gust field.

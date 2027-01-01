@@ -253,6 +253,8 @@ bool FAcFreeCameraViewKeyTest::RunTest(const FString&)
 #if WITH_EDITOR
 	Input->SetDiagnosticPlatformFocusOverride(true);
 #endif
+	// As Bind does: the pad's default buttons are laid before a key is pressed, not on the tick after it.
+	Access::FollowGamepadSwitch(*Input);
 	const int32 ToggleBinding = Access::AddBinding(*Input, Toggle, EKeys::G);
 	const int32 ForwardBinding = Access::AddBinding(*Input, TEXT("move.forward"), EKeys::W);
 

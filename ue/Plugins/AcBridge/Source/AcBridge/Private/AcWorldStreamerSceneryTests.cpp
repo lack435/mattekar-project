@@ -3,6 +3,7 @@
 #include "AcDungeonAmbientChannels.h"
 #include "AcWorldStreamer.h"
 #include "AcWorldStreamerHelpers.h"
+#include "MattekarRenditionSubsystem.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -377,6 +378,72 @@ bool FAcSceneryWinterBroadleafSplitTest::RunTest(const FString&)
 	TestTrue(TEXT("The leafy-only batch still carries its split flag"), Groups[2].bLeafySplitBatch);
 	TestEqual(TEXT("The leafy-only batch holds the sheltered tree"), Groups[2].Placements[0].PlacementId, 4u);
 	TestEqual(TEXT("The conifer keeps its placement"), Groups[3].Placements.Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAcDirectMeshPlacementVariantTest,
+	"Mattekar.WorldStreamer.DirectMeshPlacementVariant",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcDirectMeshPlacementVariantTest::RunTest(const FString&)
+{
+	using Plan = FMattekarRenditionProviderPlan;
+	constexpr uint32 ModelId = 0x01001234u;
+	constexpr EMattekarRenditionChoiceV1 Choice = EMattekarRenditionChoiceV1::Remastered;
+	// AC Portal GfxObj key, first unqualified and then with placement variant 1.
+	TArray<FMattekarRenditionProviderRecord> Providers;
+	for (int32 Variant = 0; Variant < 2; ++Variant)
+	{
+		FMattekarRenditionProviderRecord& Provider = Providers.AddDefaulted_GetRef();
+		Provider.TargetKey = {1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x34, 0x12, 0, 1};
+		if (Variant == 1)
+		{
+			Provider.TargetKey[6] = 1;
+			Provider.TargetKey.Append({0, 0, 0, 0, 1, 0, 0, 0});
+		}
+		Provider.Family = EMattekarRenditionFamily::WorldArt;
+		Provider.Rendition = Choice;
+		Provider.ExpectedClass = TEXT("/Script/Engine.StaticMesh");
+		Provider.ObjectPaths.Add(Variant == 0 ? TEXT("/Game/Test/A.A") : TEXT("/Game/Test/B.B"));
+		FMattekarRenditionProviderObject& Object = Provider.BundleObjects.AddDefaulted_GetRef();
+		Object.TargetKey = Provider.TargetKey;
+		Object.PayloadKey = Provider.TargetKey;
+		Object.ExpectedClass = Provider.ExpectedClass;
+		Object.ObjectPaths = Provider.ObjectPaths;
+		Object.bRequired = true;
+	}
+
+	TMap<FMattekarRenditionSetupMeshIndexKey, FMattekarRenditionProviderRecord> Index;
+	FString Error;
+	Plan::BuildAcPortalSetupMeshIndex(Providers, Index, Error);
+	TestTrue(TEXT("Unambiguous World Art providers"), Error.IsEmpty());
+	const uint32 Count = Plan::CountAcPortalSetupMeshVariants(Index, ModelId, Choice);
+	TestEqual(TEXT("Both direct mesh forms are indexed"), Count, 2u);
+	FMattekarRenditionAssetResolution Resolution;
+	TestTrue(TEXT("Unqualified mesh still resolves"),
+		Plan::ResolveAcPortalSetupMesh(Index, 1, ModelId, {}, Choice, Resolution));
+	TestEqual(TEXT("Canonical form unchanged"), Resolution.ObjectPath, Providers[0].ObjectPaths[0]);
+
+	TSet<FString> Paths;
+	for (const double X : {10.0, 30.0})
+	{
+		const TOptional<uint32> Variant = AcWorldStreamerPrivate::ChooseSceneryPlacementVariant(
+			0x33F4u, ModelId, FVector(X, 20.0, 0.0), Count);
+		TestTrue(TEXT("Placement resolves"),
+			Plan::ResolveAcPortalSetupMesh(Index, 1, ModelId, Variant, Choice, Resolution));
+		Paths.Add(Resolution.ObjectPath);
+	}
+	TestEqual(TEXT("Separate placements use different meshes"), Paths.Num(), 2);
+	uint32 SetupId = 0;
+	TOptional<uint32> PlacementVariant;
+	TestFalse(TEXT("Setup-only parsing still rejects direct meshes"),
+		Plan::ParseAcPortalSetupKey(Providers[1].TargetKey, SetupId, PlacementVariant));
+
+	// A Setup DID labelled as a GfxObj must never enter the World Art index.
+	Providers[1].TargetKey[13] = 2;
+	Plan::BuildAcPortalSetupMeshIndex(Providers, Index, Error);
+	TestEqual(TEXT("Mismatched direct mesh kind is ignored"), Index.Num(), 1);
 	return true;
 }
 

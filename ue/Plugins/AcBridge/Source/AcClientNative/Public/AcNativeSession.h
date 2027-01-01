@@ -135,8 +135,16 @@ public:
 	EAcNativeGameplayResult RequestAnimationEmote(uint32 Command);
 	EAcNativeGameplayResult RequestInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId = 0);
 	bool TakeInventoryResult(FAcNativeInventoryResult& Out);
+	/** #10610: whether ObjectId is a known, openable world container (not owned, not locked) for mod OpenContainer. */
+	EAcNativeOpenContainerCheck CheckOpenContainer(uint32 ObjectId, FString& OutReason) const;
 	EAcNativeGameplayResult RequestAppraise(uint32 ObjectId, bool bBackground = false, bool bHoldAdminTarget = false,
 		bool bHover = false);
+	/** #10582: background appraisal for UI mods; uses Plugin priority in the pacer and never selects or holds admin target. */
+	EAcNativeGameplayResult RequestModAppraise(uint32 ObjectId);
+	/** Whether the session currently knows ObjectId (in world, owned, open container, or active vendor stock). */
+	bool IsObjectKnown(uint32 ObjectId) const;
+	/** The latest retained native appraisal for ObjectId, or null when none is retained. */
+	TSharedPtr<const FAcNativeAppraisal, ESPMode::ThreadSafe> FindAppraisal(uint32 ObjectId) const;
 	/** Whether an appraisal for ObjectId (requested at or after AfterSeconds) is still waiting, has gone out, or neither. */
 	EAcNativeAppraisalDispatch GetAppraisalDispatch(uint32 ObjectId, double AfterSeconds, double& OutSentAtSeconds) const;
 	double GetLastPlayerCommandSeconds() const;

@@ -93,8 +93,12 @@ Start the editor and the mod appears in the Content Browser under its name.
      knows around the character (up to 240 m on native, cleared on portal and logoff), with
      getters **Is Loaded**, **Get Objects** and **Find Object** (returning false while not
      loaded), live **Distance** and **Relative** offsets as of the call, and events **On Object
-     Appeared**, **On Object Left**, **On Object Changed** and **On Loaded Changed**. Set
-     `MinUiModelVersion=18` for such a mod.
+     Appeared**, **On Object Left**, **On Object Changed** and **On Loaded Changed**. The first
+     getter call or event binding starts the gather, and **On Loaded Changed** tells you when
+     the list is ready. Binding any nearby event keeps the list alive until your panel is
+     destroyed; without a bound event, the list expires 5 seconds after the last getter call,
+     so a mod that polls on a slower timer should bind **On Loaded Changed** to keep it warm.
+     Set `MinUiModelVersion=18` for such a mod.
    - **Chat commands, local lines and system messages** (version 19): **Get Chat** lets your
      panel register its own slash commands (**Register Command** / **Unregister Command** /
      **Get Registered Commands**), write local-only lines prefixed `[Mod: <YourMod>]` into the
@@ -106,6 +110,35 @@ Start the editor and the mod appears in the Content Browser under its name.
      game/server commands or another mod's word, are never triggered by **Send Chat**, and are
      removed automatically when your panel closes or you log off. Set `MinUiModelVersion=19` for
      such a mod.
+   - **Background object appraisal** (version 20): **Get Appraisals** lets a mod call **Request**
+     for any item, container, corpse, vendor item or creature without changing the player's target
+     or opening a window, and read the full result (item properties, weapon/armor numbers, spells,
+     requirements, workmanship/material, creature level/attributes, and raw server properties by
+     numeric id via **Find Int Property** / **Find Float Property** / **Find String Property** /
+     **Find Bool Property** / **Find Int64 Property**) from **On Appraisal Finished** or **Get
+     Cached**. Every optional field or group has an explicit `b*Known` flag so unknown is never
+     mistaken for zero, requests share one server-paced queue that yields to the player's own
+     examine, and pending requests cancel automatically when your panel is destroyed. Set
+     `MinUiModelVersion=20` for such a mod.
+   - **World containers and taking items** (version 21): **Get Inventory** lets your mod open and
+     close corpses, chests, and storage containers without changing the player's target (**Open
+     Container**, **Close Container**), read the open container and its items including sub-packs
+     (**Get Open Container**, **Get Container Contents**, **Find Container Item**, returning false
+     while not loaded or still loading), watch **On Container Opened** / **On Container Contents
+     Changed** / **On Container Closed**, and take full or partial stacks into the backpack or a
+     named pack (**Take Item**). A `true` return means only that the request was queued; **On Action
+     Finished** always follows, exactly once per accepted request (even while your panel is hidden),
+     with status `Done`, `Refused` (with `Reason` and `ServerError`), `TimedOut`, `Gone`, or
+     `Interrupted` (when the player acted first or the request was cancelled). Requests share one
+     paced queue that yields to the player. Set `MinUiModelVersion=21` for such a mod.
+   - **Inventory item actions** (version 22): **Get Inventory** also lets your mod organize and
+     act on owned items on the same shared paced queue: **Move Item**, **Split Stack**, **Merge
+     Stacks**, **Use Item** (refuses items that need a target instead of opening target mode),
+     **Use Item On Target** (without changing the player's target), **Drop Item**, and **Give
+     Item** (without changing the player's target). Items the player marked Protected are refused
+     on **Drop Item** and **Give Item** unless the player enables **Settings > Interface > Allow
+     Mods to Act on Protected Items** (**Can Act On Protected Items** reports the setting). Set
+     `MinUiModelVersion=22` for such a mod.
 
 The full list of events, getters and actions, with the version each arrived in, is in
 [The contract mods build against](https://github.com/lack435/mattekar-project/blob/main/docs/ui-mods.md#the-contract-mods-build-against).

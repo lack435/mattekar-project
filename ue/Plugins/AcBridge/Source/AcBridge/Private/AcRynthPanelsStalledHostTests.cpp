@@ -2,9 +2,12 @@
 
 #include "AcCore/AcRynthLink.h"
 #include "AcRynthPanelsDomain.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include <limits>
 
 namespace RynthFrames = AcCore::RynthLink;
 
@@ -127,6 +130,141 @@ bool FAcRynthPanelsStalledHostTest::RunTest(const FString&)
 		Panels->TakesPointerPressAt(Inside, EKeys::LeftMouseButton));
 	TestFalse(TEXT("and its press goes to the game"),
 		Panels->HandleMouseButton(MakeStalledHostPointer(Inside), true));
+	return true;
+}
+
+// #10611: UI Scale must leave Rynth's scale untouched; Rynth Window Size scales it from UI Scale 100%'s baseline.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRynthPanelsIndependentOfUiScaleTest,
+	"Mattekar.UI.RynthPanels.IndependentOfUiScale",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRynthPanelsIndependentOfUiScaleTest::RunTest(const FString&)
+{
+	UUserInterfaceSettings* UiSettings = GetMutableDefault<UUserInterfaceSettings>();
+	const float PriorApplicationScale = UiSettings->ApplicationScale;
+	ON_SCOPE_EXIT { UiSettings->ApplicationScale = PriorApplicationScale; };
+
+	const FIntPoint Screens[] = {FIntPoint(1280, 720), FIntPoint(1920, 1080), FIntPoint(2560, 1440), FIntPoint(3840, 2160)};
+	for (const FIntPoint& Screen : Screens)
+	{
+		UiSettings->ApplicationScale = 1.0f;
+		const float BaselineAt100 = UiSettings->GetDPIScaleBasedOnSize(Screen);
+		for (const float UiScale : {0.75f, 1.0f, 1.25f, 1.50f})
+		{
+			UiSettings->ApplicationScale = UiScale;
+			TestEqual(FString::Printf(TEXT("%dx%d at UI Scale %.2f keeps 100%% baseline"), Screen.X, Screen.Y, UiScale),
+				UAcRynthPanelsDomain::ComputeUiScale(Screen, 1.0f), BaselineAt100, 0.001f);
+			TestEqual(FString::Printf(TEXT("%dx%d at UI Scale %.2f scales by Rynth 200%%"), Screen.X, Screen.Y, UiScale),
+				UAcRynthPanelsDomain::ComputeUiScale(Screen, 2.0f), BaselineAt100 * 2.0f, 0.001f);
+			TestEqual(FString::Printf(TEXT("%dx%d at UI Scale %.2f scales by Rynth 50%%"), Screen.X, Screen.Y, UiScale),
+				UAcRynthPanelsDomain::ComputeUiScale(Screen, 0.5f), BaselineAt100 * 0.5f, 0.001f);
+			TestEqual(FString::Printf(TEXT("%dx%d at UI Scale %.2f scales by Rynth 300%%"), Screen.X, Screen.Y, UiScale),
+				UAcRynthPanelsDomain::ComputeUiScale(Screen, 3.0f), BaselineAt100 * 3.0f, 0.001f);
+		}
+	}
+	UiSettings->ApplicationScale = 0.75f;
+	const float Base1080 = UAcRynthPanelsDomain::ComputeUiScale(FIntPoint(1920, 1080), 1.0f);
+	TestEqual(TEXT("below 50% clamps to 50%"),
+		UAcRynthPanelsDomain::ComputeUiScale(FIntPoint(1920, 1080), 0.10f), Base1080 * 0.50f, 0.001f);
+	TestEqual(TEXT("above 300% clamps to 300%"),
+		UAcRynthPanelsDomain::ComputeUiScale(FIntPoint(1920, 1080), 5.00f), Base1080 * 3.00f, 0.001f);
+	TestEqual(TEXT("NaN falls back to 100%"),
+		UAcRynthPanelsDomain::ComputeUiScale(FIntPoint(1920, 1080), std::numeric_limits<float>::quiet_NaN()), Base1080, 0.001f);
+	return true;
+}
+
+// #10611: multi-frame drag (press, move over several frames, release) at 200% magnification keeps ownership and
+// maps every frame's pointer coordinates back to Rynth's logical space without disturbing button events.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcRynthPanelsDragAt200PercentTest,
+	"Mattekar.UI.RynthPanels.DragAt200Percent",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcRynthPanelsDragAt200PercentTest::RunTest(const FString&)
+{
+	constexpr uint8 Pointer = RynthFrames::Ui::PointerCaptured;
+	const FBox2f Area(FVector2f::ZeroVector, FVector2f(1920.0f, 1080.0f));
+	const FBox2f Window0(FVector2f(200.0f, 160.0f), FVector2f(600.0f, 440.0f));
+
+	UAcRynthPanelsDomain* Panels = NewObject<UAcRynthPanelsDomain>();
+	Panels->bShowing = true;
+	Panels->TestAreaOrigin = FVector2D::ZeroVector;
+	Panels->TestAreaSize = FVector2D(Area.Max);
+	Panels->Brushes.Add(0, FSlateBrush());
+	Panels->TakeFrame(MakeStalledHostFrame(Pointer, Window0, Window0));
+
+	const auto ReadMousePos = [](const std::vector<uint8_t>& Bytes, size_t Offset, float& OutX, float& OutY)
+	{
+		if (Offset + 9 > Bytes.size() || Bytes[Offset] != RynthFrames::Ui::MousePosition)
+		{
+			return false;
+		}
+		FMemory::Memcpy(&OutX, Bytes.data() + Offset + 1, sizeof(float));
+		FMemory::Memcpy(&OutY, Bytes.data() + Offset + 5, sizeof(float));
+		return true;
+	};
+
+	// Frame 1: press on the magnified window's title bar at (260, 180) -> Rynth (130, 90) + left down.
+	TestTrue(TEXT("press inside magnified window is Rynth's"),
+		Panels->HandleMouseButton(MakeStalledHostPointer(FVector2D(260.0, 180.0)), true));
+	TestEqual(TEXT("left button owned during drag"), Panels->OwnedButtons, static_cast<uint8>(1u));
+	std::vector<uint8_t> Scaled = Panels->PendingInput;
+	Panels->PendingInput.clear();
+	RynthFrames::ScaleUiPointer(Scaled, 0.5f);
+	float X = 0.0f;
+	float Y = 0.0f;
+	TestEqual(TEXT("press frame has MousePosition + MouseButton"), static_cast<int32>(Scaled.size()), 12);
+	TestTrue(TEXT("press position decoded"), ReadMousePos(Scaled, 0, X, Y));
+	TestEqual(TEXT("press X at 200% maps to 130"), X, 130.0f, 0.01f);
+	TestEqual(TEXT("press Y at 200% maps to 90"), Y, 90.0f, 0.01f);
+	if (Scaled.size() == 12)
+	{
+		TestEqual(TEXT("press button opcode"), Scaled[9], RynthFrames::Ui::MouseButton);
+		TestEqual(TEXT("press button index"), Scaled[10], static_cast<uint8>(0));
+		TestEqual(TEXT("press button down"), Scaled[11], static_cast<uint8>(1));
+	}
+
+	// Frames 2-4: drag moves over several frames, including past the current window rect while Rynth redraws.
+	const FVector2D DragPoints[] = {FVector2D(340.0, 220.0), FVector2D(500.0, 320.0), FVector2D(760.0, 500.0)};
+	for (int32 Step = 0; Step < UE_ARRAY_COUNT(DragPoints); ++Step)
+	{
+		const FVector2D& Point = DragPoints[Step];
+		Panels->HandlePointerMove(MakeStalledHostPointer(Point));
+		TestEqual(TEXT("button stays owned while moving"), Panels->OwnedButtons, static_cast<uint8>(1u));
+		Scaled = Panels->PendingInput;
+		Panels->PendingInput.clear();
+		RynthFrames::ScaleUiPointer(Scaled, 0.5f);
+		TestEqual(TEXT("move frame has MousePosition"), static_cast<int32>(Scaled.size()), 9);
+		TestTrue(TEXT("move position decoded"), ReadMousePos(Scaled, 0, X, Y));
+		TestEqual(FString::Printf(TEXT("move %d X maps by 0.5"), Step + 1), X, static_cast<float>(Point.X * 0.5), 0.01f);
+		TestEqual(FString::Printf(TEXT("move %d Y maps by 0.5"), Step + 1), Y, static_cast<float>(Point.Y * 0.5), 0.01f);
+		if (Step < 2)
+		{
+			const FVector2f Delta(static_cast<float>(Point.X - 260.0), static_cast<float>(Point.Y - 180.0));
+			const FBox2f Shifted(Window0.Min + Delta, Window0.Max + Delta);
+			Panels->TakeFrame(MakeStalledHostFrame(Pointer, Shifted, Shifted));
+		}
+	}
+
+	// Frame 5: release at (800, 520) outside the drawn rect -> Rynth gets (400, 260) + left up, ownership clears.
+	TestTrue(TEXT("release follows drag to Rynth"),
+		Panels->HandleMouseButton(MakeStalledHostPointer(FVector2D(800.0, 520.0)), false));
+	TestEqual(TEXT("button ownership cleared on release"), Panels->OwnedButtons, static_cast<uint8>(0u));
+	Scaled = Panels->PendingInput;
+	Panels->PendingInput.clear();
+	RynthFrames::ScaleUiPointer(Scaled, 0.5f);
+	TestEqual(TEXT("release frame has MousePosition + MouseButton"), static_cast<int32>(Scaled.size()), 12);
+	TestTrue(TEXT("release position decoded"), ReadMousePos(Scaled, 0, X, Y));
+	TestEqual(TEXT("release X at 200% maps to 400"), X, 400.0f, 0.01f);
+	TestEqual(TEXT("release Y at 200% maps to 260"), Y, 260.0f, 0.01f);
+	if (Scaled.size() == 12)
+	{
+		TestEqual(TEXT("release button opcode"), Scaled[9], RynthFrames::Ui::MouseButton);
+		TestEqual(TEXT("release button index"), Scaled[10], static_cast<uint8>(0));
+		TestEqual(TEXT("release button up"), Scaled[11], static_cast<uint8>(0));
+	}
+
+	TestFalse(TEXT("after drag release, press outside window returns to the game"),
+		Panels->HandleMouseButton(MakeStalledHostPointer(FVector2D(1200.0, 800.0)), true));
 	return true;
 }
 

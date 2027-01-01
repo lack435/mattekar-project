@@ -12,6 +12,7 @@
 #include "MattekarSettingsSubsystem.h"
 
 #include "Components/Border.h"
+#include "Components/HorizontalBox.h"
 #include "Components/Slider.h"
 #include "Components/ScrollBox.h"
 #include "Kit/AcUiSlider.h"
@@ -95,6 +96,8 @@ struct FAcSettingsWidgetTestAccess
 	static void RefreshFromModel(UAcSettingsWidget& Shell) { Shell.RefreshFromModel(); }
 	/** What NativeTick does about ac.Seasons.Available: the open page follows a change. */
 	static void FollowSeasonAvailability(UAcSettingsWidget& Shell) { Shell.FollowSeasonAvailability(); }
+	/** What NativeTick does about Rynth availability: the open page follows a change. */
+	static void FollowRynthAvailability(UAcSettingsWidget& Shell) { Shell.FollowRynthAvailability(); }
 	/** #9506: the pad on the page, and what NativeTick does for it. */
 	static FAcSettingsPadPane& PadPane(const UAcSettingsWidget& Shell) { return *Shell.PadPane; }
 	static IAcGamepadShell& PadShell(const UAcSettingsWidget& Shell) { return *Shell.PadShell; }
@@ -144,6 +147,8 @@ struct FAcSettingsWidgetTestAccess
 		return Names;
 	}
 	static USlider* UiScaleSlider(const UAcSettingsWidget& Shell) { return Shell.UiScaleSlider; }
+	static UWidget* RynthWindowSizeRow(const UAcSettingsWidget& Shell) { return Shell.RynthWindowSizeRow; }
+	static USlider* RynthWindowSizeSlider(const UAcSettingsWidget& Shell) { return Shell.RynthWindowSizeSlider; }
 
 	/** The model a settings subsystem drafts into (null: its draft and preview calls do nothing). */
 	static void SetSubsystemModel(UMattekarSettingsSubsystem& Subsystem, UAcSettingsModel* Model)

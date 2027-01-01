@@ -103,6 +103,16 @@ bool FAcNativeSession::TakeInventoryResult(FAcNativeInventoryResult& Out)
 	return Worker && Worker->TakeInventoryResult(Out);
 }
 
+EAcNativeOpenContainerCheck FAcNativeSession::CheckOpenContainer(uint32 ObjectId, FString& OutReason) const
+{
+	if (!Worker)
+	{
+		OutReason = TEXT("Not in the world.");
+		return EAcNativeOpenContainerCheck::Gone;
+	}
+	return Worker->CheckOpenContainer(ObjectId, OutReason);
+}
+
 void FAcNativeSession::SetSelection(uint32 ObjectId)
 {
 	if (Worker)

@@ -120,6 +120,7 @@ void UAcBridgeInput::SendObjectCommand(uint32 Verb, uint32 ObjectId, bool bOrigi
 			Select();
 			if (Verb == AC_USE_VERB_USE && ObjectId != 0)
 			{
+				PlayerObjectUseRequested.Broadcast(ObjectId);
 				RequestNativeObjectUse(ObjectId, bOriginalViewToolbarUse);
 			}
 		}
@@ -154,6 +155,10 @@ void UAcBridgeInput::SendObjectCommand(uint32 Verb, uint32 ObjectId, bool bOrigi
 	if (Verb == AC_USE_VERB_EXAMINE && ObjectId != 0)
 	{
 		PublishExamineRequest(ObjectId);
+	}
+	if (Verb == AC_USE_VERB_USE && ObjectId != 0)
+	{
+		PlayerObjectUseRequested.Broadcast(ObjectId);
 	}
 	// ObjectId 0 is valid only for SELECT (deselect on empty-world click).
 	if (Writer != nullptr && (ObjectId != 0 || Verb == AC_USE_VERB_SELECT))
@@ -243,6 +248,17 @@ bool UAcBridgeInput::RequestNativeInventory(const FAcInventoryOperationRequest& 
 	}
 
 	return SubmitNativeInventoryIntent(Intent, Request.RequestId);
+}
+
+bool UAcBridgeInput::RequestNativeOpenContainer(uint32 ContainerId, uint64 RequestId)
+{
+	if (!NativeLobby.IsValid() || ContainerId == 0u)
+	{
+		return false;
+	}
+	AcCore::FInventoryIntent Intent{AcCore::EInventoryIntent::Use, ContainerId};
+	Intent.OpenPackId = FindOriginalViewOpenPack(World.Get());
+	return SubmitNativeInventoryIntent(Intent, RequestId);
 }
 
 bool UAcBridgeInput::SubmitNativeInventoryIntent(const AcCore::FInventoryIntent& Intent, uint64 RequestId)
@@ -389,6 +405,7 @@ void UAcBridgeInput::RequestSelectedNativeItem(bool bPickUp)
 	}
 	if (!bPickUp)
 	{
+		PlayerObjectUseRequested.Broadcast(ObjectId);
 		RequestNativeObjectUse(ObjectId);
 		return;
 	}

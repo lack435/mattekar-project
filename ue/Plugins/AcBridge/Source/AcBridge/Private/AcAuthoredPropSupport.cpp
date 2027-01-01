@@ -45,7 +45,7 @@ void UAcAuthoredPropComponent::SettleOnTable()
 	// A prone corpse's baked mesh rests on Z=0 so it does not sink into flat dungeon floors (placed 0.5 cm up),
 	// and settles down onto slabs (CultistAltar top, ~3.4 cm down) or floors along its spine. Handles both
 	// single-component sources and instanced sources expanded into plain per-instance static mesh parts.
-	if (Value == ERole::UndeadSlab)
+	if (IsUndeadCorpse(Value))
 	{
 		const auto* Instances = Cast<UInstancedStaticMeshComponent>(Source);
 		if (Parts.IsEmpty()) { return; }

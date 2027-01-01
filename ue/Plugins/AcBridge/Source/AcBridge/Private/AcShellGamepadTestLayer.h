@@ -99,18 +99,21 @@ namespace AcShellGamepadTests
 			NoteFocusChanging(EFocusCause::Mouse);
 		}
 		/** The left stick held over; Frame makes the presses of it. */
-		void PushStick(const FVector2D& Value)
+		void PushStick(const FVector2D& Value) { PushAxes(EKeys::Gamepad_LeftX, EKeys::Gamepad_LeftY, Value); }
+		void PushRightStick(const FVector2D& Value) { PushAxes(EKeys::Gamepad_RightX, EKeys::Gamepad_RightY, Value); }
+		void Frame() { Tick(1.0f / 60.0f, FSlateApplication::Get(), FSlateApplication::Get().GetPlatformCursor().ToSharedRef()); }
+
+	private:
+		void PushAxes(const FKey& X, const FKey& Y, const FVector2D& Value)
 		{
 			FSlateApplication& Slate = FSlateApplication::Get();
-			for (const TPair<FKey, double>& Axis : {TPair<FKey, double>(EKeys::Gamepad_LeftX, Value.X), TPair<FKey, double>(EKeys::Gamepad_LeftY, Value.Y)})
+			for (const TPair<FKey, double>& Axis : {TPair<FKey, double>(X, Value.X), TPair<FKey, double>(Y, Value.Y)})
 			{
 				HandleAnalogInputEvent(Slate, FAnalogInputEvent(Axis.Key, FModifierKeysState(), Slate.GetUserIndexForKeyboard(),
 					false, 0, 0, static_cast<float>(Axis.Value)));
 			}
 		}
-		void Frame() { Tick(1.0f / 60.0f, FSlateApplication::Get(), FSlateApplication::Get().GetPlatformCursor().ToSharedRef()); }
 
-	private:
 		EAcInputDevice GetDevice() const override { return Device; }
 		float GetStickDeadZone() const override { return 0.2f; }
 		bool MayTakeFocus() const override { return true; }

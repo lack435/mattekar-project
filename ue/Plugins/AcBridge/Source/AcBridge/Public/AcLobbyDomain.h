@@ -32,8 +32,10 @@ namespace AcCore { struct FClientRuleProfile; struct FWorldDropDecision; }
 struct FAcNativeTeleportState;
 struct FAcNativeGameplayStatus;
 struct FAcNativeUiEvent;
+struct FAcNativeAppraisal;
 enum class EAcNativeChatRoom : uint8;
 struct FAcNativeInventoryResult;
+enum class EAcNativeOpenContainerCheck : uint8;
 struct FAcNativeCombatInput;
 enum class EAcNativeMovementAction : uint8;
 enum class EAcNativeFocusAction : uint8;
@@ -213,8 +215,12 @@ public:
 	EAcNativeGameplayResult RequestNativeTrade(const FAcNativeTradeCommand& Command, uint32 Epoch);
 	EAcNativeGameplayResult RequestNativeInventory(const AcCore::FInventoryIntent& Intent, uint64 RequestId);
 	bool TakeNativeInventoryResult(FAcNativeInventoryResult& Out);
+	EAcNativeOpenContainerCheck CheckNativeOpenContainer(uint32 ObjectId, FString& OutReason) const;
 	EAcNativeGameplayResult RequestNativeAppraise(uint32 ObjectId, bool bBackground = false,
 		bool bHoldAdminTarget = false, bool bHover = false);
+	EAcNativeGameplayResult RequestNativeModAppraise(uint32 ObjectId);
+	bool IsNativeObjectKnown(uint32 ObjectId) const;
+	TSharedPtr<const FAcNativeAppraisal, ESPMode::ThreadSafe> FindNativeAppraisal(uint32 ObjectId) const;
 	bool HasNativeAppraisalSpacing() const;
 	EAcNativeAppraisalDispatch GetNativeAppraisalDispatch(uint32 ObjectId, double AfterSeconds,
 		double& OutSentAtSeconds) const;

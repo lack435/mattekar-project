@@ -1,6 +1,7 @@
 #include "AcNativeSessionWorker.h"
 
 #include "AcNativeGameplay.h"
+#include "AcNativeSelectionLog.h"
 #include "AcCore/AcCombatGameplay.h"
 #include "AcCore/AcSelectionCycle.h"
 #include "Misc/ScopeLock.h"
@@ -69,13 +70,30 @@ bool FAcNativeSessionWorker::ChangeSelectionLocked(uint32 ObjectId)
 	{
 		LastEnemyId = ObjectId;
 	}
-	// The release rehearsal's player-path smoke reads this in the packaged game's log (#7371).
-	UE_LOG(LogAcNativeSession, Log, TEXT("Native selection 0x%08X"), ObjectId);
+	UnloggedSelections.Add(ObjectId);
 	SelectionRange = {};
 	SelectionQueries.Refresh(WorldState, SelectedObjectId);
 	++SelectionRevision;
 	++SelectionIdentityRevision;
 	return true;
+}
+
+void FAcNativeSessionWorker::PumpSelectionLogLocked()
+{
+	for (const uint32 ObjectId : UnloggedSelections)
+	{
+		FString Details;
+		const auto& Objects = WorldState.GetObjects();
+		if (const auto Object = Objects.find(ObjectId); Object != Objects.end())
+		{
+			const AcCore::FCreateObject& Description = Object->second.Description;
+			Details = AcDescribeNativeSelection(Description,
+				PlayerMovement.FindTerrainHeight(Description.Physics.Position));
+		}
+		// The release rehearsal's player-path smoke reads this in the packaged game's log (#7371).
+		UE_LOG(LogAcNativeSession, Log, TEXT("Native selection 0x%08X%s"), ObjectId, *Details);
+	}
+	UnloggedSelections.Reset();
 }
 
 void FAcNativeSessionWorker::LoseSelectionLocked()

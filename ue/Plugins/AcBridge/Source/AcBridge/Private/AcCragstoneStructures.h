@@ -7,6 +7,7 @@
 
 class UMeshComponent;
 class UStaticMeshComponent;
+struct FAcScenePlacement;
 
 namespace AcCragstoneStructures
 {
@@ -14,6 +15,8 @@ enum class EFamily : uint8 { None, Tent, Windmill, Hilltop, Shelter, Tower, Coas
 EFamily FamilyFor(uint32 Identity);
 bool IsExterior(uint32 Identity);
 bool HasWeather(uint32 Identity);
+/** Overlapping placements draw only the steps above the preceding landing. */
+void MarkStairOverlap(UMeshComponent& Source, const FAcScenePlacement& Flight, TConstArrayView<FAcScenePlacement> Neighbours);
 TArray<FSoftObjectPath> AssetPaths(EFamily Family);
 constexpr uint32 FloatingTowerExterior = 0x01001776;
 /** The floating tower's room that holds its rear scroll, on the tower's own origin. */

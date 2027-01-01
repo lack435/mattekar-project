@@ -78,7 +78,7 @@ namespace AcShellGamepad
 	FText ForDevice(const FText& Mouse, const FText& Pad);
 	/** Runs Changed, for as long as Listener lives, when IsLeading changes: a hint set once names the other device then. One each. */
 	void FollowDevice(UObject& Listener, TFunction<void()> Changed);
-	/** The right stick, dead-zoned (X right, Y up); zero at rest and unless the pad leads. */
+	/** The right stick, dead-zoned (X right, Y up), one way at a time; zero at rest and unless the pad leads. */
 	FVector2D GetFigureStick();
 	/** A pad key in a shell with the switch on, so it means what the pad scheme says. */
 	bool IsPadKey(const FKey& Key);
@@ -156,6 +156,7 @@ private:
 	FStick Left;
 	FStick Right;
 	FAcStickDirection Direction;
+	FAcStickAxis FigureAxis;
 	FInputDeviceId StickDevice;
 	struct FLastFocus
 	{

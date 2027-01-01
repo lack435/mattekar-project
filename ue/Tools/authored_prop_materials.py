@@ -118,7 +118,8 @@ def weather_intent(candidate, family, part):
 
 def saved_textures(family):
     """The maps an earlier import saved, for a material-only rebuild."""
-    names = {'forge': {'clay_' + c: 'T_Forge_clay_' + c for c in ('base', 'normal')},
+    names = {'slate': {'slate-'+c: 'T_SlateGraves_' + c for c in BAKED_MAPS},
+             'forge': {'clay_' + c: 'T_Forge_clay_' + c for c in ('base', 'normal')},
              'firewood': {c: 'T_Bark_' + c for c in ('base', 'normal', 'roughness')},
              'baked': {'pot-' + c: 'T_Baked_pot_' + c for c in BAKED_MAPS}}.get(family, {})
     textures = {key: unreal.load_asset(ROOT + name) for key, name in names.items()}
@@ -137,7 +138,8 @@ def map_owner(directory, part, channel):
     return part
 
 
-def import_texture(file, name, linear=False, compression=unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP):
+def import_texture(file, name, linear=False, compression=unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP,
+                   max_size=2048):
     """Import one map; a linear map takes the given compression, by default none (raw BGRA8)."""
     task = unreal.AssetImportTask()
     task.filename = str(file)
@@ -153,14 +155,36 @@ def import_texture(file, name, linear=False, compression=unreal.TextureCompressi
     texture.set_editor_property('srgb', not linear)
     if linear:
         texture.set_editor_property('compression_settings', compression)
-    texture.set_editor_property('max_texture_size', 2048)
+    texture.set_editor_property('max_texture_size', max_size)
     texture.set_editor_property('power_of_two_mode', unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
     texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
     unreal.EditorAssetLibrary.save_loaded_asset(texture)
     return texture
 
 
+def slate_graves(directory, saved):
+    """One atlas and exterior material across plain and carved slate."""
+    path = ROOT + 'M_baked_slate_graves'
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        unreal.load_asset(path)
+    maps = {}
+    for channel in BAKED_MAPS:
+        compression = (unreal.TextureCompressionSettings.TC_NORMALMAP if channel == 'normal'
+                       else unreal.TextureCompressionSettings.TC_DEFAULT)
+        maps[channel] = saved.get('slate-'+channel) or import_texture(
+            directory/('Slate_'+channel+'.png'), 'T_SlateGraves_'+channel,
+            channel != 'base', compression, max_size=4096)
+    candidate = baked_material(maps, specular=.32)
+    response = dict(weather.STONE, SurfacePorosity=.39, SurfaceWetDarkeningTarget=.77,
+                    SurfaceWetRoughnessTarget=.36)
+    intent.clear(candidate)
+    weather.compose_exterior(candidate, dict(response=response, allow_snow=True))
+    return unreal.AcHoltburgPreviewLibrary.promote_holtburg_material(candidate, path)
+
+
 def material(family, part, directory, textures):
+    if family == 'slate':
+        return slate_graves(directory, textures)
     part = part.split('__')[0]
     path = ROOT + 'M_' + family + '_' + part.replace('-', '_')
     # Load an existing package before replacing its object. Otherwise SaveAsset

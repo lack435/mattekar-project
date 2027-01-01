@@ -16,6 +16,7 @@
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/HitResult.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Paths.h"
@@ -69,6 +70,10 @@ static const TCHAR* SingleBakedPropPart(AcAuthoredProp::ERole Role)
 	case ERole::DarkEmpyreanLowTable: return TEXT("dark_empyrean_low_table");
 	case ERole::EmpyreanOrnateAltar: return TEXT("empyrean_ornate_altar");
 	case ERole::EmpyreanSmallPedestal: return TEXT("empyrean_small_pedestal");
+	// All three stone shells share one baked atlas and material part.
+	case ERole::EmpyreanSquareFountain:
+	case ERole::EmpyreanHexPool:
+	case ERole::EmpyreanSquareBasin: return TEXT("empyrean_square_basin");
 	case ERole::StoneCairn: return TEXT("stone_cairn");
 	case ERole::FalatacotObelisk: return TEXT("falatacot_obelisk");
 	case ERole::FalatacotBustMonolith: return TEXT("falatacot_bust_monolith");
@@ -102,6 +107,9 @@ static const TCHAR* SingleBakedPropPart(AcAuthoredProp::ERole Role)
 	case ERole::GravestoneCarved: return TEXT("gravestone_carved");
 	case ERole::GravestoneArched: return TEXT("gravestone_arched");
 	case ERole::GravestoneSquare: return TEXT("gravestone_square");
+	case ERole::GravestoneTall: return TEXT("gravestone_tall");
+	case ERole::GravestoneLeafArch: return TEXT("gravestone_leaf_arch");
+	case ERole::GravestoneLeafSquare: return TEXT("gravestone_leaf_square");
 	case ERole::TombCairnLarge: return TEXT("tomb_cairn_large");
 	case ERole::TombCairnSmall: return TEXT("tomb_cairn_small");
 	case ERole::RockPileLight: return TEXT("rock_pile_light");
@@ -156,17 +164,28 @@ static const TCHAR* SingleBakedPropPart(AcAuthoredProp::ERole Role)
 	case ERole::SteppingStoneSmall: return TEXT("stepping_stone_small");
 	case ERole::DarkBasaltSlab: return TEXT("dark_basalt_slab");
 	case ERole::UndeadSlab: return TEXT("undead_slab");
+	case ERole::UndeadProne2: return TEXT("undead_prone_2");
+	case ERole::UndeadSupine1: return TEXT("undead_supine_1");
+	case ERole::UndeadSupine2: return TEXT("undead_supine_2");
 	default: return nullptr;
 	}
 }
 
 static FString PropName(AcAuthoredProp::ERole Role)
 {
+	using AcAuthoredProp::ERole;
+	if (Role == ERole::EmpyreanSquareFountain)
+	{
+		return TEXT("empyrean_square_fountain");
+	}
+	if (Role == ERole::EmpyreanHexPool)
+	{
+		return TEXT("empyrean_hex_pool");
+	}
 	if (const TCHAR* SinglePart = SingleBakedPropPart(Role))
 	{
 		return SinglePart;
 	}
-	using AcAuthoredProp::ERole;
 	switch (Role)
 	{
 	case ERole::OlthoiAcidBasin: return TEXT("olthoi_acid_basin");
@@ -189,6 +208,7 @@ static FString PropName(AcAuthoredProp::ERole Role)
 	case ERole::Stool: return TEXT("stool");
 	case ERole::RectangularTable: return TEXT("rectangular_table");
 	case ERole::LargeTable: return TEXT("large_table");
+	case ERole::EmpyreanTableBroken: return TEXT("empyrean_table_broken");
 	case ERole::Bottle: return TEXT("bottle");
 	case ERole::Grapes: return TEXT("grapes");
 	case ERole::FlowerWreath: return TEXT("flower_wreath");
@@ -478,7 +498,7 @@ static bool HasFloorUnderStepsDeck(const UMeshComponent& Source)
 static FString GharundimSmithStepsPart(const UMeshComponent& Source)
 {
 	const bool bGrounded = HasFloorUnderStepsDeck(Source);
-	const bool bVariant1 = (AcAuthoredPropCatalog::FarmedPineVariation(Source) & 1u) != 0u;
+	const bool bVariant1 = (AcAuthoredPropCatalog::PlacementVariation(Source) & 1u) != 0u;
 	if (bGrounded)
 	{
 		return bVariant1 ? TEXT("body_grounded_v1") : TEXT("body_grounded");
@@ -493,9 +513,9 @@ bool IsTimberBridge(AcAuthoredProp::ERole Role)
 	return static_cast<bool>(TimberBridgeModule(Role));
 }
 
-uint32 FarmedPineVariation(const UMeshComponent& Source)
+uint32 PlacementVariation(const UMeshComponent& Source)
 {
-	// A movable item keeps its crown while the server moves it. Static stock varies by planted position.
+	// Movable items keep one model. Static stock varies by absolute position.
 	if (Source.IsA<USkeletalMeshComponent>())
 	{
 		return 0;
@@ -504,17 +524,31 @@ uint32 FarmedPineVariation(const UMeshComponent& Source)
 	return GetTypeHash(FIntVector(Absolute.GridSnap(1.0))) % 6;
 }
 
+static FString SinglePartAtPlacement(AcAuthoredProp::ERole Role, const TCHAR* Part, const UMeshComponent& Source)
+{
+	using AcAuthoredProp::ERole;
+	if (Role == ERole::GravestoneArched || Role == ERole::GravestoneSquare || Role == ERole::GravestoneTall)
+	{
+		const uint32 Variant = PlacementVariation(Source) % (Role == ERole::GravestoneTall ? 2u : 3u);
+		if (Variant != 0)
+		{
+			return FString(Part) + (Variant == 1 ? TEXT("_b") : TEXT("_c"));
+		}
+	}
+	return FString(Part);
+}
+
 TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, const UMeshComponent& Source)
 {
 	using AcAuthoredProp::ERole;
 	const ERole Role = AcAuthoredProp::Role(Identity);
 	if (const TCHAR* SinglePart = SingleBakedPropPart(Role))
 	{
-		return {SinglePart};
+		return {SinglePartAtPlacement(Role, SinglePart, Source)};
 	}
 	if (Role == ERole::FarmedSnowPine)
 	{
-		return {(FarmedPineVariation(Source) % 2) == 0 ? TEXT("woodsman-farmed-pine-a") : TEXT("woodsman-farmed-pine-b")};
+		return {(PlacementVariation(Source) % 2) == 0 ? TEXT("woodsman-farmed-pine-a") : TEXT("woodsman-farmed-pine-b")};
 	}
 	if (Role == ERole::FloorGrating)
 	{
@@ -820,6 +854,7 @@ TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, cons
 	case ERole::MenhirStump: return {TEXT("menhir_stump")};
 	case ERole::Candelabra: return {TEXT("candelabra")};
 	case ERole::BrokenTable: return {TEXT("broken_table")};
+	case ERole::EmpyreanTableBroken: return {TEXT("skin"), TEXT("core")};
 	case ERole::GateFrame: return {TEXT("gate_frame")};
 	case ERole::FlatRock: return {TEXT("flat_rock")};
 	case ERole::RockPile: return {TEXT("rock_pile")};
@@ -1147,18 +1182,18 @@ FString RoleMaterialOverridePath(AcAuthoredProp::ERole Role)
 
 FCreaturePayloadMaterialSpec CreaturePayloadMaterial(AcAuthoredProp::ERole Role)
 {
-	switch (Role)
+	if (AcAuthoredProp::IsUndeadCorpse(Role))
 	{
-	case AcAuthoredProp::ERole::UndeadSlab:
 		return {
 			TEXT("undead"),
 			true,
 			FLinearColor(0.3095f, 0.5850f, 0.0062f, 0.0076f),
-			FLinearColor(0.4632f, 0.2200f, 0.0082f, 0.0070f)
+			FLinearColor(0.4632f, 0.2200f, 0.0082f, 0.0070f),
+			TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/T_undead_corpse_BaseColor.T_undead_corpse_BaseColor"),
+			TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/T_undead_corpse_Normal.T_undead_corpse_Normal")
 		};
-	default:
-		return {};
 	}
+	return {};
 }
 
 UMaterialInterface* ResolveCreaturePropMaterial(UWorld* World, AcAuthoredProp::ERole Role)
@@ -1194,6 +1229,30 @@ UMaterialInterface* ResolveCreaturePropMaterial(UWorld* World, AcAuthoredProp::E
 		UE_LOG(LogAcWorldStream, Warning, TEXT("Missing shared creature prop material %s (%s); retaining source visuals"),
 			*PayloadDir, *Error);
 		return nullptr;
+	}
+	if (Spec.BaseColorOverridePath && Spec.BaseColorOverridePath[0])
+	{
+		if (UTexture2D* BaseOverride = LoadObject<UTexture2D>(nullptr, Spec.BaseColorOverridePath))
+		{
+			Material->SetTextureParameterValue(TEXT("BaseColor"), BaseOverride);
+		}
+		else
+		{
+			UE_LOG(LogAcWorldStream, Warning, TEXT("Missing corpse BaseColor override %s; keeping living creature map"),
+				Spec.BaseColorOverridePath);
+		}
+	}
+	if (Spec.NormalMapOverridePath && Spec.NormalMapOverridePath[0])
+	{
+		if (UTexture2D* NormalOverride = LoadObject<UTexture2D>(nullptr, Spec.NormalMapOverridePath))
+		{
+			Material->SetTextureParameterValue(TEXT("NormalMap"), NormalOverride);
+		}
+		else
+		{
+			UE_LOG(LogAcWorldStream, Warning, TEXT("Missing corpse NormalMap override %s; keeping living creature map"),
+				Spec.NormalMapOverridePath);
+		}
 	}
 	if (Spec.bDarkenEyes)
 	{

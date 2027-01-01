@@ -1055,12 +1055,30 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_empyrean_square_basin.M_baked_empyrean_square_basin",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_square_basin_SurfaceOff.MI_baked_empyrean_square_basin_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_square_basin_SurfaceLow.MI_baked_empyrean_square_basin_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_square_basin_SurfaceHigh.MI_baked_empyrean_square_basin_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_square_basin_SurfaceUltra.MI_baked_empyrean_square_basin_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_empyrean_table.M_baked_empyrean_table",
       "variants": [
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_table_SurfaceOff.MI_baked_empyrean_table_SurfaceOff",
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_table_SurfaceLow.MI_baked_empyrean_table_SurfaceLow",
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_table_SurfaceHigh.MI_baked_empyrean_table_SurfaceHigh",
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_table_SurfaceUltra.MI_baked_empyrean_table_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_empyrean_table_broken_core.M_baked_empyrean_table_broken_core",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_table_broken_core_SurfaceOff.MI_baked_empyrean_table_broken_core_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_table_broken_core_SurfaceLow.MI_baked_empyrean_table_broken_core_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_table_broken_core_SurfaceHigh.MI_baked_empyrean_table_broken_core_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_empyrean_table_broken_core_SurfaceUltra.MI_baked_empyrean_table_broken_core_SurfaceUltra"
       ]
     },
     {
@@ -2555,6 +2573,15 @@
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_skewer_SurfaceLow.MI_baked_skewer_SurfaceLow",
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_skewer_SurfaceHigh.MI_baked_skewer_SurfaceHigh",
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_skewer_SurfaceUltra.MI_baked_skewer_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_baked_slate_graves.M_baked_slate_graves",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_slate_graves_SurfaceOff.MI_baked_slate_graves_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_slate_graves_SurfaceLow.MI_baked_slate_graves_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_slate_graves_SurfaceHigh.MI_baked_slate_graves_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_baked_slate_graves_SurfaceUltra.MI_baked_slate_graves_SurfaceUltra"
       ]
     },
     {
@@ -8228,6 +8255,96 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidAsh.M_RynthidAsh",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidAsh_SurfaceOff.MI_RynthidAsh_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidAsh_SurfaceLow.MI_RynthidAsh_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidAsh_SurfaceHigh.MI_RynthidAsh_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidAsh_SurfaceUltra.MI_RynthidAsh_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidCrust.M_RynthidCrust",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrust_SurfaceOff.MI_RynthidCrust_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrust_SurfaceLow.MI_RynthidCrust_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrust_SurfaceHigh.MI_RynthidCrust_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrust_SurfaceUltra.MI_RynthidCrust_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidCrystal.M_RynthidCrystal",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrystal_SurfaceOff.MI_RynthidCrystal_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrystal_SurfaceLow.MI_RynthidCrystal_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrystal_SurfaceHigh.MI_RynthidCrystal_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrystal_SurfaceUltra.MI_RynthidCrystal_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidCrystalHang.M_RynthidCrystalHang",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrystalHang_SurfaceOff.MI_RynthidCrystalHang_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrystalHang_SurfaceLow.MI_RynthidCrystalHang_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrystalHang_SurfaceHigh.MI_RynthidCrystalHang_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidCrystalHang_SurfaceUltra.MI_RynthidCrystalHang_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidHeart.M_RynthidHeart",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidHeart_SurfaceOff.MI_RynthidHeart_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidHeart_SurfaceLow.MI_RynthidHeart_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidHeart_SurfaceHigh.MI_RynthidHeart_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidHeart_SurfaceUltra.MI_RynthidHeart_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidHorn.M_RynthidHorn",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidHorn_SurfaceOff.MI_RynthidHorn_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidHorn_SurfaceLow.MI_RynthidHorn_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidHorn_SurfaceHigh.MI_RynthidHorn_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidHorn_SurfaceUltra.MI_RynthidHorn_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidLava.M_RynthidLava",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidLava_SurfaceOff.MI_RynthidLava_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidLava_SurfaceLow.MI_RynthidLava_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidLava_SurfaceHigh.MI_RynthidLava_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidLava_SurfaceUltra.MI_RynthidLava_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidSpur.M_RynthidSpur",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidSpur_SurfaceOff.MI_RynthidSpur_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidSpur_SurfaceLow.MI_RynthidSpur_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidSpur_SurfaceHigh.MI_RynthidSpur_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidSpur_SurfaceUltra.MI_RynthidSpur_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidStone.M_RynthidStone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidStone_SurfaceOff.MI_RynthidStone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidStone_SurfaceLow.MI_RynthidStone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidStone_SurfaceHigh.MI_RynthidStone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidStone_SurfaceUltra.MI_RynthidStone_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/M_RynthidTuft.M_RynthidTuft",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidTuft_SurfaceOff.MI_RynthidTuft_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidTuft_SurfaceLow.MI_RynthidTuft_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidTuft_SurfaceHigh.MI_RynthidTuft_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/RynthidPlains/SurfaceTiers/MI_RynthidTuft_SurfaceUltra.MI_RynthidTuft_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/SandEntrance/M_Body.M_Body",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/SandEntrance/SurfaceTiers/MI_Body_SurfaceOff.MI_Body_SurfaceOff",
@@ -9254,6 +9371,51 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/M_ReefBud.M_ReefBud",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefBud_SurfaceOff.MI_ReefBud_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefBud_SurfaceLow.MI_ReefBud_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefBud_SurfaceHigh.MI_ReefBud_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefBud_SurfaceUltra.MI_ReefBud_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/M_ReefCrown.M_ReefCrown",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefCrown_SurfaceOff.MI_ReefCrown_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefCrown_SurfaceLow.MI_ReefCrown_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefCrown_SurfaceHigh.MI_ReefCrown_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefCrown_SurfaceUltra.MI_ReefCrown_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/M_ReefRosette.M_ReefRosette",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefRosette_SurfaceOff.MI_ReefRosette_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefRosette_SurfaceLow.MI_ReefRosette_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefRosette_SurfaceHigh.MI_ReefRosette_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefRosette_SurfaceUltra.MI_ReefRosette_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/M_ReefSchist.M_ReefSchist",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefSchist_SurfaceOff.MI_ReefSchist_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefSchist_SurfaceLow.MI_ReefSchist_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefSchist_SurfaceHigh.MI_ReefSchist_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefSchist_SurfaceUltra.MI_ReefSchist_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/M_ReefWedge.M_ReefWedge",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefWedge_SurfaceOff.MI_ReefWedge_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefWedge_SurfaceLow.MI_ReefWedge_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefWedge_SurfaceHigh.MI_ReefWedge_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/SpottedFans/Materials/VissidalTrial/SurfaceTiers/MI_ReefWedge_SurfaceUltra.MI_ReefWedge_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/Stains/M_Stain.M_Stain",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/Stains/SurfaceTiers/MI_Stain_SurfaceOff.MI_Stain_SurfaceOff",
@@ -10046,6 +10208,42 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/M_Pearly.M_Pearly",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Pearly_SurfaceOff.MI_Pearly_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Pearly_SurfaceLow.MI_Pearly_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Pearly_SurfaceHigh.MI_Pearly_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Pearly_SurfaceUltra.MI_Pearly_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/M_ShellDeck388.M_ShellDeck388",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_ShellDeck388_SurfaceOff.MI_ShellDeck388_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_ShellDeck388_SurfaceLow.MI_ShellDeck388_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_ShellDeck388_SurfaceHigh.MI_ShellDeck388_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_ShellDeck388_SurfaceUltra.MI_ShellDeck388_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/M_Sulphide369.M_Sulphide369",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Sulphide369_SurfaceOff.MI_Sulphide369_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Sulphide369_SurfaceLow.MI_Sulphide369_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Sulphide369_SurfaceHigh.MI_Sulphide369_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Sulphide369_SurfaceUltra.MI_Sulphide369_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/M_Valve358.M_Valve358",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Valve358_SurfaceOff.MI_Valve358_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Valve358_SurfaceLow.MI_Valve358_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Valve358_SurfaceHigh.MI_Valve358_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/VissidalTrial/SurfaceTiers/MI_Valve358_SurfaceUltra.MI_Valve358_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/VolcanicAshClutter/M_VolcanicAshClutter.M_VolcanicAshClutter",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/VolcanicAshClutter/SurfaceTiers/MI_VolcanicAshClutter_SurfaceOff.MI_VolcanicAshClutter_SurfaceOff",
@@ -10142,6 +10340,60 @@
         "/Game/Mattekar/Rendition/WorldArt/WallMurals/SurfaceTiers/MI_MuralDungeon_SurfaceLow.MI_MuralDungeon_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/WallMurals/SurfaceTiers/MI_MuralDungeon_SurfaceHigh.MI_MuralDungeon_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/WallMurals/SurfaceTiers/MI_MuralDungeon_SurfaceUltra.MI_MuralDungeon_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/M_ClippedLeaf.M_ClippedLeaf",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_ClippedLeaf_SurfaceOff.MI_ClippedLeaf_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_ClippedLeaf_SurfaceLow.MI_ClippedLeaf_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_ClippedLeaf_SurfaceHigh.MI_ClippedLeaf_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_ClippedLeaf_SurfaceUltra.MI_ClippedLeaf_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/M_GardenBandstand.M_GardenBandstand",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenBandstand_SurfaceOff.MI_GardenBandstand_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenBandstand_SurfaceLow.MI_GardenBandstand_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenBandstand_SurfaceHigh.MI_GardenBandstand_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenBandstand_SurfaceUltra.MI_GardenBandstand_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/M_GardenPaving.M_GardenPaving",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenPaving_SurfaceOff.MI_GardenPaving_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenPaving_SurfaceLow.MI_GardenPaving_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenPaving_SurfaceHigh.MI_GardenPaving_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenPaving_SurfaceUltra.MI_GardenPaving_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/M_GardenPlanter.M_GardenPlanter",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenPlanter_SurfaceOff.MI_GardenPlanter_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenPlanter_SurfaceLow.MI_GardenPlanter_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenPlanter_SurfaceHigh.MI_GardenPlanter_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenPlanter_SurfaceUltra.MI_GardenPlanter_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/M_GardenStone.M_GardenStone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenStone_SurfaceOff.MI_GardenStone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenStone_SurfaceLow.MI_GardenStone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenStone_SurfaceHigh.MI_GardenStone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenStone_SurfaceUltra.MI_GardenStone_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/M_GardenTulip.M_GardenTulip",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenTulip_SurfaceOff.MI_GardenTulip_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenTulip_SurfaceLow.MI_GardenTulip_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenTulip_SurfaceHigh.MI_GardenTulip_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/WeddingGarden/SurfaceTiers/MI_GardenTulip_SurfaceUltra.MI_GardenTulip_SurfaceUltra"
       ]
     },
     {
@@ -10250,6 +10502,15 @@
         "/Game/Mattekar/RuntimeContent/SurfaceTiers/MI_AcVolcanicPillarGlass_SurfaceLow.MI_AcVolcanicPillarGlass_SurfaceLow",
         "/Game/Mattekar/RuntimeContent/SurfaceTiers/MI_AcVolcanicPillarGlass_SurfaceHigh.MI_AcVolcanicPillarGlass_SurfaceHigh",
         "/Game/Mattekar/RuntimeContent/SurfaceTiers/MI_AcVolcanicPillarGlass_SurfaceUltra.MI_AcVolcanicPillarGlass_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/RuntimeContent/M_ItemQuartz.M_ItemQuartz",
+      "variants": [
+        "/Game/Mattekar/RuntimeContent/SurfaceTiers/MI_ItemQuartz_SurfaceOff.MI_ItemQuartz_SurfaceOff",
+        "/Game/Mattekar/RuntimeContent/SurfaceTiers/MI_ItemQuartz_SurfaceLow.MI_ItemQuartz_SurfaceLow",
+        "/Game/Mattekar/RuntimeContent/SurfaceTiers/MI_ItemQuartz_SurfaceHigh.MI_ItemQuartz_SurfaceHigh",
+        "/Game/Mattekar/RuntimeContent/SurfaceTiers/MI_ItemQuartz_SurfaceUltra.MI_ItemQuartz_SurfaceUltra"
       ]
     },
     {

@@ -414,6 +414,13 @@ struct FAcNativeCombatInput
 	uint32 CombatMode = 0;
 };
 
+enum class EAcNativeOpenContainerCheck : uint8
+{
+	Ok,
+	Gone,
+	Refused
+};
+
 struct FAcNativeInventoryResult
 {
 	uint64 RequestId = 0;
@@ -421,6 +428,7 @@ struct FAcNativeInventoryResult
 	uint32 Error = 0;
 	uint32 ServerError = 0;
 	uint32 VendorGeneration = 0;
+	FString Reason;
 };
 
 struct FAcNativeInventorySplitPlacement

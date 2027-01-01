@@ -1,7 +1,45 @@
 #include "AcObjectMirror.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "AcDungeonAmbientChannels.h"
+#include "AcObjectMirrorInternal.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAcMirroredPropChannelsTest,
+	"Mattekar.Rendition.P2.MirroredPropChannels",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcMirroredPropChannelsTest::RunTest(const FString&)
+{
+	FAcActorMirrorState State;
+	AcObject Object{};
+	UStaticMeshComponent* const Piece = NewObject<UStaticMeshComponent>();
+	UPackage* const Package = CreatePackage(TEXT("/Game/Mattekar/TransientMirrorTest"));
+	UStaticMesh* const Authored = NewObject<UStaticMesh>(Package, NAME_None, RF_Transient);
+	auto Resolve = [&](UStaticMesh* Mesh)
+	{
+		Piece->SetStaticMesh(Mesh);
+		ReconcileMirroredPropChannels(*Piece, Object, false, State);
+		return uint32(GetLightingChannelMaskForStruct(Piece->LightingChannels));
+	};
+	TestEqual(TEXT("authored fixture"), Resolve(Authored), AcDungeonAmbientChannels::PropExact);
+	TestEqual(TEXT("another authored mesh"), Resolve(NewObject<UStaticMesh>(Package, NAME_None, RF_Transient)),
+		AcDungeonAmbientChannels::PropExact);
+	TestEqual(TEXT("native fallback"), Resolve(NewObject<UStaticMesh>()), AcDungeonAmbientChannels::Native);
+	TestEqual(TEXT("authored again"), Resolve(Authored), AcDungeonAmbientChannels::PropExact);
+	Object.flags = AC_OBJ_IS_ITEM;
+	TestEqual(TEXT("same setup on a loose item"), Resolve(Authored), AcDungeonAmbientChannels::Native);
+	Object.flags = 0;
+	AcDungeonAmbientChannels::SelectProp(*Piece);
+	Resolve(Authored);
+	TestEqual(TEXT("another owner's receiver survives fallback"), Resolve(nullptr), AcDungeonAmbientChannels::PropExact);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAcObjectMirrorHeldStaticPlacementTest,

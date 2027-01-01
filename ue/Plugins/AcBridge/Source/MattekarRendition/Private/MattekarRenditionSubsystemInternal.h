@@ -131,9 +131,9 @@ namespace MattekarRenditionSubsystemInternal
 		{
 			return false;
 		}
-		// GfxObj scenery has its own semantic kind and cannot take a Setup
-		// placement qualifier. Character-skin callers retain Setup-only parsing.
-		if (Key[3] == 1 && ((OutSetupDid >> 24) != 1 || QualifierCount != 0))
+		// World Art placement variants use the same qualifier for both model kinds.
+		// A direct mesh still needs a GfxObj DID and an opted-in caller.
+		if (Key[3] == 1 && (OutSetupDid >> 24) != 1)
 		{
 			return false;
 		}

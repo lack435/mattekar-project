@@ -17,32 +17,21 @@ THIRD_PARTY_INCLUDES_END
 
 // #9506: gamepad play. What the target and use buttons pick is AcClientCoreTests/selection_cycle_test.cpp.
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadChannelTest, "Mattekar.Input.Gamepad.OnForTestOnly",
+// On in every install and the editor; 0 is the player's way out, and the retail backend has none of it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcGamepadOnByDefaultTest, "Mattekar.Input.Gamepad.OnByDefault",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FAcGamepadChannelTest::RunTest(const FString&)
+bool FAcGamepadOnByDefaultTest::RunTest(const FString&)
 {
-	IConsoleManager& Console = IConsoleManager::Get();
-	const TCHAR* const Name = TEXT("Mattekar.Test.Gamepad");
-	ON_SCOPE_EXIT { Console.UnregisterConsoleObject(Name, false); };
-	for (const TCHAR* Channel : {TEXT("test"), TEXT("beta"), TEXT("stable"), TEXT("")})
-	{
-		IConsoleVariable* Variable = Console.RegisterConsoleVariable(Name, 0, TEXT("test only"), ECVF_Default);
-		AcGamepad::ApplyChannelDefault(*Variable, Channel);
-		TestEqual(FString::Printf(TEXT("the default on '%s'"), Channel), Variable->GetInt() != 0,
-			FCString::Strcmp(Channel, TEXT("test")) == 0);
-		Console.UnregisterConsoleObject(Name, false);
-
-		for (const int32 PlayerValue : {0, 1})
-		{
-			IConsoleVariable* Player = Console.RegisterConsoleVariable(Name, 0, TEXT("test only"), ECVF_Default);
-			Player->Set(*FString::FromInt(PlayerValue), ECVF_SetBySystemSettingsIni);
-			AcGamepad::ApplyChannelDefault(*Player, Channel);
-			TestEqual(FString::Printf(TEXT("the player's %d kept on '%s'"), PlayerValue, Channel),
-				Player->GetInt(), PlayerValue);
-			Console.UnregisterConsoleObject(Name, false);
-		}
-	}
+	IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.Gamepad"));
+	TestEqual(TEXT("the default"), Variable->GetDefaultValue(), FString(TEXT("1")));
+	FScopedGamepadSwitch Switch(true);
+	TestTrue(TEXT("on in a native session"), AcGamepad::IsEnabled());
+	AcGamepad::SetSessionBackend(false);
+	TestFalse(TEXT("off on the retail backend"), AcGamepad::IsEnabled());
+	AcGamepad::SetSessionBackend(true);
+	Switch.Set(false);
+	TestFalse(TEXT("0 turns it off"), AcGamepad::IsEnabled());
 	return true;
 }
 
@@ -242,6 +231,46 @@ bool FAcGamepadDeviceTest::RunTest(const FString&)
 	TestTrue(TEXT("a pad button"), IsPad());
 	Tracker.NoteKey(EKeys::W);
 	TestFalse(TEXT("a key"), IsPad());
+
+	// A stick stuck past its dead zone, reported every frame: the mouse and the keyboard keep what they took.
+	Tracker.Reset();
+	const auto Lean = [&Tracker](float Push)
+	{
+		Tracker.NoteAnalog(EKeys::Gamepad_LeftX, 0.2f, DeadZone);
+		Tracker.NoteAnalog(EKeys::Gamepad_LeftY, Push, DeadZone);
+	};
+	Lean(0.45f);
+	Lean(0.47f);
+	TestFalse(TEXT("a stick already stuck as the game starts is not the player"), IsPad());
+	Lean(0.7f);
+	TestTrue(TEXT("until it moves"), IsPad());
+	double Now = 20.0;
+	for (int32 Frame = 0; Frame < 10; ++Frame, Now += 0.016)
+	{
+		Lean(0.7f + (Frame % 2) * 0.02f);
+		Tracker.NoteMouseMove(FVector2D(3.0, 0.0), Now);
+	}
+	TestFalse(TEXT("a stuck stick lets the mouse have it back"), IsPad());
+	Tracker.NoteKey(EKeys::W);
+	Lean(0.7f);
+	TestFalse(TEXT("and the keyboard"), IsPad());
+	Lean(0.9f);
+	TestTrue(TEXT("the same stick, moved, is the player"), IsPad());
+	Tracker.NoteKey(EKeys::W);
+	Lean(0.0f);
+	Lean(0.9f);
+	TestTrue(TEXT("and so is one let go and pushed as far again"), IsPad());
+
+	// XInput does not report an axis that stays at exactly 0.
+	Tracker.Reset();
+	for (const float Push : {0.1f, 0.35f, 0.0f})
+	{
+		Tracker.NoteAnalog(EKeys::Gamepad_LeftX, Push, DeadZone);
+	}
+	TestTrue(TEXT("a push along one axis, the other never reported"), IsPad());
+	Tracker.NoteKey(EKeys::W);
+	Tracker.NoteAnalog(EKeys::Gamepad_LeftX, 0.35f, DeadZone);
+	TestTrue(TEXT("and the same push again"), IsPad());
 	return true;
 }
 

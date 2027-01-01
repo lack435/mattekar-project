@@ -15,6 +15,7 @@
 #include "AcGamepadSpellAim.h"
 #include "AcGamepadSpellWalk.h"
 #include "AcGamepadWheel.h"
+#include "AcGamepadZoom.h"
 #include "AcHeldKeyReport.h"
 #include "AcLastPress.h"
 #include "AcLookCursorHold.h"
@@ -41,6 +42,7 @@ class FAcOriginalViewKeymap;
 namespace AcCore { struct FInventoryIntent; }
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FAcExamineRequested, uint32 /* ObjectId */);
+DECLARE_MULTICAST_DELEGATE_OneParam(FAcObjectUseRequested, uint32 /* ObjectId */);
 
 /**
  * #3490: a left press held on the world has just moved past the camera-orbit threshold; true when the
@@ -103,6 +105,7 @@ public:
 	static constexpr float DefaultArmLengthCm = 600.0f;
 	/** The follow camera's zoom limits (cm): the closest view behind and the farthest. */
 	static constexpr float MinArmLengthCm = 120.0f;
+	static constexpr float KeyZoomCmPerSecond = 600.0f; // a held zoom key, or the pad's stick pushed all the way
 	static constexpr float MaxArmLengthCm = 1200.0f;
 	/**
 	 * #8415: the player's default follow distance (Settings > Controls), which the view-default key returns to. A
@@ -268,6 +271,8 @@ public:
 	uint32 GetExamineRequestCount() const { return ExamineRequestCount; }
 	uint32 GetLastExamineIid() const { return LastExamineIid; }
 	FAcExamineRequested& OnExamineRequested() { return ExamineRequested; }
+	/** #10610: fired when the player initiates a world-object Use (opening a corpse/chest, etc.) so mod queues yield. */
+	FAcObjectUseRequested& OnPlayerObjectUseRequested() { return PlayerObjectUseRequested; }
 
 	/** Request a character animation emote supported by the active gameplay backend. */
 	UFUNCTION(BlueprintCallable, Category = "Mattekar|Input")
@@ -525,6 +530,8 @@ public:
 	uint32 GetHeldButtonMaskForDiagnostics() const { return ButtonMask; }
 	bool UsesNativeGameplayInput() const { return NativeLobby.IsValid(); }
 	bool RequestNativeInventory(const struct FAcInventoryOperationRequest& Request, bool bMergeFromGround = false);
+	/** #10610: open a world container on the native backend without changing the player's target selection. */
+	bool RequestNativeOpenContainer(uint32 ContainerId, uint64 RequestId);
 	bool RequestNativeEndowmentCast(uint32 ItemId, uint32 SpellId);
 	bool RequestNativeVendor(const struct FAcInventoryOperationRequest& Request, uint64 StageRevision = 0,
 		bool bWholeStageSide = false);
@@ -583,6 +590,10 @@ private:
 	void RecordStick(FName ActionId, const FVector2D& Value);
 	FVector2D ReadStick(const FGamepadStick& Stick) const;
 	void ApplyLookStick(float DeltaSeconds);
+	/** Previous Target on a pad button: it zooms with the look stick while held, and acts as it is let go (#10644). */
+	bool IsGamepadZoomButton(const FRuntimeBinding& Binding) const;
+	bool IsGamepadZoomHeld() const;
+	void ReleaseGamepadZoom(const FRuntimeBinding& Binding, int32 BindingIndex);
 	/** The movement stick as buttons, and the heading that goes with them; unset leaves the buttons as they are. */
 	TOptional<float> ApplyMoveStick(uint32& InOutButtons, float DeltaSeconds);
 	/** The pad was used last and the player's Autorun is on: the character runs where the camera looks. */
@@ -852,6 +863,7 @@ private:
 	FAcGamepadCursor GamepadCursor;
 	FAcGamepadPointer GamepadPointer;
 	FAcGamepadLockOn GamepadLockOn;
+	FAcGamepadZoom GamepadZoom;
 	FAcGamepadFocus GamepadFocus;
 	FAcGamepadWheel GamepadWheel;
 	FAcGamepadWheel GamepadTabWheel{true};
@@ -1020,6 +1032,7 @@ private:
 	bool   bExaminePressed = false; // RMB released without a meaningful look drag
 	void PublishExamineRequest(uint32 ObjectId);
 	FAcExamineRequested ExamineRequested;
+	FAcObjectUseRequested PlayerObjectUseRequested;
 	uint32 ExamineRequestCount = 0;
 	uint32 LastExamineIid = 0;
 	FAcCameraOrbitGesture OrbitGesture;

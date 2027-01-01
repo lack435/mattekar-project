@@ -9,7 +9,7 @@ class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-/** Two leaves and a fixed header follow the original animated gate's part frames. */
+/** Two moving leaves and, on the stone fort, a fixed header follow the native part frames. */
 UCLASS()
 class UAcFortGateComponent final : public UActorComponent
 {
@@ -22,12 +22,13 @@ public:
 	void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 private:
 	friend class FAcFortGateTest;
-	bool CreateParts(UStaticMesh* Leaf, UStaticMesh* Header);
+	bool CreateParts(UStaticMesh* FirstLeaf, UStaticMesh* SecondLeaf, UStaticMesh* Header);
 	void SetPresentationVisible(bool bEnabled);
 	FAcPresentationAssetLoad PresentationLoad;
 	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> Source = nullptr;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Parts;
 	FAcAuthoredSurfaceTier SurfaceTier;
+	bool bPalisade = false;
 	bool bApplied = false;
 	bool bSourceMainPass = true;
 	bool bSourceDepthPass = true;

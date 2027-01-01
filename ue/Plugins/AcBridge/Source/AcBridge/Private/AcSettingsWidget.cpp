@@ -223,6 +223,7 @@ void UAcSettingsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	TickPagePrebuild();
 	TickVideoMemoryRow();
 	FollowSeasonAvailability();
+	FollowRynthAvailability();
 	TickPad();
 	if (BrightnessCalibration)
 	{

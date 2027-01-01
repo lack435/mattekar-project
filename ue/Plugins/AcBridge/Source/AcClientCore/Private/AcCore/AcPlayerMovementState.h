@@ -98,6 +98,12 @@ namespace AcCore
 			}
 			return Cells != nullptr;
 		}
+		std::optional<float> FindTerrainHeight(const FObjectPosition& Position) const
+		{
+			const FSphereTransitionWorld* World = Dat.GetResidentWorld();
+			return World ? World->FindTerrainHeight({Position.CellId,
+				{Position.Origin.X, Position.Origin.Y, Position.Origin.Z}}) : std::nullopt;
+		}
 		std::vector<FTerrainAmbientPlay> TickTerrainAmbience(const FObjectPosition& Listener,
 			double Now, const std::function<float()>& Draw)
 		{

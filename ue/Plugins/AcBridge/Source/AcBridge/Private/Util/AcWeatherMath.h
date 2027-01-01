@@ -31,6 +31,9 @@ namespace AcWeatherMath
 		return Value < 0.0f ? 0.0f : (Value > 1.0f ? 1.0f : Value);
 	}
 
+	// The dry breeze's wind strength (ResolveWindStrengths), where the calm cloud speed is set.
+	inline constexpr float CalmCloudStrength = 0.35f;
+
 	struct FWindStrengths
 	{
 		float Weather = 0.0f;
@@ -46,8 +49,8 @@ namespace AcWeatherMath
 	{
 		const float Rain = Clamp01(RainIntensity);
 		const float Base = Rain > 0.01f
-			? 0.35f + ((bStormCapable ? 1.0f : 0.65f) - 0.35f) * Rain
-			: 0.35f;
+			? CalmCloudStrength + ((bStormCapable ? 1.0f : 0.65f) - CalmCloudStrength) * Rain
+			: CalmCloudStrength;
 		const float Blend = Clamp01(SnowWindBlend);
 		float Weather = Blend <= 0.0f ? Base
 			: (Blend >= 1.0f ? SnowWindStrength : Base + (SnowWindStrength - Base) * Blend);
@@ -65,6 +68,33 @@ namespace AcWeatherMath
 		}
 		return { Weather, Cloud };
 	}
+
+	// Resolve target wind strengths after the weather-effects and cloud-visibility gates (#10621).
+	// With weather effects off (quality Off or client EnableWeather off), ground weather wind stays
+	// zero while visible clouds keep drifting at CalmCloudStrength, ignoring storm and dust/ash
+	// overrides. ForceWindStrength still overrides; hiding clouds (e.g. ac.weather.Enabled 0) stops them.
+	constexpr FWindStrengths ResolveGatedWindStrengths(bool bWeatherEnabled, bool bCloudWindAllowed,
+		float RainIntensity, bool bStormCapable, float SnowWindStrength, float SnowWindBlend,
+		float ClimateWindStrength, float ForcedStrength)
+	{
+		if (bWeatherEnabled)
+		{
+			FWindStrengths Strengths = ResolveWindStrengths(
+				RainIntensity, bStormCapable, SnowWindStrength, SnowWindBlend,
+				ClimateWindStrength, ForcedStrength);
+			if (!bCloudWindAllowed)
+			{
+				Strengths.Cloud = 0.0f;
+			}
+			return Strengths;
+		}
+		if (!bCloudWindAllowed)
+		{
+			return { 0.0f, 0.0f };
+		}
+		const float Cloud = ForcedStrength >= 0.0f ? Clamp01(ForcedStrength) : CalmCloudStrength;
+		return { 0.0f, Cloud };
+	}
 	static_assert(ResolveWindStrengths(0.0f, false, 0.08f, 0.0f, -1.0f, -1.0f).Cloud == 0.35f,
 		"dry non-snow cloud wind uses dry base strength");
 	static_assert(ResolveWindStrengths(0.0f, false, 0.08f, 1.0f, -1.0f, -1.0f).Cloud == 0.35f,
@@ -77,6 +107,13 @@ namespace AcWeatherMath
 	static_assert(ResolveWindStrengths(0.0f, false, 0.08f, 1.0f, 0.55f, 0.0f).Cloud == 0.0f &&
 		ResolveWindStrengths(0.0f, false, 0.08f, 1.0f, 0.55f, 0.0f).Weather == 0.0f,
 		"forced wind override applies to both weather and cloud wind");
+	static_assert(ResolveGatedWindStrengths(false, true, 1.0f, true, 0.08f, 1.0f, 0.9f, -1.0f).Weather == 0.0f &&
+		ResolveGatedWindStrengths(false, true, 1.0f, true, 0.08f, 1.0f, 0.9f, -1.0f).Cloud == CalmCloudStrength,
+		"weather off zeroes ground wind and keeps visible clouds at calm dry strength");
+	static_assert(ResolveGatedWindStrengths(false, true, 1.0f, true, 0.08f, 0.0f, -1.0f, 0.0f).Cloud == 0.0f,
+		"ForceWindStrength=0 stills clouds even when weather is off");
+	static_assert(ResolveGatedWindStrengths(false, false, 0.0f, false, 0.08f, 0.0f, -1.0f, -1.0f).Cloud == 0.0f,
+		"hidden clouds stay still");
 
 	constexpr float CloudShadow(float Coverage, float RainIntensity, bool bStorm)
 	{
@@ -140,8 +177,6 @@ namespace AcWeatherMath
 	static_assert(SnowStormAtmosphere(0.75f) == 0.5f, "heavy snow builds the overcast gradually");
 	static_assert(SnowStormAtmosphere(1.0f) == 1.0f, "full snowfall reaches the blizzard atmosphere");
 
-	// The dry breeze's wind strength (ResolveWindStrengths), where the calm cloud speed is set.
-	inline constexpr float CalmCloudStrength = 0.35f;
 	// The accepted heavy storm cloud speed, at strength 1.
 	inline constexpr float StormCloudSpeedCmPerSec = 20000.0f;
 	// Between these CloudTravelScale is never negative and the speed never falls as the wind rises.

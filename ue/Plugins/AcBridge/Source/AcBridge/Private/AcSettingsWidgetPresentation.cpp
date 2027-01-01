@@ -152,6 +152,7 @@ void UAcSettingsWidget::ClearSettingsRows()
 	LetScreenTurnOffCheckBox = nullptr;
 	ClearWindowDockingRowWidgets();
 	ClearOpenInventoryWhenLootingRowWidgets();
+	ClearAllowModsProtectedItemsRowWidgets();
 	VideoMemoryValue = nullptr;
 	ReduceEnvironmentalMotionCheckBox = nullptr;
 	HighContrastCheckBox = nullptr;
@@ -170,6 +171,7 @@ void UAcSettingsWidget::ClearSettingsRows()
 	DepthOfFieldCheckBox = nullptr;
 	BrightnessSlider = nullptr;
 	UiScaleSlider = nullptr;
+	ClearRynthWindowSizeRowWidgets();
 	TextScaleSlider = nullptr;
 	EffectsVolumeSlider = nullptr;
 	WorldVolumeSlider = nullptr;
@@ -493,6 +495,7 @@ void UAcSettingsWidget::RebuildInterfaceRows()
 		UiScaleValue, FMattekarLocalSettingsValues::MinUiScale, FMattekarLocalSettingsValues::MaxUiScale, 0.05f),
 		FMargin(0.0f, 8.0f));
 	AddSearchWords(NSLOCTEXT("MattekarSettings", "UiScaleSearchWords", "size big bigger large larger small smaller tiny interface HUD zoom"));
+	AddRynthWindowSizeRow();
 	AddVertical(SettingsRows, MakeChoiceRow(TEXT("OriginalViewChatFontSize"), TEXT("OriginalViewChatFontSize"),
 		NSLOCTEXT("MattekarSettings", "OriginalViewChatFontSize", "Original View Chat Font Size"),
 		NSLOCTEXT("MattekarSettings", "OriginalViewChatFontSizeDescription", "Sets the text size in Original View chat logs.")),
@@ -518,6 +521,8 @@ void UAcSettingsWidget::RebuildInterfaceRows()
 	AddWindowDockingRow();
 	// #8672: on by default, opening a corpse or chest opens the Inventory beside the loot window.
 	AddOpenInventoryWhenLootingRow();
+	// #10610: off by default, UI mods cannot drop or give items the player marked Protected.
+	AddAllowModsProtectedItemsRow();
 	// #2400: the screen-edge warning under a chosen share of health.
 	AddLowHealthWarningRows();
 	// #2340: who gets a nameplate, when it shows and how far.
@@ -994,6 +999,7 @@ void UAcSettingsWidget::RefreshPageRows(const UAcSettingsModel& Model)
 		Draft.bReduceEnvironmentalMotion != Committed.bReduceEnvironmentalMotion);
 	SetToggleChanged(HighContrastCheckBox, Draft.bHighContrastUi != Committed.bHighContrastUi);
 	RefreshThemeRows(Draft, Committed);
+	RefreshRynthWindowSizeRow(Draft, Committed);
 	// Headphones (3D audio) is a Modern-only option: Faithful keeps the retail dry pan, so the toggle is
 	// held disabled there (the stored choice is untouched and returns with Modern), like VSync under FG.
 	const bool bHeadphonesUnavailable = Draft.AudioFidelity != EAcAudioFidelity::Modern;
@@ -1075,6 +1081,7 @@ void UAcSettingsWidget::RefreshPageRows(const UAcSettingsModel& Model)
 	RefreshLetScreenTurnOffRow(Draft, Committed);
 	RefreshWindowDockingRow(Draft, Committed);
 	RefreshOpenInventoryWhenLootingRow(Draft, Committed);
+	RefreshAllowModsProtectedItemsRow(Draft, Committed);
 	RefreshModernBehaviourRows(Draft, Committed);
 	RefreshVideoMemoryRow(Model);
 	RefreshChoiceRows();

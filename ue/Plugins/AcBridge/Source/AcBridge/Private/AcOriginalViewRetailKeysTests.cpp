@@ -6,6 +6,7 @@
 #include "AcBridgeInputTestAccess.h"
 #include "AcBridgeSubsystem.h"
 #include "AcFrameContext.h"
+#include "AcGamepad.h"
 #include "AcHudLayoutTestViewport.h"
 #include "AcInputActionCatalog.h"
 #include "AcLegacyViewSurface.h"
@@ -22,6 +23,14 @@
 
 namespace AcOriginalViewRetailKeysTests
 {
+	/** Player as it plays in Remastered: with the pad's default buttons on whatever the player left free (#9506). */
+	FAcInputBindingSet AsPlayed(FAcInputBindingSet Player)
+	{
+		Player.ValidateAndRepair();
+		AcGamepad::LayDefaultButtons(Player);
+		return Player;
+	}
+
 	/** The keyboard action Key runs with the specified modifiers; None when none does. */
 	FName ActionOn(const FAcInputBindingSet& Bindings, const FKey& Key, bool bAlt = false, bool bControl = false)
 	{
@@ -102,7 +111,7 @@ bool FAcOriginalViewRetailKeysTest::RunTest(const FString& Parameters)
 	*Own.FindMutable(TEXT("move.jump"), EAcInputBindingDevice::Gamepad, EAcInputBindingSlot::Primary) =
 		FAcInputChord();
 	Input->ApplyCommittedBindings(Own);
-	TestTrue(TEXT("the player's set is live"), Live().Equals(Own));
+	TestTrue(TEXT("the player's set is live"), Live().Equals(AsPlayed(Own)));
 	TestEqual(TEXT("a Modern player's G toggles the view"), ActionOn(Live(), EKeys::G), FName(TEXT("original_view.toggle")));
 	TestEqual(TEXT("a Modern player's F7 toggles the view"), ActionOn(Live(), EKeys::F7), FName(TEXT("original_view.toggle")));
 	TestEqual(TEXT("and / is not a key of theirs"), ActionOn(Live(), EKeys::Slash), FName());
@@ -185,7 +194,7 @@ bool FAcOriginalViewRetailKeysTest::RunTest(const FString& Parameters)
 
 	Legacy->RequestExit(TEXT("toggle"));
 	TestFalse(TEXT("the toggle ends Original View's keys"), Input->AreOriginalViewBindingsActive());
-	TestTrue(TEXT("the player's set, with the edit, is live exactly"), Live().Equals(Edited));
+	TestTrue(TEXT("the player's set, with the edit, is live exactly"), Live().Equals(AsPlayed(Edited)));
 
 	// Again, then the world goes away under it.
 	TestTrue(TEXT("Original View is entered again"), Legacy->RequestEnter());
@@ -193,7 +202,7 @@ bool FAcOriginalViewRetailKeysTest::RunTest(const FString& Parameters)
 	Legacy->TickDomain(FAcFrameContextV2{}, 0.0f);
 	TestTrue(TEXT("leaving the world leaves Original View"), Legacy->GetMode() == EAcLegacyViewMode::Remastered);
 	TestFalse(TEXT("and its keys"), Input->AreOriginalViewBindingsActive());
-	TestTrue(TEXT("the player's set is live again"), Live().Equals(Edited));
+	TestTrue(TEXT("the player's set is live again"), Live().Equals(AsPlayed(Edited)));
 
 	TestTrue(TEXT("the saved bindings are untouched"), SavedBindings() == SavedBefore);
 	return true;
@@ -267,7 +276,7 @@ bool FAcOriginalViewRetailKeysReuseTest::RunTest(const FString&)
 	ReboundChord.Key = EKeys::Gamepad_RightThumbstick;
 	*ReboundJump = ReboundJump->IsValid() ? FAcInputChord() : ReboundChord;
 	Input->ApplyCommittedBindings(Rebound);
-	Rebound = Input->GetCommittedBindingsForDiagnostics();
+	Rebound.ValidateAndRepair();
 	TestFalse(TEXT("the rebind changes Original View's keys"), Expected(Rebound).Equals(First));
 	TestTrue(TEXT("Original View is entered after the rebind"), Legacy->RequestEnter());
 	TestTrue(TEXT("its keys follow the rebind"), Live().Equals(Expected(Rebound)));
@@ -294,7 +303,7 @@ bool FAcOriginalViewRetailKeysReuseTest::RunTest(const FString&)
 			*Error));
 	}
 	Legacy->RequestExit(TEXT("toggle"));
-	TestTrue(TEXT("the player's set is live again"), Live().Equals(Rebound));
+	TestTrue(TEXT("the player's set is live again"), Live().Equals(AcOriginalViewRetailKeysTests::AsPlayed(Rebound)));
 	return true;
 }
 
@@ -378,7 +387,8 @@ bool FAcOriginalViewCustomToggleTest::RunTest(const FString&)
 		AcOriginalViewRetailKeysTests::ActionOn(Input->GetCommittedBindingsForDiagnostics(), Alternate.Key), Toggle);
 	TestTrue(TEXT("the same custom key leaves Original View"), PressToggle(Custom.Key));
 	TestFalse(TEXT("Original View's input is inactive"), Input->AreOriginalViewBindingsActive());
-	TestTrue(TEXT("the player's custom keys are restored"), Input->GetCommittedBindingsForDiagnostics().Equals(Classic));
+	TestTrue(TEXT("the player's custom keys are restored"),
+		Input->GetCommittedBindingsForDiagnostics().Equals(AcOriginalViewRetailKeysTests::AsPlayed(Classic)));
 	return !HasAnyErrors();
 }
 

@@ -1,4 +1,5 @@
 #include "AcSetupMeshResolver.h"
+#include "AcFormalGarden.h"
 #include "AcShoWallScrolls.h"
 #include "AcDarkDestinyScenery.h"
 
@@ -721,6 +722,11 @@ UStaticMesh* UAcSetupMeshResolver::ResolveStreamedMesh(
 
 uint32 UAcSetupMeshResolver::GetStreamedSetupMeshVariantCount(uint32 SetupId) const
 {
+	if ((AcFormalGarden::HasVariants(SetupId) || SetupId == AcFormalGarden::Tulip) &&
+		!AcFormalGarden::IsTrialEnabled())
+	{
+		return 1u;
+	}
 	if (!Owner || !Owner->RenditionSubsystem || SetupId == 0)
 	{
 		return 1u;

@@ -4,7 +4,6 @@
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
 
-class IConsoleVariable;
 struct FAcInputBindingSet;
 struct FAcInputActionDefinition;
 struct FAcInputChord;
@@ -45,19 +44,15 @@ struct FAcGamepadSettings
 };
 
 /**
- * Gamepad play in the world (#9506). ac.Gamepad switches it: off by default, on for an install on the test channel
- * (docs/release-runbook.md "Risky features behind a switch"), and off on the retail backend whatever it says. Off, nothing differs: the pad actions map nothing and
- * the default buttons below are not laid over the player's bindings. A button the player bound by hand works in both.
+ * Gamepad play in the world (#9506). ac.Gamepad switches it: on by default, and off on the retail backend whatever it
+ * says. Off, nothing differs: the pad actions map nothing and the default buttons below are not laid over the player's
+ * bindings. A button the player bound by hand works in both.
  */
 namespace AcGamepad
 {
 	ACBRIDGE_API bool IsEnabled();
 	/** The running session's backend, fixed as it starts: ac.NativeBackend names the next one's. Unset: none has started. */
 	ACBRIDGE_API void SetSessionBackend(TOptional<bool> bNative);
-	/** Gives the switch Channel's default (empty: no install) unless something has set it; whether that turned it on. */
-	ACBRIDGE_API bool ApplyChannelDefault(IConsoleVariable& Variable, const FString& Channel);
-	/** Applies this install's default, once at module startup. */
-	void ApplyStartupDefault();
 
 	/** A pad button's default action. The one table to edit to change the control scheme. */
 	struct FDefaultButton
@@ -94,8 +89,8 @@ namespace AcGamepad
 }
 
 /**
- * Which device was used last. A resting stick's drift, a nudged mouse and the synthetic moves Slate sends itself do not
- * change it, so what follows it never flickers.
+ * Which device was used last. A resting stick's drift, a stick that stands still off its middle, a nudged mouse and the
+ * synthetic moves Slate sends itself do not change it, so what follows it never flickers.
  */
 class ACBRIDGE_API FAcInputDeviceTracker final
 {
@@ -108,9 +103,18 @@ public:
 	void Reset() { *this = FAcInputDeviceTracker(); }
 
 private:
+	struct FStick
+	{
+		FVector2D Position{FVector2D::ZeroVector};
+		/** Where it last counted as used; the middle once it is let go, and at first wherever the pad had it. */
+		FVector2D UsedAt{FVector2D::ZeroVector};
+		/** Each axis has reported once. */
+		bool bKnown[2] = {};
+	};
+
 	EAcInputDevice Device = EAcInputDevice::MouseKeyboard;
 	double MouseMoveStarted = 0.0;
 	double MouseTravel = 0.0;
-	FVector2D LeftStick{FVector2D::ZeroVector};
-	FVector2D RightStick{FVector2D::ZeroVector};
+	FStick LeftStick;
+	FStick RightStick;
 };

@@ -791,12 +791,13 @@ bool UMattekarSettingsSubsystem::ValidateDeepLink(
 	if (CategoryId == TEXT("Interface"))
 	{
 		static const TSet<FName> Settings = {
-			NAME_None, TEXT("UiScale"), TEXT("UiStyle"), TEXT("AcuiGround"), TEXT("WorldTooltipAnchor"), TEXT("ItemTooltipComparison"),
+			NAME_None, TEXT("UiScale"), TEXT("RynthWindowSize"), TEXT("UiStyle"), TEXT("AcuiGround"), TEXT("WorldTooltipAnchor"), TEXT("ItemTooltipComparison"),
 			TEXT("ExaminePreview"), TEXT("ExamineSpellDescriptions"), TEXT("DungeonMapRevealAll"), TEXT("RotateCompassWithCharacter"),
 			TEXT("EnableFindTarget"),
 			TEXT("CompassImpassableTerrain"), TEXT("CompassContourLines"),
 			TEXT("WindowDocking"),
 			TEXT("OpenInventoryWhenLooting"),
+			TEXT("AllowModsProtectedItems"),
 			TEXT("OriginalViewChatFontSize"), TEXT("FloatingCombatText"),
 			TEXT("FloatingCombatTextMisses"), TEXT("FloatingCombatTextHideSelfEvades"),
 			TEXT("FloatingCombatTextHideNoDamageTaken"), TEXT("FloatingCombatTextHideSelfResists"),

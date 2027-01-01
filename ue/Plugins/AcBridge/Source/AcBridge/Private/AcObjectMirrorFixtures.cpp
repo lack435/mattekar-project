@@ -6,11 +6,16 @@
 // and camera proxies on animated (skeletal) fixtures.
 
 #include "AcObjectMirror.h"
+#include "AcFormalGarden.h"
+#include "AcAssetLibrary.h"
 #include "AcBridgeLog.h"
 #include "AcFixtureSmokeComponent.h"
 #include "AcChestFinish.h"
 #include "AcFrameContext.h"
 #include "AcObjectMirrorInternal.h"
+#include "AcDungeonAmbientChannels.h"
+#include "AcOccupantLighting.h"
+#include "AcOwnPrimitiveData.h"
 #include "AcAuthoredCompositeComponent.h"
 #include "AcAuthoredPropComponent.h"
 #include "AcAuthoredPropPolicy.h"
@@ -44,6 +49,40 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/SkeletalMeshComponent.h"
+
+void ReconcileMirroredPropChannels(UStaticMeshComponent& Component, const AcObject& Object,
+	bool bHeld, FAcActorMirrorState& State)
+{
+	// Only the root mesh resolved by the mirror. Held items and special presentations
+	// have their own receivers. Flags can settle after the mesh arrives, or vice versa.
+	constexpr uint32 Excluded = AC_OBJ_IS_ITEM | AC_OBJ_IS_DOOR | AC_OBJ_IS_PORTAL |
+		AC_OBJ_IS_MISSILE | AC_OBJ_HOUSE_HOOK;
+	const bool bEligible = !bHeld && !(Object.flags & Excluded) && !AcOccupantLighting::IsOccupant(Object) &&
+		!State.bStaticMeshPending && !State.bHasSwappedStaticGeometry;
+	UStaticMesh* const Mesh = bEligible ? Component.GetStaticMesh() : nullptr;
+	if (State.AmbientCandidate == Mesh && (Mesh || !State.bAssignedPropChannels))
+	{
+		return;
+	}
+	State.AmbientCandidate = Mesh;
+	const uint32 Channels = GetLightingChannelMaskForStruct(Component.LightingChannels);
+	const bool bOurs = State.bAssignedPropChannels && Channels == AcDungeonAmbientChannels::PropExact;
+	State.bAssignedPropChannels = false;
+	if ((!bOurs && Channels != AcDungeonAmbientChannels::Native) ||
+		Component.ComponentHasTag(AcDungeonAmbientChannels::RestingPropTag) || AcOwnPrimitiveData::IsOwned(Component))
+	{
+		return;
+	}
+	if (Mesh && AcDungeonAmbientChannels::IsAuthoredArt(*Mesh))
+	{
+		AcDungeonAmbientChannels::SelectProp(Component);
+		State.bAssignedPropChannels = true;
+	}
+	else if (bOurs)
+	{
+		Component.SetLightingChannels(true, false, false);
+	}
+}
 
 // Per-tick flag reconciliation for a static-mesh mirror (walls, Lifestones, scenery, doors).
 // Runs EVERY frame, not just at spawn: an object's flags settle a frame or two after it
@@ -144,6 +183,11 @@ void UAcObjectMirror::ReconcileMirroredFixture(AActor* Actor, const AcObject& Ob
 		if (UStaticMeshComponent* SMC = SMA->GetStaticMeshComponent())
 		{
 			ReconcileStaticFixtureFlags(*SMC, Obj.flags, CubeMesh.Get(), State);
+			ReconcileMirroredPropChannels(*SMC, Obj, IsHeld(Obj.object_id), State);
+			if ((Obj.setup_id == AcFormalGarden::Tulip || State.Tulip.IsValid()) && Assets && Subsystem)
+			{
+				AcFormalGarden::ReconcileTulip(*SMC, Obj, Pass.Ctx.Frame, *Assets, *Subsystem, State);
+			}
 			const bool bResting = !State.bHasSwappedStaticGeometry &&
 				CanPresentAuthoredFixture(Obj, IsHeld(Obj.object_id), State.bStaticMeshPending, bRecolored);
 			UAcAuthoredPropComponent::Attach(*SMC, Obj.setup_id, bResting, (Obj.flags & AC_OBJ_NODRAW) != 0,

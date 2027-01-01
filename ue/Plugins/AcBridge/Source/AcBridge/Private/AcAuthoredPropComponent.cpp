@@ -803,7 +803,7 @@ FTransform UAcAuthoredPropComponent::PartMount() const
 		static constexpr double Widths[] = {.85, .88, .84, .89, .85, .87};
 		static constexpr double Heights[] = {.99, .97, 1.02, .98, 1.01, 1.015};
 		static constexpr double Yaws[] = {0., 13., -26., 19., -8., 32.};
-		const uint32 Index = AcAuthoredPropCatalog::FarmedPineVariation(*Source);
+		const uint32 Index = AcAuthoredPropCatalog::PlacementVariation(*Source);
 		// The tall pine shares the short one's footprint. Fit the 2.75 m crowns to its 4.32 m leader about the root.
 		const double Height = Heights[Index] * (Identity == 0x02000BD1 ? 1.57 : 1.0);
 		return FTransform(FRotator(0., Yaws[Index], 0.), FVector::ZeroVector, FVector(Widths[Index], Widths[Index], Height));

@@ -9,6 +9,9 @@
 #include "AcDatStaticModel.h"
 #include "AcRuntimeStaticMesh.h"
 #include "Algo/AnyOf.h"
+#if WITH_EDITOR
+#include "AcVissidalTrial.h"
+#endif
 #include "Util/AcFrameMath.h"
 #include "Util/AcTerrainMath.h"
 
@@ -61,7 +64,18 @@ UStaticMesh* UAcWorldStreamer::ResolvePlacedMesh(
 		const FAcDatMesh* Mesh = ResolveDatOutdoorMesh(ModelId);
 		return Mesh ? Mesh->GetMesh() : nullptr;
 	}
-	return Assets->ResolveStreamedMesh(ModelId, PlacementVariant, bOutPending);
+	UStaticMesh* Resolved = Assets->ResolveStreamedMesh(ModelId, PlacementVariant, bOutPending);
+#if WITH_EDITOR
+	// Keep the catalog, Original View, and native collision unchanged during the art trial.
+	if (Resolved)
+	{
+		if (UStaticMesh* Trial = AcVissidalTrial::FindReplacement(ModelId, *Resolved))
+		{
+			return Trial;
+		}
+	}
+#endif
+	return Resolved;
 }
 
 void UAcWorldStreamer::RefreshChangedModels(const AcCore::FDatOverlayChanges& Changes)

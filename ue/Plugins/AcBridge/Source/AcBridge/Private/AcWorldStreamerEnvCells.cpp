@@ -70,6 +70,7 @@
 #include "AcFixtureLight.h"
 #include "AcGeneralStore.h"
 #include "AcAncientSanctuary.h"
+#include "AcVissidalTrial.h"
 #include "AcTowerHouse.h"
 #include "AcArcanum.h"
 #include "AcTownWallTorches.h"
@@ -788,7 +789,18 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 				{
 					return false;
 				}
-				if (Tomb == TombResult::Unmatched && DungeonDressing && (DungeonDressing->IsDressed(*C) || DungeonDressing->HasGeneratedFit(FullCellId) ||
+				bool bReefRoom = false;
+#if WITH_EDITOR
+				// Claim the room before the earth tunnel kit can queue a deferred fit
+				// over the blind end. Missing trial assets still use the normal kit.
+				if ((C->ShapeKey == 0x06150000 || C->ShapeKey == 0x06150001 || C->ShapeKey == 0x06160000)
+					&& AcVissidalTrial::IsEnabled() && CanDressSharedRoom(C->ShapeKey))
+				{
+					AcVissidalTrial::AttachShelter(*Mesh, C->ShapeKey);
+					bReefRoom = UAcHoltburgPresentationComponent::ReplacesSource(*Mesh);
+				}
+#endif
+				if (!bReefRoom && Tomb == TombResult::Unmatched && DungeonDressing && (DungeonDressing->IsDressed(*C) || DungeonDressing->HasGeneratedFit(FullCellId) ||
 					DungeonDressing->IsAwaitingGeneratedFit(FullCellId)))
 				{
 					// A room the furnished kit fits keeps its fitted modules; every other dressed
@@ -959,25 +971,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 					}
 				}
 				UAcGiantMushroomLightComponent::Attach(*Mesh, *C, S, PlacementTransform);
-				// Only the surveyed warm rooms. The Sanctuary flights change with
-				// their surrounding masonry, including the ancient room (#9978).
-				const uint32 RoomFamily = C->ShapeKey >> 16;
-				if (S.ModelId == 0x020003C4 &&
-					(RoomFamily == 0x0044 || RoomFamily == 0x0053 || RoomFamily == 0x0064 ||
-					 RoomFamily == 0x0065 || RoomFamily == 0x01AD || RoomFamily == 0x01D1 ||
-					 RoomFamily == 0x03A4 || RoomFamily == 0x0579))
-				{
-					Presented.ComponentTags.Add(TEXT("FittedStair"));
-					// Two aligned flights can share eleven steps. Draw only the upper extension.
-					if (C->Statics.ContainsByPredicate([&S](const FAcScenePlacement& Other)
-					{
-						return Other.ModelId == S.ModelId && S.AcRot.Equals(Other.AcRot, 0.001) &&
-							S.AcRot.UnrotateVector(S.AcPos - Other.AcPos).Equals(FVector(0, -1.003, 0.763), 0.012);
-					}))
-					{
-						Presented.ComponentTags.Add(TEXT("FittedStairEnd"));
-					}
-				}
+				AcCragstoneStructures::MarkStairOverlap(Presented, S, C->Statics);
 				FinishCragstoneStructure(Presented, S.ModelId);
 				AcGharundimBazaar::Attach(Presented, S.ModelId);
 				AcGharundimTerrace::Attach(Presented, S.ModelId);

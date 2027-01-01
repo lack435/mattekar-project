@@ -357,6 +357,8 @@ void UAcWorldStreamer::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	// Once the destination is ready its closing animation plays, and the rest of the window fills in at the layers' own slices.
 	if (Tick.bPrioritizePortalRelease) { SpawnBudget.Share(LastPortalUse); }
 
+	RefreshGardenTrial();
+
 	// Steady state: the last full pass realized every key it desired and left nothing pending, and
 	// every input the pass reads repeats (see FAcStreamSteadyKey). Re-deriving the four desired
 	// windows, walking the residency maps and re-checking every generation would leave the world

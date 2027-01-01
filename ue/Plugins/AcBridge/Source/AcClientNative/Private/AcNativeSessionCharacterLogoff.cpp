@@ -465,6 +465,7 @@ void FAcNativeSessionWorker::ResetCharacterLocked()
 	PublishedBurdenWeight = 0;
 	PublishedBurdenCapacity = 0;
 	SelectedObjectId = 0;
+	UnloggedSelections.Reset();
 	SelectionIdentityRevision = 0;
 	PreviousSelectedObjectId = 0;
 	UsePickedId = 0;

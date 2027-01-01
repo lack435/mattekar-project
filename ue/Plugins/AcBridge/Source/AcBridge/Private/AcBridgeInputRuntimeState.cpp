@@ -927,6 +927,15 @@ void UAcBridgeInput::DispatchCatalogStarted(const FInputActionValue& Value, int3
 	{
 		ActiveRuntimeBindings.Add(BindingIndex);
 	}
+	if (IsGamepadZoomButton(Runtime))
+	{
+		if (!IsGamepadZoomHeld())
+		{
+			GamepadZoom.Press();
+		}
+		ActiveRuntimeBindings.Add(BindingIndex);
+		return;
+	}
 	if (DispatchGamepadBinding(Runtime.ActionId) || DispatchNativeBinding(Runtime, false))
 	{
 		return;
@@ -1066,6 +1075,11 @@ void UAcBridgeInput::DispatchCatalogReleased(const FInputActionValue& Value, int
 	const bool bWasActive = ActiveRuntimeBindings.Remove(BindingIndex) > 0;
 	if (bWasActive && DispatchOriginalViewCameraAdjustment(Runtime.ActionId, false))
 	{
+		return;
+	}
+	if (bWasActive && Runtime.ActionId == TEXT("gamepad.target_previous"))
+	{
+		ReleaseGamepadZoom(Runtime, BindingIndex);
 		return;
 	}
 	if (Runtime.BridgeButtonBit != 0)

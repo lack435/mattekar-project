@@ -463,6 +463,11 @@ private:
 	void ClearOpenInventoryWhenLootingRowWidgets();
 	void RefreshOpenInventoryWhenLootingRow(const FMattekarLocalSettingsValues& Draft,
 		const FMattekarLocalSettingsValues& Committed);
+	/** Interface's Allow Mods to Act on Protected Items row (AcSettingsWidgetWindowDocking.cpp, #10610). */
+	void AddAllowModsProtectedItemsRow();
+	void ClearAllowModsProtectedItemsRowWidgets();
+	void RefreshAllowModsProtectedItemsRow(const FMattekarLocalSettingsValues& Draft,
+		const FMattekarLocalSettingsValues& Committed);
 	void ClearDungeonMapRevealAllRowWidgets();
 	void RefreshDungeonMapRevealAllRow(const FMattekarLocalSettingsValues& Draft,
 		const FMattekarLocalSettingsValues& Committed);
@@ -531,6 +536,13 @@ private:
 	void RefreshPageRows(const UAcSettingsModel& Model);
 	/** Refresh the page's rows when ac.Seasons.Available changed since the Season rows last showed it (NativeTick). */
 	void FollowSeasonAvailability();
+	/** #10611: Rynth Window Size under UI Scale, shown only while Rynth plugins are enabled or connected. */
+	void AddRynthWindowSizeRow();
+	void ClearRynthWindowSizeRowWidgets();
+	void RefreshRynthWindowSizeRow(const FMattekarLocalSettingsValues& Draft,
+		const FMattekarLocalSettingsValues& Committed);
+	bool AreRynthPluginsInUse() const;
+	void FollowRynthAvailability();
 	/** Choice/quality rows split out of RefreshFromModel (AcSettingsWidgetPresentationRows.cpp). */
 	void RefreshChoiceRows();
 	/** Accessible (spoken) text for every control, split out of RefreshFromModel. */
@@ -813,6 +825,7 @@ private:
 	UFUNCTION() void HandleScaleDragBegin();
 	UFUNCTION() void HandleScaleDragEnd();
 	UFUNCTION() void HandleUiScaleChanged(float Value);
+	UFUNCTION() void HandleRynthWindowSizeChanged(float Value);
 	UFUNCTION() void HandleTextScaleChanged(float Value);
 	UFUNCTION() void HandleEffectsVolumeChanged(float Value);
 	UFUNCTION() void HandleWorldVolumeChanged(float Value);
@@ -851,6 +864,7 @@ private:
 	UFUNCTION() void HandleLetScreenTurnOffChanged(bool bChecked);
 	UFUNCTION() void HandleWindowDockingChanged(bool bChecked);
 	UFUNCTION() void HandleOpenInventoryWhenLootingChanged(bool bChecked);
+	UFUNCTION() void HandleAllowModsProtectedItemsChanged(bool bChecked);
 	UFUNCTION() void HandleLowHealthWarningThresholdChanged(float Value);
 	UFUNCTION() void HandleLowHealthWarningThresholdDown();
 	UFUNCTION() void HandleLowHealthWarningThresholdUp();
@@ -909,6 +923,8 @@ private:
 	UFUNCTION() void HandleRevertDisplayChanges();
 	UFUNCTION() void HandleUiScaleDown();
 	UFUNCTION() void HandleUiScaleUp();
+	UFUNCTION() void HandleRynthWindowSizeDown();
+	UFUNCTION() void HandleRynthWindowSizeUp();
 	UFUNCTION() void HandleTextScaleDown();
 	UFUNCTION() void HandleTextScaleUp();
 	UFUNCTION() void HandleEffectsVolumeDown();
@@ -1137,6 +1153,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> DepthOfFieldCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> InvertVerticalCheckBox;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> UiScaleSlider;
+	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> RynthWindowSizeRow = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> RynthWindowSizeSlider = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> RynthWindowSizeValue = nullptr;
+	/** Whether Rynth plugins were in use when the row last refreshed, so the open page follows a change. */
+	bool bRynthWindowSizeAvailable = false;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> TextScaleSlider;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> EffectsVolumeSlider;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> WorldVolumeSlider;
@@ -1196,6 +1217,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> LetScreenTurnOffCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> WindowDockingCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> OpenInventoryWhenLootingCheckBox = nullptr;
+	UPROPERTY(Transient) TObjectPtr<UAcUiCheckBox> AllowModsProtectedItemsCheckBox = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> LowHealthWarningThresholdSlider = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LowHealthWarningThresholdValue = nullptr;
 	UPROPERTY(Transient) TObjectPtr<UAcUiSlider> GamepadLookSlider = nullptr;
