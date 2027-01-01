@@ -19,7 +19,8 @@ def warn_mesh_budget(mesh):
                            'Check the 32 MiB cooked package budget.')
 
 
-def import_mesh(root, asset, glb, *, nanite_enabled=False, nanite_shape='preserve_area'):
+def import_mesh(root, asset, glb, *, nanite_enabled=False, nanite_shape='preserve_area',
+                full_fallback=False):
     # Explicit import settings protect the UV channels carrying branch pivots. Tangents stay
     # standard: high precision doubles the tangent stream for a difference the bark and leaf
     # normal maps do not show, and the Rendition save guard refuses it without a stated
@@ -36,8 +37,17 @@ def import_mesh(root, asset, glb, *, nanite_enabled=False, nanite_shape='preserv
     params.set_editor_property('replace_existing',True)
     params.set_editor_property('override_pipelines',[unreal.SoftObjectPath(assets_pipe),unreal.SoftObjectPath(gltf_pipe)])
     manager=unreal.InterchangeManager.get_interchange_manager_scripted()
-    assert manager.import_asset(root,unreal.InterchangeManager.create_source_data(str(glb)),params)
-    manager.wait_until_all_tasks_done(False)
+    # Interchange otherwise reduces the mesh before we can set fallback
+    # quality. Its default pipeline is shared with later imports.
+    previous=mesh_pipeline.get_editor_property('build_nanite')
+    try:
+        if full_fallback:
+            mesh_pipeline.set_editor_property('build_nanite',False)
+        assert manager.import_asset(root,unreal.InterchangeManager.create_source_data(str(glb)),params)
+        manager.wait_until_all_tasks_done(False)
+    finally:
+        if full_fallback:
+            mesh_pipeline.set_editor_property('build_nanite',previous)
     mesh=unreal.load_asset(root+'/'+asset+'/StaticMeshes/'+asset)
     assert isinstance(mesh,unreal.StaticMesh), 'Conifer mesh import failed'
     # Thin disconnected needles and semantic pivot UVs must survive unchanged, so the
@@ -47,6 +57,12 @@ def import_mesh(root, asset, glb, *, nanite_enabled=False, nanite_shape='preserv
     nanite=mesh.get_editor_property('nanite_settings')
     # Interchange's initial render build sets bDoFastBuild. The engine's Nanite
     # property-change path clears that protected flag; final rendering stays non-Nanite.
+    if full_fallback:
+        # Keep the original frame and topology on narrow crystal facets.
+        nanite.set_editor_property('explicit_tangents',True)
+        nanite.set_editor_property('fallback_target',unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
+        nanite.set_editor_property('fallback_percent_triangles',1.0)
+        nanite.set_editor_property('fallback_relative_error',0.0)
     nanite.set_editor_property('enabled',True)
     mesh.set_editor_property('nanite_settings',nanite)
     if nanite_enabled:

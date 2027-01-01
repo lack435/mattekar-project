@@ -47,12 +47,7 @@ TOptional<uint32> UAcWorldStreamer::PlacementVariant(uint32 LandblockWord,
 	{
 		return 1u + Forms->Pieces[0];
 	}
-	if (!AcWorldStreamerPrivate::IsWoodlandBroadleaf(Placement.ModelId))
-	{
-		return {};
-	}
-	return AcWorldStreamerPrivate::ChooseSceneryPlacementVariant(LandblockWord, Placement.ModelId,
-		Placement.AcPos, Assets->GetStreamedSetupMeshVariantCount(Placement.ModelId));
+	return AcWorldStreamerPrivate::StandaloneVariant(*Assets, LandblockWord, Placement);
 }
 
 // Prime the complete set once per row. The middle piece and both arms of a clipped

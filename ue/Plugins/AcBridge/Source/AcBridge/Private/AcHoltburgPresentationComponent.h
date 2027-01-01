@@ -167,6 +167,7 @@ private:
 	friend class FAcPresentationCameraCollisionTest;
 	friend class FAcCragstoneAnimatedSurfaceTest;
 	friend class FAcCragstoneHallCameraTest;
+	friend class FAcCragstoneFortTrialSourceReleaseTest;
 	friend class FAcSharedSanctuaryExteriorTest;
 	friend class FAcEmpyreanShelterTest;
 	friend class FAcSanctuaryLighthouseTest;

@@ -189,6 +189,8 @@ private:
 		 * RoomKeyByCell; null for a table room (RoomIndex). Its Cells and ExpectedCells are the anchor and its reach.
 		 */
 		TSharedPtr<const FAcLightRoom> RuleRoom;
+		/** A local copy when a streamed trial uses a different set of fixtures. */
+		TSharedPtr<const FAcLightRoom> TrialRoom;
 		/** Only a light source that shows something stands a slot down: a rule room that says so, or a recipe finish
 		 *  room (FAcLightRoom::bVisibleLightsOnly). */
 		bool bVisibleLightsOnly = false;
@@ -275,4 +277,5 @@ private:
 	TSet<uint32> Carried;
 	double LastServerScanSeconds = -1.0e9;
 	bool bShowUnlitSlots = false;
+	bool bLastSanctuaryTrial = false;
 };

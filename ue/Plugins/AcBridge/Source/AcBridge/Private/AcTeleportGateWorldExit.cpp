@@ -54,6 +54,36 @@ bool UAcTeleportGate::IsNativeReturningToRoster() const
 		Update->Phase == EAcNativeSessionPhase::CharacterList);
 }
 
+bool UAcTeleportGate::ReleaseAbandonedWorldExit(const FAcFrameContextV2& Ctx)
+{
+	// OnBridgeLost comes once for each world left. A world let go of early (HasLeftWorld) has had it before the server
+	// confirmed, so the session's own end has to be seen here (#10667).
+	const UAcLobbyDomain* Lobby = Subsystem ? Subsystem->GetDomain<UAcLobbyDomain>() : nullptr;
+	if (Ctx.bInWorld || !bHolding || !bWorldExitHold || !Lobby || !Lobby->IsNativeBackend() || Lobby->GetNativeUpdate())
+	{
+		return false;
+	}
+	UE_LOG(LogAcTeleport, Log, TEXT("[teleport] session ended during the logout -> lobby"));
+	bObservedWorldSession = false;
+	AbandonHold();
+	return true;
+}
+
+void UAcTeleportGate::AbandonHold()
+{
+	// Never leave the screen black. (No FOV to release: the exit warp is a material param and DespawnPortal tears down the
+	// composite + blendable that carry it.)
+	if (bHolding && Subsystem)
+	{
+		if (APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(Subsystem->GetWorld(), 0))
+		{
+			Camera->SetManualCameraFade(0.0f, FLinearColor::Black, false);
+		}
+	}
+	DespawnPortal();
+	ResetState();
+}
+
 bool UAcTeleportGate::IsWorldExitSnapshot(const FAcPreWorldSnapshotState& Snapshot)
 {
 	if (!Snapshot.bValid || !Snapshot.bComplete || Snapshot.bStale)

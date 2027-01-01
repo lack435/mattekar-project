@@ -13,6 +13,8 @@ namespace AcCragstoneStructures
 {
 enum class EFamily : uint8 { None, Tent, Windmill, Hilltop, Shelter, Tower, Coastal, Watchtower, Lighthouse, Guardian, FloatingLighthouse, FloatingDisc, FloatingBridge, FloatingPost, LowShrine, Spire, Fort, Earthen, FloatingTower, LeaningTower, DropWatchtower, SteppedFortress, CrownedShrine, SummitTower, TornTower, AscendingTowers, InlandFortress, CourtyardPaving };
 EFamily FamilyFor(uint32 Identity);
+/** The trial replaces one wall slot without claiming the room's paving. */
+bool UsesFloatingPartition(uint32 Identity);
 bool IsExterior(uint32 Identity);
 bool HasWeather(uint32 Identity);
 /** Overlapping placements draw only the steps above the preceding landing. */

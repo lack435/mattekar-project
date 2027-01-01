@@ -5,6 +5,8 @@
 #include "AcFrameContext.h" // FAcFrameContextV2 -- Ctx.bInWorld; own the include (unity-blob independence)
 #include "AcTargetHud.h" // UAcHudPanel -- the mod-API panel base every mod class must derive from
 #include "AcUiModDeclarations.h"
+#include "AcUiModLogic.h"
+#include "AcUiModStorage.h"
 #include "AcUiModel.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -16,7 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAcUiMod, Log, All);
 
 static TAutoConsoleVariable<int32> CVarUiMods(
 	TEXT("ac.UiMods"), 1,
-	TEXT("Load user-content UI mod widgets (ADR 0013). 0 disables the mod loader."),
+	TEXT("Load UI mods: their panels, logic, hotkeys and theme overlays (ADR 0013). 0 disables the mod loader."),
 	ECVF_Default);
 
 void UAcUiModDomain::Initialize(UAcBridgeSubsystem& Owner)
@@ -29,6 +31,10 @@ void UAcUiModDomain::Initialize(UAcBridgeSubsystem& Owner)
 void UAcUiModDomain::Deinitialize()
 {
 	TeardownMods();
+	StopLogic();
+	LogicClasses.Reset();
+	Logic.Reset();
+	bLogicClassesResolved = false;
 	ResolvedModClasses.Reset();
 	bModClassesResolved = false;
 	Subsystem = nullptr;
@@ -39,8 +45,11 @@ void UAcUiModDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 	if (CVarUiMods.GetValueOnGameThread() == 0)
 	{
 		TeardownMods();
+		StopLogic();
 		return;
 	}
+	// Before the panels, so a panel finds its mod's logic running.
+	RunLogic(Ctx.bInWorld);
 	// Same rule as the first-party panel domains: every out-of-world dispatch is immediately
 	// followed by OnBridgeLost, so creating here would churn widgets at character select.
 	if (!Ctx.bInWorld)
@@ -53,6 +62,105 @@ void UAcUiModDomain::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 void UAcUiModDomain::OnBridgeLost()
 {
 	TeardownMods();
+	LeaveWorld();
+}
+
+UAcUiModLogic* UAcUiModDomain::FindLogic(TSubclassOf<UAcUiModLogic> LogicClass) const
+{
+	for (const TObjectPtr<UAcUiModLogic>& Running : Logic)
+	{
+		if (Running && LogicClass && Running->IsA(LogicClass))
+		{
+			return Running;
+		}
+	}
+	return nullptr;
+}
+
+void UAcUiModDomain::ResolveLogicClasses()
+{
+	if (bLogicClassesResolved)
+	{
+		return;
+	}
+	bLogicClassesResolved = true;
+	for (const FString& Path : AcUiModDeclarations::Merge(AcUiModDeclarations::FindInstalled(),
+		&AcUiModDeclarations::FDeclaration::LogicClasses, {}, UAcUiModel::UiModelVersion, TEXT("logic classes")))
+	{
+		UClass* LoadedClass = FSoftClassPath(Path).TryLoadClass<UAcUiModLogic>();
+		if (!LoadedClass || LoadedClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			UE_LOG(LogAcUiMod, Warning, TEXT("mod logic %s did not load as an AcUiModLogic class; skipping"), *Path);
+			continue;
+		}
+		LogicClasses.Add(LoadedClass);
+	}
+}
+
+void UAcUiModDomain::RunLogic(bool bInWorld)
+{
+	ResolveLogicClasses();
+	Logic.SetNum(LogicClasses.Num());
+	for (int32 Index = 0; Index < LogicClasses.Num(); ++Index)
+	{
+		if (!Logic[Index] && (bInWorld ||
+			LogicClasses[Index]->GetDefaultObject<UAcUiModLogic>()->GetLifetime() == EAcUiModLifetime::Session))
+		{
+			Logic[Index] = NewObject<UAcUiModLogic>(this, LogicClasses[Index]);
+			UE_LOG(LogAcUiMod, Log, TEXT("mod logic %s started"), *LogicClasses[Index]->GetPathName());
+			Logic[Index]->Start(Subsystem ? Subsystem->GetUiModel() : nullptr);
+		}
+	}
+	// All of them started first, so one mod's objects find each other.
+	for (const TObjectPtr<UAcUiModLogic>& Running : Logic)
+	{
+		if (Running && bInWorld)
+		{
+			Running->EnterWorld();
+		}
+	}
+}
+
+void UAcUiModDomain::StopOne(TObjectPtr<UAcUiModLogic>& Running)
+{
+	UE_LOG(LogAcUiMod, Log, TEXT("mod logic %s stopped"), *Running->GetClass()->GetPathName());
+	Running->Stop();
+	Running = nullptr;
+}
+
+void UAcUiModDomain::LeaveWorld()
+{
+	for (TObjectPtr<UAcUiModLogic>& Running : Logic)
+	{
+		if (!Running)
+		{
+			continue;
+		}
+		if (Running->GetLifetime() == EAcUiModLifetime::Session)
+		{
+			Running->LeaveWorld();
+		}
+		else
+		{
+			StopOne(Running);
+		}
+	}
+	// Last: On Left World may still save for the character.
+	if (UAcUiModStorage* Storage = Subsystem ? Subsystem->GetDomain<UAcUiModStorage>() : nullptr)
+	{
+		Storage->LeaveWorld();
+	}
+}
+
+void UAcUiModDomain::StopLogic()
+{
+	for (TObjectPtr<UAcUiModLogic>& Running : Logic)
+	{
+		if (Running)
+		{
+			StopOne(Running);
+		}
+	}
 }
 
 TArray<FString> UAcUiModDomain::GetLoadedModClassPaths() const

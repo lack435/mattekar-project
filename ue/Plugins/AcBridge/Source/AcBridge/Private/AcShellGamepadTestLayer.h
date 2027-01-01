@@ -11,6 +11,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "Input/HittestGrid.h"
+#include "Layout/WidgetPath.h"
 #include "Rendering/DrawElements.h"
 #include "Types/PaintArgs.h"
 
@@ -97,6 +98,48 @@ namespace AcShellGamepadTests
 			Device = EAcInputDevice::MouseKeyboard;
 			Frame();
 			NoteFocusChanging(EFocusCause::Mouse);
+		}
+		/** A left click on Widget as Slate routes one: whoever takes the focus from it, and the click itself. */
+		bool Click(const TSharedRef<SWidget>& Widget)
+		{
+			FSlateApplication& Slate = FSlateApplication::Get();
+			Device = EAcInputDevice::MouseKeyboard;
+			Frame();
+			FWidgetPath Found;
+			if (!Slate.GeneratePathToWidgetUnchecked(Widget, Found))
+			{
+				return false;
+			}
+			// Slate asks a path under the mouse where the pointer lies on each widget.
+			TArray<FWidgetAndPointer> Under;
+			for (int32 Index = 0; Index < Found.Widgets.Num(); ++Index)
+			{
+				Under.Emplace(Found.Widgets[Index], TOptional<FVirtualPointerPosition>());
+			}
+			const FWidgetPath Path(Under);
+			const FGeometry& Place = Path.Widgets.Last().Geometry;
+			const FVector2D Position = Place.LocalToAbsolute(Place.GetLocalSize() * 0.5);
+			const auto Send = [&](bool bDown)
+			{
+				const FPointerEvent Event(Slate.GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, Position, Position,
+					bDown ? TSet<FKey>({EKeys::LeftMouseButton}) : TSet<FKey>(), EKeys::LeftMouseButton, 0.0f, FModifierKeysState());
+				if (bDown)
+				{
+					HandleMouseButtonDownEvent(Slate, Event);
+					// The test's window is none the mouse could be found over.
+					RememberClicked(Path);
+					Slate.RoutePointerDownEvent(Path, Event);
+				}
+				else
+				{
+					Slate.RoutePointerUpEvent(Path, Event);
+				}
+			};
+			Send(true);
+			NoteFocusChanging(EFocusCause::Mouse);
+			Send(false);
+			Slate.DismissAllMenus();
+			return true;
 		}
 		/** The left stick held over; Frame makes the presses of it. */
 		void PushStick(const FVector2D& Value) { PushAxes(EKeys::Gamepad_LeftX, EKeys::Gamepad_LeftY, Value); }

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "AcGamepad.h"
 #include "AcShellGamepad.h"
 #include "AcUiPresentation.h"
 #include "AcUiSkin.h"
@@ -65,7 +64,7 @@ public:
 		return Widget.GetType() == Type ? static_cast<const SAcUiListRowButton*>(&Widget) : nullptr;
 	}
 
-	/** #9506: the row takes the focus while a gamepad may play, and is the mouse's alone otherwise. */
+	/** #9506: the row takes the focus while a gamepad is in use, and is the mouse's alone otherwise. */
 	void SetPadFocusable(bool bInPadFocusable)
 	{
 		bPadFocusable = bInPadFocusable;
@@ -74,7 +73,7 @@ public:
 
 	bool SupportsKeyboardFocus() const override
 	{
-		return SButton::SupportsKeyboardFocus() || (bPadFocusable && AcGamepad::IsEnabled());
+		return SButton::SupportsKeyboardFocus() || (bPadFocusable && AcShellGamepad::MayFocus());
 	}
 
 	/** The edge below is its only focus mark (#10350). */

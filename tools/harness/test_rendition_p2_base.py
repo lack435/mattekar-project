@@ -399,6 +399,10 @@ class GeneratedBaseTests(unittest.TestCase):
             "expected_class": "/Script/Engine.StaticMesh",
         } for asset in ("ice-cleft", "ice-sail", "ice-ledge", "ice-antler", "ice-antler-floe", "ice-sail-floe"))
         expected.extend({
+            "object_path": f"/Game/Mattekar/Rendition/WorldArt/LavenderPrisms/{asset}/StaticMeshes/{asset}.{asset}",
+            "expected_class": "/Script/Engine.StaticMesh",
+        } for asset in ("lavender-prisms", "lavender-prisms-v1", "lavender-prisms-v2"))
+        expected.extend({
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/SeaIce/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",
         } for asset in ("berg-tower", "berg-divide", "berg-saddle", "berg-rifts",
@@ -420,6 +424,11 @@ class GeneratedBaseTests(unittest.TestCase):
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/DarkCrags/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",
         } for asset in ("violet-spike", "banded-spike", "moss-crater"))
+        expected.extend({
+            "object_path": f"/Game/Mattekar/Rendition/WorldArt/DungeonSpikes/{asset}/StaticMeshes/{asset}.{asset}",
+            "expected_class": "/Script/Engine.StaticMesh",
+        } for base in ("flowstone-tooth", "slate-wedge")
+          for asset in (base, base + "-v1", base + "-v2"))
         expected.append({
             "object_path": "/Game/Mattekar/Rendition/WorldArt/SnowTrees/darkmoss-fir/"
                            "StaticMeshes/darkmoss-fir.darkmoss-fir",
@@ -469,6 +478,8 @@ class GeneratedBaseTests(unittest.TestCase):
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/PierTimber/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",
         } for asset in temperate_tree_catalog.PIER_TIMBER.values())
+        expected.append({"object_path": temperate_tree_catalog.CHESS_COURT_PATH,
+                         "expected_class": "/Script/Engine.StaticMesh"})
         expected.extend({
             "object_path": f"/Game/Mattekar/Rendition/WorldArt/FormalGarden/{asset}/StaticMeshes/{asset}.{asset}",
             "expected_class": "/Script/Engine.StaticMesh",

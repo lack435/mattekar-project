@@ -107,6 +107,15 @@ void AcVissidalTrial::AttachShelter(UStaticMeshComponent& Source, uint32 ModelOr
 	case 0x06160000:
 		Parts = { TEXT("Band"), TEXT("Trim"), TEXT("Boards"), TEXT("Overhead") };
 		break;
+	case 0x06160001:
+		Parts = { TEXT("MiddleLining"), TEXT("MiddleOak") };
+		break;
+	case 0x06160003:
+		Parts = { TEXT("Hatch") };
+		break;
+	case 0x06160004:
+		Parts = { TEXT("UpperLining"), TEXT("UpperOak") };
+		break;
 	default:
 		return;
 	}

@@ -74,7 +74,7 @@ def snow_direction(mat, authored_world, face):
 
 
 def compose(mat, response=ACCEPTED_RESPONSE, *, walls=False, owner_gate=None, allow_snow=False,
-            snow_hides_overlay=False, snow_override_weight=None):
+            snow_hides_overlay=False, snow_override_weight=None, coverage_height_bias_m=0.0):
     """walls=False shades only the upward skin (roofs); walls=True keeps the vertical and
     exterior-wall response in `response`. owner_gate names a scalar (default 0) that must be set
     on the bound wrapper before any of the response shows. allow_snow lets settled snow show; its
@@ -139,7 +139,8 @@ def compose(mat, response=ACCEPTED_RESPONSE, *, walls=False, owner_gate=None, al
         RUNTIME+'/MPC_AcWorld', RUNTIME+'/T_AcCoverageDefault', allow_snow=allow_snow,
         dry_roughness_source=dry_roughness, dry_specular_source=dry_specular,
         world_normal_source=geometry_normal, snow_normal_source=snow_normal,
-        snow_hides_overlay=snow_hides_overlay, snow_override_weight=snow_override_weight)
+        snow_hides_overlay=snow_hides_overlay, snow_override_weight=snow_override_weight,
+        coverage_height_bias_m=coverage_height_bias_m)
     # Roof materials cover complete roof solids, including dry undersides.
     # Rain belongs to their upward-facing skin; walls keep their own response.
     for node in mel.get_material_expressions(mat):

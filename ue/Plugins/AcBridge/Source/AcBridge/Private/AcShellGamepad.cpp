@@ -19,11 +19,15 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Layout/WidgetPath.h"
+#include "Templates/UnrealTemplate.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SViewport.h"
 
 static TArray<IAcGamepadShell*> GGamepadShells;
 static bool bGPadLeads = false;
+/** MayFocus: bGPadLeads, but true from the pad's first press and false from the mouse's or keyboard's, before the next Tick. */
+static bool bGPadMayFocus = false;
 static FSimpleMulticastDelegate GLeadingChanged;
 static FVector2D GFigureStick{FVector2D::ZeroVector};
 /** The layer that keeps the two above: with several play sessions in one editor, the one played. */
@@ -34,6 +38,7 @@ static constexpr float StickSilenceSeconds = 0.25f;
 
 static void SetPadLeads(bool bLeads)
 {
+	bGPadMayFocus = bLeads;
 	if (bGPadLeads != bLeads)
 	{
 		bGPadLeads = bLeads;
@@ -62,6 +67,11 @@ void AcShellGamepad::Unregister(IAcGamepadShell& Shell)
 bool AcShellGamepad::IsLeading()
 {
 	return bGPadLeads && AcGamepad::IsEnabled();
+}
+
+bool AcShellGamepad::MayFocus()
+{
+	return bGPadMayFocus && AcGamepad::IsEnabled();
 }
 
 bool AcShellGamepad::ShowsFocus(const SWidget& Widget)
@@ -373,11 +383,50 @@ bool FAcShellGamepad::RevealFocus(FSlateApplication& Slate, IAcGamepadShell& She
 	return Slate.GetKeyboardFocusedWidget() != Focused;
 }
 
+void FAcShellGamepad::RememberFocus(const TSharedRef<SWidget>& Widget, int32 Page)
+{
+	static constexpr int32 KeptFocuses = 6;
+	if (!LastFocuses.IsEmpty() && LastFocuses.Last().Widget == Widget && LastFocuses.Last().Page == Page)
+	{
+		return;
+	}
+	LastFocuses.RemoveAll([&Widget](const FLastFocus& Each) { return !Each.Widget.IsValid() || Each.Widget == Widget; });
+	LastFocuses.Add({Widget, Page});
+	if (LastFocuses.Num() > KeptFocuses)
+	{
+		LastFocuses.RemoveAt(0);
+	}
+}
+
+void FAcShellGamepad::RememberClicked(const FWidgetPath& Path)
+{
+	IAcGamepadShell* const Shell = FindShell();
+	const TSharedPtr<SWidget> Root = Shell ? Shell->GetShellWidget().GetCachedWidget() : nullptr;
+	if (!Root)
+	{
+		return;
+	}
+	// Asked as the pad would: to the mouse the control does not take the focus.
+	const TGuardValue<bool> AsPad(bGPadMayFocus, true);
+	for (int32 Index = Path.Widgets.Num() - 1; Index >= 0; --Index)
+	{
+		const TSharedRef<SWidget> Widget = Path.Widgets[Index].Widget;
+		if (Widget == Root)
+		{
+			return;
+		}
+		if (Widget->SupportsKeyboardFocus() && AcShellGamepad::IsUnder(Widget, *Root))
+		{
+			RememberFocus(Widget, Shell->GetGamepadPage());
+			return;
+		}
+	}
+}
+
 void FAcShellGamepad::KeepFocus(FSlateApplication& Slate, IAcGamepadShell& Shell, float DeltaSeconds)
 {
 	/** A control off for a moment (a request in flight) keeps the focus it will want back. */
 	static constexpr float DisabledSeconds = 0.6f;
-	static constexpr int32 KeptFocuses = 6;
 	const TSharedPtr<SWidget> Root = Shell.GetShellWidget().GetCachedWidget();
 	if (!Root || Slate.AnyMenusVisible() || Slate.IsDragDropping() || RevealFocus(Slate, Shell))
 	{
@@ -392,16 +441,7 @@ void FAcShellGamepad::KeepFocus(FSlateApplication& Slate, IAcGamepadShell& Shell
 	if (AcGamepadStops::IsEnabledUnder(Focused, *Root))
 	{
 		SecondsDisabled = 0.0f;
-		const int32 Page = Shell.GetGamepadPage();
-		if (LastFocuses.IsEmpty() || LastFocuses.Last().Widget != Focused || LastFocuses.Last().Page != Page)
-		{
-			LastFocuses.RemoveAll([&Focused](const FLastFocus& Each) { return !Each.Widget.IsValid() || Each.Widget == Focused; });
-			LastFocuses.Add({Focused, Page});
-			if (LastFocuses.Num() > KeptFocuses)
-			{
-				LastFocuses.RemoveAt(0);
-			}
-		}
+		RememberFocus(Focused.ToSharedRef(), Shell.GetGamepadPage());
 		return;
 	}
 	SecondsDisabled += DeltaSeconds;
@@ -521,6 +561,10 @@ void FAcShellGamepad::Tick(const float DeltaSeconds, FSlateApplication& Slate, T
 bool FAcShellGamepad::HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event)
 {
 	const bool bOtherLeads = GActiveLayer && GActiveLayer != this;
+	if (!bOtherLeads)
+	{
+		bGPadMayFocus = Event.GetKey().IsGamepadKey();
+	}
 	if (!AcGamepad::IsEnabled() || bOtherLeads || !TakeKeyDown(Slate, Event))
 	{
 		TakenKeys.Remove(Event.GetKey());
@@ -632,8 +676,17 @@ bool FAcShellGamepad::HandleAnalogInputEvent(FSlateApplication&, const FAnalogIn
 	return Shell && Shell->TakesGamepad() && MayTakeFocus();
 }
 
-bool FAcShellGamepad::HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event)
+bool FAcShellGamepad::HandleMouseButtonDownEvent(FSlateApplication& Slate, const FPointerEvent& Event)
 {
+	if (AcGamepad::IsEnabled() && (!GActiveLayer || GActiveLayer == this))
+	{
+		// The pad's own cursor clicks as a mouse does.
+		bGPadMayFocus = GetDevice() == EAcInputDevice::Gamepad;
+		if (!bGPadMayFocus && Event.GetEffectingButton() == EKeys::LeftMouseButton && FindShell())
+		{
+			RememberClicked(Slate.LocateWindowUnderMouse(Event.GetScreenSpacePosition(), Slate.GetInteractiveTopLevelWindows()));
+		}
+	}
 	if (AcGamepadControls::IsOpen() && (!GActiveLayer || GActiveLayer == this))
 	{
 		return AcGamepadControls::HandlePress(Event.GetEffectingButton(), false);

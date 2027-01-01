@@ -7,6 +7,7 @@
 
 class UAcBridgeSubsystem;
 class UAcHudPanel;
+class UAcUiModLogic;
 
 /**
  * User-content UI mod loader (ADR 0013 section C "mods = replacement/extension widgets loaded
@@ -14,7 +15,8 @@ class UAcHudPanel;
  * pak -- and instantiates each one into the viewport as an extension panel. The paths are what
  * installed mods declare in their own config (ADR 0050 section 3), then the developer's explicit
  * ModWidgetClasses. Every loaded class must derive from UAcHudPanel, so mods bind to the exact
- * same versioned UAcUiModel API as the first-party panels; there is no other surface.
+ * same versioned UAcUiModel API as the first-party panels; there is no other surface. A mod may also declare logic
+ * classes (UAcUiModLogic, #10577), which this domain makes, runs and stops with no panel.
  *
  * Mods are OPTIONAL extensions: a missing or invalid entry is skipped with a warning (fail
  * closed) and never breaks the first-party HUD domains, and there is deliberately no native
@@ -46,6 +48,8 @@ public:
 	 *  newline-joined. This is how the harness proves a mod CONSUMED the model API (the sample
 	 *  Blueprint renders the GetUiModelVersion result), not merely that its class loaded. */
 	FString GetModWidgetText() const;
+	/** The running logic object of LogicClass, or null (UAcUiModel::GetModLogic). */
+	UAcUiModLogic* FindLogic(TSubclassOf<UAcUiModLogic> LogicClass) const;
 
 private:
 	/** Create the loaded mod widgets + add them to the viewport (lazy; no-op if present). */
@@ -57,6 +61,17 @@ private:
 	 * warning.
 	 */
 	void ResolveModClasses();
+	/** Load the logic classes installed mods declare, once; an invalid one is skipped with a warning. */
+	void ResolveLogicClasses();
+	/** Start and stop the mods' logic for a tick in or out of the world. */
+	void RunLogic(bool bInWorld);
+	/** The character left: tell the logic, stop what lives in the world, and let the settings be written. */
+	void LeaveWorld();
+	void StopLogic();
+	void StopOne(TObjectPtr<UAcUiModLogic>& Running);
+
+	/** Automation tests hand it logic classes (Private/AcUiModelTestAccess.h). */
+	friend struct FAcUiModelTestAccess;
 
 	/**
 	 * Developer-listed mod widget classes, loaded after the classes installed mods declare
@@ -79,6 +94,15 @@ private:
 	UPROPERTY(Transient)
 	TArray<TSubclassOf<UAcHudPanel>> ResolvedModClasses;
 
+	/** The declared logic classes that loaded, in declared order. */
+	UPROPERTY(Transient)
+	TArray<TSubclassOf<UAcUiModLogic>> LogicClasses;
+
+	/** The running object of each LogicClasses entry; null while it is not running. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAcUiModLogic>> Logic;
+
+	bool bLogicClassesResolved = false;
 	bool bModClassesResolved = false;
 	/** How many class paths the last resolve merged (declared and listed), for introspection. */
 	int32 ConfiguredModCount = 0;

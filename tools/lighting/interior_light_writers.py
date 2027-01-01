@@ -66,6 +66,8 @@ def _slot_line(slot: dict) -> str:
         fields.append('"gloomy": true')
     if slot.get("rock"):
         fields.append('"rock": true')
+    if slot.get("sanctuary_trial"):
+        fields.append('"sanctuary_trial": true')
     if slot.get("broad_chandelier"):
         fields.append('"broad_chandelier": true')
     if slot.get("chain"):

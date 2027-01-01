@@ -575,6 +575,26 @@ def _tree_specs(source, asset, mesh_path, setup_did, recipe, revision, bundle_sl
             raise ValueError(asset + ' bark micro texture does not match provenance')
     if _content_sha256(source / (asset + '.glb')) != provenance['export']['sha256']:
         raise ValueError('Temperate tree GLB does not match provenance')
+    return _mesh_specs(asset, mesh_path, setup_did, recipe, revision, bundle_slug, placement_variant)
+
+
+CHESS_COURT_PATH = '/Game/Mattekar/Rendition/WorldArt/ChessCourt/SM_ChessCourt.SM_ChessCourt'
+
+
+def _court_specs(source):
+    # The five material sections share vertex colours and UVs across the four hand-built levels.
+    record = json.loads((source / 'provenance.json').read_bytes())
+    if (record['target'] != '0x01002C0C' or record['asset'] != 'marble-chess-court'
+            or record['provenance'] != 'ProjectAuthored' or record['spdx_license'] != 'MIT'):
+        raise ValueError('Unexpected marble chess court provenance')
+    files = [f'SM_ChessCourt_LOD{i}.fbx' for i in range(4)]
+    files.extend(('T_CourtCalcite.png', 'T_CourtSerpentine.png'))
+    if {name: _content_sha256(source / name) for name in files} != record['sha256']:
+        raise ValueError('Chess court geometry or marble differs from its promoted source')
+    return _mesh_specs(record['asset'], CHESS_COURT_PATH, 0x01002C0C, 'mattekar-marble-chess-court-v1', 1)
+
+
+def _mesh_specs(asset, mesh_path, setup_did, recipe, revision, bundle_slug=None, placement_variant=None):
     def project(slug):
         return catalog.AssetKey(catalog.Namespace.MATTEKAR, catalog.AssetKind.SETUP,
                                 catalog.AssetIdentity.project_slug(slug))
@@ -709,6 +729,9 @@ def build_specs():
         timber = _tree_specs(SOURCE.with_name('PierTimber'), asset, mesh, did, 'mattekar-pier-timber-v1', 1)
         records += timber[0]
         bundles += timber[1]
+    court_records, court_bundles = _court_specs(SOURCE.with_name('ChessCourt'))
+    records += court_records
+    bundles += court_bundles
     for did, asset in FORMAL_GARDEN.items():
         mesh = f'/Game/Mattekar/Rendition/WorldArt/FormalGarden/{asset}/StaticMeshes/{asset}.{asset}'
         garden = _tree_specs(SOURCE.with_name('FormalGarden'), asset, mesh, did, 'mattekar-formal-garden-v1', 1)
@@ -753,6 +776,23 @@ def build_specs():
                             'mattekar-snow-rocks-v1', 1)
         records += stone[0]
         bundles += stone[1]
+    # The bare crystal and single-part setup share three growth forms.
+    for did in (0x01001BC9, 0x0200083E):
+        for variant in (None, 1, 2):
+            asset = 'lavender-prisms' + (f'-v{variant}' if variant else '')
+            mesh = f'/Game/Mattekar/Rendition/WorldArt/LavenderPrisms/{asset}/StaticMeshes/{asset}.{asset}'
+            prisms = _tree_specs(SOURCE.with_name('LavenderPrisms'), asset, mesh, did, 'mattekar-lavender-prisms-v1', 1,
+                                 asset + '-setup' if did >> 24 == 2 else None, placement_variant=variant)
+            records += prisms[0]
+            bundles += prisms[1]
+    for base, did in (('flowstone-tooth', 0x020008DF), ('slate-wedge', 0x020008E0)):
+        for variant in (None, 1, 2):
+            asset = base + (f'-v{variant}' if variant else '')
+            mesh = f'/Game/Mattekar/Rendition/WorldArt/DungeonSpikes/{asset}/StaticMeshes/{asset}.{asset}'
+            spike = _tree_specs(SOURCE.with_name('DungeonSpikes'), asset, mesh, did,
+                                'mattekar-dungeon-spikes-v1', 2, placement_variant=variant)
+            records += spike[0]
+            bundles += spike[1]
     # The cleft menhir in this folder remains an authored prop.
     for asset, did in (('violet-spike', 0x020008E2), ('banded-spike', 0x020008DE),
                        ('moss-crater', 0x0100424B)):

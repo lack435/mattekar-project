@@ -118,6 +118,7 @@ public:
 private:
 	friend class FMattekarCursorWindowsMessageHandler;
 	friend class FMattekarCursorOriginalViewTest;
+	friend class FMattekarCursorUnownedVisibilityTest;
 	friend class FMattekarCursorHotspotTest;
 	friend struct FAcTargetedUseTestAccess;
 	struct FCatalogVariant

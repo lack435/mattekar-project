@@ -86,15 +86,16 @@ def create(level, material, path):
     return mesh
 
 
-def lining(name, material):
-    """One saved lining mesh with its four authored levels."""
-    path = ROOT + 'SM_' + name
+def lining(name, material, *, root=ROOT, authored=None):
+    """Save the kit or one of its derivatives with its authored levels."""
+    path = root + 'SM_' + name
     # Fully load an existing package before replacing its object: a later load during save
     # must not restore the old mesh over this build.
     if unreal.EditorAssetLibrary.does_asset_exist(path) and not unreal.load_asset(path):
         raise RuntimeError('Cannot load ' + path)
     editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    authored = levels(name)
+    if authored is None:
+        authored = levels(name)
     mesh = create(authored[0], material, path)
     options = unreal.StaticMeshReductionOptions()
     options.auto_compute_lod_screen_size = False
@@ -102,10 +103,10 @@ def lining(name, material):
     if editor.set_lods(mesh, options) != 1:
         raise RuntimeError('Cannot initialize ' + name)
     for lod in range(1, len(authored)):
-        scratch = create(authored[lod], material, ROOT + 'SM_ImportLOD')
+        scratch = create(authored[lod], material, root + 'SM_ImportLOD')
         if editor.set_lod_from_static_mesh(mesh, lod, scratch, 0, True) != lod:
             raise RuntimeError('Cannot import detail level %d of %s' % (lod, name))
-        unreal.EditorAssetLibrary.delete_asset(ROOT + 'SM_ImportLOD')
+        unreal.EditorAssetLibrary.delete_asset(root + 'SM_ImportLOD')
     for lod in range(len(authored)):
         settings = editor.get_lod_build_settings(mesh, lod)
         settings.use_full_precision_u_vs = True

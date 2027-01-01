@@ -521,6 +521,35 @@ bool FAcNativeLogoutWorldSourceSyncTest::RunTest(const FString&)
 	Gate->OnBridgeLost();
 	TestTrue(TEXT("subsequent OnBridgeLost retains the completed portal frame"), Gate->bPortalActive);
 
+	// #10667: the world let go of behind the tunnel has had its OnBridgeLost, and then the session ends in the lobby.
+	const auto BeginLogout = [Gate, Lobby, CutTime](EAcLobbyPhase Phase, EAcNativeSessionPhase SessionPhase)
+	{
+		Gate->ResetState();
+		Gate->bHolding = Gate->bWorldExitHold = Gate->bWorldExitPortalPhase = true;
+		Gate->bObservedWorldSession = Gate->bPortalActive = Gate->bReadySent = true;
+		Gate->NativeWorldExitEpoch = 1;
+		Gate->WorldExitPortalStartSeconds = CutTime;
+		Lobby->Phase = Phase;
+		Lobby->Native->Update.Phase = SessionPhase;
+	};
+	FAcFrameContextV2 OutOfWorld{};
+	OutOfWorld.World = World;
+	BeginLogout(EAcLobbyPhase::NativeInWorld, EAcNativeSessionPhase::InWorld);
+	TestFalse(TEXT("the tunnel runs on while the server has not confirmed"), Gate->ReleaseAbandonedWorldExit(OutOfWorld));
+	BeginLogout(EAcLobbyPhase::Ready, EAcNativeSessionPhase::ReturningToCharacterList);
+	TestFalse(TEXT("and on the way to the character list"), Gate->ReleaseAbandonedWorldExit(OutOfWorld));
+	TestTrue(TEXT("with its hold"), Gate->IsHolding() && Gate->bPortalActive);
+	// A timeout, a lost connection and a boot all leave the lobby closing, then idle.
+	for (const EAcLobbyPhase Phase : {EAcLobbyPhase::ClientEnding, EAcLobbyPhase::Idle})
+	{
+		BeginLogout(Phase, EAcNativeSessionPhase::Failed);
+		TestTrue(TEXT("a session that ends in the lobby takes the tunnel with it"), Gate->ReleaseAbandonedWorldExit(OutOfWorld));
+		TestFalse(TEXT("its hold"), Gate->IsHolding() || Gate->bPortalActive);
+		TestFalse(TEXT("and its wait for the character list"), Gate->IsPreWorldPresentationPending());
+	}
+	Lobby->Phase = EAcLobbyPhase::Ready;
+	Lobby->Native->Update.Phase = EAcNativeSessionPhase::ReturningToCharacterList;
+
 	// The world left goes a slice at a time while the list that fills the screen, or the next character's entry, is over it,
 	// and at once as soon as nothing is (#9567).
 	UAcWorldStreamer* Streamer = Subsystem->GetDomain<UAcWorldStreamer>();

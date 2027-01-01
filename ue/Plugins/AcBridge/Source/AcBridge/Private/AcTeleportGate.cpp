@@ -569,7 +569,7 @@ void UAcTeleportGate::TickDomain(const FAcFrameContextV2& Ctx, float Dt)
 
 	bool bDebugHoldHandled = false;
 	TickDebugHold(World, bDebugHoldHandled);
-	if (bDebugHoldHandled)
+	if (bDebugHoldHandled || ReleaseAbandonedWorldExit(Ctx))
 	{
 		return;
 	}
@@ -1198,17 +1198,7 @@ void UAcTeleportGate::OnBridgeLost()
 	{
 		UE_LOG(LogAcTeleport, Log, TEXT("[teleport] world-exit hold complete -> pre-world teardown"));
 	}
-	// Never leave the screen black if the bridge vanishes mid-hold. (No FOV to release: the exit warp is a
-	// material param and DespawnPortal tears down the composite + blendable that carry it.)
-	if (bHolding && Subsystem != nullptr)
-	{
-		if (APlayerCameraManager* Cm = AcTeleportGatePrivate::CameraManager(Subsystem->GetWorld()))
-		{
-			Cm->SetManualCameraFade(0.0f, FLinearColor::Black, false);
-		}
-	}
-	DespawnPortal();
-	ResetState();
+	AbandonHold();
 }
 
 void UAcTeleportGate::OnWorldPresentationHibernated()

@@ -200,6 +200,15 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/LibraryCases/M_LibraryTrim.M_LibraryTrim",
+      "variants": [
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/LibraryCases/SurfaceTiers/MI_LibraryTrim_SurfaceOff.MI_LibraryTrim_SurfaceOff",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/LibraryCases/SurfaceTiers/MI_LibraryTrim_SurfaceLow.MI_LibraryTrim_SurfaceLow",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/LibraryCases/SurfaceTiers/MI_LibraryTrim_SurfaceHigh.MI_LibraryTrim_SurfaceHigh",
+        "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/LibraryCases/SurfaceTiers/MI_LibraryTrim_SurfaceUltra.MI_LibraryTrim_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/M_EstateSignPaint.M_EstateSignPaint",
       "variants": [
         "/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/SurfaceTiers/MI_EstateSignPaint_SurfaceOff.MI_EstateSignPaint_SurfaceOff",
@@ -5132,6 +5141,51 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/ChessCourt/M_CourtBed.M_CourtBed",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtBed_SurfaceOff.MI_CourtBed_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtBed_SurfaceLow.MI_CourtBed_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtBed_SurfaceHigh.MI_CourtBed_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtBed_SurfaceUltra.MI_CourtBed_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/ChessCourt/M_CourtCloud.M_CourtCloud",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtCloud_SurfaceOff.MI_CourtCloud_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtCloud_SurfaceLow.MI_CourtCloud_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtCloud_SurfaceHigh.MI_CourtCloud_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtCloud_SurfaceUltra.MI_CourtCloud_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/ChessCourt/M_CourtKerb.M_CourtKerb",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtKerb_SurfaceOff.MI_CourtKerb_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtKerb_SurfaceLow.MI_CourtKerb_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtKerb_SurfaceHigh.MI_CourtKerb_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtKerb_SurfaceUltra.MI_CourtKerb_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/ChessCourt/M_CourtSplit.M_CourtSplit",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtSplit_SurfaceOff.MI_CourtSplit_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtSplit_SurfaceLow.MI_CourtSplit_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtSplit_SurfaceHigh.MI_CourtSplit_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtSplit_SurfaceUltra.MI_CourtSplit_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/ChessCourt/M_CourtVerde.M_CourtVerde",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtVerde_SurfaceOff.MI_CourtVerde_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtVerde_SurfaceLow.MI_CourtVerde_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtVerde_SurfaceHigh.MI_CourtVerde_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/ChessCourt/SurfaceTiers/MI_CourtVerde_SurfaceUltra.MI_CourtVerde_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/CloudScenery/Materials/M_BareTree_LOD0.M_BareTree_LOD0",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/CloudScenery/Materials/SurfaceTiers/MI_BareTree_LOD0_SurfaceOff.MI_BareTree_LOD0_SurfaceOff",
@@ -5624,6 +5678,384 @@
         "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Lighthouse/SurfaceTiers/MI_Stone_SurfaceLow.MI_Stone_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Lighthouse/SurfaceTiers/MI_Stone_SurfaceHigh.MI_Stone_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Lighthouse/SurfaceTiers/MI_Stone_SurfaceUltra.MI_Stone_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/M_BrokenSite.M_BrokenSite",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_BrokenSite_SurfaceOff.MI_BrokenSite_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_BrokenSite_SurfaceLow.MI_BrokenSite_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_BrokenSite_SurfaceHigh.MI_BrokenSite_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_BrokenSite_SurfaceUltra.MI_BrokenSite_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/M_FortIron.M_FortIron",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_FortIron_SurfaceOff.MI_FortIron_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_FortIron_SurfaceLow.MI_FortIron_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_FortIron_SurfaceHigh.MI_FortIron_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_FortIron_SurfaceUltra.MI_FortIron_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/M_Panel.M_Panel",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Panel_SurfaceOff.MI_Panel_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Panel_SurfaceLow.MI_Panel_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Panel_SurfaceHigh.MI_Panel_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Panel_SurfaceUltra.MI_Panel_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/M_Riser.M_Riser",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Riser_SurfaceOff.MI_Riser_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Riser_SurfaceLow.MI_Riser_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Riser_SurfaceHigh.MI_Riser_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Riser_SurfaceUltra.MI_Riser_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/M_Site.M_Site",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Site_SurfaceOff.MI_Site_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Site_SurfaceLow.MI_Site_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Site_SurfaceHigh.MI_Site_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/SurfaceTiers/MI_Site_SurfaceUltra.MI_Site_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/M_HillSettled.M_HillSettled",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_HillSettled_SurfaceOff.MI_HillSettled_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_HillSettled_SurfaceLow.MI_HillSettled_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_HillSettled_SurfaceHigh.MI_HillSettled_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_HillSettled_SurfaceUltra.MI_HillSettled_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/M_HillSteps.M_HillSteps",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_HillSteps_SurfaceOff.MI_HillSteps_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_HillSteps_SurfaceLow.MI_HillSteps_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_HillSteps_SurfaceHigh.MI_HillSteps_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_HillSteps_SurfaceUltra.MI_HillSteps_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/M_LivingSward.M_LivingSward",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_LivingSward_SurfaceOff.MI_LivingSward_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_LivingSward_SurfaceLow.MI_LivingSward_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_LivingSward_SurfaceHigh.MI_LivingSward_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Hilltop/SurfaceTiers/MI_LivingSward_SurfaceUltra.MI_LivingSward_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/M_Carving.M_Carving",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/SurfaceTiers/MI_Carving_SurfaceOff.MI_Carving_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/SurfaceTiers/MI_Carving_SurfaceLow.MI_Carving_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/SurfaceTiers/MI_Carving_SurfaceHigh.MI_Carving_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/SurfaceTiers/MI_Carving_SurfaceUltra.MI_Carving_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/M_Doorway.M_Doorway",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/SurfaceTiers/MI_Doorway_SurfaceOff.MI_Doorway_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/SurfaceTiers/MI_Doorway_SurfaceLow.MI_Doorway_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/SurfaceTiers/MI_Doorway_SurfaceHigh.MI_Doorway_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/Heads/SurfaceTiers/MI_Doorway_SurfaceUltra.MI_Doorway_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/M_Cluster.M_Cluster",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Cluster_SurfaceOff.MI_Cluster_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Cluster_SurfaceLow.MI_Cluster_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Cluster_SurfaceHigh.MI_Cluster_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Cluster_SurfaceUltra.MI_Cluster_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/M_CutTies.M_CutTies",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_CutTies_SurfaceOff.MI_CutTies_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_CutTies_SurfaceLow.MI_CutTies_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_CutTies_SurfaceHigh.MI_CutTies_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_CutTies_SurfaceUltra.MI_CutTies_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/M_FortCrownSeal.M_FortCrownSeal",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_FortCrownSeal_SurfaceOff.MI_FortCrownSeal_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_FortCrownSeal_SurfaceLow.MI_FortCrownSeal_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_FortCrownSeal_SurfaceHigh.MI_FortCrownSeal_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_FortCrownSeal_SurfaceUltra.MI_FortCrownSeal_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/M_Fracture.M_Fracture",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Fracture_SurfaceOff.MI_Fracture_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Fracture_SurfaceLow.MI_Fracture_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Fracture_SurfaceHigh.MI_Fracture_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Fracture_SurfaceUltra.MI_Fracture_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/M_Guardian.M_Guardian",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Guardian_SurfaceOff.MI_Guardian_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Guardian_SurfaceLow.MI_Guardian_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Guardian_SurfaceHigh.MI_Guardian_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_Guardian_SurfaceUltra.MI_Guardian_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/M_HoltburgRoof.M_HoltburgRoof",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_HoltburgRoof_SurfaceOff.MI_HoltburgRoof_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_HoltburgRoof_SurfaceLow.MI_HoltburgRoof_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_HoltburgRoof_SurfaceHigh.MI_HoltburgRoof_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_HoltburgRoof_SurfaceUltra.MI_HoltburgRoof_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/M_HoltburgStone.M_HoltburgStone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_HoltburgStone_SurfaceOff.MI_HoltburgStone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_HoltburgStone_SurfaceLow.MI_HoltburgStone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_HoltburgStone_SurfaceHigh.MI_HoltburgStone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_HoltburgStone_SurfaceUltra.MI_HoltburgStone_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/M_SanctuaryTablet.M_SanctuaryTablet",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_SanctuaryTablet_SurfaceOff.MI_SanctuaryTablet_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_SanctuaryTablet_SurfaceLow.MI_SanctuaryTablet_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_SanctuaryTablet_SurfaceHigh.MI_SanctuaryTablet_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Holtburg/SurfaceTiers/MI_SanctuaryTablet_SurfaceUltra.MI_SanctuaryTablet_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_BurntFloatingPanel.M_BurntFloatingPanel",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntFloatingPanel_SurfaceOff.MI_BurntFloatingPanel_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntFloatingPanel_SurfaceLow.MI_BurntFloatingPanel_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntFloatingPanel_SurfaceHigh.MI_BurntFloatingPanel_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntFloatingPanel_SurfaceUltra.MI_BurntFloatingPanel_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_BurntFloatingSite.M_BurntFloatingSite",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntFloatingSite_SurfaceOff.MI_BurntFloatingSite_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntFloatingSite_SurfaceLow.MI_BurntFloatingSite_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntFloatingSite_SurfaceHigh.MI_BurntFloatingSite_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntFloatingSite_SurfaceUltra.MI_BurntFloatingSite_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_BurntLeaningPanel.M_BurntLeaningPanel",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntLeaningPanel_SurfaceOff.MI_BurntLeaningPanel_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntLeaningPanel_SurfaceLow.MI_BurntLeaningPanel_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntLeaningPanel_SurfaceHigh.MI_BurntLeaningPanel_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntLeaningPanel_SurfaceUltra.MI_BurntLeaningPanel_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_BurntLeaningSite.M_BurntLeaningSite",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntLeaningSite_SurfaceOff.MI_BurntLeaningSite_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntLeaningSite_SurfaceLow.MI_BurntLeaningSite_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntLeaningSite_SurfaceHigh.MI_BurntLeaningSite_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_BurntLeaningSite_SurfaceUltra.MI_BurntLeaningSite_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_CinderBronze.M_CinderBronze",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_CinderBronze_SurfaceOff.MI_CinderBronze_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_CinderBronze_SurfaceLow.MI_CinderBronze_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_CinderBronze_SurfaceHigh.MI_CinderBronze_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_CinderBronze_SurfaceUltra.MI_CinderBronze_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_FineSandstone.M_FineSandstone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_FineSandstone_SurfaceOff.MI_FineSandstone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_FineSandstone_SurfaceLow.MI_FineSandstone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_FineSandstone_SurfaceHigh.MI_FineSandstone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_FineSandstone_SurfaceUltra.MI_FineSandstone_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_LampFlags.M_LampFlags",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LampFlags_SurfaceOff.MI_LampFlags_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LampFlags_SurfaceLow.MI_LampFlags_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LampFlags_SurfaceHigh.MI_LampFlags_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LampFlags_SurfaceUltra.MI_LampFlags_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_LeaningPanel.M_LeaningPanel",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LeaningPanel_SurfaceOff.MI_LeaningPanel_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LeaningPanel_SurfaceLow.MI_LeaningPanel_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LeaningPanel_SurfaceHigh.MI_LeaningPanel_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LeaningPanel_SurfaceUltra.MI_LeaningPanel_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_LeaningSite.M_LeaningSite",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LeaningSite_SurfaceOff.MI_LeaningSite_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LeaningSite_SurfaceLow.MI_LeaningSite_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LeaningSite_SurfaceHigh.MI_LeaningSite_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LeaningSite_SurfaceUltra.MI_LeaningSite_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_LightBraid.M_LightBraid",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LightBraid_SurfaceOff.MI_LightBraid_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LightBraid_SurfaceLow.MI_LightBraid_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LightBraid_SurfaceHigh.MI_LightBraid_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_LightBraid_SurfaceUltra.MI_LightBraid_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryArwicStone.M_SanctuaryArwicStone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryArwicStone_SurfaceOff.MI_SanctuaryArwicStone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryArwicStone_SurfaceLow.MI_SanctuaryArwicStone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryArwicStone_SurfaceHigh.MI_SanctuaryArwicStone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryArwicStone_SurfaceUltra.MI_SanctuaryArwicStone_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryBreak.M_SanctuaryBreak",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryBreak_SurfaceOff.MI_SanctuaryBreak_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryBreak_SurfaceLow.MI_SanctuaryBreak_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryBreak_SurfaceHigh.MI_SanctuaryBreak_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryBreak_SurfaceUltra.MI_SanctuaryBreak_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryCapitalStone.M_SanctuaryCapitalStone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryCapitalStone_SurfaceOff.MI_SanctuaryCapitalStone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryCapitalStone_SurfaceLow.MI_SanctuaryCapitalStone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryCapitalStone_SurfaceHigh.MI_SanctuaryCapitalStone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryCapitalStone_SurfaceUltra.MI_SanctuaryCapitalStone_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryCarvedRock.M_SanctuaryCarvedRock",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryCarvedRock_SurfaceOff.MI_SanctuaryCarvedRock_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryCarvedRock_SurfaceLow.MI_SanctuaryCarvedRock_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryCarvedRock_SurfaceHigh.MI_SanctuaryCarvedRock_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryCarvedRock_SurfaceUltra.MI_SanctuaryCarvedRock_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryFragment.M_SanctuaryFragment",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryFragment_SurfaceOff.MI_SanctuaryFragment_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryFragment_SurfaceLow.MI_SanctuaryFragment_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryFragment_SurfaceHigh.MI_SanctuaryFragment_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryFragment_SurfaceUltra.MI_SanctuaryFragment_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryHilltopMossy.M_SanctuaryHilltopMossy",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryHilltopMossy_SurfaceOff.MI_SanctuaryHilltopMossy_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryHilltopMossy_SurfaceLow.MI_SanctuaryHilltopMossy_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryHilltopMossy_SurfaceHigh.MI_SanctuaryHilltopMossy_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryHilltopMossy_SurfaceUltra.MI_SanctuaryHilltopMossy_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryLaidStone.M_SanctuaryLaidStone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryLaidStone_SurfaceOff.MI_SanctuaryLaidStone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryLaidStone_SurfaceLow.MI_SanctuaryLaidStone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryLaidStone_SurfaceHigh.MI_SanctuaryLaidStone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryLaidStone_SurfaceUltra.MI_SanctuaryLaidStone_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryMortar.M_SanctuaryMortar",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryMortar_SurfaceOff.MI_SanctuaryMortar_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryMortar_SurfaceLow.MI_SanctuaryMortar_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryMortar_SurfaceHigh.MI_SanctuaryMortar_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryMortar_SurfaceUltra.MI_SanctuaryMortar_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryMoss.M_SanctuaryMoss",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryMoss_SurfaceOff.MI_SanctuaryMoss_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryMoss_SurfaceLow.MI_SanctuaryMoss_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryMoss_SurfaceHigh.MI_SanctuaryMoss_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryMoss_SurfaceUltra.MI_SanctuaryMoss_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SanctuaryVine.M_SanctuaryVine",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryVine_SurfaceOff.MI_SanctuaryVine_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryVine_SurfaceLow.MI_SanctuaryVine_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryVine_SurfaceHigh.MI_SanctuaryVine_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SanctuaryVine_SurfaceUltra.MI_SanctuaryVine_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_SpireStone.M_SpireStone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SpireStone_SurfaceOff.MI_SpireStone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SpireStone_SurfaceLow.MI_SpireStone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SpireStone_SurfaceHigh.MI_SpireStone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_SpireStone_SurfaceUltra.MI_SpireStone_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_TowerGrowth.M_TowerGrowth",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_TowerGrowth_SurfaceOff.MI_TowerGrowth_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_TowerGrowth_SurfaceLow.MI_TowerGrowth_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_TowerGrowth_SurfaceHigh.MI_TowerGrowth_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_TowerGrowth_SurfaceUltra.MI_TowerGrowth_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/M_WatchWall.M_WatchWall",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_WatchWall_SurfaceOff.MI_WatchWall_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_WatchWall_SurfaceLow.MI_WatchWall_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_WatchWall_SurfaceHigh.MI_WatchWall_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Shared/SurfaceTiers/MI_WatchWall_SurfaceUltra.MI_WatchWall_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Stairs/M_PlatformStone.M_PlatformStone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Stairs/SurfaceTiers/MI_PlatformStone_SurfaceOff.MI_PlatformStone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Stairs/SurfaceTiers/MI_PlatformStone_SurfaceLow.MI_PlatformStone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Stairs/SurfaceTiers/MI_PlatformStone_SurfaceHigh.MI_PlatformStone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/Quarry9978/Masons/Site/Stairs/SurfaceTiers/MI_PlatformStone_SurfaceUltra.MI_PlatformStone_SurfaceUltra"
       ]
     },
     {
@@ -6167,12 +6599,39 @@
       ]
     },
     {
+      "source": "/Game/Mattekar/Rendition/WorldArt/DungeonSpikes/M_FoldedStone.M_FoldedStone",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/DungeonSpikes/SurfaceTiers/MI_FoldedStone_SurfaceOff.MI_FoldedStone_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/DungeonSpikes/SurfaceTiers/MI_FoldedStone_SurfaceLow.MI_FoldedStone_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/DungeonSpikes/SurfaceTiers/MI_FoldedStone_SurfaceHigh.MI_FoldedStone_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/DungeonSpikes/SurfaceTiers/MI_FoldedStone_SurfaceUltra.MI_FoldedStone_SurfaceUltra"
+      ]
+    },
+    {
       "source": "/Game/Mattekar/Rendition/WorldArt/Dungeons/AcademyRug/M_AcademyRug.M_AcademyRug",
       "variants": [
         "/Game/Mattekar/Rendition/WorldArt/Dungeons/AcademyRug/SurfaceTiers/MI_AcademyRug_SurfaceOff.MI_AcademyRug_SurfaceOff",
         "/Game/Mattekar/Rendition/WorldArt/Dungeons/AcademyRug/SurfaceTiers/MI_AcademyRug_SurfaceLow.MI_AcademyRug_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/Dungeons/AcademyRug/SurfaceTiers/MI_AcademyRug_SurfaceHigh.MI_AcademyRug_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/Dungeons/AcademyRug/SurfaceTiers/MI_AcademyRug_SurfaceUltra.MI_AcademyRug_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/M_Deck.M_Deck",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/SurfaceTiers/MI_Deck_SurfaceOff.MI_Deck_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/SurfaceTiers/MI_Deck_SurfaceLow.MI_Deck_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/SurfaceTiers/MI_Deck_SurfaceHigh.MI_Deck_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/SurfaceTiers/MI_Deck_SurfaceUltra.MI_Deck_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/M_Frame.M_Frame",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/SurfaceTiers/MI_Frame_SurfaceOff.MI_Frame_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/SurfaceTiers/MI_Frame_SurfaceLow.MI_Frame_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/SurfaceTiers/MI_Frame_SurfaceHigh.MI_Frame_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/SurfaceTiers/MI_Frame_SurfaceUltra.MI_Frame_SurfaceUltra"
       ]
     },
     {
@@ -7631,6 +8090,15 @@
         "/Game/Mattekar/Rendition/WorldArt/JungleCanopy/SurfaceTiers/MI_JungleCanopy_SurfaceLow.MI_JungleCanopy_SurfaceLow",
         "/Game/Mattekar/Rendition/WorldArt/JungleCanopy/SurfaceTiers/MI_JungleCanopy_SurfaceHigh.MI_JungleCanopy_SurfaceHigh",
         "/Game/Mattekar/Rendition/WorldArt/JungleCanopy/SurfaceTiers/MI_JungleCanopy_SurfaceUltra.MI_JungleCanopy_SurfaceUltra"
+      ]
+    },
+    {
+      "source": "/Game/Mattekar/Rendition/WorldArt/LavenderPrisms/M_LavenderPrism.M_LavenderPrism",
+      "variants": [
+        "/Game/Mattekar/Rendition/WorldArt/LavenderPrisms/SurfaceTiers/MI_LavenderPrism_SurfaceOff.MI_LavenderPrism_SurfaceOff",
+        "/Game/Mattekar/Rendition/WorldArt/LavenderPrisms/SurfaceTiers/MI_LavenderPrism_SurfaceLow.MI_LavenderPrism_SurfaceLow",
+        "/Game/Mattekar/Rendition/WorldArt/LavenderPrisms/SurfaceTiers/MI_LavenderPrism_SurfaceHigh.MI_LavenderPrism_SurfaceHigh",
+        "/Game/Mattekar/Rendition/WorldArt/LavenderPrisms/SurfaceTiers/MI_LavenderPrism_SurfaceUltra.MI_LavenderPrism_SurfaceUltra"
       ]
     },
     {

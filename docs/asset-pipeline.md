@@ -353,6 +353,8 @@ snow roof and its generated caps take the native share on purpose, to match the 
   `tools/release_budget_exceptions.json` does not list (#10444). The tests take about a minute beside an open editor. Run
   `py tools/ue_content_gate.py` before opening a content PR and fix any failures before pushing.
 
+- Measure room GPU cost with saved meshes. Transient previews lack baked mesh distance fields and can understate deferred lighting cost.
+
 - **Build a material graph inside `material_graph_edit.batch(mat)`.** A notified
   `set_editor_property` on an expression recompiles the half-built material and rebuilds
   the render state of every component in every world, a live PIE scene included (#2522).

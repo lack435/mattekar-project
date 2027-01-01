@@ -6,10 +6,9 @@
 #include "AcFrameContext.h"
 #include "AcHudPanel.h"
 #include "AcNativeSession.h"
+#include "AcUiModOwner.h"
 #include "Algo/AnyOf.h"
 #include "HAL/PlatformTime.h"
-#include "Interfaces/IPluginManager.h"
-#include "UObject/Package.h"
 
 namespace
 {
@@ -380,36 +379,12 @@ FString UAcUiChat::ResolveModDisplayName(const UObject* Owner)
 	{
 		return TEXT("Mod");
 	}
+	if (const FString ModName = AcUiModOwner::FindModName(Owner); !ModName.IsEmpty())
+	{
+		return SanitizeModLabel(ModName);
+	}
 	if (const UClass* Class = Owner->GetClass())
 	{
-		if (const UPackage* Package = Class->GetPackage())
-		{
-			const FString PackageName = Package->GetName();
-			if (PackageName.StartsWith(TEXT("/")))
-			{
-				int32 SecondSlash = INDEX_NONE;
-				if (PackageName.FindChar(TEXT('/'), SecondSlash))
-				{
-					SecondSlash = PackageName.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1);
-				}
-				const FString MountPoint = SecondSlash != INDEX_NONE
-					? PackageName.Mid(1, SecondSlash - 1)
-					: PackageName.RightChop(1);
-				if (!MountPoint.IsEmpty()
-					&& !MountPoint.Equals(TEXT("Game"), ESearchCase::IgnoreCase)
-					&& !MountPoint.Equals(TEXT("Engine"), ESearchCase::IgnoreCase)
-					&& !MountPoint.Equals(TEXT("Script"), ESearchCase::IgnoreCase)
-					&& !MountPoint.Equals(TEXT("Temp"), ESearchCase::IgnoreCase)
-					&& !MountPoint.Equals(TEXT("Memory"), ESearchCase::IgnoreCase))
-				{
-					if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(MountPoint))
-					{
-						return SanitizeModLabel(Plugin->GetName());
-					}
-					return SanitizeModLabel(MountPoint);
-				}
-			}
-		}
 		if (const UAcHudPanel* Panel = Cast<UAcHudPanel>(Owner))
 		{
 			const FName PanelId = Panel->GetHudPanelId();

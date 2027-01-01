@@ -271,6 +271,44 @@ static void TestActiveClipKeepsItsCommand()
 	assert(Sequence.GetCursor()->Command == Dead && Sequence.GetCursor()->bCyclic);
 }
 
+/** #10665: a few retail tables (0x090001FE, the Frozen Gearknight's) let two turns take the cycle from each other. */
+static void TestFreeTurnCyclesDoNotSwapForever()
+{
+	static constexpr uint32_t TurnLeft = AcCore::MotionCommand::TurnLeft;
+	const FAnimationFrameCount Frames = [](uint32_t) { return 8u; };
+	const auto MakeFreeTable = [](uint8_t LeftBehavior)
+	{
+		FDatMotionTable Table = MakeTable();
+		Table.Cycles[Key(NonCombat, Turn)] = WithClip(0x0300000Du);
+		Table.Cycles[Key(NonCombat, TurnLeft)] = WithClip(0x0300000Eu);
+		Table.Cycles[Key(NonCombat, TurnLeft)].Behavior = LeftBehavior;
+		Table.Cycles[Key(NonCombat, Sidestep)] = WithClip(0x0300000Fu);
+		for (const uint32_t Command : {Turn, TurnLeft, Sidestep})
+		{
+			Table.Modifiers[Key(0, Command)] = {};
+		}
+		return Table;
+	};
+	const FDatMotionTable Table = MakeFreeTable(0);
+	FMotionSequence Sequence;
+	assert(Sequence.Initialize(Table, Frames).bAccepted);
+	// The last one chosen has the cycle, in every order and with all three at once.
+	for (const uint32_t Command : {Turn, TurnLeft, Sidestep, Turn, Sidestep, TurnLeft})
+	{
+		assert(Sequence.Select(Table, Command, 1.0f, Frames).bAccepted);
+		assert(Sequence.GetSubstate() == Command);
+	}
+	Sequence.StopCompletely(Table, Frames);
+	assert(Sequence.GetSubstate() == Ready);
+
+	// Only one of the two is free: retail ends, with the free one in the cycle.
+	const FDatMotionTable Guarded = MakeFreeTable(2);
+	assert(Sequence.Initialize(Guarded, Frames).bAccepted);
+	assert(Sequence.Select(Guarded, TurnLeft, 1.0f, Frames).bAccepted && Sequence.GetSubstate() == TurnLeft);
+	assert(Sequence.Select(Guarded, Turn, 1.0f, Frames).bAccepted && Sequence.GetSubstate() == Turn);
+	assert(Sequence.Select(Guarded, TurnLeft, 1.0f, Frames).bAccepted && Sequence.GetSubstate() == Turn);
+}
+
 int main()
 {
 	TestMotionTableRecord();
@@ -280,4 +318,5 @@ int main()
 	TestIdlePhaseAndSetupDefault();
 	TestCompleteStopQueuesReady();
 	TestActiveClipKeepsItsCommand();
+	TestFreeTurnCyclesDoNotSwapForever();
 }

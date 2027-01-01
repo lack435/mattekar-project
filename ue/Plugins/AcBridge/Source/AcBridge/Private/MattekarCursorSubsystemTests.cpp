@@ -4,7 +4,10 @@
 
 #include "AcCreatureReviewSession.h"
 #include "AcGamepadPointer.h"
+#include "AcHudLayoutTestViewport.h"
+#include "MattekarGameViewportClient.h"
 #include "Engine/GameInstance.h"
+#include "GameFramework/PlayerController.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -13,6 +16,49 @@
 #include <Windows.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
+
+// #10651: a portal behind another window had the controller's cursor shown and hidden again within a frame.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarCursorUnownedVisibilityTest,
+	"Mattekar.UI.Cursor.UnownedVisibility",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMattekarCursorUnownedVisibilityTest::RunTest(const FString& Parameters)
+{
+	FHudLayoutTestViewport Fixture(UMattekarGameViewportClient::StaticClass());
+	FWorldContext& Context = GEngine->GetWorldContextFromWorldChecked(Fixture.World);
+	FindFProperty<FObjectProperty>(UGameViewportClient::StaticClass(), TEXT("World"))->SetObjectPropertyValue_InContainer(
+		Context.GameViewport, Fixture.World);
+	APlayerController* Controller = Fixture.World->SpawnActor<APlayerController>();
+	if (!TestNotNull(TEXT("a controller"), Controller))
+	{
+		return false;
+	}
+	Fixture.World->AddController(Controller);
+	Controller->SetShowMouseCursor(false);
+	UMattekarCursorSubsystem* Cursor = NewObject<UMattekarCursorSubsystem>(NewObject<UGameInstance>());
+	Cursor->AttachedViewport = CastChecked<UMattekarGameViewportClient>(Context.GameViewport);
+
+	// The pointer is elsewhere, or the game behind another window: what hovers changes nothing.
+	Cursor->SetVisibilityLease(TEXT("hover"), true, 500);
+	TestFalse(TEXT("a hover leaves the controller's cursor alone"), Controller->ShouldShowMouseCursor());
+	TestFalse(TEXT("and has nothing to give back"), Cursor->bControllerVisibilityCaptured);
+	Cursor->ClearVisibilityLease(TEXT("hover"));
+
+	// The pointer comes in.
+	Cursor->bPointerInside = true;
+	Cursor->bApplicationActive = true;
+	Cursor->ApplyResolvedVisibility();
+	TestTrue(TEXT("over the game it shows"), Controller->ShouldShowMouseCursor());
+	Cursor->bPointerInside = false;
+	Cursor->bApplicationActive = false;
+	Cursor->SetVisibilityLease(TEXT("input.mouselook"), false, 900);
+	TestFalse(TEXT("a mouse-look hides it at once, wherever the pointer is"), Controller->ShouldShowMouseCursor());
+	Cursor->ClearVisibilityLease(TEXT("input.mouselook"));
+	Cursor->RestoreControllerVisibility();
+	TestFalse(TEXT("its own value comes back"), Controller->ShouldShowMouseCursor());
+	Cursor->AttachedViewport.Reset();
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMattekarCursorOriginalViewTest,
 	"Mattekar.UI.Cursor.OriginalViewLeaseIsolation",

@@ -46,6 +46,9 @@ def finish():
     with batch(mat):
         quiet(mat,'used_with_instanced_static_meshes',True)
         quiet(mat,'two_sided',False)
+        # Closed shells have their own back faces. Only their thin tissue
+        # transmits incident light, using the foliage shading model.
+        quiet(mat,'shading_model',unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
         quiet(mat,'dithered_lod_transition',True)
         quiet(mat,'tangent_space_normal',False)
 
@@ -61,16 +64,15 @@ def finish():
         bindings = dict(P=interpolated(mat,world),Model=interpolated(mat,mesh_position(mat,world)),
                         ModelNormal=interpolated(mat,node(unreal.MaterialExpressionPreSkinnedNormal)),
                         UV=node(unreal.MaterialExpressionTextureCoordinate),
-                        Camera=node(unreal.MaterialExpressionCameraVectorWS),
                         Seed=node(unreal.MaterialExpressionPerInstanceRandom),
                         Tip=(node(unreal.MaterialExpressionVertexColor),'A'),
                         Skin=texture(skin),Relief=texture(relief))
         surface = surface_node(mat,(SOURCE/'skin.hlsl').read_text(encoding='ascii'),
-                               bindings,SURFACE_OUTPUTS+(('Emission',3),))
+                               bindings,SURFACE_OUTPUTS+(('Transmission',3),))
         properties = unreal.MaterialProperty
         for name,prop in (('Colour',properties.MP_BASE_COLOR),('Normal',properties.MP_NORMAL),
                           ('Roughness',properties.MP_ROUGHNESS),('AO',properties.MP_AMBIENT_OCCLUSION),
-                          ('Metallic',properties.MP_METALLIC),('Emission',properties.MP_EMISSIVE_COLOR)):
+                          ('Metallic',properties.MP_METALLIC),('Transmission',properties.MP_SUBSURFACE_COLOR)):
             if not editing.connect_material_property(surface[name],'',prop):
                 raise RuntimeError('Cannot connect '+name)
         spec = node(unreal.MaterialExpressionConstant)

@@ -5,6 +5,7 @@
 #include "AcInputActionCatalog.h"
 #include "AcSettingsModel.h"
 #include "AcSettingsSearch.h"
+#include "AcUiModTestActions.h"
 #include "AcUiPointerTestWindow.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
@@ -193,6 +194,24 @@ bool FAcSettingsSearchEveryRowTest::RunTest(const FString&)
 				AddError(FString::Printf(TEXT("%s: %s can't be found"), *Page.Category.ToString(), *Rows->GetChildAt(Row)->GetName()));
 			}
 		}
+	}
+	return true;
+}
+
+// #10577: a mod's hotkeys are found by the mod's name, as well as by their own.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcSettingsSearchModKeysTest, "Mattekar.UI.Settings.Search.FindsModHotkeys",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcSettingsSearchModKeysTest::RunTest(const FString&)
+{
+	using namespace AcSettingsSearchTests;
+	const FScopedAcModActions Installed({{TEXT("Zap"), TEXT("Zapper"), TEXT("Ctrl+Shift+F8")}});
+	const FShell Shell(*this, TEXT("Interface"));
+	for (const TCHAR* const Typed : {TEXT("test mod"), TEXT("zapper"), TEXT("mods")})
+	{
+		const TArray<FString> Rows = Shell.Search(Typed);
+		TestTrue(FString::Printf(TEXT("'%s' finds its row among %s"), Typed, *FString::Join(Rows, TEXT(" "))),
+			Rows.ContainsByPredicate([](const FString& Row) { return Row.Contains(TEXT("mod_TestMod_Zap")); }));
 	}
 	return true;
 }

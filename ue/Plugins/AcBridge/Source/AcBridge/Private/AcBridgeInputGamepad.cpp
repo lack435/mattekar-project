@@ -16,6 +16,7 @@
 #include "AcObjectMirror.h"
 #include "AcShellGamepad.h"
 #include "AcUiFocusPolicy.h"
+#include "AcUiThemeOverlays.h"
 #include "AcUiWindowManager.h"
 #include "Algo/AnyOf.h"
 #include "Engine/GameInstance.h"
@@ -48,6 +49,7 @@ void UAcBridgeInput::SetGamepadSettings(const FAcGamepadSettings& Settings)
 bool UAcBridgeInput::CommitPlayerBindings(FAcInputBindingSet Player, EBindingUpdateReason Reason)
 {
 	bGamepadApplied = AcGamepad::IsEnabled();
+	bModKeysApplied = AcUiThemeOverlays::AreModsEnabled();
 	if (!bGamepadApplied)
 	{
 		UnlayeredBindings.Reset();
@@ -69,7 +71,9 @@ void UAcBridgeInput::FollowGamepadSwitch()
 		LookStick = {};
 		MoveStick = {};
 	}
-	if (!bOriginalViewBindings && bGamepadApplied != AcGamepad::IsEnabled())
+	// #10577: a mod's hotkeys go and come back with ac.UiMods the same way.
+	if (!bOriginalViewBindings && (bGamepadApplied != AcGamepad::IsEnabled() ||
+		bModKeysApplied != AcUiThemeOverlays::AreModsEnabled()))
 	{
 		GamepadMovement.Reset();
 		CommitPlayerBindings(UnlayeredBindings.Get(CommittedBindings), EBindingUpdateReason::GamepadSwitch);

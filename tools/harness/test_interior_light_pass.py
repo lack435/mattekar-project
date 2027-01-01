@@ -768,6 +768,15 @@ class FactsTest(unittest.TestCase):
 
 
 class WriterTest(unittest.TestCase):
+    def test_only_trial_slots_keep_the_sanctuary_flag(self):
+        slot = {"id": "entry", "kind": "wall_torch", "location": [0, 0, 20]}
+        room = {"name": "hall", "minimum": 0, "cells": ["0x0100"],
+                "slots": [slot, dict(slot, id="alcove", sanctuary_trial=True)]}
+        text = lp.write_table("about", [{"name": "test", "rooms": [room]}])
+        saved = json.loads(text)["prefabs"][0]["rooms"][0]["slots"]
+        self.assertNotIn("sanctuary_trial", saved[0])
+        self.assertIs(saved[1]["sanctuary_trial"], True)
+
     def test_the_shipped_table_is_in_the_slot_editors_canonical_layout(self):
         # The C++ editor (FAcPrefabLightSlotsDocument::Write) writes the same layout; its Document test
         # checks the shipped table round-trips there too.

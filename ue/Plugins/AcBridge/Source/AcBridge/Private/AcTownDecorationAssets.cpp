@@ -129,6 +129,10 @@ TArray<AcTownDecorationAssets::ESet> AcTownDecorationAssets::RequiredSets(uint32
 	if (AcGharundimTerraceInterior::IsRoom(ModelOrShape)) { Result.Add(ESet::GharundimTerraceInterior); }
 	if (AcGharundimBazaarInterior::IsRoom(ModelOrShape)) { Result.Add(ESet::GharundimBazaarInterior); }
 	if (AcGharundimBazaar::IsSupported(ModelOrShape)) { Result.Add(ESet::GharundimBazaar); }
+	if (AcCragstoneStructures::UsesFloatingPartition(ModelOrShape))
+	{
+		Result.Add(ESet::FloatingSanctuaryTower);
+	}
 	switch (AcCragstoneStructures::FamilyFor(ModelOrShape))
 	{
 	case AcCragstoneStructures::EFamily::CourtyardPaving: Result.Add(ESet::SanctuaryCourtyardPaving); break;
@@ -189,7 +193,13 @@ TArray<AcTownDecorationAssets::ESet> AcTownDecorationAssets::RequiredSets(uint32
 	if (ModelOrShape == 0x020000F8) { Result.Add(ESet::Necklace); }
 	// A trade prop (a dungeon's straw pile, a shop's rail) loads its set wherever it is placed.
 	if (AcHoltburgTradeProps::IsTradeProp(ModelOrShape)) { Result.AddUnique(ESet::TradeProps); }
-	if (AcAncientSanctuary::IsSupported(ModelOrShape)) { Result.Add(ESet::Sanctuary); }
+	if (AcAncientSanctuary::UsesHeadTrial(ModelOrShape)) { Result.Add(ESet::SanctuaryHeads); }
+	if (AcAncientSanctuary::UsesPassageTrial(ModelOrShape)) { Result.Add(ESet::SanctuaryPassages); }
+	if (AcAncientSanctuary::IsSupported(ModelOrShape) ||
+		(ModelOrShape == AcAncientSanctuary::TabletId && AcAncientSanctuary::IsTrialEnabled()))
+	{
+		Result.Add(ESet::Sanctuary);
+	}
 	if (AcHoltburgBronze::IsSupported(ModelOrShape))
 	{
 		Result.Add(ModelOrShape == AcHoltburgBronze::MemorialId ? ESet::AdvocateMemorial : ESet::BronzeMonument);
@@ -446,6 +456,15 @@ TArray<FSoftObjectPath> AcTownDecorationAssets::Paths(ESet Set)
 		}
 		return Result;
 	}
+	if (Set == ESet::SanctuaryPassages)
+	{
+		return AcAncientSanctuary::PassageAssetPaths();
+	}
+	if (Set == ESet::SanctuaryHeads)
+	{
+		const FString Folder = FString(AcAncientSanctuary::TrialRoot) + TEXT("Heads/");
+		return { ObjectPath(Folder + TEXT("SM_Standing")), ObjectPath(Folder + TEXT("SM_Leaning")) };
+	}
 	if (Set == ESet::Sanctuary)
 	{
 		for (uint32 Model : {AcAncientSanctuary::ExteriorId, 0x03D60001u, 0x020003C7u, 0x0200040Bu,
@@ -453,6 +472,17 @@ TArray<FSoftObjectPath> AcTownDecorationAssets::Paths(ESet Set)
 		{
 			for (const TCHAR* Name : AcAncientSanctuary::MeshNames(Model))
 			{ Add(FString(TEXT("Town/Sanctuary/SM_")) + Name); }
+			if (AcAncientSanctuary::IsTrialEnabled())
+			{
+				for (const TCHAR* Name : AcAncientSanctuary::TrialMeshNames(Model))
+				{
+					Result.Add(ObjectPath(FString(AcAncientSanctuary::TrialRoot) + TEXT("SM_holt_") + Name));
+				}
+			}
+		}
+		if (AcAncientSanctuary::IsTrialEnabled())
+		{
+			Result.Add(ObjectPath(FString(AcAncientSanctuary::TrialRoot) + TEXT("M_SanctuaryTablet")));
 		}
 		Add(TEXT("Town/Sanctuary/M_Interior"));
 		return Result;

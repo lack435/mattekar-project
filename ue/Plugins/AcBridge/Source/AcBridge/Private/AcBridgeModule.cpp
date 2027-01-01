@@ -32,6 +32,7 @@
 #include "AcShadowCasterRefresh.h"
 #include "AcWornGarments.h"
 #include "AcDistanceFieldRebuild.h"
+#include "AcUiModActions.h"
 #include "AcUiPresentation.h"
 #include "AcUiTheme.h"
 #include "AcUpscalerDebugViewGuard.h"
@@ -76,6 +77,7 @@ public:
 		}
 		// Before any binding is read: a saved binding on one of these keys must find it.
 		AcInputKeys::Register();
+		AcUiModActions::RegisterInstalled();
 		AcDomainSources::ApplyLaunchOptions();
 		AcWindowsApplication::CaptureAtStartup();
 		AcPixelStreamingOrigins::AllowHostAddresses();

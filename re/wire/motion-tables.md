@@ -146,5 +146,13 @@ Retail uses a head-inserted list. During replacement, VA 0x522E30 copies
 it to count iterations, but pulls the live list's head on every iteration.
 An accepted modifier re-enters at the head, so with two modifiers the same
 head can contribute twice while the other stays registered. A modifier
-with no matching record is dropped. The ordinary modifier path emits no
+with no matching record is dropped.
+
+A reapplied modifier that is also a cycle takes the cycle again when its behavior bit 0x02 is clear, and puts the
+substate it replaces back on the list. With two such cycles each takes it from the other, and retail (VA 0x523400,
+0x522E30) recurses without end. Four tables of the end-of-retail DATs allow it: 0x090001FE (Frozen Gearknight, Ordas Myr:
+both turns), 0x090001A9, 0x0900020F and 0x09000230 (turn and sidestep). The core leaves the last one chosen in the
+cycle and adds the other's motion only, as the tables with bit 0x02 do.
+
+The ordinary modifier path emits no
 links and keeps the animation cursor.

@@ -334,7 +334,7 @@ void UAcWorldStreamer::LoadEnvCellManifest()
 // the imported material slots alphabetically, so slot j is NOT glTF primitive j (that positional
 // assumption silently mistextured every shape whose rep-ids were not already ascending).
 // Missing slot map / slot / MIC / out-of-range index leaves the baked slot material (graceful fallback).
-void UAcWorldStreamer::ApplyEnvCellSurfaces(UStaticMeshComponent* Mesh, uint32 ShapeKey, const TArray<uint32>& Surfaces)
+void UAcWorldStreamer::ApplyEnvCellSurfaces(UStaticMeshComponent* Mesh, uint32 ShapeKey, const TArray<uint32>& Surfaces, uint32 CellId)
 {
 	const TMap<FName, int32>* Slots = Assets->EnvCellShapeSlots.Find(ShapeKey);
 	if (Mesh == nullptr || Slots == nullptr || Surfaces.Num() == 0)
@@ -364,6 +364,10 @@ void UAcWorldStreamer::ApplyEnvCellSurfaces(UStaticMeshComponent* Mesh, uint32 S
 		if (UMaterialInterface* MIC = Assets->ResolveSurfaceMIC(Surfaces[SurfIdx]))
 		{
 			Mesh->SetMaterial(SlotIndex, MIC);
+			if (UMaterialInterface* Lining = AcAncientSanctuary::PassageLining(ShapeKey, Surfaces[SurfIdx], CellId))
+			{
+				UAcHoltburgPresentationComponent::AddSurface(*Mesh, SlotIndex, Lining);
+			}
 		}
 	}
 }
@@ -610,9 +614,11 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 			}
 			bool bStaticPending = false;
 			const int32 CheckIndex = Pending->NextStaticMeshCheckIndex++;
-			const uint32 StaticModel = CheckIndex < C->Statics.Num() ? C->Statics[CheckIndex].ModelId
-				: Pending->ContainedStatics[CheckIndex - C->Statics.Num()].ModelId;
-			const UStaticMesh* StaticMesh = ResolvePlacedMesh(StaticModel, &bStaticPending);
+			const FAcScenePlacement& Checked = CheckIndex < C->Statics.Num() ? C->Statics[CheckIndex]
+				: Pending->ContainedStatics[CheckIndex - C->Statics.Num()];
+			const uint32 StaticModel = Checked.ModelId;
+			const UStaticMesh* StaticMesh = ResolvePlacedMesh(StaticModel,
+				AcWorldStreamerPrivate::StandaloneVariant(*Assets, FullCellId >> 16, Checked), &bStaticPending);
 			bStaticPending |= CheckIndex < C->Statics.Num() && IsDungeonFinishPending(StaticMesh, *C, FullCellId);
 			const bool bAnimationPending = IsDefaultAnimationPending(StaticModel);
 			const bool bDecorationPending = !EnsureTownDecorationAssets(FullCellId >> 16, StaticModel);
@@ -765,7 +771,8 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 					{
 						Mesh->ComponentTags.Add(TEXT("MattekarDungeonShell"));
 					}
-					ApplyEnvCellSurfaces(Mesh, C->ShapeKey, C->Surfaces);
+					ApplyEnvCellSurfaces(Mesh, C->ShapeKey, C->Surfaces, FullCellId);
+					AcAncientSanctuary::AttachBunkerTorches(*Mesh, C->ShapeKey, FullCellId);
 					if (bChamber)
 					{
 						if (const TMap<FName, int32>* Slots = Assets->EnvCellShapeSlots.Find(C->ShapeKey))
@@ -793,7 +800,8 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 #if WITH_EDITOR
 				// Claim the room before the earth tunnel kit can queue a deferred fit
 				// over the blind end. Missing trial assets still use the normal kit.
-				if ((C->ShapeKey == 0x06150000 || C->ShapeKey == 0x06150001 || C->ShapeKey == 0x06160000)
+				if ((C->ShapeKey == 0x06150000 || C->ShapeKey == 0x06150001 || C->ShapeKey == 0x06160000 ||
+					C->ShapeKey == 0x06160001 || C->ShapeKey == 0x06160003 || C->ShapeKey == 0x06160004)
 					&& AcVissidalTrial::IsEnabled() && CanDressSharedRoom(C->ShapeKey))
 				{
 					AcVissidalTrial::AttachShelter(*Mesh, C->ShapeKey);
@@ -892,7 +900,9 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 		};
 		const FAcScenePlacement& S = C->Statics[Pending->NextStaticIndex++];
 		++Advanced;
-		UStaticMesh* PropMesh = ResolvePlacedMesh(S.ModelId);
+		UStaticMesh* PropMesh = ResolvePlacedMesh(S.ModelId,
+			AcWorldStreamerPrivate::StandaloneVariant(*Assets, FullCellId >> 16, S));
+		PropMesh = AcAncientSanctuary::ResolveHead(S.ModelId, PropMesh);
 		if (PropMesh == nullptr)
 		{
 			if (bProfile) { ++Profile.MeshlessStatics; }
@@ -972,7 +982,7 @@ bool UAcWorldStreamer::AdvanceEnvCell(uint32 FullCellId, double DeadlineSeconds)
 				}
 				UAcGiantMushroomLightComponent::Attach(*Mesh, *C, S, PlacementTransform);
 				AcCragstoneStructures::MarkStairOverlap(Presented, S, C->Statics);
-				FinishCragstoneStructure(Presented, S.ModelId);
+				FinishCragstoneStructure(Presented, S.ModelId, nullptr, FullCellId);
 				AcGharundimBazaar::Attach(Presented, S.ModelId);
 				AcGharundimTerrace::Attach(Presented, S.ModelId);
 				AcGharundimSmith::AttachExterior(Presented, S.ModelId);
@@ -1158,7 +1168,8 @@ bool UAcWorldStreamer::EnvCellMeshesReady(uint32 FullCellId, const FAcEnvCell& C
 	for (const FAcScenePlacement& Static : Statics)
 	{
 		bPending = false;
-		const UStaticMesh* Mesh = ResolvePlacedMesh(Static.ModelId, &bPending);
+		const UStaticMesh* Mesh = ResolvePlacedMesh(Static.ModelId,
+			AcWorldStreamerPrivate::StandaloneVariant(*Assets, FullCellId >> 16, Static), &bPending);
 		bAnyPending |= bPending || IsDungeonFinishPending(Mesh, Cell, FullCellId) || IsDefaultAnimationPending(Static.ModelId);
 	}
 	return !bAnyPending;

@@ -442,6 +442,8 @@ public:
 	/** Central one-shot route used by UI/gameplay domains instead of polling hard-coded keys. */
 	bool ConsumeActionPressed(FName ActionId, double* OutSourceSeconds = nullptr, bool bAllowPlayerInput = true);
 	bool HasActionPressed(FName ActionId) const;
+	/** Whether a control bound to ActionId is down and acting for it. */
+	bool IsActionHeld(FName ActionId) const;
 	/** Some action's committed keyboard binding is exactly Chord (its key and every modifier). */
 	bool HasExactCommittedChord(const FAcInputChord& Chord) const;
 	/** #8569: one of ActionId's committed keyboard bindings is Key with no modifiers (a chat start action's layout key). */
@@ -576,7 +578,7 @@ private:
 		EBindingUpdateReason Reason = EBindingUpdateReason::SettingsCommit);
 	/** Make the player's own set live, with the pad's default buttons laid over it while ac.Gamepad is on. */
 	bool CommitPlayerBindings(FAcInputBindingSet Player, EBindingUpdateReason Reason);
-	/** Remap when ac.Gamepad was switched at run time. */
+	/** Remap when ac.Gamepad or ac.UiMods was switched at run time. */
 	void FollowGamepadSwitch();
 	bool IsAxisActuated(const APlayerController& PlayerController, const FKey& Key) const;
 	bool HasWorldForGamepad() const;
@@ -856,6 +858,8 @@ private:
 	TOptional<FAcInputBindingSet> UnlayeredBindings;
 	/** ac.Gamepad as the live set was made with it. */
 	bool bGamepadApplied = false;
+	/** Whether the live mappings were made with ac.UiMods on. */
+	bool bModKeysApplied = false;
 	FAcGamepadSettings GamepadSettings;
 	FAcInputDeviceTracker DeviceTracker;
 	FAcGamepadMovement GamepadMovement;

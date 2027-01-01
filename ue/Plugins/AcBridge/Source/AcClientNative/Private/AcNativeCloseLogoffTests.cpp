@@ -288,6 +288,15 @@ bool TAcNativeSessionWorkerTestAccess<FAcNativeCloseLogoffTest>::Run(FAcNativeCl
 	TUniquePtr<FAcNativeSessionWorker> Other = StartRefused(AcCore::RetailClientRules);
 	Test.TestTrue(TEXT("Other servers' logoff keeps waiting for its confirmation"),
 		Other->bAwaitingLogoff && Other->bCharacterLogoffRequested.load() && !Other->LogoffRetryAt);
+	// #10667: it may have dropped the logoff in those words, so it is asked once more for each such answer.
+	Other->PumpCharacterLogoff(Now + 0.5);
+	Test.TestEqual(TEXT("It is not asked again at once"), Other->LogoffsSent, 1);
+	Other->PumpCharacterLogoff(Now + 1.2);
+	Other->PumpCharacterLogoff(Now + 3.0);
+	Test.TestEqual(TEXT("but once after a second"), Other->LogoffsSent, 2);
+	Test.AddExpectedMessage(TEXT("never confirmed; sent 2 time.*last error while waiting 0x1D"), ELogVerbosity::Warning);
+	Other->PumpCharacterLogoff(Now + 26.0);
+	Test.TestEqual(TEXT("until the logoff times out"), Other->Error, EAcNativeSessionError::LogoffTimeout);
 	return true;
 }
 

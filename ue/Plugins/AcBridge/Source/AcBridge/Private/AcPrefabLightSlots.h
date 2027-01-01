@@ -97,6 +97,8 @@ struct FAcLightSlot
 	bool bGloomy = false;
 	/** Wall torch only: held from bare rock, its arm driven into the stone with no backplate (#3259). */
 	bool bRock = false;
+	/** Wall torch only: gated behind ac.SanctuaryTrial and tuned to the approved bunker torch look (#9978). */
+	bool bSanctuaryTrial = false;
 	/** The surveyed Tomb's grazing light on its tall river-stone courses. */
 	bool bStoryTorch = false;
 	/** A chandelier whose warm pool spans a broad dungeon hall. */
@@ -170,6 +172,8 @@ struct FAcLightRoom
 	bool bRetailLightsFirst = false;
 	TArray<FAcLightSlot> Slots;
 
+	/** Split only the fort cells with different wall seats, leaving the shared slot table intact. */
+	TSharedPtr<const FAcLightRoom> SanctuaryVariant(uint32 ShapeKey) const;
 	/** Fit the copy before testing light coverage and prop clearance. */
 	void FitPassageQuartz(uint32 AnchorCell, TConstArrayView<FBox> Props = {}, bool bHasWestElbow = false);
 	void FitMineLanterns(uint32 AnchorCell, TConstArrayView<FVector> Lights, TConstArrayView<FBox> Props);

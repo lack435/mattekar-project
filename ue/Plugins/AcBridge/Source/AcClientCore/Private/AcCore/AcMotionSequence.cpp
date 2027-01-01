@@ -32,6 +32,24 @@ namespace AcCore
 		return Found == Motions.end() ? nullptr : &Found->second;
 	}
 
+	/** A style's cycle for a command, or else the table's default style's. */
+	static const FDatMotion* FindMotionCycle(const FDatMotionTable& Table, uint32_t Style, uint32_t Command)
+	{
+		if (const FDatMotion* Cycle = FindMotion(Table.Cycles, MotionKey(Style, Command)))
+		{
+			return Cycle;
+		}
+		return FindMotion(Table.Cycles, MotionKey(Table.DefaultStyle, Command));
+	}
+
+	/** A modifier whose cycle may start from any substate. */
+	static bool IsFreeModifierCycle(const FDatMotionTable& Table, uint32_t Style, uint32_t Command)
+	{
+		const FDatMotion* Cycle = (Command & MotionCycleBit) && (Command & MotionModifierBit)
+			? FindMotionCycle(Table, Style, Command) : nullptr;
+		return Cycle && !(Cycle->Behavior & RequireDefaultCycleBit);
+	}
+
 	static const FDatMotion* FindMotionModifier(const FDatMotionTable& Table, uint32_t Style, uint32_t Command)
 	{
 		if (const FDatMotion* Modifier = FindMotion(Table.Modifiers, MotionKey(Style, Command)))
@@ -270,11 +288,7 @@ namespace AcCore
 	FMotionSelection FMotionSequence::SelectCycle(const FDatMotionTable& Table, uint32_t Command, float Rate,
 		const FAnimationFrameCount& FindFrameCount)
 	{
-		const FDatMotion* Cycle = FindMotion(Table.Cycles, MotionKey(Style, Command));
-		if (!Cycle)
-		{
-			Cycle = FindMotion(Table.Cycles, MotionKey(Table.DefaultStyle, Command));
-		}
+		const FDatMotion* Cycle = FindMotionCycle(Table, Style, Command);
 		const uint32_t Default = FindStyleDefault(Table, Style);
 		if (!Cycle || ((Cycle->Behavior & RequireDefaultCycleBit) && Command != Substate && Substate != Default))
 		{
@@ -394,6 +408,15 @@ namespace AcCore
 		{
 			const FModifier Head = Modifiers.front();
 			Modifiers.pop_front();
+			if (Head.Command != Substate && IsFreeModifierCycle(Table, Style, Head.Command) &&
+				IsFreeModifierCycle(Table, Style, Substate))
+			{
+				// Each of the two would take the cycle from the other and put it back on the list, without end: retail
+				// has no guard here (#10665). The one just chosen keeps the cycle, as where a table asks for the default
+				// cycle first, and the other only adds its motion.
+				SelectModifier(Table, Head.Command, Head.Rate, FindFrameCount);
+				continue;
+			}
 			SelectInternal(Table, Head.Command, Head.Rate, FindFrameCount, false);
 		}
 	}

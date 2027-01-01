@@ -1118,9 +1118,10 @@ bool FAcLobbyPadAfterClickTest::RunTest(const FString&)
 			const TSharedRef<SWidget> Widget = Control.Value->TakeWidget();
 			const FString Name = FString::Printf(TEXT("style %d, %s: "), static_cast<int32>(Style), Control.Key);
 			FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
-			FSlateApplication::Get().SetKeyboardFocus(Widget, EFocusCause::Mouse);
-			Layer.NoteClick();
-			TestTrue(Name + TEXT("the click gives it the focus"), Control.Value->HasKeyboardFocus());
+			TestTrue(Name + TEXT("the click lands"), Layer.Click(Widget));
+			// The rows and the account are the mouse's alone without a pad (#10651).
+			const bool bKeyboardToo = !Control.Value->IsA<UAcUiListRow>() && !Control.Value->IsA<UAcUiDropdown>();
+			TestEqual(Name + TEXT("the click gives it the focus"), Control.Value->HasKeyboardFocus(), bKeyboardToo);
 			TestFalse(Name + TEXT("Slate's box after the click"), FFocusMark::Has(*Widget));
 			Layer.Press(EKeys::Gamepad_DPad_Down);
 			Layer.NoteFocusChanging(EFocusCause::Navigation);

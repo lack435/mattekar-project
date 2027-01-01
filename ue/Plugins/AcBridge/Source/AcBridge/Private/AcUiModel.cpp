@@ -13,6 +13,10 @@
 #include "AcUiAppraisals.h"
 #include "AcUiChat.h"
 #include "AcUiInventory.h"
+#include "AcUiModDomain.h"
+#include "AcUiModHotkeys.h"
+#include "AcUiModLogic.h"
+#include "AcUiModStorage.h"
 #include "AcUiNearby.h"
 #include "AcUiPlayer.h"
 #include "Containers/StringConv.h"
@@ -880,6 +884,46 @@ UAcUiAppraisals* UAcUiModel::GetAppraisals() const
 UAcUiInventory* UAcUiModel::GetInventory() const
 {
 	return Subsystem ? Subsystem->GetDomain<UAcUiInventory>() : nullptr;
+}
+
+UAcUiModStorage* UAcUiModel::GetModStorage() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcUiModStorage>() : nullptr;
+}
+
+UAcUiModHotkeys* UAcUiModel::GetModHotkeys() const
+{
+	return Subsystem ? Subsystem->GetDomain<UAcUiModHotkeys>() : nullptr;
+}
+
+UAcUiModLogic* UAcUiModel::GetModLogic(TSubclassOf<UAcUiModLogic> LogicClass) const
+{
+	const UAcUiModDomain* Mods = Subsystem ? Subsystem->GetDomain<UAcUiModDomain>() : nullptr;
+	return Mods ? Mods->FindLogic(LogicClass) : nullptr;
+}
+
+void UAcUiModel::ReleaseModObject(UObject& Object)
+{
+	if (UAcUiNearby* Nearby = GetNearby())
+	{
+		Nearby->UnbindObject(&Object);
+	}
+	if (UAcUiChat* ModChat = GetChat())
+	{
+		ModChat->UnregisterAllCommands(&Object);
+	}
+	if (UAcUiAppraisals* Appraisals = GetAppraisals())
+	{
+		Appraisals->UnbindObject(&Object);
+	}
+	if (UAcUiInventory* ModInventory = GetInventory())
+	{
+		ModInventory->UnbindObject(&Object);
+	}
+	if (UAcUiModHotkeys* Hotkeys = GetModHotkeys())
+	{
+		Hotkeys->UnbindObject(&Object);
+	}
 }
 
 bool UAcUiModel::SendChatWithRecipient(const FString& Text, uint32 RecipientId)

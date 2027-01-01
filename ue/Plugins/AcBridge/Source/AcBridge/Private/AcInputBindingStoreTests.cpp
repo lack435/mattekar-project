@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AcSettingsModel.h"
+#include "AcUiModTestActions.h"
 #include "InputCoreTypes.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
@@ -590,6 +591,47 @@ bool FAcInputKeyboardPressMatchTest::RunTest(const FString&)
 		*Bindings.FindMutable(Toggle, EAcInputBindingDevice::KeyboardMouse, Slot) = FAcInputChord{};
 	}
 	TestFalse(TEXT("an unbound action has no keyboard binding"), Bindings.HasKeyboardBinding(Toggle));
+	return true;
+}
+
+
+// #10577: a mod taken away and put back finds the keys the player gave it, in the profile they gave them in.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcInputAbsentModBindingsTest,
+	"Mattekar.Input.Bindings.AbsentModKeysAreKept",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcInputAbsentModBindingsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	using namespace AcInputBindingStoreTests;
+	using FStore = FAcInputBindingStoreTestAccess;
+	const FString Section = TEXT("Mattekar.Input.Account.Test");
+	const FString Filename = TEXT("AbsentModBindingsTest.ini");
+	const FName Hotkey(TEXT("mod.TestMod.Toggle"));
+	FConfigCacheIni Config(EConfigCacheType::Temporary);
+	Config.DisableFileOperations();
+	FConfigFile Empty;
+	Config.SetFile(Filename, &Empty);
+	FString Warning;
+	FAcInputBindingSet Bindings;
+	{
+		const FScopedAcModActions Installed({{TEXT("Toggle"), TEXT("Toggle"), TEXT("Ctrl+Shift+F8")}});
+		Bindings.ResetToDefaults();
+		*Bindings.FindMutable(Hotkey, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary) =
+			KeyChord(EKeys::F9, true);
+		FStore::Stage(Config, Section, Filename, Bindings);
+	}
+	TestTrue(TEXT("without the mod the keys load"), FStore::Load(Config, Section, Filename, Bindings, Warning));
+	TestTrue(TEXT("with no word about it"), Warning.IsEmpty());
+	TestNull(TEXT("and the hotkey is gone"),
+		Bindings.Find(Hotkey, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary));
+	FStore::Stage(Config, Section, Filename, Bindings);
+	FStore::Stage(Config, Section, Filename, Bindings);
+
+	const FScopedAcModActions Installed({{TEXT("Toggle"), TEXT("Toggle"), TEXT("Ctrl+Shift+F8")}});
+	TestTrue(TEXT("with the mod back they load"), FStore::Load(Config, Section, Filename, Bindings, Warning));
+	const FAcInputChord* Key = Bindings.Find(Hotkey, EAcInputBindingDevice::KeyboardMouse, EAcInputBindingSlot::Primary);
+	TestTrue(TEXT("and the hotkey has the player's key"), Key && Key->Equals(KeyChord(EKeys::F9, true)));
 	return true;
 }
 

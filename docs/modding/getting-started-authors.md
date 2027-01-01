@@ -1,18 +1,18 @@
 ---
 title: Making a UI mod
-description: Build, test and package a Mattekar interface mod -- a new panel, a colour theme, or both.
+description: Build, test and package a Mattekar interface mod -- a new panel, logic with hotkeys, a colour theme, or all of them.
 audience: mod authors
 ---
 
 # Making a UI mod
 
 A Mattekar UI mod is a small Unreal Engine content plugin. It can add **panels** to the
-player's screen, built in the editor's widget designer, and **theme overlays** that recolour
-every window. A mod carries no native code: its panels' behaviour is Blueprint logic, and it
+player's screen, built in the editor's widget designer, **logic** that runs with no panel, and
+**theme overlays** that recolour every window. A mod carries no native code: its behaviour is Blueprint, and it
 sees the game only through Mattekar's versioned interface API. To install mods instead, see [Installing UI mods](getting-started-players.md).
 
 The repository includes a working example, `ue/Mods/AcSampleUiMod`: a panel that shows the
-interface API's version, and a green-blue theme. This guide makes a mod called `CompassPlus`;
+interface API's version, logic that counts presses of a hotkey, and a green-blue theme. This guide makes a mod called `CompassPlus`;
 use your own name throughout.
 
 ## What you need
@@ -139,9 +139,34 @@ Start the editor and the mod appears in the Content Browser under its name.
      on **Drop Item** and **Give Item** unless the player enables **Settings > Interface > Allow
      Mods to Act on Protected Items** (**Can Act On Protected Items** reports the setting). Set
      `MinUiModelVersion=22` for such a mod.
+   - **Saved settings** (version 23): **Get Mod Storage** keeps text, numbers and yes/no values for
+     your mod (**Set Number**, **Get Number** and so on), for this character or for **All
+     Characters**. Reading a name you never saved gives the default you pass. A **Set** answers
+     false when it was not kept (too much, or a character setting with no character in the world).
+     The game writes the file; you never touch one. Don't keep passwords in it.
+   - **Hotkeys** (version 23): name each in your mod's ini (step 4), then **Get Mod Hotkeys** >
+     **Bind Hotkey** with its Id and a function that takes the hotkey and **Pressed**. The player sees and
+     changes the key in **Settings > Controls**, under **Mods**. The key in your ini is only a
+     suggestion: one that already does something stays as it is and your hotkey starts with none, so show
+     **Get Hotkey Text** rather than a fixed key.
 
 The full list of events, getters and actions, with the version each arrived in, is in
 [The contract mods build against](https://github.com/lack435/mattekar-project/blob/main/docs/ui-mods.md#the-contract-mods-build-against).
+
+### Logic without a panel
+
+A mod that only does things, or whose work should go on with its panel closed, needs no panel
+(version 23):
+
+1. Create a **Blueprint Class** in your mod and pick **AcUiModLogic** as its parent.
+2. Use its events: **On Started**, **On Entered World** and **On Left World** for each character, and
+   **On Stopped**. **Get Ui Model** works there as in a panel, and so do timers.
+3. List it under `LogicClasses` in step 4.
+
+It runs from the moment a character enters the world until they leave; set **Lifetime** to
+**Session** in the class defaults to keep it across characters. When it stops, or mods are turned off,
+Mattekar takes back its events, commands, hotkeys and timers. If you put a widget on the screen from
+it yourself, remove it in **On Stopped**. A panel reaches it with **Get Mod Logic**.
 
 ## 3. Make a theme (optional)
 
@@ -164,32 +189,36 @@ register your mod, so players never edit a settings file:
 
 ```ini
 [UiMod]
-MinUiModelVersion=14
+MinUiModelVersion=23
 +WidgetClasses=/CompassPlus/UI/WBP_Compass.WBP_Compass_C
 +ThemeOverlays=/CompassPlus/UI/DA_CompassTheme.DA_CompassTheme
++LogicClasses=/CompassPlus/Logic/BP_CompassLogic.BP_CompassLogic_C
++Hotkeys=(Id="Toggle",Name="Show or Hide the Compass",Key="Ctrl+Shift+J")
 ```
 
 - **`MinUiModelVersion`** is the lowest interface API version your mod needs. An older
   Mattekar skips the mod's additions with a warning.
-- **Paths** are the asset path plus `.AssetName`; a widget class adds `_C`. List only what
-  you made.
+- **Paths** are the asset path plus `.AssetName`; a widget or logic class adds `_C`. List only
+  what you made.
+- **`Hotkeys`**: `Id` (letters, digits and `_`) is what the player's key is saved under, so never
+  rename it. `Name` is what the player reads in Settings. `Key` is the key you suggest, and may be
+  left out. Up to 16 hotkeys and 16 logic classes.
 
 ## 5. Try it in the editor
 
-The editor doesn't load mods from their declarations, so it never shows the sample by
-surprise. To see yours while you work, list it in `ue/Config/DefaultGame.ini` on your own
-machine, and don't share or commit that change:
+The editor doesn't load mods from their declarations by itself, so it never shows the sample by
+surprise. To see yours while you work, name it in `ue/Config/UserGame.ini`, a file of your own
+that git ignores (create it):
 
 ```ini
 [/Script/AcBridge.AcUiModDomain]
-+ModWidgetClasses=/CompassPlus/UI/WBP_Compass.WBP_Compass_C
-
-[/Script/AcBridge.AcUiThemeSettings]
-+ThemeOverlays=/CompassPlus/UI/DA_CompassTheme.DA_CompassTheme
++DeveloperMods=CompassPlus
 ```
 
-Theme overlays apply as soon as the editor starts. Panels appear in Play-In-Editor once a
-character is in the world.
+Start the editor again: it now treats the mod as installed, with everything its ini declares. Do
+so again after changing the ini. Theme overlays apply as soon as the editor starts. Panels and
+logic start in Play-In-Editor once a character is in the world, and the log says
+`mod logic ... started`.
 
 ## 6. Get the mod kit for your target release
 
@@ -241,8 +270,9 @@ Mattekar started**. If it doesn't, it shows the reason, and
 
 - [ ] The folder, the `.uplugin` and the mod have the same, distinctive name.
 - [ ] `"Modules": []`, and the descriptor doesn't disable the mod.
-- [ ] `Config/DefaultCompassPlus.ini` lists every panel and theme, with `MinUiModelVersion`
+- [ ] `Config/DefaultCompassPlus.ini` lists every panel, logic class, hotkey and theme, with `MinUiModelVersion`
       set to what you use.
+- [ ] Your mod works with its hotkeys on other keys, or on none.
 - [ ] Built with `--kit` against the oldest release you support.
 - [ ] Tested from a fresh `install --root`, with **Your mods** showing it loaded.
 - [ ] Your theme still reads well with High Contrast on.

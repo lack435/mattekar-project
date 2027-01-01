@@ -11,6 +11,9 @@ class UAcBridgeSubsystem;
 class UAcUiAppraisals;
 class UAcUiChat;
 class UAcUiInventory;
+class UAcUiModHotkeys;
+class UAcUiModLogic;
+class UAcUiModStorage;
 class UAcUiNearby;
 class UAcUiPlayer;
 struct FAcSelectionState;
@@ -688,8 +691,9 @@ public:
 	 *  v18 nearby world objects (GetNearby); v19 mod slash commands, local chat lines and recent system messages
 	 *  (GetChat, FAcUiSystemMessage::bRefusal); v20 background object appraisal (GetAppraisals); v21 world
 	 *  containers, contents, events and taking items (GetInventory); v22 inventory item actions (move, split,
-	 *  merge, use, use on target, drop, give, protected-item gate on GetInventory). */
-	static constexpr int32 UiModelVersion = 22;
+	 *  merge, use, use on target, drop, give, protected-item gate on GetInventory); v23 a mod's logic with no panel
+	 *  (UAcUiModLogic, GetModLogic), saved settings (GetModStorage) and hotkeys (GetModHotkeys). */
+	static constexpr int32 UiModelVersion = 23;
 
 	//~ UAcDomain
 	virtual void Initialize(UAcBridgeSubsystem& Owner) override;
@@ -720,6 +724,21 @@ public:
 	/** World containers (open, close, contents, events, take) and queued item actions (v21). Null only on shutdown. */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Inventory")
 	UAcUiInventory* GetInventory() const;
+
+	/** A mod's saved settings (v23). Null only on shutdown. */
+	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Storage")
+	UAcUiModStorage* GetModStorage() const;
+
+	/** A mod's hotkeys (v23). Null only on shutdown. */
+	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Hotkeys")
+	UAcUiModHotkeys* GetModHotkeys() const;
+
+	/** The running logic object of LogicClass, for the mod's panel to work with (v23); null while it is not running. */
+	UFUNCTION(BlueprintPure, Category = "Mattekar|UI|Logic", meta = (DeterminesOutputType = "LogicClass"))
+	UAcUiModLogic* GetModLogic(TSubclassOf<UAcUiModLogic> LogicClass) const;
+
+	/** Drop every command, request and hotkey Object bound through this API: a panel removed, a mod's logic stopped. */
+	void ReleaseModObject(UObject& Object);
 
 	/** The current target selection (last consumed snapshot). Present nothing when !bValid. */
 	UFUNCTION(BlueprintPure, Category = "Mattekar|UI")

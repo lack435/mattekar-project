@@ -9,6 +9,7 @@ import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import material_weather_intent
+from material_graph_edit import pivot_position
 import rigid_world_art as art
 import section_preserving_lods
 import tree_mesh_import
@@ -19,21 +20,22 @@ MINERAL = '/Game/Mattekar/Rendition/WorldArt/CobaltCrystals/Textures/T_CobaltMin
 SPURS = ('36', '37', '38', '39')
 # Distant levels for the trial: share of the triangles, and the screen size below which each takes over.
 LEVELS = ((1., 1.), (.38, .80), (.14, .40), (.05, .20), (.016, .09))
-# Screen sizes for the first two swaps on the wide platform pieces. Measured
+# Screen sizes for the four swaps on the wide platform pieces. Measured
 # with lod_budget.surface_move on the saved levels (p95 under 2 px at 4K).
 PLATFORM_SWITCHES = {
-    'rynthid-rim-33': (1.34, .60),
-    'rynthid-rim-34': (.96, .57),
-    'rynthid-rim-35': (.95, .57),
-    'rynthid-cone-3b': (.72, .43),
+    'rynthid-rim-33': (1.33, .49, .23, .12),
+    'rynthid-rim-34': (.84, .40, .20, .10),
+    'rynthid-rim-35': (.89, .40, .20, .11),
+    'rynthid-cone-3b': (.45, .23, .115, .069),
 }
 
 
 def levels_for(name):
     if name not in PLATFORM_SWITCHES:
         return LEVELS
-    first, second = PLATFORM_SWITCHES[name]
-    return ((1., max(1., first + .02)), (LEVELS[1][0], first), (LEVELS[2][0], second), *LEVELS[3:])
+    swaps = PLATFORM_SWITCHES[name]
+    sizes = (max(1., swaps[0] + .02), *swaps)
+    return tuple((fraction, size) for (fraction, _), size in zip(LEVELS, sizes, strict=True))
 
 
 def source_folder():
@@ -78,6 +80,7 @@ def stone(source, name, horn, live, ashen=0.):
             bindings[key] = picture(node, unreal.load_asset(BASALT+'/'+tile))
         bindings['Vein'] = picture(node, split)
         bindings['ModelNormal'] = art.interpolated(unreal.load_asset(ROOT+'/'+name), node(unreal.MaterialExpressionPreSkinnedNormal))
+        bindings['DepthCm'] = node(unreal.MaterialExpressionPixelDepth)
         for key, value in dict(Horn=horn, Live=live, Ashen=ashen).items():
             constant = node(unreal.MaterialExpressionConstant)
             art.quiet(constant, 'r', value)
@@ -194,6 +197,16 @@ def mineral(source, name, shader):
         bindings['View'] = node(unreal.MaterialExpressionCameraVectorWS)
         bindings['DepthCm'] = node(unreal.MaterialExpressionPixelDepth)
         if shader == 'lava.hlsl':
+            # The light direction enables UE's sky functions in this material and
+            # lets the glass attenuate the solar aureole near the direct highlight.
+            bindings['SkyLightDir'] = node(unreal.MaterialExpressionSkyAtmosphereLightDirection)
+            bindings['FromPivot'] = pivot_position(unreal.load_asset(ROOT+'/'+name), bindings['P'])
+            for driver, collection in (('RainIntensity', 'AcWeather'), ('SnowfallRate', 'AcWeather'),
+                                       ('NightBlend', 'AcWorld')):
+                parameter = node(unreal.MaterialExpressionCollectionParameter)
+                parameter.set_editor_property('collection', unreal.load_asset('/Game/Mattekar/RuntimeContent/MPC_'+collection))
+                parameter.set_editor_property('parameter_name', driver)
+                bindings[driver] = parameter
             bindings['Vein'] = picture(node, unreal.load_asset(ROOT+'/T_RynthidVein'))
             bindings['Tile'] = picture(node, unreal.load_asset(BASALT+'/T_BasaltWall'))
             bindings['Flake'] = picture(node, unreal.load_asset(BASALT+'/T_BasaltHorn'))

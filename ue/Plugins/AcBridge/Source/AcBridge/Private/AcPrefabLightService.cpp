@@ -3,6 +3,11 @@
 
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
+#include "AcAncientSanctuary.h"
+#if WITH_EDITOR
+#include "AcHoltburgPresentationComponent.h"
+#include "AcVissidalTrial.h"
+#endif
 #include "AcAssetLibrary.h"
 #include "AcAuthoredPropPolicy.h"
 #include "AcBridgeLog.h"
@@ -195,6 +200,7 @@ const FAcEnvCell* UAcPrefabLightService::FindDungeonCell(uint32 FullCellId) cons
 
 const FAcLightRoom* UAcPrefabLightService::RoomOf(const FRoomState& State) const
 {
+	if (State.TrialRoom) { return State.TrialRoom.Get(); }
 	return State.RuleRoom ? State.RuleRoom.Get() : FAcPrefabLightTable::Shipped().GetRoom(State.RoomIndex);
 }
 
@@ -320,6 +326,29 @@ void UAcPrefabLightService::Assign(uint32 FullCellId, double NowSeconds)
 	const FAcPrefabLightTable& Table = FAcPrefabLightTable::Shipped();
 	const FAcLightRoom* Room = Cell ? Table.FindRoom(Cell->ShapeKey) : nullptr;
 	if (!Room) { return; }
+	const int32 TableIndex = Table.IndexOf(*Room);
+	TSharedPtr<const FAcLightRoom> TrialRoom;
+	if ((Cell->ShapeKey >> 16) == 0x03E2 && AcAncientSanctuary::IsTrialEnabled())
+	{
+		TrialRoom = Room->SanctuaryVariant(Cell->ShapeKey);
+	}
+#if WITH_EDITOR
+	else if ((Cell->ShapeKey == 0x06160001u || Cell->ShapeKey == 0x06160004u) &&
+		AcVissidalTrial::IsEnabled() && Cell->Shell.IsValid() &&
+		UAcHoltburgPresentationComponent::ReplacesSource(*Cell->Shell.Get()))
+	{
+		// Use both authored wall fixtures in the carved lofts. The usual
+		// clearance and existing-light checks still govern each slot.
+		TSharedPtr<FAcLightRoom> Loft = MakeShared<FAcLightRoom>(*Room);
+		Loft->Minimum = 2;
+		Loft->GloomyMinimum = 2;
+		TrialRoom = MoveTemp(Loft);
+	}
+#endif
+	if (TrialRoom)
+	{
+		Room = TrialRoom.Get();
+	}
 	const FString Key = AcPrefabRoomKey(Cell->Landblock, Cell->Frame, *Room);
 	FRoomState& State = Rooms.FindOrAdd(Key);
 	if (State.ExpectedCells.IsEmpty())
@@ -343,7 +372,8 @@ void UAcPrefabLightService::Assign(uint32 FullCellId, double NowSeconds)
 		}
 		State.ExpectedCells.Add(FullCellId);
 	}
-	State.RoomIndex = Table.IndexOf(*Room);
+	State.RoomIndex = TableIndex;
+	State.TrialRoom = MoveTemp(TrialRoom);
 	State.bVisibleLightsOnly = Room->bVisibleLightsOnly;
 	State.Landblock = Cell->Landblock;
 	State.Frame = Cell->Frame;
@@ -1098,6 +1128,12 @@ void UAcPrefabLightService::Tick(const FAcCoherentPresentationFrameV1& Presentat
 		LastServerScanSeconds = NowSeconds;
 		ScanServerLights(Presentation, NowSeconds);
 	}
+	const bool bSanctuaryTrial = AcAncientSanctuary::IsTrialEnabled();
+	if (bSanctuaryTrial != bLastSanctuaryTrial)
+	{
+		bLastSanctuaryTrial = bSanctuaryTrial;
+		OnTableChanged(NowSeconds);
+	}
 	// The table rooms first: a rule room weighs what they lit.
 	for (const bool bRules : {false, true})
 	{
@@ -1122,6 +1158,7 @@ void UAcPrefabLightService::Reset()
 	SanctuarySpireKeys.Reset();
 	Carried.Reset();
 	LastServerScanSeconds = -1.0e9;
+	bLastSanctuaryTrial = AcAncientSanctuary::IsTrialEnabled();
 }
 
 uint32 UAcPrefabLightService::FindCell(const UPrimitiveComponent* Component, const FVector& WorldPoint) const

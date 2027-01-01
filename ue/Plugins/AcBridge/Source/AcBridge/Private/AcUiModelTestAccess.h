@@ -41,6 +41,10 @@
 #include "AcUiAppraisals.h"
 #include "AcUiChat.h"
 #include "AcUiInventory.h"
+#include "AcUiModDomain.h"
+#include "AcUiModHotkeys.h"
+#include "AcUiModLogic.h"
+#include "AcUiModStorage.h"
 #include "AcUiModel.h"
 #include "AcUiNearby.h"
 #include "AcUiPlayer.h"
@@ -1320,6 +1324,53 @@ struct FAcUiModelTestAccess
 	static void NotifyUiInventoryPlayerObjectUse(UAcUiInventory& ModInventory, uint32 ObjectId, double Now)
 	{
 		ModInventory.HandlePlayerObjectUseRequestedAt(ObjectId, Now);
+	}
+
+	/** #10577: a mod loader that has only these logic classes. */
+	static UAcUiModDomain* MakeUiMods(TArray<TSubclassOf<UAcUiModLogic>> LogicClasses)
+	{
+		UAcUiModDomain* Mods = NewObject<UAcUiModDomain>(GetTransientPackage());
+		Mods->LogicClasses = MoveTemp(LogicClasses);
+		Mods->bLogicClassesResolved = true;
+		return Mods;
+	}
+	static void RunUiModLogic(UAcUiModDomain& Mods, bool bInWorld)
+	{
+		Mods.RunLogic(bInWorld);
+	}
+	static void SetUiModLogicLifetime(UAcUiModLogic& Logic, EAcUiModLifetime Lifetime)
+	{
+		Logic.Lifetime = Lifetime;
+	}
+
+	/** #10577: mod settings under Root, with the test's clock. */
+	static UAcUiModStorage* MakeUiModStorage(const FString& Root, TFunction<double()> Clock)
+	{
+		UAcUiModStorage* Storage = NewObject<UAcUiModStorage>(GetTransientPackage());
+		Storage->Root = Root;
+		Storage->ClockForTesting = MoveTemp(Clock);
+		return Storage;
+	}
+	static void SetUiModStorageCharacter(UAcUiModStorage& Storage, uint32 PlayerId)
+	{
+		Storage.SetCharacter(PlayerId);
+	}
+	static void TickUiModStorage(UAcUiModStorage& Storage)
+	{
+		Storage.WriteChanged(false);
+	}
+
+	/** #10577: hotkeys of a mod named ModName, read from Input. */
+	static UAcUiModHotkeys* MakeUiModHotkeys(const FString& ModName, UAcBridgeInput* Input)
+	{
+		UAcUiModHotkeys* Hotkeys = NewObject<UAcUiModHotkeys>(GetTransientPackage());
+		Hotkeys->ModNameForTesting = ModName;
+		Hotkeys->InputForTesting = Input;
+		return Hotkeys;
+	}
+	static void DispatchUiModHotkeys(UAcUiModHotkeys& Hotkeys, bool bInWorld = true)
+	{
+		Hotkeys.Dispatch(Hotkeys.InputForTesting, bInWorld);
 	}
 };
 

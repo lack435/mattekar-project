@@ -98,9 +98,26 @@ bool FAcNativeSessionWorker::ObserveLogoffRefusal(const uint8* Data, size_t Size
 	const bool bAsked = bAwaitingLogoff && !bLogoffConfirmed;
 	const bool bAskedAgain = LogoffRetryAt && !bLogoffRetryRefused;
 	AcCore::FCommunicationEvent Event;
-	if (!GetClientRules().bRefusesWhenBusy || !(bAsked || bAskedAgain) ||
-		!AcCore::DecodeCommunicationEvent(Data, Size, Event) || !AcIsBusyRefusal(Event, PlayerId))
+	if (!(bAsked || bAskedAgain) || !AcCore::DecodeCommunicationEvent(Data, Size, Event))
 	{
+		return false;
+	}
+	if (const auto* Refusal = std::get_if<AcCore::FCommunicationError>(&Event.Payload))
+	{
+		LastLogoffError = Refusal->ErrorCode;
+	}
+	if (!AcIsBusyRefusal(Event, PlayerId))
+	{
+		return false;
+	}
+	if (!GetClientRules().bRefusesWhenBusy)
+	{
+		// It may have answered something else, so the logoff goes on. A later GDLE drops one in these words though, and a
+		// server that took it ignores another.
+		if (!LogoffRepeatAt)
+		{
+			LogoffRepeatAt = Now + LogoffRetrySeconds;
+		}
 		return false;
 	}
 	if (Phase == EAcNativeSessionPhase::Closing)
@@ -151,7 +168,7 @@ void FAcNativeSessionWorker::PumpLogoffRetry(double Now)
 			FScopeLock Lock(&UpdateMutex);
 			LogoffRetryAt = Now + LogoffRetrySeconds;
 		}
-		Send(LoginQueue, Words({AcCore::CharacterLogoffMessageType, PlayerId}));
+		SendLogoff(PlayerId);
 		return;
 	}
 	const bool bTaken = !bLogoffRetryRefused;
@@ -164,6 +181,8 @@ void FAcNativeSessionWorker::PumpLogoffRetry(double Now)
 	if (!bTaken)
 	{
 		LogoffRetryDeadline = 0.0;
+		LogoffsSent = 0;
+		LastLogoffError = 0;
 		PostGameplayNotice(TEXT("The server would not log you off while you are busy. Please try again."));
 	}
 }
@@ -179,8 +198,14 @@ void FAcNativeSessionWorker::PumpCharacterLogoff(double Now)
 	{
 		if (Now >= ApplicationDeadline)
 		{
+			LogLogoffTimeout(Now);
 			BeginClose(EAcNativeSessionError::LogoffTimeout);
 			return;
+		}
+		if (LogoffRepeatAt && Now >= LogoffRepeatAt)
+		{
+			LogoffRepeatAt = 0.0;
+			SendLogoff(PlayerId);
 		}
 		// Keep applying server-controlled animation through the usual motion and snapshot path.
 		PumpMovement(Now);
@@ -208,6 +233,7 @@ void FAcNativeSessionWorker::BeginCharacterLogoff(double Now)
 	ApplicationDeadline = Now + LogoffTimeoutSeconds;
 	bLogoffConfirmed = false;
 	bAwaitingLogoff = true;
+	LogoffRepeatAt = 0.0;
 	{
 		FScopeLock Lock(&UpdateMutex);
 		MovementInputs.Reset();
@@ -218,7 +244,24 @@ void FAcNativeSessionWorker::BeginCharacterLogoff(double Now)
 			FPlatformTime::Seconds(), Update.WorldEntrySequence);
 	}
 	StopHeldMovement();
-	Send(LoginQueue, Words({AcCore::CharacterLogoffMessageType, CharacterId}));
+	SendLogoff(CharacterId);
+}
+
+bool FAcNativeSessionWorker::SendLogoff(uint32 CharacterId)
+{
+	++LogoffsSent;
+	return Send(LoginQueue, Words({AcCore::CharacterLogoffMessageType, CharacterId}));
+}
+
+void FAcNativeSessionWorker::LogLogoffTimeout(double Now) const
+{
+	const AcLinkStatusSnapshot Link = LinkStatus.Build(Now);
+	const FString Heard = (Link.flags & AC_LINK_STATUS_HEARTBEAT_VALID) != 0
+		? FString::Printf(TEXT("%.1f s ago"), Link.heartbeat_age_ms / 1000.0) : FString(TEXT("never"));
+	UE_LOG(LogAcNativeSession, Warning,
+		TEXT("The logoff timed out: %s; sent %d time(s), last server packet %s, last error while waiting 0x%X, %llu packet(s) missing"),
+		bLogoffConfirmed ? TEXT("confirmed, but no character list came") : TEXT("never confirmed"), LogoffsSent, *Heard,
+		LastLogoffError, static_cast<uint64>(Connection.GetMissingPacketCount()));
 }
 
 void FAcNativeSessionWorker::FinishCharacterLogoff(double Now)
@@ -275,7 +318,7 @@ void FAcNativeSessionWorker::BeginClose(EAcNativeSessionError InError)
 		{
 			bAwaitingLogoff = true;
 			ApplicationDeadline = FPlatformTime::Seconds() + LogoffTimeoutSeconds;
-			if (Send(LoginQueue, Words({AcCore::CharacterLogoffMessageType, PlayerId})))
+			if (SendLogoff(PlayerId))
 			{
 				return;
 			}

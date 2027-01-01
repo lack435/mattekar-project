@@ -335,9 +335,62 @@ bool FAcInputBindingStore::StageForSave(
 	return true;
 }
 
+namespace
+{
+	/** A saved key of a UI mod that is not installed now, and the profile it was saved in. */
+	struct FKeptBinding
+	{
+		FString ProfileName;
+		FString Key;
+		FString Value;
+	};
+}
+
+/**
+ * #10577: the bindings saved for hotkeys the catalog does not have (the mod is away or needs a newer game), so a player
+ * who puts the mod back finds their keys. Bounded, because nothing else ever removes one.
+ */
+static TArray<FKeptBinding> CollectAbsentModBindings(FConfigCacheIni& Config, const FString& Section,
+	const FString& Filename)
+{
+	constexpr int32 MaximumKept = 512;
+	TArray<FKeptBinding> Kept;
+	const FConfigSection* Saved = Config.GetSection(*Section, false, Filename);
+	if (!Saved)
+	{
+		return Kept;
+	}
+	const FString BindingPrefix = FString(TEXT("Binding.")) + AcInputActionCatalog::ModActionPrefix;
+	for (const TPair<FName, FConfigValue>& Pair : *Saved)
+	{
+		const FString Key = Pair.Key.ToString();
+		const int32 Start = Key.Find(BindingPrefix, ESearchCase::IgnoreCase);
+		FString Action;
+		FString Slot;
+		FString Device;
+		FAcInputChord Parsed;
+		// <profile prefix>Binding.<action>.<device>.<slot>
+		if (Start <= 0 || !Key.Mid(Start + 8).Split(TEXT("."), &Action, &Slot, ESearchCase::IgnoreCase, ESearchDir::FromEnd) ||
+			!Action.Split(TEXT("."), &Action, &Device, ESearchCase::IgnoreCase, ESearchDir::FromEnd) ||
+			AcInputActionCatalog::Find(FName(*Action)) ||
+			!FAcInputChord::FromConfigString(Pair.Value.GetValue(), Parsed))
+		{
+			continue;
+		}
+		FString ProfileName;
+		if (Kept.Num() < MaximumKept &&
+			Config.GetString(*Section, *(Key.Left(Start) + TEXT("Name")), ProfileName, Filename))
+		{
+			Kept.Add({ProfileName, Key.Mid(Start), Pair.Value.GetValue()});
+		}
+	}
+	return Kept;
+}
+
 void FAcInputBindingStore::StageSection(FConfigCacheIni& Config, const FString& Section,
 	const FString& Filename, const FAcInputBindingProfiles& Profiles)
 {
+	const TArray<FKeptBinding> Kept = CollectAbsentModBindings(Config, Section, Filename);
 	Config.EmptySection(*Section, Filename);
 	Config.SetInt(*Section, TEXT("SchemaVersion"), CurrentBindingSchema, Filename);
 	Config.SetInt(*Section, TEXT("ProfileCount"), Profiles.Num(), Filename);
@@ -348,6 +401,13 @@ void FAcInputBindingStore::StageSection(FConfigCacheIni& Config, const FString& 
 		const FAcInputBindingProfiles::FProfile& Profile = Profiles.Profiles[Index];
 		Config.SetString(*Section, *(Prefix + TEXT("Name")), *Profile.Name, Filename);
 		StageBindings(Config, Section, Filename, Prefix, Profile.Bindings);
+		for (const FKeptBinding& Binding : Kept)
+		{
+			if (Binding.ProfileName == Profile.Name)
+			{
+				Config.SetString(*Section, *(Prefix + Binding.Key), *Binding.Value, Filename);
+			}
+		}
 	}
 }
 

@@ -1,5 +1,6 @@
 #include "AcSanctuarySpire.h"
 
+#include "AcAncientSanctuary.h"
 #include "AcHoltburgPresentationComponent.h"
 #include "AcTownDecorationAssets.h"
 #include "Components/MeshComponent.h"
@@ -25,6 +26,10 @@ struct FSpireSurface
 static constexpr const TCHAR* SpireRoot = TEXT("/Game/Mattekar/Rendition/WorldArt/CragstoneStructures/");
 static constexpr const TCHAR* SpireStone = TEXT("Hilltop/M_2");
 static constexpr const TCHAR* SpireHidden = TEXT("Coastal/M_HiddenRail");
+static constexpr const TCHAR* TrialSpire = TEXT("Quarry9978/Masons/Site/SM_Spire");
+static constexpr const TCHAR* TrialBlades = TEXT("Quarry9978/Masons/Site/SM_SpireBlades");
+static constexpr const TCHAR* TrialEntry = TEXT("Quarry9978/Masons/Site/SM_SpireEntry");
+static constexpr const TCHAR* TrialSpireIron = TEXT("Quarry9978/Masons/M_FortIron");
 static const FSpirePart SpireParts[] = {
 	{0x01000F49, TEXT("Spire/SM_sanctuary")}, {0x01000F49, TEXT("Spire/SM_backing")},
 	{0x03D30000, TEXT("Spire/SM_gallery")}, {0x03D30000, TEXT("Coastal/SM_gallery_floor")},
@@ -35,6 +40,13 @@ static const FSpirePart SpireParts[] = {
 TArray<FSoftObjectPath> AcSanctuarySpire::AssetPaths()
 {
 	TArray<FSoftObjectPath> Result;
+	if (AcAncientSanctuary::IsTrialEnabled())
+	{
+		Result.Add(AcTownDecorationAssets::ObjectPath(FString(SpireRoot) + TrialSpire));
+		Result.Add(AcTownDecorationAssets::ObjectPath(FString(SpireRoot) + TrialBlades));
+		Result.Add(AcTownDecorationAssets::ObjectPath(FString(SpireRoot) + TrialEntry));
+		Result.Add(AcTownDecorationAssets::ObjectPath(FString(SpireRoot) + TrialSpireIron));
+	}
 	for (const FSpirePart& Part : SpireParts)
 	{
 		Result.Add(AcTownDecorationAssets::ObjectPath(FString(SpireRoot) + Part.Path));
@@ -64,17 +76,44 @@ TArray<UStaticMeshComponent*> AcSanctuarySpire::Attach(UMeshComponent& Source, u
 		(Identity != 0x01000F49 && (!CellSurfaces || !IsRoomPalette(Identity, *CellSurfaces)))) { return Result; }
 	const int32 ExpectedSlots = Identity == 0x01000F49 ? 5 : Identity == 0x03D30003 ? 1 : 3;
 	if (Source.GetNumMaterials() != ExpectedSlots) { return Result; }
+	// The trial exterior contains its own recessed backing. Keep the gallery,
+	// alcove, native roof under the turf and crown on their existing routes.
+	UStaticMesh* Blades = nullptr;
+	UStaticMesh* Exterior = nullptr;
+	if (Identity == 0x01000F49 && AcAncientSanctuary::IsTrialEnabled())
+	{
+		UStaticMesh* Candidate = AcTownDecorationAssets::Resolve<UStaticMesh>(FString(SpireRoot) + TrialSpire);
+		Blades = AcTownDecorationAssets::Resolve<UStaticMesh>(FString(SpireRoot) + TrialBlades);
+		if (Blades && Blades->GetNumLODs() == 4 && Blades->GetMaterial(0) &&
+			Candidate && Candidate->GetNumLODs() == 4 && Candidate->GetMaterial(0) &&
+			AcTownDecorationAssets::Resolve<UMaterialInterface>(FString(SpireRoot) + TrialSpireIron))
+		{
+			Exterior = Candidate;
+		}
+	}
+	// Replace only the two sloping wall skins. The floor, ceiling and
+	// collision are still supplied by the room. Keep the old lining as
+	// a fallback if the trial entrance could not be loaded.
+	UStaticMesh* Lining = nullptr;
+	if (Identity == 0x03D30001 && AcAncientSanctuary::IsTrialEnabled())
+	{
+		UStaticMesh* Candidate = AcTownDecorationAssets::Resolve<UStaticMesh>(FString(SpireRoot) + TrialEntry);
+		if (Candidate && Candidate->GetNumLODs() == 4 && Candidate->GetMaterial(0))
+		{
+			Lining = Candidate;
+		}
+	}
 	TArray<FSpireSurface> Surfaces;
 	if (Identity == 0x01000F49)
 	{
-		Surfaces = {{0x080001F7, TEXT("Coastal/M_Roof")}, {0x080006DE, TEXT("Coastal/M_NativeIron")},
+		Surfaces = {{0x080001F7, TEXT("Coastal/M_Roof")}, {0x080006DE, Exterior ? TrialSpireIron : TEXT("Coastal/M_NativeIron")},
 			{0x08000230, SpireHidden}, {0x08000232, SpireHidden}, {0x08000427, SpireHidden}};
 	}
 	else if (Identity == 0x03D30003) { Surfaces = {{0x080004DA, SpireStone}}; }
 	else if (Identity == 0x03D30000) { Surfaces = {{0x080004D9, SpireStone}, {0x080006C8, SpireStone}}; }
 	else if (Identity == 0x03D30001 || Identity == 0x03D30002)
 	{
-		Surfaces = {{0x080004D9, SpireStone}, {0x08000232, SpireStone}};
+		Surfaces = {{0x080004D9, Lining ? SpireHidden : SpireStone}, {0x08000232, SpireStone}};
 	}
 	else { return Result; }
 	// The shared Sanctuary owner keeps the three lower cells' ceiling slots.
@@ -87,9 +126,15 @@ TArray<UStaticMeshComponent*> AcSanctuarySpire::Attach(UMeshComponent& Source, u
 		Finishes.Emplace(Slot, Material);
 	}
 	TArray<UStaticMesh*> Meshes;
+	if (Exterior)
+	{
+		Meshes.Add(Exterior);
+		Meshes.Add(Blades);
+	}
+	if (Lining) { Meshes.Add(Lining); }
 	for (const FSpirePart& Part : SpireParts)
 	{
-		if (Part.Identity != Identity) { continue; }
+		if (Exterior || Lining || Part.Identity != Identity) { continue; }
 		UStaticMesh* Mesh = AcTownDecorationAssets::Resolve<UStaticMesh>(FString(SpireRoot) + Part.Path);
 		if (!Mesh || Mesh->GetNumLODs() != 4 || Mesh->GetStaticMaterials().Num() != 1 || !Mesh->GetMaterial(0))
 		{
@@ -104,6 +149,12 @@ TArray<UStaticMeshComponent*> AcSanctuarySpire::Attach(UMeshComponent& Source, u
 		if (UStaticMeshComponent* Piece = UAcHoltburgPresentationComponent::AddMesh(Source, Source, Mesh,
 			EAcPresentationLighting::RetainSource, NAME_None, Fit))
 		{
+			if (Mesh == Blades)
+			{
+				Piece->SetCastShadow(false);
+				Piece->SetCastContactShadow(false);
+				Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
 			Piece->ComponentTags.Add(TEXT("SanctuarySpireAuthored"));
 			Result.Add(Piece);
 		}

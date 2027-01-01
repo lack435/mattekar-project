@@ -83,6 +83,18 @@ bool UAcBridgeInput::HasActionPressed(FName ActionId) const
 	return PressedActions.HasPress(ActionId, GFrameCounter) || DecalPressedActions.HasPress(ActionId, GFrameCounter);
 }
 
+bool UAcBridgeInput::IsActionHeld(FName ActionId) const
+{
+	for (const int32 Index : ActiveRuntimeBindings)
+	{
+		if (RuntimeBindings.IsValidIndex(Index) && RuntimeBindings[Index].ActionId == ActionId)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UAcBridgeInput::ConsumeActionPressed(FName ActionId,
 	double* OutSourceSeconds, bool bAllowPlayerInput)
 {

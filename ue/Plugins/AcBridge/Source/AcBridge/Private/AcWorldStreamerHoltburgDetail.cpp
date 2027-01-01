@@ -243,7 +243,7 @@ void UAcWorldStreamer::FinishHoltburgBuilding(UStaticMeshComponent& Source, uint
 		TArray<FVector> Furniture;
 		if (FindRoomFurniture(Source, Landblock, AcCragstoneStructures::FloatingTowerChamber, Furniture))
 		{
-			FinishCragstoneStructure(Source, ModelId, nullptr, 0, Furniture);
+			FinishCragstoneStructure(Source, ModelId, nullptr, Landblock << 16, Furniture);
 		}
 		else
 		{
@@ -253,7 +253,7 @@ void UAcWorldStreamer::FinishHoltburgBuilding(UStaticMeshComponent& Source, uint
 	}
 	if (AcCragstoneStructures::IsExterior(ModelId))
 	{
-		FinishCragstoneStructure(Source, ModelId);
+		FinishCragstoneStructure(Source, ModelId, nullptr, Landblock << 16);
 		return;
 	}
 	if (AcCastleFortifications::IsSupported(ModelId))
@@ -519,7 +519,7 @@ void UAcWorldStreamer::TickWaitingTowers()
 			Tower.Ticks >= LastTick)
 		{
 			Waiting.RemoveAtSwap(Index);
-			FinishCragstoneStructure(*Source, AcCragstoneStructures::FloatingTowerExterior, nullptr, 0, Furniture);
+			FinishCragstoneStructure(*Source, AcCragstoneStructures::FloatingTowerExterior, nullptr, Tower.Landblock << 16, Furniture);
 		}
 	}
 }

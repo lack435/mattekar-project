@@ -57,6 +57,8 @@ ue/Saved/*
 ue/Saved/UnrealBuildTool/*
 !ue/Saved/UnrealBuildTool/BuildConfiguration.xml
 ue/.vs/
+# A developer's own project settings, such as the mods PIE runs (docs/modding/getting-started-authors.md).
+ue/Config/User*.ini
 *.VC.db
 # keep config, content, and source; ignore the generated solution + VS component config
 ue/*.sln

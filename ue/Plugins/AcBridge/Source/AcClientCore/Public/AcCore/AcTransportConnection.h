@@ -99,6 +99,8 @@ namespace AcCore
 		AC_CORE_API FTransportStep RetransmitUnacknowledged(double Now);
 		// True when the peer has been silent long enough that the next Advance ends the session as timed out.
 		AC_CORE_API bool HasReceiveExpired(double Now) const;
+		// Packets the peer sent that have not arrived: each is asked for again until it does.
+		size_t GetMissingPacketCount() const { return MissingKeys.size(); }
 		// Sends the direct close and ends the session in the same step.
 		AC_CORE_API FTransportStep Disconnect(double Now);
 		// Existing callers may supply a reason. The direct close has an empty body.

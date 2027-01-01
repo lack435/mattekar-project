@@ -44,6 +44,11 @@ static const TCHAR* SingleBakedPropPart(AcAuthoredProp::ERole Role)
 	switch (Role)
 	{
 	case ERole::FalatacotSarcophagus: return TEXT("falatacot_sarcophagus");
+	case ERole::DungeonJamb: return TEXT("Jamb");
+	case ERole::DungeonKnee: return TEXT("Knee");
+	case ERole::DungeonCorner: return TEXT("Corner");
+	case ERole::BoardedRamp: return TEXT("Ramp");
+	case ERole::BoardedLanding: return TEXT("Landing");
 	case ERole::RecluseSarcophagus: return TEXT("recluse_sarcophagus");
 	case ERole::OfferingTable: return TEXT("offering_table");
 	case ERole::FontGuardian: return TEXT("font_guardian");
@@ -527,6 +532,15 @@ uint32 PlacementVariation(const UMeshComponent& Source)
 static FString SinglePartAtPlacement(AcAuthoredProp::ERole Role, const TCHAR* Part, const UMeshComponent& Source)
 {
 	using AcAuthoredProp::ERole;
+	if (AcAuthoredProp::IsLoadTimber(Role))
+	{
+		// A four-metre deck bay and a pair of jambs must not pick identical cuts down a run.
+		const double Pitch = AcAuthoredProp::IsBoardedDeck(Role) ? 50.0 : 25.0;
+		const FVector Place = Source.GetComponentLocation() + FVector(Source.GetWorld()->OriginLocation);
+		const int32 Station = FMath::RoundToInt(Place.X / Pitch) + FMath::RoundToInt(Place.Y / Pitch) +
+			FMath::RoundToInt(Place.Z / Pitch);
+		return FString::Printf(TEXT("%s%d"), Part, (Station % 3 + 3) % 3);
+	}
 	if (Role == ERole::GravestoneArched || Role == ERole::GravestoneSquare || Role == ERole::GravestoneTall)
 	{
 		const uint32 Variant = PlacementVariation(Source) % (Role == ERole::GravestoneTall ? 2u : 3u);
@@ -536,6 +550,61 @@ static FString SinglePartAtPlacement(AcAuthoredProp::ERole Role, const TCHAR* Pa
 		}
 	}
 	return FString(Part);
+}
+
+static TArray<FString> BookcaseParts(uint32 Identity, const UMeshComponent& Source)
+{
+	if (Identity == 0x0200096C || Identity == 0x01001EE3 || Identity == 0x02001205 || Identity == 0x0100357A)
+	{
+		// Project absolute position onto both axes of the case. Advance the stack
+		// even for a rotated bank, or a second row directly behind the first.
+		const bool bHistory = Identity == 0x0200096C || Identity == 0x01001EE3;
+		const FVector Position = Source.GetComponentLocation() + FVector(Source.GetWorld()->OriginLocation);
+		const FVector Local = Source.GetComponentQuat().UnrotateVector(Position);
+		const int32 Column = FMath::RoundToInt((Local.X - Local.Y) / (bHistory ? 150.0 : 155.0));
+		const int32 Floor = FMath::RoundToInt(Position.Z / 200.0);
+		const int32 Layout = ((Column + Floor) % 5 + 5) % 5;
+		const FString Prefix = bHistory ? TEXT("Library_History_") : TEXT("Library_Wave_");
+		TArray<FString> Parts{Prefix + TEXT("Hewn"), Prefix + TEXT("Trim")};
+		if (!bHistory)
+		{
+			Parts.Add(Prefix + TEXT("Stone"));
+		}
+		Parts.Add(Prefix + FString::FromInt(Layout));
+		return Parts;
+	}
+	// The other upright uses four frame and shelf kits. Its fallen twins reuse frame 0.
+	if (Identity == 0x02000183 || Identity == 0x010007B1)
+	{
+		// Advance by one per case width. Stagger successive two-high stacks so a
+		// third tier does not repeat the first. Both passes need absolute positions
+		// because the world origin can shift while the meshes load.
+		const FVector Position = Source.GetComponentLocation() + FVector(Source.GetWorld()->OriginLocation);
+		const int32 Column = FMath::RoundToInt(Position.X / 164.) + FMath::RoundToInt(Position.Y / 164.);
+		const int32 Row = FMath::RoundToInt(Position.Z / 200.);
+		static constexpr int32 RowOffsets[] = {0, 2, 1, 3};
+		const FString Prefix = FString::Printf(TEXT("Handmade_%d_"), (Column + RowOffsets[Row & 3]) & 3);
+		return {Prefix + TEXT("Frame"), Prefix + TEXT("0"), Prefix + TEXT("1"), Prefix + TEXT("2"), Prefix + TEXT("3")};
+	}
+	if (Identity == 0x02000BAF)
+	{
+		// Two fallen layouts keyed by absolute position at the case's 192 cm fallen length
+		// (divides a 192 m landblock evenly so paired cases in shared room 02C2 always differ).
+		const FVector Position = Source.GetComponentLocation() + FVector(Source.GetWorld()->OriginLocation);
+		const int32 Tile = FMath::FloorToInt(Position.X / 192.) + FMath::FloorToInt(Position.Y / 192.);
+		const int32 Row = FMath::RoundToInt(Position.Z / 200.);
+		static constexpr int32 RowOffsets[] = {0, 2, 1, 3};
+		return {TEXT("Handmade_0_Frame"), ((Tile + RowOffsets[Row & 3]) & 1) ? TEXT("Handmade_BAF_1") : TEXT("Handmade_BAF_0")};
+	}
+	if (Identity == 0x02000BB0)
+	{
+		return {TEXT("Handmade_0_Frame"), TEXT("Handmade_BB0")};
+	}
+	if (Identity == 0x02000BB1)
+	{
+		return {TEXT("Handmade_0_Frame"), TEXT("Handmade_BB1")};
+	}
+	return {TEXT("oak__0"), TEXT("shelf-pages__0"), TEXT("shelf-leather__0"), TEXT("shelf-leather__1"), TEXT("shelf-leather__2"), TEXT("shelf-leather__3"), TEXT("shelf-leather__4"), TEXT("shelf-leather__5"), TEXT("shelf-leather__6"), TEXT("shelf-leather__7"), TEXT("shelf-leather__8"), TEXT("shelf-leather__9")};
 }
 
 TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, const UMeshComponent& Source)
@@ -679,39 +748,7 @@ TArray<FString> PropParts(uint32 Identity, const UMeshComponent* RoomShell, cons
 	case ERole::PavilionBasket: return {TEXT("pavilion_basket")};
 	// Furniture from the Meshy batch (batch-03-furniture), one baked part each; the tables' tops stay at retail's.
 	case ERole::Chair: return {TEXT("chair")};
-	// Upright cases use four handmade frame+shelf kits; fallen/leaning twins reuse frame 0 with pose-matched contents.
-	case ERole::Bookcase:
-		if (Identity == 0x02000183 || Identity == 0x010007B1)
-		{
-			// Advance by one per case width. Stagger successive two-high stacks so a
-			// third tier does not repeat the first. Both passes need absolute positions
-			// because the world origin can shift while the meshes load.
-			const FVector Position = Source.GetComponentLocation() + FVector(Source.GetWorld()->OriginLocation);
-			const int32 Column = FMath::RoundToInt(Position.X / 164.) + FMath::RoundToInt(Position.Y / 164.);
-			const int32 Row = FMath::RoundToInt(Position.Z / 200.);
-			static constexpr int32 RowOffsets[] = {0, 2, 1, 3};
-			const FString Prefix = FString::Printf(TEXT("Handmade_%d_"), (Column + RowOffsets[Row & 3]) & 3);
-			return {Prefix + TEXT("Frame"), Prefix + TEXT("0"), Prefix + TEXT("1"), Prefix + TEXT("2"), Prefix + TEXT("3")};
-		}
-		if (Identity == 0x02000BAF)
-		{
-			// Two fallen layouts keyed by absolute position at the case's 192 cm fallen length
-			// (divides a 192 m landblock evenly so paired cases in shared room 02C2 always differ).
-			const FVector Position = Source.GetComponentLocation() + FVector(Source.GetWorld()->OriginLocation);
-			const int32 Tile = FMath::FloorToInt(Position.X / 192.) + FMath::FloorToInt(Position.Y / 192.);
-			const int32 Row = FMath::RoundToInt(Position.Z / 200.);
-			static constexpr int32 RowOffsets[] = {0, 2, 1, 3};
-			return {TEXT("Handmade_0_Frame"), ((Tile + RowOffsets[Row & 3]) & 1) ? TEXT("Handmade_BAF_1") : TEXT("Handmade_BAF_0")};
-		}
-		if (Identity == 0x02000BB0)
-		{
-			return {TEXT("Handmade_0_Frame"), TEXT("Handmade_BB0")};
-		}
-		if (Identity == 0x02000BB1)
-		{
-			return {TEXT("Handmade_0_Frame"), TEXT("Handmade_BB1")};
-		}
-		return {TEXT("oak__0"), TEXT("shelf-pages__0"), TEXT("shelf-leather__0"), TEXT("shelf-leather__1"), TEXT("shelf-leather__2"), TEXT("shelf-leather__3"), TEXT("shelf-leather__4"), TEXT("shelf-leather__5"), TEXT("shelf-leather__6"), TEXT("shelf-leather__7"), TEXT("shelf-leather__8"), TEXT("shelf-leather__9")};
+	case ERole::Bookcase: return BookcaseParts(Identity, Source);
 	case ERole::RoundTable: return {TEXT("round_table")};
 	case ERole::RectangularTable: return {TEXT("rectangular_table")};
 	case ERole::LargeTable: return {TEXT("large_table")};
@@ -967,6 +1004,10 @@ FTransform OrientPart(AcAuthoredProp::ERole Role, const FString& Part, const FTr
 
 FString PropAsset(AcAuthoredProp::ERole Role, const FString& Part)
 {
+	if (Role == AcAuthoredProp::ERole::Bookcase && Part.StartsWith(TEXT("Library_")))
+	{
+		return TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/LibraryCases/SM_") + Part;
+	}
 	if (Role == AcAuthoredProp::ERole::Bookcase && Part.StartsWith(TEXT("Handmade_")))
 	{
 		return TEXT("/Game/Mattekar/Rendition/Holtburg/Fixtures/Props/Bookcase4174/SM_") + Part;
@@ -1002,6 +1043,10 @@ FString PropAsset(AcAuthoredProp::ERole Role, const FString& Part)
 	if (Role == AcAuthoredProp::ERole::OlthoiAcidBasin)
 	{
 		return TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/OlthoiAcidBasin/SM_") + Part;
+	}
+	if (AcAuthoredProp::IsLoadTimber(Role))
+	{
+		return TEXT("/Game/Mattekar/Rendition/WorldArt/Dungeons/DrudgeCitadel/LoadTimber/SM_") + Part;
 	}
 	if (Role == AcAuthoredProp::ERole::HallPost || Role == AcAuthoredProp::ERole::HallBrace ||
 		Role == AcAuthoredProp::ERole::HallCorner || Role == AcAuthoredProp::ERole::BracedTimberStairs)

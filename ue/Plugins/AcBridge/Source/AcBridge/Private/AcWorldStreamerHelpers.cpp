@@ -426,6 +426,18 @@ UAcStaticParticleComponent* AcWorldStreamerPrivate::AttachPlacementEffects(UAcEf
 	return Program;
 }
 
+TOptional<uint32> AcWorldStreamerPrivate::StandaloneVariant(
+	const UAcAssetLibrary& Assets, uint32 LandblockWord, const FAcScenePlacement& Placement)
+{
+	const bool bDungeonSpike = Placement.ModelId == 0x020008DFu || Placement.ModelId == 0x020008E0u;
+	if (!IsWoodlandBroadleaf(Placement.ModelId) && !IsLavenderPrism(Placement.ModelId) && !bDungeonSpike)
+	{
+		return {};
+	}
+	return ChooseSceneryPlacementVariant(LandblockWord, Placement.ModelId,
+		Placement.AcPos, Assets.GetStreamedSetupMeshVariantCount(Placement.ModelId));
+}
+
 TOptional<uint32> AcWorldStreamerPrivate::ChooseSceneryPlacementVariant(
 	uint32 LandblockWord, uint32 ModelId, const FVector& AcPos, uint32 VariantCount)
 {

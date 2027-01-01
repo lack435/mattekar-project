@@ -1,6 +1,5 @@
 #pragma once
 
-#include "AcGamepad.h"
 #include "AcShellGamepad.h"
 #include "AcUiClassicArt.h"
 #include "AcUiPresentation.h"
@@ -188,12 +187,12 @@ public:
 	/** The focus it holds came from a pointer press: a shell button shows its focus edge for the keyboard's only (#7714). */
 	bool WasFocusedByPointer() const { return bFocusedByPointer; }
 
-	/** #9506: the button takes the focus while a gamepad may play, and is the mouse's alone otherwise. */
+	/** #9506: the button takes the focus while a gamepad is in use, and is the mouse's alone otherwise. */
 	void SetPadFocusable(bool bInPadFocusable) { bPadFocusable = bInPadFocusable; }
 
 	virtual bool SupportsKeyboardFocus() const override
 	{
-		return SButton::SupportsKeyboardFocus() || (bPadFocusable && AcGamepad::IsEnabled());
+		return SButton::SupportsKeyboardFocus() || (bPadFocusable && AcShellGamepad::MayFocus());
 	}
 
 	/** The kit's edge is its only focus mark (#10350): a shell button's own plate carries it, or OnPaint draws it. */

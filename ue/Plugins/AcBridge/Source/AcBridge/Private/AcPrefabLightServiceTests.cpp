@@ -16,6 +16,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcPrefabLightContainedStaticsTest,
 	"Mattekar.Lighting.PrefabLightSlots.ContainedStatics",
@@ -158,6 +160,49 @@ bool FAcPrefabLightKitTorchesTest::RunTest(const FString&)
 	{
 		TestTrue(TEXT("At the flame, in the cell's frame"), Room.Lights[0].Equals(
 			AcCragstoneStructures::TorchMounts(CragstoneRoom)[0].TransformPosition(AcWallTorchFlameOffset), 0.01));
+	}
+
+	IConsoleVariable* const TrialVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ac.SanctuaryTrial"));
+	if (!TestNotNull(TEXT("Sanctuary trial"), TrialVar)) { World->DestroyWorld(false); return false; }
+	const int32 PreviousTrial = TrialVar->GetInt();
+	ON_SCOPE_EXIT { TrialVar->Set(PreviousTrial); };
+	TrialVar->Set(0);
+	FAcEnvCell Passage = Cragstone;
+	Passage.ShapeKey = 0x03E20000;
+	Service->OnEnvCellRealized(0x1D130100, Passage, {}, Shell, 0.0);
+	Passage.ShapeKey = 0x03E20001;
+	Service->OnEnvCellRealized(0x1D130101, Passage, {}, Shell, 0.0);
+	if (TestTrue(TEXT("Shared passage is a slot room"), Service->GetRoomView(0x1D130101, Room)))
+	{
+		TestTrue(TEXT("Off pools both passage cells for the original wall light"), Room.Cells.Contains(0x1D130100));
+	}
+	// Hilltop basements (0x03F40000) report their four AcHilltopTorchesComponent mounts so the
+	// generated corner torch in family-03F4/room-0000 stands down rather than doubling up.
+	const TSharedPtr<FStreamableHandle> HilltopPrepared = LoadTownDecorationForTest(*this,
+		AcCragstoneStructures::AssetPaths(AcCragstoneStructures::EFamily::Hilltop), TEXT("Hilltop kit content"));
+	if (HilltopPrepared)
+	{
+		FAcEnvCell Hilltop;
+		Hilltop.ShapeKey = 0x03F40000;
+		Hilltop.AcPos = FVector(60.0, 70.0, 20.0);
+		Hilltop.bSeenOutsideKnown = true;
+		Hilltop.bSeenOutside = true;
+		Service->OnEnvCellRealized(0x1A520100, Hilltop, {}, Shell, 0.0);
+		if (TestTrue(TEXT("Off retains the hilltop slot room"), Service->GetRoomView(0x1A520100, Room)))
+		{
+			TestTrue(TEXT("Off does not suppress the fallback with trial mounts"), Room.Lights.IsEmpty());
+		}
+		TrialVar->Set(1);
+		Service->OnTableChanged(0.1);
+		if (TestTrue(TEXT("Trial fits the passage separately"), Service->GetRoomView(0x1D130101, Room)))
+		{
+			TestEqual(TEXT("Only the trial splits its wall bays"), Room.Cells.Num(), 1);
+		}
+		Service->OnEnvCellRealized(0x482E013B, Hilltop, {}, Shell, 0.0);
+		if (TestTrue(TEXT("Hilltop basement is a slot room"), Service->GetRoomView(0x482E013B, Room)))
+		{
+			TestEqual(TEXT("All four authored hilltop wall torches count as room lights"), Room.Lights.Num(), 4);
+		}
 	}
 	World->DestroyWorld(false);
 	return !HasAnyErrors();

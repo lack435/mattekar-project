@@ -362,6 +362,8 @@ bool FAcShellPadKitTest::RunTest(const FString&)
 	}
 
 	const FScopedPad Pad(true);
+	FTestLayer Layer;
+	Layer.Frame();
 	Dropdown->SetKeyboardFocus();
 	FAcUiSlateTestHost::PressKey(EKeys::Gamepad_DPad_Right);
 	FAcUiSlateTestHost::PressKey(EKeys::Gamepad_DPad_Right);
@@ -371,6 +373,66 @@ bool FAcShellPadKitTest::RunTest(const FString&)
 	TestEqual(TEXT("left the one before"), Dropdown->GetSelectedKey(), FName(TEXT("Two")));
 	TestEqual(TEXT("each told once, as a choice from the list is"), Chosen,
 		TArray<FName>({TEXT("Two"), TEXT("Three"), TEXT("Two")}));
+	return true;
+}
+
+// #10651: with gamepad play on and no pad in use, a click leaves the arrows, Enter and Space to what they did with it off.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcShellMouseKeysTest, "Mattekar.UI.Kit.KeysAfterClick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcShellMouseKeysTest::RunTest(const FString&)
+{
+	using namespace AcShellGamepadTests;
+	UAcUiListRow* Row = NewObject<UAcUiListRow>();
+	Row->SetPadFocusable(true);
+	UAcUiDropdown* Dropdown = NewObject<UAcUiDropdown>();
+	Dropdown->SetShellFocusable(true);
+	Dropdown->SetOptions({{TEXT("One"), FText::FromString(TEXT("One"))}, {TEXT("Two"), FText::FromString(TEXT("Two"))},
+		{TEXT("Three"), FText::FromString(TEXT("Three"))}});
+	UAcUiSlider* Slider = NewObject<UAcUiSlider>();
+	Slider->SetShellFocusable(true);
+	Slider->SetStepSize(0.1f);
+	FAcUiSlateTestHost Host(SNew(SVerticalBox) + SVerticalBox::Slot()[Row->TakeWidget()]
+		+ SVerticalBox::Slot()[Dropdown->TakeWidget()] + SVerticalBox::Slot()[Slider->TakeWidget()]);
+	for (const bool bOn : {false, true})
+	{
+		const FString Name = FString::Printf(TEXT("ac.Gamepad %d: "), bOn);
+		const FScopedPad Pad(bOn);
+		FTestLayer Layer;
+		Dropdown->SetSelectedKey(TEXT("Two"));
+		for (UWidget* Control : TArray<UWidget*>{Row, Dropdown, Slider})
+		{
+			FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
+			TestTrue(Name + TEXT("the click lands"), Layer.Click(Control->TakeWidget()));
+			TestEqual(Name + Control->GetClass()->GetName() + TEXT(" takes the keyboard from it"), Control->HasKeyboardFocus(), Control == Slider);
+			const float Value = Slider->GetValue();
+			Layer.Press(EKeys::Left);
+			Layer.Press(EKeys::Enter);
+			Layer.Press(EKeys::SpaceBar);
+			TestFalse(Name + TEXT("no list opens"), Dropdown->IsOpen());
+			TestEqual(Name + TEXT("nor is another option chosen"), Dropdown->GetSelectedKey(), FName(TEXT("Two")));
+			TestEqual(Name + TEXT("nor does the slider move"), Slider->GetValue(), Value);
+			FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
+		}
+	}
+
+	// The same controls answer a pad, and its keyboard neighbour leaves them alone again.
+	const FScopedPad Pad(true);
+	FTestLayer Layer;
+	Layer.Frame();
+	Slider->SetValue(0.5f);
+	Slider->SetKeyboardFocus();
+	Layer.Press(EKeys::Gamepad_DPad_Right);
+	TestTrue(TEXT("the pad moves the slider"), Slider->GetValue() > 0.55f);
+	const float Moved = Slider->GetValue();
+	Layer.Press(EKeys::Right);
+	TestEqual(TEXT("the keyboard does not"), Slider->GetValue(), Moved);
+	Layer.Frame();
+	Dropdown->SetKeyboardFocus();
+	Layer.Press(EKeys::Gamepad_DPad_Right);
+	TestEqual(TEXT("the pad chooses in the shut box"), Dropdown->GetSelectedKey(), FName(TEXT("Three")));
+	Layer.Press(EKeys::Left);
+	TestEqual(TEXT("the keyboard does not there either"), Dropdown->GetSelectedKey(), FName(TEXT("Three")));
 	return true;
 }
 

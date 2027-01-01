@@ -93,6 +93,8 @@
 #include "AcRetailToolbarDomain.h"
 #include "AcRetailUiDomain.h"
 #include "AcUiModDomain.h"
+#include "AcUiModHotkeys.h"
+#include "AcUiModStorage.h"
 #include "AcSeasonDomain.h"
 #include "AcWinterFestiveDomain.h"
 #include "AcPlacedContent.h"
@@ -454,6 +456,9 @@ void UAcBridgeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Domains.Add(NewObject<UAcUiChat>(this));
 	// #5387: Original View's retail UI host places the retail windows above at their retail boxes.
 	Domains.Add(NewObject<UAcRetailUiDomain>(this));
+	// #10577: a mod's saved settings and hotkeys (UAcUiModel::GetModStorage, GetModHotkeys), before the mods that use them.
+	Domains.Add(NewObject<UAcUiModStorage>(this));
+	Domains.Add(NewObject<UAcUiModHotkeys>(this));
 	// Phase 7 UI mod loader (ADR 0013 P2): user-content panels over UAcUiModel, layered above the shipped HUD.
 	Domains.Add(NewObject<UAcUiModDomain>(this));
 	// ADR 0039: native connection/loss/latency state precedes its System-menu consumer.
@@ -629,10 +634,6 @@ void UAcBridgeSubsystem::Deinitialize()
 		}
 	}
 	UE_LOG(LogAcBridge, Log, TEXT("[domain-prof] deinit %.1fms%s"), TotalMs, *ProfileLine);
-	// (The terrain_control.bin handle close moved to UAcWorldStreamer::Deinitialize, called in
-	// the reverse loop above -- ADR 0010 P5. On main it closed here, between the domain loop
-	// and DestroyAllMirrored; nothing in between reads it, and the actor teardown below never
-	// touches the handle, so the earlier close is equivalent.)
 	DestroyAllMirrored();
 	if (Input)
 	{

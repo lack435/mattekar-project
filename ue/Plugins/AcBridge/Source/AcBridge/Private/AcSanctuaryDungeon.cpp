@@ -1,5 +1,6 @@
 #include "AcSanctuaryDungeon.h"
 
+#include "AcAncientSanctuary.h"
 #include "AcCragstoneStructures.h"
 #include "AcSanctuarySpire.h"
 #include "AcSanctuarySummitTower.h"
@@ -49,6 +50,7 @@ static int32 SanctuaryRole(const FAcEnvCell& Cell, const FAcEnvCellPatch& Patch)
 
 uint32 AcSanctuaryDungeon::StyledSlots(const FAcEnvCell& Cell)
 {
+	const bool bFortTrial = AcAncientSanctuary::UsesFortSampleTrial(Cell.ShapeKey);
 	// Saved architecture normally owns every surface. The spire deliberately
 	// retains the shared ceiling, with disjoint slot roles on the first and cached copies.
 	const AcCragstoneStructures::EFamily Family = AcCragstoneStructures::FamilyFor(Cell.ShapeKey);
@@ -64,6 +66,12 @@ uint32 AcSanctuaryDungeon::StyledSlots(const FAcEnvCell& Cell)
 	for (const FAcEnvCellPatch& Patch : Cell.Patches)
 	{
 		if (Patch.Slot >= 32) { continue; }
+		// In mixed passages the original dressing still owns the rock slots.
+		if (bFortTrial && Cell.Surfaces.IsValidIndex(Patch.Slot) &&
+			AcAncientSanctuary::FortMasonryName(Cell.Surfaces[Patch.Slot]))
+		{
+			continue;
+		}
 		(SanctuaryRole(Cell, Patch) == INDEX_NONE ? Unsupported : Supported) |= 1u << Patch.Slot;
 	}
 	return Supported & ~Unsupported;

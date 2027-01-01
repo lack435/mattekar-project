@@ -710,6 +710,9 @@ private:
 	/** An unanswered use that the server may refuse in the logoff's own words: the logoff waits for its answer. */
 	bool IsTargetedUseRefusable() const;
 	void PumpLogoffRetry(double Now);
+	bool SendLogoff(uint32 CharacterId);
+	/** Says what the connection did while the logoff waited. Before the close, which forgets it. */
+	void LogLogoffTimeout(double Now) const;
 	// The same refusal for a pending item used on a target; it ends the use. False when it may answer something else.
 	bool ObserveTargetedUseRefusal(const AcCore::FInboundMessage& Message, double Now);
 	void FinishCharacterLogoff(double Now);
@@ -1029,6 +1032,11 @@ private:
 	double ItemMoveLogoffDeadline = 0.0; // UpdateMutex
 	double LogoffRetryAt = 0.0; // UpdateMutex; 0 with no refused logoff to repeat
 	double LogoffRetryDeadline = 0.0;
+	/** A server not known to refuse logoffs answered busy while one waited: it is sent once more at this time. */
+	double LogoffRepeatAt = 0.0;
+	/** For LogLogoffTimeout, since the world was entered or the last logoff was given up. */
+	int32 LogoffsSent = 0;
+	uint32 LastLogoffError = 0;
 	bool bLogoffRetryRefused = false;
 	uint64 LogoffAuditTicket = 0;
 	double LastSocialRequestAt = -TNumericLimits<double>::Max(); // it can be refused as busy in the same words

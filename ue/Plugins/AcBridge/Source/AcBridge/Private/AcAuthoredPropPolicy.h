@@ -56,6 +56,7 @@ enum class ERole
 	// and braces it into the room, alone or two at right angles in a corner, drawn retail (painted
 	// boxes) before the Drudge kit's hewn oak.
 	HallPost, HallBrace, HallCorner, BracedTimberStairs,
+	DungeonJamb, DungeonKnee, DungeonCorner, BoardedRamp, BoardedLanding,
 	// Smithy and shop goods drawn retail before batch-11 (Holtburg's town remaster had discarded its own).
 	Anvil, Bellows, OpenBook, SmithHammer, Lectern, WallGauntlets, Decanter, TreeStump, SmallTreeStump,
 	// The Gharu'ndim vendor steps without their deck (batch-12): cut from the steps' recipe, not a Meshy run.
@@ -259,6 +260,10 @@ inline constexpr FRoleEntry RoleEntries[] =
 	// The post as its own GfxObj and as Setup 0x02000202 round the same 48 x 124 x 599 cm slab (the Underground City's halls).
 	{0x010000DE, ERole::HallPost}, {0x02000202, ERole::HallPost},
 	{0x010000D1, ERole::BracedTimberStairs},
+	{0x01000DEB, ERole::DungeonCorner}, {0x020006F5, ERole::DungeonCorner},
+	{0x01000DEC, ERole::DungeonKnee}, {0x020006F6, ERole::DungeonKnee},
+	{0x01000DED, ERole::DungeonJamb}, {0x020006F7, ERole::DungeonJamb},
+	{0x010000D6, ERole::BoardedRamp}, {0x010009AB, ERole::BoardedLanding},
 	{0x02000382, ERole::HallBrace}, {0x010000DF, ERole::HallBrace},
 	// The corner piece and its twin round the same GfxObj 0x010000D7 (0x02000200: five corners in landblock 0x01EF).
 	{0x02000201, ERole::HallCorner}, {0x02000200, ERole::HallCorner},
@@ -300,6 +305,8 @@ inline constexpr FRoleEntry RoleEntries[] =
 	// bookcase lies on its back (0x02000BAF), leans (0x02000BB0) and stands on its side (0x02000BB1).
 	{0x02000183, ERole::Bookcase}, {0x010007B1, ERole::Bookcase},
 	{0x02000BAF, ERole::Bookcase}, {0x02000BB0, ERole::Bookcase}, {0x02000BB1, ERole::Bookcase},
+	{0x0200096C, ERole::Bookcase}, {0x01001EE3, ERole::Bookcase},
+	{0x02001205, ERole::Bookcase}, {0x0100357A, ERole::Bookcase},
 	{0x02000176, ERole::Bread}, {0x010006DB, ERole::Bread},
 	// 0x02000BB4 is the same chair knocked over onto its back (its own GfxObj, the chair's mesh in that pose):
 	// the chair kit draws it through RestingPartFrameOverride.
@@ -992,8 +999,9 @@ inline bool IsAnimatedSilk(ERole Value)
 inline bool HasSkeletalSource(uint32_t Id)
 {
 	const auto Value = Role(Id);
-	// The server's Old Gravestone (weenie 34104) also arrives on a rig. Keep its scripts and replace the shell.
-	if (IsAnimatedSilk(Value) || Id == 0x02001631)
+	// The server's Old Gravestone (34104) and History Shelf (8864) arrive on rigs.
+	// Keep the selectable actor and its scripts and replace the visible shell.
+	if (IsAnimatedSilk(Value) || Id == 0x02001631 || Id == 0x0200096C)
 	{
 		return true;
 	}
@@ -1059,13 +1067,24 @@ inline bool IsTable(ERole Value)
 		Value == ERole::DockLanding || Value == ERole::DockSection || Value == ERole::DockEnd;
 }
 
+inline bool IsBoardedDeck(ERole Value)
+{
+	return Value == ERole::BoardedRamp || Value == ERole::BoardedLanding;
+}
+
+inline bool IsLoadTimber(ERole Value)
+{
+	return IsBoardedDeck(Value) || Value == ERole::DungeonJamb || Value == ERole::DungeonKnee ||
+		Value == ERole::DungeonCorner;
+}
+
 /** Supporting furniture and flat surfaces that carry resting props (#8444): their visible replacement parts
  *  carry a query-only ECC_Camera body (PrepareCameraBody / SetDrawnWithCameraBody) and release the hidden
  *  retail source from camera queries, so UAcRestingPropSettleComponent traces the Remastered tabletop or
  *  shelf directly instead of skipping a NoCollision replacement over a hidden CameraProxy. */
 inline bool IsSupportSurface(ERole Value)
 {
-	if (IsTable(Value) || IsPlankDock(Value))
+	if (IsTable(Value) || IsPlankDock(Value) || IsBoardedDeck(Value))
 	{
 		return true;
 	}

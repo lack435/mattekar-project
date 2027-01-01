@@ -54,6 +54,50 @@ static bool IsSlotBlocked(const FAcLightSlot& Slot, TConstArrayView<FBox> Props)
 	return false;
 }
 
+TSharedPtr<const FAcLightRoom> FAcLightRoom::SanctuaryVariant(uint32 ShapeKey) const
+{
+	// The shipped rooms pool lights across adjacent cells. Only the trial separates
+	// these bays. Keep the original slots together in the remaining cells.
+	TSharedPtr<FAcLightRoom> Variant = MakeShared<FAcLightRoom>(*this);
+	Variant->CellShapes = {ShapeKey};
+	Variant->Slots.Reset();
+	const auto AddTorch = [&Variant](const TCHAR* Id, double X, double Y, double Z, double Yaw)
+	{
+		FAcLightSlot& Slot = Variant->Slots.AddDefaulted_GetRef();
+		Slot.Id = Id;
+		Slot.Kind = EAcLightSlotKind::WallTorch;
+		Slot.Priority = Variant->Slots.Num();
+		Slot.Mount = FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z));
+		Slot.Clearance = AcWallTorchClearance;
+		Slot.CoversCm = AcDefaultCoversCm;
+		Slot.bSanctuaryTrial = true;
+	};
+	switch (ShapeKey)
+	{
+	case 0x03E20000: break;
+	case 0x03E20003:
+	case 0x03E20008: Variant->CellShapes = {0x03E20003, 0x03E20008}; break;
+	case 0x03E2001C:
+	case 0x03E2001D: Variant->CellShapes = {0x03E2001C, 0x03E2001D}; break;
+	case 0x03E20001: AddTorch(TEXT("north-passage"), -155, -980, -825, 0); break;
+	case 0x03E20002: AddTorch(TEXT("lower-north"), -10, -980, -1345, 0); break;
+	case 0x03E20005: AddTorch(TEXT("lower-center-stair"), -110, 245, -1345, -90); break;
+	case 0x03E20009: AddTorch(TEXT("lower-sw-stair"), -390, 1450, -1345, -90); break;
+	case 0x03E2000C: AddTorch(TEXT("mural-center-south"), 130, -510, -325, 180); break;
+	case 0x03E2000D: AddTorch(TEXT("mural-east-wall"), 370, -905, -320, 90); break;
+	case 0x03E2000E: AddTorch(TEXT("mural-west-wall"), -390, -900, -315, -90); break;
+	case 0x03E2000F:
+		AddTorch(TEXT("east-hall-south"), 482, 660, -825, 180);
+		AddTorch(TEXT("east-hall-north"), 871, -980, -810, 0);
+		break;
+	default: return nullptr;
+	}
+	Variant->Name = FString::Printf(TEXT("room-%04X"), Variant->CellShapes[0] & 0xFFFF);
+	if (Variant->Slots.IsEmpty()) { Variant->Slots = Slots; }
+	else { Variant->Minimum = Variant->Slots.Num(); }
+	return Variant;
+}
+
 void FAcLightRoom::FitMineLanterns(uint32 AnchorCell, TConstArrayView<FVector> Lights, TConstArrayView<FBox> Props)
 {
 	// The two wall plates are alternatives. In an unlit cut prefer either

@@ -99,6 +99,12 @@ namespace AcWorldStreamerPrivate
 		return ModelId == 0x02000240u || ModelId == 0x02001C31u;
 	}
 
+	// The lavender prisms, bare and as their Setup. They stand in groups, so neighbours take different sculpts.
+	inline bool IsLavenderPrism(uint32 ModelId)
+	{
+		return ModelId == 0x01001BC9u || ModelId == 0x0200083Eu;
+	}
+
 	inline float StandaloneWinterCover(const FAcScenePlacement& Placement, float BoundCover,
 		TFunctionRef<float(const FVector&)> SampleRoot)
 	{
@@ -110,6 +116,11 @@ namespace AcWorldStreamerPrivate
 	 *  distance, after world-origin rebasing, and across reloads. Always unset when VariantCount <= 1. */
 	TOptional<uint32> ChooseSceneryPlacementVariant(
 		uint32 LandblockWord, uint32 ModelId, const FVector& AcPos, uint32 VariantCount);
+
+	/** The variant a scene object or a cell's static takes, unset for a model that only comes in one shape there.
+	 *  Prefetch, readiness checks and spawn must all ask here, or they wait on one mesh and place another. */
+	TOptional<uint32> StandaloneVariant(
+		const UAcAssetLibrary& Assets, uint32 LandblockWord, const FAcScenePlacement& Placement);
 
 	/** Group a landblock's scenery placements by model (and authored placement variant when VariantCountFn
 	 *  reports > 1), splitting mixed bare-eligible broadleaf models so root-cover >= BareTreeRootCoverThreshold

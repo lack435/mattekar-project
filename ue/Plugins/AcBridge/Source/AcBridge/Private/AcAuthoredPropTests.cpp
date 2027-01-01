@@ -21,6 +21,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Containers/Set.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
@@ -1093,6 +1094,49 @@ bool FAcAuthoredPropClaimsRestingSourceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A released source is nobody's"), UAcAuthoredPropComponent::ClaimsRestingSource(*Mug));
 	TestTrue(TEXT("A released source draws again"), Mug->IsVisible());
 	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAcLibraryCaseTest,
+	"Mattekar.Rendering.AuthoredProps.LibraryCases",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAcLibraryCaseTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	AActor* Actor = World->SpawnActor<AActor>();
+	UStaticMeshComponent* Source = NewObject<UStaticMeshComponent>(Actor);
+	Actor->SetRootComponent(Source);
+	Source->RegisterComponent();
+	const auto CheckBank = [&](uint32 Setup, uint32 Model, double Spacing)
+	{
+		const AcAuthoredProp::ERole Role = AcAuthoredProp::Role(Setup);
+		TestTrue(TEXT("Placed and spawned cases share a role"),
+			Role == AcAuthoredProp::ERole::Bookcase && Role == AcAuthoredProp::Role(Model));
+		TSet<FString> Stacks;
+		const FRotator Rotation(0.0, 45.0, 0.0);
+		for (int32 Index = -2; Index <= 1; ++Index)
+		{
+			Source->SetWorldLocationAndRotation(Rotation.RotateVector(FVector(Spacing * Index, 0, 0)), Rotation);
+			const TArray<FString> Parts = AcAuthoredPropCatalog::PropParts(Setup, nullptr, *Source);
+			if (!TestTrue(TEXT("Same shelves from setup or bare model"),
+				!Parts.IsEmpty() && Parts == AcAuthoredPropCatalog::PropParts(Model, nullptr, *Source)))
+			{
+				return;
+			}
+			Stacks.Add(Parts.Last());
+			for (const FString& Part : Parts)
+			{
+				const FString Path = AcAuthoredPropCatalog::PropAsset(Role, Part);
+				TestNotNull(*Path, LoadObject<UStaticMesh>(nullptr, *Path));
+			}
+		}
+		TestEqual(TEXT("Four adjacent cases in a rotated bank look distinct"), Stacks.Num(), 4);
+	};
+	CheckBank(0x0200096C, 0x01001EE3, 165.0);
+	CheckBank(0x02001205, 0x0100357A, 198.0);
+	TestTrue(TEXT("History Shelf takes the same kit on a server rig"), AcAuthoredProp::HasSkeletalSource(0x0200096C));
 	return true;
 }
 

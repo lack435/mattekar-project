@@ -93,6 +93,7 @@ private:
 	FTransform Mount = FTransform::Identity;
 	uint32 FixtureSetup = 0;
 	bool bRock = false;
+	bool bSanctuaryTrial = false;
 	bool bStoryTorch = false;
 	bool bChamberQuartz = false;
 	bool bRecessedQuartz = false;

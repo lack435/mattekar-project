@@ -1062,6 +1062,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> SystemGamepadButton = nullptr;
 	/** The switch the pages were built for (FollowGamepadSwitch). */
 	bool bHasGamepadPage = false;
+	/** Whether the rows were built with ac.UiMods on, which lists the mods' hotkeys. */
+	bool bListsModKeys = true;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> AccessibilityButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> AudioButton;
 	UPROPERTY(Transient) TObjectPtr<UAcUiButton> GameplayButton;

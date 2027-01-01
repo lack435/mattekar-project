@@ -10,6 +10,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class FSlateApplication;
+class FWidgetPath;
 class SScrollBox;
 class SWidget;
 class UMattekarSettingsSubsystem;
@@ -69,6 +70,12 @@ namespace AcShellGamepad
 	 * it the keyboard, and what a pad would press is named. Always false with the switch off.
 	 */
 	bool IsLeading();
+	/**
+	 * A shell control that is the mouse's alone without a pad takes the focus now: the pad is in use. A mouse click then
+	 * leaves the keyboard with the page, as with the switch off (#10651). True from the pad's first press, a frame
+	 * before IsLeading.
+	 */
+	bool MayFocus();
 	/**
 	 * Widget holds the focus and marks it: the pad leads, or the focus came by navigation. After a click it does not. A
 	 * control that asks this draws AcUiKitStyle::MakeShellFocusOutline, and never Slate's own mark (#10350).
@@ -133,6 +140,8 @@ protected:
 	virtual float GetStickDeadZone() const;
 	/** The keyboard is the game's, or nobody's, so a shell may take it. */
 	virtual bool MayTakeFocus() const;
+	/** The control of the shell a click on Path landed on, which takes no focus from it: the pad's first press starts there. */
+	void RememberClicked(const FWidgetPath& Path);
 
 private:
 	struct FStick
@@ -145,8 +154,9 @@ private:
 	bool HoldsKeyboard(FSlateApplication& Slate) const;
 	IAcGamepadShell* FindShell() const;
 	void KeepFocus(FSlateApplication& Slate, IAcGamepadShell& Shell, float DeltaSeconds);
-	/** Gives the focused control its focus again as the pad's, or the shell its focus back; whether that was needed. */
+	void RememberFocus(const TSharedRef<SWidget>& Widget, int32 Page);
 	bool FocusLast(FSlateApplication& Slate, const SWidget& Root, int32 Page);
+	/** Gives the focused control its focus again as the pad's, or the shell its focus back; whether that was needed. */
 	bool RevealFocus(FSlateApplication& Slate, IAcGamepadShell& Shell);
 	void ShowHints(IAcGamepadShell* Shell);
 	void Scroll(FSlateApplication& Slate, const IAcGamepadShell& Shell, float DeltaSeconds) const;
@@ -163,7 +173,7 @@ private:
 		TWeakPtr<SWidget> Widget;
 		int32 Page = 0;
 	};
-	/** Where the keyboard was in the shell, the latest last: what is still usable on the page shown takes it back. */
+	/** Where the keyboard was in the shell, or what was clicked, the latest last: what is still usable on the page shown takes it back. */
 	TArray<FLastFocus> LastFocuses;
 	/** Keys whose press was taken here, so their release is too. */
 	TSet<FKey> TakenKeys;

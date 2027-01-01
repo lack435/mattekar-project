@@ -2,6 +2,7 @@
 
 #include "AcGamepad.h"
 #include "AcOriginalViewKeymap.h"
+#include "AcUiThemeOverlays.h"
 #include "Algo/StableSort.h"
 #include "Input/Events.h"
 
@@ -135,8 +136,10 @@ namespace
 			!ExistingDefinition.bSharesButton && !CandidateDefinition.bSharesButton &&
 			AcInputActionCatalog::ContextsOverlap(
 				ExistingDefinition.Context, CandidateDefinition.Context) &&
-			AcInputActionCatalog::CombatModesConflict(
-				ExistingDefinition.CombatModes, CandidateDefinition.CombatModes);
+			(ExistingDefinition.bModAction || CandidateDefinition.bModAction
+				? AcUiThemeOverlays::AreModsEnabled()
+				: AcInputActionCatalog::CombatModesConflict(
+					ExistingDefinition.CombatModes, CandidateDefinition.CombatModes));
 	}
 
 	int32 ModifierCount(const FAcInputChord& ChordValue)
@@ -567,6 +570,15 @@ void FAcInputBindingSet::ResetToOriginalView(const FAcInputBindingSet& PlayerBin
 	const FAcOriginalViewKeymap* RetailKeymap)
 {
 	ResetToPreset(EAcInputPreset::Classic);
+	for (FAcInputBindingEntry& Entry : Entries)
+	{
+		// #10577: a mod's hotkeys are not mapped here, so they must not hold a key.
+		const FAcInputActionDefinition* Definition = AcInputActionCatalog::Find(Entry.ActionId);
+		if (Definition && Definition->bModAction)
+		{
+			Entry.Chord = {};
+		}
+	}
 	// Original View reserves G for the Modern toggle. Plain V takes Sit, replacing the
 	// shoulder binding Classic inherited from Modern (re/offsets/retail-keymap.md).
 	constexpr EAcInputBindingDevice Keyboard = EAcInputBindingDevice::KeyboardMouse;
@@ -702,7 +714,8 @@ bool FAcInputBindingSet::ValidateAndRepair()
 				Entries[Earlier], *Previous, Entries[Index].Chord, *Current))
 			{
 				Entries[Index].Chord = FAcInputChord();
-				bRepaired = true;
+				// #10577: a mod's hotkey giving way to the player's key is the rule, not damage to report.
+				bRepaired |= !Current->bModAction;
 				break;
 			}
 		}
@@ -787,11 +800,47 @@ bool FAcInputBindingSet::ReplaceConflictAndAssign(FName ActionId,
 	return true;
 }
 
+namespace AcInputActionCatalog
+{
+	static TArray<FAcInputActionDefinition>& LiveCatalog();
+	static TArray<int32>& LivePresentationOrder();
+}
+
 const TArray<FAcInputActionDefinition>& AcInputActionCatalog::Definitions()
+{
+	return LiveCatalog();
+}
+
+void AcInputActionCatalog::SetModActions(TConstArrayView<FAcInputActionDefinition> Actions)
+{
+	TArray<FAcInputActionDefinition>& Catalog = LiveCatalog();
+	Catalog.RemoveAll([](const FAcInputActionDefinition& Definition) { return Definition.bModAction; });
+	for (FAcInputActionDefinition Action : Actions)
+	{
+		Action.bModAction = true;
+		Action.Category = EAcInputCategory::Mods;
+		Action.Defaults.RemoveAll([&Catalog, &Action](const FAcInputDefaultBinding& Default)
+		{
+			FName Reserved;
+			return !IsChordAllowed(Action.Id, Default.Chord) || IsReservedChord(Default.Chord, Reserved) ||
+				Catalog.ContainsByPredicate([&Default](const FAcInputActionDefinition& Existing)
+				{
+					return Existing.Defaults.ContainsByPredicate([&Default](const FAcInputDefaultBinding& Taken)
+					{
+						return Taken.Chord.Equals(Default.Chord);
+					});
+				});
+		});
+		Catalog.Add(MoveTemp(Action));
+	}
+	LivePresentationOrder().Reset();
+}
+
+TArray<FAcInputActionDefinition>& AcInputActionCatalog::LiveCatalog()
 {
 	// Catalog order is the repair order (ValidateAndRepair: an earlier binding wins a conflict), so a new action goes
 	// after every older one; the Settings rows follow Category instead (PresentationOrder).
-	static const TArray<FAcInputActionDefinition> Catalog = []
+	static TArray<FAcInputActionDefinition> Catalog = []
 	{
 		TArray<FAcInputActionDefinition> Result;
 		Add(Result, TEXT("move.forward"), NSLOCTEXT("MattekarInput", "MoveForward", "Move Forward"), EAcInputCategory::Movement, EAcInputContext::Gameplay, EAcInputValueType::Digital, Chord(EKeys::W), {}, AC_IN_FORWARD);
@@ -1038,12 +1087,14 @@ const FAcInputActionDefinition* AcInputActionCatalog::Find(FName ActionId)
 bool AcInputActionCatalog::IsMapped(const FAcInputActionDefinition& Definition, bool bOriginalView)
 {
 	// #9506: Original View keeps retail's controls.
-	return Definition.bEnhancedInput && (!Definition.bGamepadPlay || (AcGamepad::IsEnabled() && !bOriginalView));
+	return Definition.bEnhancedInput && (!Definition.bGamepadPlay || (AcGamepad::IsEnabled() && !bOriginalView)) &&
+		(!Definition.bModAction || (AcUiThemeOverlays::AreModsEnabled() && !bOriginalView));
 }
 
 bool AcInputActionCatalog::IsListedInSettings(const FAcInputActionDefinition& Definition)
 {
-	return Definition.bRebindable && (!Definition.bGamepadPlay || AcGamepad::IsEnabled());
+	return Definition.bRebindable && (!Definition.bGamepadPlay || AcGamepad::IsEnabled()) &&
+		(!Definition.bModAction || AcUiThemeOverlays::AreModsEnabled());
 }
 
 bool AcInputActionCatalog::ContextsOverlap(EAcInputContext A, EAcInputContext B)
@@ -1291,22 +1342,27 @@ TArray<AcInputActionCatalog::FAcInputLayeredBinding> AcInputActionCatalog::FindL
 	return Layered;
 }
 
+TArray<int32>& AcInputActionCatalog::LivePresentationOrder()
+{
+	static TArray<int32> Order;
+	return Order;
+}
+
 const TArray<int32>& AcInputActionCatalog::PresentationOrder()
 {
-	static const TArray<int32> Order = []
+	TArray<int32>& Order = LivePresentationOrder();
+	if (Order.IsEmpty())
 	{
-		TArray<int32> Indexes;
 		const TArray<FAcInputActionDefinition>& All = Definitions();
 		for (int32 Index = 0; Index < All.Num(); ++Index)
 		{
-			Indexes.Add(Index);
+			Order.Add(Index);
 		}
-		Algo::StableSortBy(Indexes, [&All](int32 Index)
+		Algo::StableSortBy(Order, [&All](int32 Index)
 		{
 			return static_cast<uint8>(All[Index].Category);
 		});
-		return Indexes;
-	}();
+	}
 	return Order;
 }
 

@@ -769,7 +769,7 @@ private:
 	// Dungeon/interior EnvCell streaming (ADR 0003 P3): load the geometry map + per-cell manifest, and
 	// spawn the geometry mesh for a cell on stream-in (streamed by the player's cell PVS).
 	void LoadEnvCellManifest();
-	void ApplyEnvCellSurfaces(UStaticMeshComponent* Mesh, uint32 ShapeKey, const TArray<uint32>& Surfaces);
+	void ApplyEnvCellSurfaces(UStaticMeshComponent* Mesh, uint32 ShapeKey, const TArray<uint32>& Surfaces, uint32 CellId = 0);
 	// Incremental build helpers (ADR 0014 P2b/P4): each returns true only when the block/cell is
 	// COMPLETELY realized and keyed into its actor map. A zero deadline is unbounded; otherwise the
 	// helper advances at least one actor and yields once the deadline is reached. Partial actors live

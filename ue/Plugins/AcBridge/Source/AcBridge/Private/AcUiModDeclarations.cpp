@@ -3,6 +3,7 @@
 #include "AcBridgeLog.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 
 static const TCHAR* const UiModSection = TEXT("UiMod");
 
@@ -14,9 +15,11 @@ static bool IsInstalledMod(const IPlugin& Plugin)
 		return true;
 	}
 #if WITH_EDITOR
-	// The editor's Mods/ plugins are the in-repo authoring copies: developers list them
-	// explicitly, so PIE does not always show the sample.
-	return false;
+	// The editor's Mods/ plugins are the in-repo authoring copies: a developer lists the ones to run
+	// as installed, so PIE does not always show the sample.
+	TArray<FString> DeveloperMods;
+	GConfig->GetArray(TEXT("/Script/AcBridge.AcUiModDomain"), TEXT("DeveloperMods"), DeveloperMods, GGameIni);
+	return Plugin.GetType() == EPluginType::Mod && DeveloperMods.Contains(Plugin.GetName());
 #else
 	return Plugin.GetType() == EPluginType::Mod;
 #endif
@@ -43,12 +46,10 @@ namespace AcUiModDeclarations
 			{
 				continue;
 			}
-			FDeclaration Declaration;
-			Declaration.ModName = Plugin->GetName();
-			Config->GetInt(UiModSection, TEXT("MinUiModelVersion"), Declaration.MinUiModelVersion);
-			Config->GetArray(UiModSection, TEXT("WidgetClasses"), Declaration.WidgetClasses);
-			Config->GetArray(UiModSection, TEXT("ThemeOverlays"), Declaration.ThemeOverlays);
-			if (Declaration.WidgetClasses.Num() > 0 || Declaration.ThemeOverlays.Num() > 0)
+			FDeclaration Declaration = Read(Plugin->GetName(), *Config);
+			Declaration.DisplayName = Plugin->GetFriendlyName();
+			if (Declaration.WidgetClasses.Num() > 0 || Declaration.ThemeOverlays.Num() > 0 ||
+				Declaration.LogicClasses.Num() > 0 || Declaration.Hotkeys.Num() > 0)
 			{
 				Declarations.Add(MoveTemp(Declaration));
 			}
@@ -58,6 +59,38 @@ namespace AcUiModDeclarations
 			return Left.ModName.Compare(Right.ModName, ESearchCase::IgnoreCase) < 0;
 		});
 		return Declarations;
+	}
+
+	FDeclaration Read(const FString& ModName, const FConfigFile& Config)
+	{
+		FDeclaration Declaration;
+		Declaration.ModName = ModName;
+		Declaration.DisplayName = ModName;
+		Config.GetInt(UiModSection, TEXT("MinUiModelVersion"), Declaration.MinUiModelVersion);
+		Config.GetArray(UiModSection, TEXT("WidgetClasses"), Declaration.WidgetClasses);
+		Config.GetArray(UiModSection, TEXT("ThemeOverlays"), Declaration.ThemeOverlays);
+		Config.GetArray(UiModSection, TEXT("LogicClasses"), Declaration.LogicClasses);
+		TArray<FString> Hotkeys;
+		Config.GetArray(UiModSection, TEXT("Hotkeys"), Hotkeys);
+		const auto Bound = [&ModName](TArray<FString>& List, const TCHAR* What)
+		{
+			if (List.Num() > MaxPerMod)
+			{
+				UE_LOG(LogAcUi, Warning, TEXT("UI mod %s declares %d %s; only the first %d are used"),
+					*ModName, List.Num(), What, MaxPerMod);
+				List.SetNum(MaxPerMod);
+			}
+		};
+		Bound(Declaration.LogicClasses, TEXT("logic classes"));
+		Bound(Hotkeys, TEXT("hotkeys"));
+		for (const FString& Line : Hotkeys)
+		{
+			FHotkey& Hotkey = Declaration.Hotkeys.AddDefaulted_GetRef();
+			FParse::Value(*Line, TEXT("Id="), Hotkey.Id);
+			FParse::Value(*Line, TEXT("Name="), Hotkey.Name);
+			FParse::Value(*Line, TEXT("Key="), Hotkey.Key);
+		}
+		return Declaration;
 	}
 
 	TArray<FString> Merge(const TArray<FDeclaration>& Declarations,

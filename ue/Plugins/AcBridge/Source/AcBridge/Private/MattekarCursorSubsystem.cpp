@@ -876,6 +876,16 @@ void UMattekarCursorSubsystem::ApplyResolvedVisibility()
 	UMattekarGameViewportClient* Viewport = AttachedViewport.Get();
 	APlayerController* Controller = Viewport != nullptr && Viewport->GetWorld() != nullptr
 		? Viewport->GetWorld()->GetFirstPlayerController() : nullptr;
+	FMattekarCursorResourceKey Key;
+	bool bVisible = true;
+	ResolveResourceKey(Key, bVisible);
+	// TickPresenter gives the controller its own value back while the pointer is elsewhere or the game is in the
+	// background, so showing it here would last until the next tick (#10651). A hide still goes through: the press that
+	// starts a mouse-look needs it before the viewport captures.
+	if (bVisible && !bControllerVisibilityCaptured && !(bPointerInside && bApplicationActive))
+	{
+		return;
+	}
 	if (VisibilityController.Get() != Controller)
 	{
 		RestoreControllerVisibility();
@@ -887,9 +897,6 @@ void UMattekarCursorSubsystem::ApplyResolvedVisibility()
 		}
 	}
 	if (Controller == nullptr) return;
-	FMattekarCursorResourceKey Key;
-	bool bVisible = true;
-	ResolveResourceKey(Key, bVisible);
 	Controller->SetShowMouseCursor(bVisible);
 }
 

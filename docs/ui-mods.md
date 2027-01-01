@@ -1046,6 +1046,57 @@ panel is hidden.
     before queueing. Transfers that require first-party confirmation for other policy reasons
     (equipped, rare, or high-value items) still finish `Refused`, even when that toggle is on.
 
+## Logic, saved settings and hotkeys (v23)
+
+`UiModelVersion` 23 (#10577) is what a mod needs to run without a panel, remember things and have
+keys of its own. `ue/Mods/AcSampleUiMod/Logic/BP_AcSampleLogic` uses all three: a count kept for each
+character, and a hotkey that adds one. All three work from a mod's logic and from its panels.
+
+**Logic** (`UAcUiModLogic`, **Mattekar > UI > Logic**). Make a Blueprint class of `AcUiModLogic` and
+list it in the mod's ini as `+LogicClasses=`. The game makes one object of it and runs it.
+
+- Events, in order: `OnStarted`; `OnEnteredWorld` and `OnLeftWorld` for each character; `OnStopped`.
+  All mods' logic has started before any gets `OnEnteredWorld`, and logic runs before the panels are made.
+- `Lifetime` (class default): `InWorld` (the default) starts with a character and stops when they leave;
+  `Session` stays across characters until the game closes. `ac.UiMods 0` stops both at once.
+- `GetUiModel` and `IsInWorld` are on it. It has no tick: use a timer or the model's events. Timers and Delay
+  work, and end with it.
+- After `OnStopped` the game lets go of all it bound: events, commands, hotkeys, timers and queued requests. A
+  widget it put on the screen itself is its own to remove, in `OnStopped`.
+- `UAcUiModel::GetModLogic(LogicClass)` finds running logic, so a panel can reach its mod's own.
+
+**Saved settings** (`UAcUiModel::GetModStorage()` -> `UAcUiModStorage`, **Mattekar > UI > Storage**).
+
+- `SetText` / `SetNumber` / `SetBool`, `GetText` / `GetNumber` / `GetBool` (each with a `Default`),
+  `HasValue`, `RemoveValue`, `GetNames`. Each mod has its own, found from `Owner` (Self).
+- `Scope`: `Character` (the default: this character on this server and account) or `AllCharacters`.
+  Character settings need a character in the world (`IsCharacterReady`); they still work in `OnLeftWorld`.
+- A getter never fails: a missing name, or a value of another kind, gives the default. The getters are pure nodes,
+  so Blueprint reads them again for each node that uses them: after a `Set`, the same wire gives the new value.
+- A setter answers false when the value was not kept: over 256 names, 64 characters in a name, 4096 in a text or
+  256 KB in all, a number that is not finite, or no character.
+- The file is written about two seconds after a change (at most every five), when the character leaves and when the
+  game closes: `Saved/Mattekar/ModData/<Mod>/shared.json` and `Characters/<account>-<character>.json`. A
+  damaged file is set aside as `.bad` and the mod starts with no settings; a file from a later
+  version is left alone and nothing is saved over it. Files stay when the mod is removed. They are plain
+  text: never keep a password there.
+
+**Hotkeys** (`UAcUiModel::GetModHotkeys()` -> `UAcUiModHotkeys`, **Mattekar > UI > Hotkeys**).
+
+- Declare each in the mod's ini: `+Hotkeys=(Id="Toggle",Name="Start or Stop",Key="Ctrl+Shift+J")`. `Id` is
+  letters, digits and `_`, up to 32, and is what the player's key is saved under: never rename one. `Name` is the
+  row's words. `Key` is an Unreal key name, with `Ctrl+`, `Shift+` and `Alt+` before it, and may be left out. At most 16
+  hotkeys and 16 logic classes a mod.
+- Each is a row under **Mods** in Settings > Controls, where the player changes or clears it. `Key` is
+  only a suggestion: when the game has it as a default or the player has it bound, the hotkey starts with no key,
+  so show `GetHotkeyText` instead of writing the key into your mod.
+- `BindHotkey(Owner, Hotkey, Handler)` calls `Handler(Hotkey, bPressed)` when the key goes down and again when it
+  is up, or when the game takes it back (a window opens, the character leaves). It answers false for an `Id` the ini does not
+  declare. `UnbindHotkey` ends it; so does the end of the panel or logic that bound it.
+  Binding the same hotkey again replaces the handler and starts over: a key held then sends it nothing until its next press.
+- Hotkeys work in the world as the game's own do: not while the player types, and not in Original View. With the
+  mod removed or `ac.UiMods 0` its keys are free, and the player's choices come back with it.
+
 ## Theme colours
 
 Mods read the UI theme so their panels match the first-party ones, including the
@@ -1386,7 +1437,9 @@ one would ship AcBridge headers/binaries against an installed-engine build):
    named pack, see [World containers and taking items](#world-containers-and-taking-items-v21);
    v22: `MoveItem`, `SplitStack`, `MergeStacks`, `UseItem`, `UseItemOnTarget`, `DropItem`,
    `GiveItem`, and `CanActOnProtectedItems` on `GetInventory`, see
-   [Inventory item actions and protected-item gate](#inventory-item-actions-and-protected-item-gate-v22)), and
+   [Inventory item actions and protected-item gate](#inventory-item-actions-and-protected-item-gate-v22);
+   v23: a logic class that runs without a panel, `GetModStorage` and `GetModHotkeys`, see
+   [Logic, saved settings and hotkeys](#logic-saved-settings-and-hotkeys-v23)), and
    drive actions only through the gated wrappers (`Select` / `Examine` /
    `ExamineSelected` / `SendChat` / `CastSpell`, and v17's `EquipItem` / `UnequipItem` /
    `UseItem` / `RequestCombatMode` on the player).
@@ -1395,18 +1448,27 @@ one would ship AcBridge headers/binaries against an installed-engine build):
 
    ```
    [UiMod]
-   MinUiModelVersion=14
+   MinUiModelVersion=23
    +WidgetClasses=/MyUiMod/UI/WBP_MyThing.WBP_MyThing_C
    +ThemeOverlays=/MyUiMod/UI/DA_MyTheme.DA_MyTheme
+   +LogicClasses=/MyUiMod/Logic/BP_MyLogic.BP_MyLogic_C
+   +Hotkeys=(Id="Toggle",Name="Start or Stop",Key="Ctrl+Shift+J")
    ```
 
    A mod whose `MinUiModelVersion` is above the build's `UiModelVersion` contributes
    nothing, with a `LogAcUi` warning. The editor does not register a `ue/Mods` plugin from
-   it, so PIE does not always show the sample.
-5. Verify in PIE (or an editor-attached live session): list the class under
-   `[/Script/AcBridge.AcUiModDomain]` as `+ModWidgetClasses=` in local config (the shipped
-   default is empty; do not commit an entry). The widget appears once in-world; the
-   editor-toolset `GetMirrorStatus` reports it under the UI-mod fields.
+   it unless it is a developer mod, so PIE does not always show the sample.
+5. Verify in PIE (or an editor-attached live session): name the mod in `ue/Config/UserGame.ini` (yours alone,
+   gitignored; create it), which registers all its ini declares as if it were installed, and restart the editor:
+
+   ```
+   [/Script/AcBridge.AcUiModDomain]
+   +DeveloperMods=MyUiMod
+   ```
+
+   Not `ue/Saved/Config/WindowsEditor/Game.ini`: the engine drops these sections from it. Logic logs
+   `mod logic <path> started` and `stopped` (`LogAcUiMod`). Panels appear once in-world; the
+   editor-toolset `GetMirrorStatus` reports them under the UI-mod fields.
 
 **Packaging the mod.** A packaged build never cooks a mod (it reaches the mod only
 through runtime soft loads), so a mod is its own pak: a UAT DLC cook based on a release's
@@ -1428,7 +1490,7 @@ mod kit, which keeps the base's packages out of it.
    mod crashed a later build whose classes gained a property, at startup (ADR 0050). It
    stages `ue/Mods/<Name>/Saved/StagedBuilds/Windows/Mattekar/Mods/<Name>/`: the
    descriptor and `Content/Paks/Windows/<Name>Mattekar-Windows.pak` with its IoStore
-   `.utoc`/`.ucas`. The sample cooks to two packages, its widget and its overlay.
+   `.utoc`/`.ucas`. The sample cooks to three packages: its widget, its overlay and its logic.
 
 ## B) Installing a mod (player)
 

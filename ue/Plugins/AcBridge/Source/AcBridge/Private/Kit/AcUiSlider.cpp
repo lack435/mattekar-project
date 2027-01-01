@@ -2,7 +2,7 @@
 
 #include "AcAudioDomain.h"
 #include "AcBridgeLog.h"
-#include "AcGamepad.h"
+#include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcUiPresentation.h"
 #include "Kit/AcUiKitMetrics.h"
@@ -23,10 +23,10 @@ public:
 		SSlider::Construct(InArgs);
 	}
 
-	/** #9506: a pad's left and right set the value at once, with no A before and after, while a gamepad may play. */
+	/** #9506: a pad's left and right set the value at once, with no A before and after; the keyboard's move on (#10651). */
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
 	{
-		SetRequiresControllerLock(!AcGamepad::IsEnabled());
+		SetRequiresControllerLock(!AcShellGamepad::IsPadKey(InKeyEvent.GetKey()));
 		return SSlider::OnKeyDown(MyGeometry, InKeyEvent);
 	}
 

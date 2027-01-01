@@ -471,6 +471,11 @@ void UAcSettingsWidget::AddBindingCategoryHeading(EAcInputCategory Category, boo
 		break;
 	case EAcInputCategory::SpellTabKeys:
 		return;
+	case EAcInputCategory::Mods:
+		Title = NSLOCTEXT("MattekarSettings", "BindingsModsHeading", "Mods");
+		Note = NSLOCTEXT("MattekarSettings", "BindingsModsNote",
+			"Keys your mods use. A mod never takes a key that already does something: its row stays empty until you set one.");
+		break;
 	}
 	const FString Name = FString::Printf(TEXT("%sBindingsCategoryHeading%d"), bGamepadPage ? TEXT("Gamepad") : TEXT(""),
 		static_cast<int32>(Category));

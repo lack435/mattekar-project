@@ -133,7 +133,8 @@ def compose_finish(material, maps, shader='finish.hlsl', overlay=None, overlay_i
         outputs = (('Colour', 3), ('Normal', 3), ('Roughness', 1), ('Metallic', 1), ('AO', 1), ('Specular', 1), ('Emissive', 3))
         code = read_shader(shader)
         if overlay:
-            code += '\n' + read_shader(overlay)
+            for layer in overlay if isinstance(overlay, tuple) else (overlay,):
+                code += '\n' + read_shader(layer)
             bindings.update(overlay_inputs or {})
         nodes = surface_node(material, code, bindings, outputs)
         properties = ('MP_BASE_COLOR', 'MP_NORMAL', 'MP_ROUGHNESS', 'MP_METALLIC', 'MP_AMBIENT_OCCLUSION',

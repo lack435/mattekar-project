@@ -7,6 +7,7 @@
 #include "AcSettingsModel.h"
 #include "AcSettingsPadPane.h"
 #include "AcSettingsWidgetHelpers.h"
+#include "AcUiThemeOverlays.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -37,6 +38,16 @@ static FText AcGamepadPercentText(float Fraction)
 
 void UAcSettingsWidget::FollowGamepadSwitch()
 {
+	// #10577: the Mods rows go and come back with ac.UiMods.
+	if (GamepadButton && AcUiThemeOverlays::AreModsEnabled() != bListsModKeys)
+	{
+		bListsModKeys = !bListsModKeys;
+		if (BindingCapture.bActive || BindingCapture.PendingConflictChord.IsValid())
+		{
+			CancelBindingCapture();
+		}
+		RebuildSettingsRows();
+	}
 	if (AcGamepad::IsEnabled() == bHasGamepadPage || !GamepadButton)
 	{
 		return;

@@ -1,6 +1,5 @@
 #include "Kit/AcUiDropdown.h"
 
-#include "AcGamepad.h"
 #include "AcShellGamepad.h"
 #include "AcTextStyle.h"
 #include "AcTooltipWidget.h"
@@ -231,10 +230,10 @@ namespace
 			return List && Item && List->IsItemSelected(Item);
 		}
 
-		/** A shell's box takes the focus while a gamepad may play (#9506), and is the mouse's alone otherwise. */
+		/** A shell's box takes the focus while a gamepad is in use (#9506), and is the mouse's alone otherwise (#10651). */
 		bool SupportsKeyboardFocus() const override
 		{
-			return Super::SupportsKeyboardFocus() || (PadStep && AcGamepad::IsEnabled());
+			return Super::SupportsKeyboardFocus() || (PadStep && AcShellGamepad::MayFocus());
 		}
 
 		/** The edge below is its only focus mark (#10350). */
@@ -242,18 +241,18 @@ namespace
 
 		FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
 		{
-			if (!PadStep || !AcGamepad::IsEnabled())
+			const FKey Key = InKeyEvent.GetKey();
+			if (!PadStep || !AcShellGamepad::IsPadKey(Key))
 			{
 				return Super::OnKeyDown(MyGeometry, InKeyEvent);
 			}
-			const FKey Key = InKeyEvent.GetKey();
 			const EUINavigation Way = FSlateApplication::Get().GetNavigationDirectionFromKey(InKeyEvent);
 			if (Way == EUINavigation::Left || Way == EUINavigation::Right)
 			{
 				PadStep(Way == EUINavigation::Right ? 1 : -1);
 				return FReply::Handled();
 			}
-			if (Key.IsGamepadKey() && (Way == EUINavigation::Up || Way == EUINavigation::Down))
+			if (Way == EUINavigation::Up || Way == EUINavigation::Down)
 			{
 				// On to the next control; the box's own up and down would choose.
 				return SWidget::OnKeyDown(MyGeometry, InKeyEvent);

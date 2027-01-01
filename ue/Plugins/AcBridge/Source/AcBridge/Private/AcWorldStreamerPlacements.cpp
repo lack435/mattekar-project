@@ -1,4 +1,5 @@
 #include "AcHoltburgTrees.h"
+#include "AcAncientSanctuary.h"
 #include "AcInstancedLod.h"
 #include "AcDungeonDressing.h"
 #include "AcEnvCellBlock.h"
@@ -771,7 +772,8 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			}
 			ResolvePlacedMesh(Placement.ModelId, PlacementVariant(LandblockWord, Placement), &bMeshPending);
 			bMeshPending |= IsDefaultAnimationPending(Placement.ModelId);
-			bMeshPending |= !IsPlacedFromDats(LandblockWord, Placement) && !EnsureTownDecorationAssets(LandblockWord, Placement.ModelId);
+			bMeshPending |= (!IsPlacedFromDats(LandblockWord, Placement) || AcAncientSanctuary::UsesHeadTrial(Placement.ModelId)) &&
+				!EnsureTownDecorationAssets(LandblockWord, Placement.ModelId);
 			Pending->bMeshPassSawPending |= bMeshPending;
 			++Advanced;
 		}
@@ -814,6 +816,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			? &Pending->GardenForms[PlacementIndex] : nullptr;
 		const TOptional<uint32> Variant = PlacementVariant(LandblockWord, P, Forms);
 		UStaticMesh* MeshAsset = ResolvePlacedMesh(P.ModelId, Variant, bDatPlacement || Forms ? &bMeshPending : nullptr);
+		MeshAsset = AcAncientSanctuary::ResolveHead(P.ModelId, MeshAsset);
 		if (!MeshAsset && bMeshPending)
 		{
 			--Pending->NextPlacementIndex;
@@ -1012,7 +1015,7 @@ bool UAcWorldStreamer::AdvanceSceneObjects(uint32 LandblockWord, double Deadline
 			AcRynthidPlains::TryPresent(*this, LandblockWord, P, *Mesh);
 		AcWorldStreamerPrivate::AttachPlacedProps(Presented, P, *Placements, bHasTrialMesh);
 		AcCragstoneStructures::MarkStairOverlap(Presented, P, *Placements);
-		if (!AcCragstoneStructures::IsExterior(P.ModelId)) { FinishCragstoneStructure(Presented, P.ModelId); }
+		if (!AcCragstoneStructures::IsExterior(P.ModelId)) { FinishCragstoneStructure(Presented, P.ModelId, nullptr, LandblockWord << 16); }
 		if (P.ModelId != AcGharundimBazaar::ExteriorId) { AcGharundimBazaar::Attach(Presented, P.ModelId); }
 		if (CanDressSharedBuilding(P.ModelId)) { AcGeneralStore::AttachStairs(*Mesh, P.ModelId); }
 		AcGharundimF38::AttachRoofBench(*Mesh, P, *Placements);
@@ -1319,6 +1322,11 @@ bool UAcWorldStreamer::AdvanceScenery(uint32 LandblockWord, double DeadlineSecon
 		if (Hism == nullptr)
 		{
 			UStaticMesh* MeshAsset = ResolveSceneryMesh(Batch.ModelId, Batch.PlacementVariant); // cached (incl. null)
+			if (AcAncientSanctuary::UsesHeadTrial(Batch.ModelId))
+			{
+				if (!EnsureTownDecorationAssets(LandblockWord, Batch.ModelId)) { return false; }
+				MeshAsset = AcAncientSanctuary::ResolveHead(Batch.ModelId, MeshAsset);
+			}
 			if (MeshAsset == nullptr)
 			{
 				++Pending->NextModelIndex;

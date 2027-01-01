@@ -43,6 +43,18 @@ a mod. If a mod's `/word` ever clashes with a Decal/RynthCore plugin or a custom
 type `@word` instead: lines starting with `@` always skip UI mods and go straight to plugins
 and the server. Type `/help <word>` to see a mod command's description.
 
+## Mod hotkeys
+
+A mod can have keys of its own. They are in **Settings > Controls**, under **Mods** just
+above the spell slot keys, where you change or clear them like any other key. A mod never takes a key that already does
+something: its row then says **None** until you choose one. Mod hotkeys don't work in Original View.
+
+## Mod settings
+
+A mod can remember its settings, for each character or for all of them. They are kept apart for each
+mod, and stay when you turn mods off, update or remove the mod. To clear one mod's settings, close
+Mattekar and delete the mod's folder in `Saved\Mattekar\ModData` under the install folder.
+
 ## Check that a mod loaded
 
 Run Mattekar Setup and choose **Your mods**. Each installed mod shows what happened the

@@ -248,6 +248,10 @@ private:
 	void TickHibernatedTeleport(const FAcFrameContextV2& Ctx, bool bHaveT, const FAcTeleportState& T);
 	void TrackWorldExit(const FAcFrameContextV2& Ctx, const FAcTeleportState& Teleport);
 	bool IsNativeReturningToRoster() const;
+	/** The native session ended during a log-off, so no character list will come: the lobby is up, and the tunnel goes. */
+	bool ReleaseAbandonedWorldExit(const FAcFrameContextV2& Ctx);
+	/** Drops the hold at once with everything it put on screen. */
+	void AbandonHold();
 	bool IsWorldExitSnapshot(const FAcPreWorldSnapshotState& Snapshot);
 	void ConfirmWorldExit(double Now);
 	// The hand-over between portal space and the character's scene (AcTeleportGateCharacterScene.cpp, #9476).

@@ -137,6 +137,7 @@ UAcPrefabLightSlotComponent* UAcPrefabLightSlotComponent::Create(UStaticMeshComp
 	Component->Mount = Slot.Mount;
 	Component->FixtureSetup = Slot.FixtureSetup;
 	Component->bRock = Slot.bRock;
+	Component->bSanctuaryTrial = Slot.bSanctuaryTrial;
 	Component->bStoryTorch = Slot.bStoryTorch;
 	Component->bChamberQuartz = Slot.bChamberQuartz;
 	Component->bRecessedQuartz = Slot.bRecessedQuartz;
@@ -201,6 +202,7 @@ UAcPrefabLightSlotComponent* UAcPrefabLightSlotComponent::CreateFitted(UStaticMe
 bool UAcPrefabLightSlotComponent::Matches(const FAcLightSlot& Slot, bool bAsGhost) const
 {
 	return bAsGhost == bGhost && Slot.Kind == Kind && Slot.Wick == LanternWick && Slot.FixtureSetup == FixtureSetup && Slot.bRock == bRock &&
+		Slot.bSanctuaryTrial == bSanctuaryTrial &&
 		Slot.Chain == Chain && Slot.Fixing == Fixing && Slot.bWarm == bWarm && Slot.bBroadChandelier == bBroadChandelier && Slot.bStoryTorch == bStoryTorch &&
 		Slot.bChamberQuartz == bChamberQuartz && Slot.bCeilingQuartz == bCeilingQuartz &&
 		Slot.bRecessedQuartz == bRecessedQuartz &&
@@ -560,6 +562,21 @@ bool UAcPrefabLightSlotComponent::BuildWallTorch(UStaticMeshComponent& Anchor)
 		TorchLight->SetSourceRadius(10.f);
 		TorchLight->SetLightColor(FLinearColor(1.f, .74f, .50f), false);
 		TorchLight->SetCastShadows(true);
+	}
+	else if (bSanctuaryTrial)
+	{
+		static const AcFixtureLight::FProfile SanctuaryTorchLook = []()
+		{
+			AcFixtureLight::FProfile Profile;
+			Profile.SourceRadiusCm = 6.0f;
+			Profile.Room.RangeM = 6.5f;
+			Profile.Room.FalloffExponent = 2.1f;
+			Profile.Room.IntensityScale = 0.40f;
+			return Profile;
+		}();
+		TorchLightService = NewObject<UAcSetupLightService>(this);
+		TorchLightService->RegisterAuthoredLight(*TorchLight, FLinearColor(1.0f, 0.38f, 0.085f), /*bOutdoor*/ false, 6.5f, 0,
+			&SanctuaryTorchLook);
 	}
 	else
 	{

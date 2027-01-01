@@ -382,6 +382,8 @@ void FAcNativeSessionWorker::Publish(EAcNativeSessionPhase InPhase)
 	else if (InPhase == EAcNativeSessionPhase::InWorld && !bCloseRequested.load())
 	{
 		bLogoffConfirmed = false;
+		LogoffsSent = 0;
+		LastLogoffError = 0;
 		++Update.WorldEntrySequence;
 		GameplayCommands.Open();
 		// ACE omits the initial event when the stored squelch database is empty.
@@ -553,6 +555,7 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 		}
 		if (State == AcCore::ETransportState::Connected && Now >= ApplicationDeadline)
 		{
+			LogLogoffTimeout(Now);
 			Error = EAcNativeSessionError::LogoffTimeout;
 			Disconnect();
 		}
@@ -585,6 +588,7 @@ void FAcNativeSessionWorker::PumpRequests(double Now)
 	{
 		if (Now >= ApplicationDeadline)
 		{
+			LogLogoffTimeout(Now);
 			BeginClose(EAcNativeSessionError::LogoffTimeout);
 			return;
 		}

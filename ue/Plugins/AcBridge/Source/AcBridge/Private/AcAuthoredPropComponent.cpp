@@ -961,7 +961,7 @@ static void ConfigureAuthoredPartLighting(
 	{
 		AcDungeonAmbientChannels::SelectArchitecture(Part);
 	}
-	else if (Role == AcAuthoredProp::ERole::BracedTimberStairs)
+	else if (Role == AcAuthoredProp::ERole::BracedTimberStairs || AcAuthoredProp::IsBoardedDeck(Role))
 	{
 		// These steps carry the walking surface through rooms lit by the native shell ambient.
 		const FLightingChannels Channels = Source.LightingChannels;

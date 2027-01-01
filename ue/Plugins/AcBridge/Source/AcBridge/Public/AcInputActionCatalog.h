@@ -61,6 +61,8 @@ enum class EAcInputCategory : uint8
 	Combat,
 	ItemShortcuts,
 	Magic,
+	/** #10577: the hotkeys installed UI mods declare (SetModActions), above the long list of spell slot keys so players find them. */
+	Mods,
 	/** The spell bar's per-tab slot keys (`spell_bar.<tab>.<slot>`), last: 96 rows under their own tab headings. */
 	SpellTabKeys,
 };
@@ -136,6 +138,11 @@ struct ACBRIDGE_API FAcInputActionDefinition
 	bool bGamepadPlay = false;
 	/** #9506: held only, it leaves the button's tap to the action bound with it, so sharing one is no conflict. */
 	bool bSharesButton = false;
+	/**
+	 * #10577: a UI mod's hotkey (SetModActions). While ac.UiMods is off it neither maps, shows in Settings nor conflicts,
+	 * and it never shares a chord with a game action, whatever combat mode that one runs in: the game action keeps it.
+	 */
+	bool bModAction = false;
 	/**
 	 * #3698: retail's own keymap action this one runs, by its input action id and the input map that binds it
 	 * (re/offsets/retail-input-actions.md); 0 for none. A press queues it for the client's own handler (v154).
@@ -233,10 +240,16 @@ struct ACBRIDGE_API FAcInputBindingSet
 namespace AcInputActionCatalog
 {
 	ACBRIDGE_API const TArray<FAcInputActionDefinition>& Definitions();
+	/**
+	 * #10577: put the installed UI mods' hotkeys after the game's own actions, replacing any set before. A default chord
+	 * that any action already has by default, or that no action may hold, is dropped. Called once at module startup,
+	 * before a binding is read; pointers and indexes into Definitions do not survive it.
+	 */
+	ACBRIDGE_API void SetModActions(TConstArrayView<FAcInputActionDefinition> Actions);
 	ACBRIDGE_API const FAcInputActionDefinition* Find(FName ActionId);
-	/** Whether Settings > Controls lists the action: rebindable, and not switched off with ac.Gamepad. */
+	/** Whether Settings > Controls lists the action: rebindable, and not switched off with ac.Gamepad or ac.UiMods. */
 	ACBRIDGE_API bool IsListedInSettings(const FAcInputActionDefinition& Definition);
-	/** Whether Definition reaches Enhanced Input: a gamepad play action does only while ac.Gamepad is on. */
+	/** Whether Definition reaches Enhanced Input: a gamepad play action does only while ac.Gamepad is on, a mod's only while ac.UiMods is. */
 	ACBRIDGE_API bool IsMapped(const FAcInputActionDefinition& Definition, bool bOriginalView);
 	ACBRIDGE_API bool ContextsOverlap(EAcInputContext A, EAcInputContext B);
 	ACBRIDGE_API bool IsReservedChord(const FAcInputChord& Chord, FName& OutActionId);
@@ -306,6 +319,9 @@ namespace AcInputActionCatalog
 	ACBRIDGE_API FName SpellBarSlotKeyId(int32 Tab, int32 Slot);
 	/** The tab (0-7) and slot (0-11) of a slot key; false for any other action. */
 	ACBRIDGE_API bool ParseSpellBarSlotKey(FName ActionId, int32& OutTab, int32& OutSlot);
+
+	/** #10577: a UI mod's hotkey is `mod.<mod>.<hotkey>`. */
+	inline constexpr const TCHAR* ModActionPrefix = TEXT("mod.");
 
 	/** #3698: retail's 18 item shortcut slots, `item_shortcut.1` to `item_shortcut.18`. */
 	inline constexpr int32 ItemShortcutKeyCount = 18;
